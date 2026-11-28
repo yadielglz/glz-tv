@@ -501,6 +501,42 @@ function ResolveEntertainmentApps(config as Dynamic) as Object
     return resolved
 end function
 
+function TopNavTabs() as Object
+    return ["Home", "Guide", "Sports", "Apps", "Movies", "Radio", "Weather", "Settings"]
+end function
+
+function TopNavViews() as Object
+    return ["home", "guide", "sports", "apps", "movies", "radio", "weather", "settings"]
+end function
+
+function SportsFilterChips() as Object
+    return ["ALL", "LIVE", "NBA", "NFL", "MLB", "NHL", "NCAA"]
+end function
+
+function ParseIsoSeconds(iso as String) as Integer
+    s = iso.Trim()
+    if Len(s) < 16 then return 0
+    if Mid(s, 5, 1) <> "-" or Mid(s, 8, 1) <> "-" then return 0
+    y = Int(Val(Mid(s, 1, 4)))
+    mo = Int(Val(Mid(s, 6, 2)))
+    d = Int(Val(Mid(s, 9, 2)))
+    hh = Int(Val(Mid(s, 12, 2)))
+    mi = Int(Val(Mid(s, 15, 2)))
+    ss = 0
+    if Len(s) >= 19 and Mid(s, 17, 1) = ":" then ss = Int(Val(Mid(s, 18, 2)))
+    if y < 1970 or mo < 1 or mo > 12 or d < 1 or d > 31 then return 0
+    if mo <= 2
+        y = y - 1
+        mo = mo + 12
+    end if
+    era = Int(y / 400)
+    yoe = y - era * 400
+    doy = Int((153 * (mo - 3) + 2) / 5) + d - 1
+    doe = yoe * 365 + Int(yoe / 4) - Int(yoe / 100) + doy
+    days = era * 146097 + doe - 719468
+    return days * 86400 + hh * 3600 + mi * 60 + ss
+end function
+
 function SportsTeamDisplay(rank as Integer, shortName as String) as String
     if rank >= 1 and rank <= 25 then return "#" + rank.ToStr() + " " + shortName
     return shortName
@@ -514,6 +550,200 @@ function ScoreboardRowHeadline(game as Dynamic) as String
         return awayLabel + " @ " + homeLabel
     end if
     return awayLabel + " " + Text(game.awayScore, "0") + " – " + homeLabel + " " + Text(game.homeScore, "0")
+end function
+
+function ScoreboardTeamAbbr(game as Dynamic, isHome as Boolean) as String
+    if type(game) <> "roAssociativeArray" then return ""
+    if isHome
+        code = Text(game.homeAbbr).Trim()
+        if code = "" then code = Text(game.homeName).Trim()
+    else
+        code = Text(game.awayAbbr).Trim()
+        if code = "" then code = Text(game.awayName).Trim()
+    end if
+    return UCase(code)
+end function
+
+function FormatScoreboardPeriod(period as Integer, subLeague as String, league as String) as String
+    if period <= 0 then return ""
+    sl = UCase(subLeague.Trim())
+    lg = UCase(league.Trim())
+    if sl = "NHL" or lg = "NHL"
+        if period <= 3 then return "P" + period.ToStr()
+        if period = 4 then return "OT"
+        return (period - 3).ToStr() + "OT"
+    else if sl = "NCAAB"
+        if period = 1 then return "1H"
+        if period = 2 then return "2H"
+        if period = 3 then return "OT"
+        return (period - 2).ToStr() + "OT"
+    else if sl = "MLB" or lg = "MLB"
+        return period.ToStr()
+    end if
+    if period <= 4 then return "Q" + period.ToStr()
+    if period = 5 then return "OT"
+    return (period - 4).ToStr() + "OT"
+end function
+
+function StripTimezoneSuffix(raw as String) as String
+    val = raw.Trim()
+    for each tz in [" EST", " EDT", " CST", " CDT", " MST", " MDT", " PST", " PDT", " ET", " CT", " MT", " PT"]
+        if Len(val) > Len(tz) and UCase(Right(val, Len(tz))) = tz
+            val = Left(val, Len(val) - Len(tz)).Trim()
+            exit for
+        end if
+    end for
+    return val
+end function
+
+function FormatScoreboardClockPeriod(game as Dynamic) as String
+    if type(game) <> "roAssociativeArray" then return ""
+    st = LCase(Text(game.state))
+    detail = Text(game.statusDetail).Trim()
+    detailUp = UCase(detail)
+    sl = UCase(Text(game.subLeague))
+    lg = UCase(Text(game.league))
+    if st = "post"
+        if Instr(1, detailUp, "OT") > 0 then return "FINAL/OT"
+        return "FINAL"
+    end if
+    if st = "pre"
+        if game.startTime <> invalid and (type(game.startTime) = "Integer" or type(game.startTime) = "roInt") and game.startTime > 0
+            cl = ClockLabel(game.startTime)
+            if cl <> "" then return cl
+        end if
+        if detail <> ""
+            dashIdx = Instr(1, detail, " - ")
+            if dashIdx > 0 then detail = Mid(detail, dashIdx + 3).Trim()
+            cleaned = StripTimezoneSuffix(detail)
+            if cleaned <> "" then return cleaned
+        end if
+        return "SOON"
+    end if
+    if Instr(1, detailUp, "HALF") > 0 then return "HALF"
+    if sl = "MLB" or lg = "MLB"
+        if detailUp <> ""
+            compact = detailUp.Replace("TH", "").Replace("ST", "").Replace("ND", "").Replace("RD", "").Trim()
+            return compact
+        end if
+        return "LIVE"
+    end if
+    clock = Text(game.displayClock).Trim()
+    period = 0
+    if game.period <> invalid and (type(game.period) = "Integer" or type(game.period) = "roInt")
+        period = game.period
+    end if
+    if clock <> "" and period > 0
+        pLabel = FormatScoreboardPeriod(period, sl, lg)
+        if pLabel <> "" then return clock + " " + pLabel
+        return clock
+    end if
+    if detail <> ""
+        dashIdx = Instr(1, detail, " - ")
+        if dashIdx > 0
+            leftPart = Left(detail, dashIdx - 1).Trim()
+            rightPart = Mid(detail, dashIdx + 3).Trim()
+            clkPart = ""
+            perPart = ""
+            if Instr(1, leftPart, ":") > 0
+                clkPart = leftPart : perPart = rightPart
+            else if Instr(1, rightPart, ":") > 0
+                clkPart = rightPart : perPart = leftPart
+            end if
+            if clkPart <> "" and perPart <> ""
+                pUp = UCase(perPart)
+                pNum = Val(perPart)
+                if pNum > 0
+                    pLabel = FormatScoreboardPeriod(Int(pNum), sl, lg)
+                    if pLabel <> "" then return clkPart + " " + pLabel
+                else if Instr(1, pUp, "OT") > 0
+                    return clkPart + " " + pUp
+                end if
+                return clkPart + " " + perPart
+            end if
+        end if
+        return detail
+    end if
+    return "LIVE"
+end function
+
+function FormatScoreboardLine(game as Dynamic) as String
+    if type(game) <> "roAssociativeArray" then return ""
+    awayCode = ScoreboardTeamAbbr(game, false)
+    homeCode = ScoreboardTeamAbbr(game, true)
+    st = LCase(Text(game.state))
+    clockPart = FormatScoreboardClockPeriod(game)
+    if st = "pre"
+        line = awayCode + " @ " + homeCode
+        if clockPart <> "" then line += "  " + clockPart
+        return line
+    end if
+    line = awayCode + " " + Text(game.awayScore, "0") + " - " + Text(game.homeScore, "0") + " " + homeCode
+    if clockPart <> "" then line += "  " + clockPart
+    return line
+end function
+
+function FormatScoreboardChannelBadge(game as Dynamic, matchedCh as Dynamic) as String
+    if type(matchedCh) = "roAssociativeArray"
+        num = Text(matchedCh.number).Trim()
+        chTitle = Text(matchedCh.title).Trim()
+        if num <> "" then return "▶ CH " + num + " · " + chTitle
+        return "▶ " + chTitle
+    end if
+    net = ""
+    if type(game) = "roAssociativeArray" then net = Text(game.primaryBroadcast).Trim()
+    if net <> "" then return net + " · Open Guide"
+    return "Scoreboard · Open Guide"
+end function
+
+function IsFreshSportsGame(game as Dynamic, now as Integer) as Boolean
+    if type(game) <> "roAssociativeArray" then return false
+    if now <= 0 then return true
+    startTime = 0
+    if game.startTime <> invalid and (type(game.startTime) = "Integer" or type(game.startTime) = "roInt")
+        startTime = game.startTime
+    end if
+    if startTime <= 0 then return true
+    st = LCase(Text(game.state))
+    if st = "in"
+        return (now - startTime) <= 86400 and (startTime - now) <= 21600
+    else if st = "post"
+        return (now - startTime) <= 64800 and (startTime - now) <= 21600
+    else if st = "pre"
+        return startTime >= (now - 21600) and startTime <= (now + 129600)
+    end if
+    return false
+end function
+
+function FilterFreshSportsGames(games as Object, now as Integer) as Object
+    fresh = []
+    if type(games) <> "roArray" then return fresh
+    for each g in games
+        if IsFreshSportsGame(g, now) then fresh.Push(g)
+    end for
+    return fresh
+end function
+
+function FilterSportsGamesByChip(games as Object, chip as String) as Object
+    result = []
+    if type(games) <> "roArray" then return result
+    c = UCase(chip.Trim())
+    if c = "" or c = "ALL"
+        for each g in games
+            result.Push(g)
+        end for
+        return result
+    end if
+    for each g in games
+        if type(g) = "roAssociativeArray"
+            if c = "LIVE"
+                if LCase(Text(g.state)) = "in" then result.Push(g)
+            else if UCase(Text(g.league)) = c or UCase(Text(g.subLeague)) = c
+                result.Push(g)
+            end if
+        end if
+    end for
+    return result
 end function
 
 function ParseEspnScoreboard(rawJson as String, league as String, subLeague as String) as Object
@@ -540,10 +770,20 @@ function ParseEspnScoreboard(rawJson as String, league as String, subLeague as S
                 if type(away) = "roAssociativeArray" and type(home) = "roAssociativeArray"
                     stState = "pre"
                     stDetail = ""
-                    if type(ev.status) = "roAssociativeArray" and type(ev.status.type) = "roAssociativeArray"
-                        stState = LCase(Text(ev.status.type.state, "pre"))
-                        stDetail = Text(ev.status.type.shortDetail, Text(ev.status.type.detail))
+                    dispClock = ""
+                    perVal = 0
+                    if type(ev.status) = "roAssociativeArray"
+                        dispClock = Text(ev.status.displayClock).Trim()
+                        if ev.status.period <> invalid and (type(ev.status.period) = "Integer" or type(ev.status.period) = "roInt")
+                            perVal = ev.status.period
+                        end if
+                        if type(ev.status.type) = "roAssociativeArray"
+                            stState = LCase(Text(ev.status.type.state, "pre"))
+                            stDetail = Text(ev.status.type.shortDetail, Text(ev.status.type.detail))
+                        end if
                     end if
+                    startSec = ParseIsoSeconds(Text(ev.date))
+                    if startSec = 0 then startSec = ParseIsoSeconds(Text(comp.date))
                     broadcasts = []
                     seenNet = {}
                     if type(comp.broadcasts) = "roArray"
@@ -591,6 +831,9 @@ function ParseEspnScoreboard(rawJson as String, league as String, subLeague as S
                             subLeague: subLeague
                             state: stState
                             statusDetail: stDetail
+                            displayClock: dispClock
+                            period: perVal
+                            startTime: startSec
                             awayName: Text(awayTeam.shortDisplayName, Text(awayTeam.name, Text(awayTeam.abbreviation)))
                             awayAbbr: Text(awayTeam.abbreviation)
                             awayFull: Text(awayTeam.displayName, Text(awayTeam.location))
@@ -771,6 +1014,8 @@ function SportsChannelMatchesNetwork(channel as Dynamic, broadcastName as String
         return SportsWordContains(chText, "NFL NETWORK") or SportsWordContains(chText, "NFLN")
     else if b = "MLB NETWORK" or b = "MLBN"
         return SportsWordContains(chText, "MLB NETWORK") or SportsWordContains(chText, "MLBN")
+    else if b = "NHL NETWORK" or b = "NHLN"
+        return SportsWordContains(chText, "NHL NETWORK") or SportsWordContains(chText, "NHLN")
     else if b = "BTN" or b = "BIG TEN NETWORK"
         return SportsWordContains(chText, "BTN") or SportsWordContains(chText, "BIG TEN")
     else if b = "SEC NETWORK" or b = "SECN"
@@ -813,7 +1058,7 @@ function MatchScoreboardChannel(game as Dynamic, channels as Object, summaries a
                     if type(prog) = "roAssociativeArray"
                         pUpper = UCase(Text(prog.title))
                         if SportsGameTeamsMatch(pUpper, game) then score += 120
-                        if Instr(1, pUpper, "FOOTBALL") > 0 or Instr(1, pUpper, "BASKETBALL") > 0 or Instr(1, pUpper, "BASEBALL") > 0 or Instr(1, pUpper, "NBA") > 0 or Instr(1, pUpper, "NFL") > 0 or Instr(1, pUpper, "MLB") > 0 or Instr(1, pUpper, "BIG NOON") > 0
+                        if Instr(1, pUpper, "FOOTBALL") > 0 or Instr(1, pUpper, "BASKETBALL") > 0 or Instr(1, pUpper, "BASEBALL") > 0 or Instr(1, pUpper, "HOCKEY") > 0 or Instr(1, pUpper, "NBA") > 0 or Instr(1, pUpper, "NFL") > 0 or Instr(1, pUpper, "MLB") > 0 or Instr(1, pUpper, "NHL") > 0 or Instr(1, pUpper, "BIG NOON") > 0
                             score += 50
                         end if
                         if Text(game.state) = "in" and (Instr(1, pUpper, "PAID PROGRAM") > 0 or Instr(1, pUpper, "LOCAL NEWS") > 0)
@@ -847,7 +1092,7 @@ function ResolveChannelShowLine(channel as Dynamic, summaries as Dynamic, games 
             end if
         end for
         rawUpper = UCase(rawTitle)
-        isGeneric = (rawTitle = "" or Instr(1, rawUpper, "COLLEGE FOOTBALL") > 0 or Instr(1, rawUpper, "COLLEGE BASKETBALL") > 0 or Instr(1, rawUpper, "NBA BASKETBALL") > 0 or Instr(1, rawUpper, "NFL FOOTBALL") > 0 or Instr(1, rawUpper, "MLB BASEBALL") > 0 or Instr(1, rawUpper, "BIG NOON") > 0 or IsPlaceholderEventText(rawTitle))
+        isGeneric = (rawTitle = "" or Instr(1, rawUpper, "COLLEGE FOOTBALL") > 0 or Instr(1, rawUpper, "COLLEGE BASKETBALL") > 0 or Instr(1, rawUpper, "NBA BASKETBALL") > 0 or Instr(1, rawUpper, "NFL FOOTBALL") > 0 or Instr(1, rawUpper, "MLB BASEBALL") > 0 or Instr(1, rawUpper, "NHL HOCKEY") > 0 or Instr(1, rawUpper, "BIG NOON") > 0 or IsPlaceholderEventText(rawTitle))
         if isGeneric
             for each g in games
                 if Text(g.state) = "in" and type(g.broadcasts) = "roArray"

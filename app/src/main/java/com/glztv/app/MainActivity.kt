@@ -198,6 +198,7 @@ import com.glztv.app.ui.screens.GoogleTvHomeScreen
 import com.glztv.app.ui.screens.GoogleTvPlayerOsd
 import com.glztv.app.ui.screens.AppsScreen
 import com.glztv.app.ui.screens.MoviesScreen
+import com.glztv.app.ui.screens.SportsScreen
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
 import com.glztv.app.ui.theme.DtvTopCommandBar
@@ -1182,6 +1183,7 @@ internal fun TvScreen(
         topBar = {
             val isDtvFullScreenSection = section == AppSection.Home ||
                 section == AppSection.Live ||
+                section == AppSection.Sports ||
                 section == AppSection.Movies ||
                 section == AppSection.Radio ||
                 section == AppSection.Apps ||
@@ -1205,6 +1207,7 @@ internal fun TvScreen(
     ) { padding ->
         val isDtvFullScreenSection = section == AppSection.Home ||
             section == AppSection.Live ||
+            section == AppSection.Sports ||
             section == AppSection.Movies ||
             section == AppSection.Radio ||
             section == AppSection.Apps ||
@@ -1228,25 +1231,18 @@ internal fun TvScreen(
                 onSelectTab = { tab ->
                     when (tab) {
                         DtvNavTab.Home -> section = AppSection.Home
-                        DtvNavTab.LiveTv -> {
-                            stopRadio()
-                            val targetCh = selected ?: resumeChannel ?: ordered.firstOrNull()
-                            if (targetCh != null) {
-                                section = AppSection.Live
-                                tuneChannel(targetCh)
-                                playerActive = true
-                            } else {
-                                section = AppSection.Live
-                            }
-                        }
                         DtvNavTab.Guide -> {
                             stopRadio()
                             playerActive = false
                             section = AppSection.Live
                         }
+                        DtvNavTab.Sports -> {
+                            playerActive = false
+                            section = AppSection.Sports
+                        }
+                        DtvNavTab.Apps -> section = AppSection.Apps
                         DtvNavTab.Movies -> section = AppSection.Movies
                         DtvNavTab.Radio -> section = AppSection.Radio
-                        DtvNavTab.Apps -> section = AppSection.Apps
                         DtvNavTab.Weather -> section = AppSection.Weather
                         DtvNavTab.SportsBar -> section = AppSection.SportsBarKiosk
                     }
@@ -1382,6 +1378,27 @@ internal fun TvScreen(
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (section == AppSection.Sports) {
+                SportsScreen(
+                    games = sportsGames,
+                    channels = ordered,
+                    guide = guide,
+                    loading = false,
+                    onWatchChannel = { ch ->
+                        stopRadio()
+                        section = AppSection.Live
+                        tuneChannel(ch)
+                        playerActive = true
+                    },
+                    onRefresh = {
+                        scope.launch {
+                            runCatching { scoreboardRepository.loadAllScores() }
+                                .onSuccess { fetched -> if (fetched.isNotEmpty()) sportsGames = fetched }
+                        }
+                    },
+                    topBar = { sharedDtvTopBar(DtvNavTab.Sports) },
+                    modifier = Modifier.fillMaxSize()
+                )
             } else if (section == AppSection.Movies) {
                 MoviesScreen(
                     movies = managedMovies,
@@ -1505,6 +1522,7 @@ internal fun TvScreen(
                         prefs.edit().putStringSet(FAVORITES, favorites).apply()
                     },
                     onOpenGuide = { stopRadio(); section = AppSection.Live },
+                    onOpenSports = { section = AppSection.Sports },
                     onOpenMovies = { section = AppSection.Movies },
                     onOpenRadio = { section = AppSection.Radio },
                     onOpenApps = { section = AppSection.Apps },
@@ -1619,6 +1637,7 @@ internal fun TvScreen(
                         when (visibleSection) {
                             AppSection.Home,
                             AppSection.Live,
+                            AppSection.Sports,
                             AppSection.Movies,
                             AppSection.Radio,
                             AppSection.Apps,

@@ -122,6 +122,7 @@ fun GoogleTvHomeScreen(
     onWatchChannel: (Channel) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenSports: () -> Unit = {},
     onOpenMovies: () -> Unit = {},
     onOpenRadio: () -> Unit,
     onOpenApps: () -> Unit = {},
@@ -205,11 +206,11 @@ fun GoogleTvHomeScreen(
             onSelectTab = { tab ->
                 when (tab) {
                     DtvNavTab.Home -> runCatching { watchLiveFocus.requestFocus() }
-                    DtvNavTab.LiveTv -> quickWatchChannel?.let(onWatchChannel) ?: onOpenGuide()
                     DtvNavTab.Guide -> onOpenGuide()
+                    DtvNavTab.Sports -> onOpenSports()
+                    DtvNavTab.Apps -> onOpenApps()
                     DtvNavTab.Movies -> onOpenMovies()
                     DtvNavTab.Radio -> onOpenRadio()
-                    DtvNavTab.Apps -> onOpenApps()
                     DtvNavTab.Weather -> onOpenWeather()
                     DtvNavTab.SportsBar -> onStartSportsBarKiosk()
                 }
@@ -948,10 +949,10 @@ private fun DtvScoreboardGameRow(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 9.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Header: League + Live Status/Clock on left, Direct Watch Channel or Network on right
+            // Top micro-header: League badge on left, Direct Watch Channel on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -959,25 +960,18 @@ private fun DtvScoreboardGameRow(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    if (game.isLive) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(DtvChrome.LiveRed))
+                    }
                     Text(
                         text = game.subLeague,
                         color = DtvChrome.ElectricBlueSoft,
                         fontSize = 9.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
-                    )
-                    Text(
-                        text = if (game.isLive) "● ${game.statusDetail.ifBlank { "LIVE" }}"
-                        else game.statusDetail.ifBlank { if (game.isFinal) "FINAL" else "UPCOMING" },
-                        color = if (game.isLive) Color(0xFFF87171) else DtvChrome.MutedText,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        letterSpacing = 0.7.sp
                     )
                 }
                 if (directChannel != null) {
@@ -1016,19 +1010,51 @@ private fun DtvScoreboardGameRow(
                 }
             }
 
-            // Two compact matchup rows (Away vs Home)
-            DtvScoreboardTeamLine(
-                team = game.awayTeam,
-                showScore = !game.isUpcoming,
-                isLeader = awayLeading || game.awayTeam.winner,
-                isFocused = isFocused
-            )
-            DtvScoreboardTeamLine(
-                team = game.homeTeam,
-                showScore = !game.isUpcoming,
-                isLeader = homeLeading || game.homeTeam.winner,
-                isFocused = isFocused
-            )
+            // Regular scoreboard line: [ TEAM XX - XX TEAM   MM:SS Period ]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (game.awayTeam.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = game.awayTeam.logoUrl,
+                            contentDescription = game.awayTeam.abbreviation,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = game.regularScoreLine,
+                        color = if (isFocused) Color.White else DtvChrome.PrimaryText,
+                        fontSize = 15.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1
+                    )
+                    if (game.homeTeam.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = game.homeTeam.logoUrl,
+                            contentDescription = game.homeTeam.abbreviation,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = game.clockPeriodLabel,
+                    color = if (game.isLive) Color(0xFFFCA5A5) else DtvChrome.SecondaryText,
+                    fontSize = 11.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

@@ -168,6 +168,50 @@ sub Main()
     enrichedLine = ResolveChannelShowLine(sportsLineup[1], sportsSummaries, parsedGames, 500)
     Assert(Instr(1, enrichedLine, "Michigan 0") > 0 and Instr(1, enrichedLine, "#2 Ohio State 14") > 0, "ResolveChannelShowLine enriches generic College Football EPG with live matchup & score")
 
+    ' v1.48.7.30 Top Navigation Tab Order, Sports Filter Chips, Clean Scoreboard Formatting & Stale Game Filtering
+    navTabs = TopNavTabs()
+    Assert(navTabs.Count() = 8 and navTabs[0] = "Home" and navTabs[1] = "Guide" and navTabs[2] = "Sports" and navTabs[3] = "Apps" and navTabs[4] = "Movies" and navTabs[5] = "Radio" and navTabs[6] = "Weather" and navTabs[7] = "Settings", "TopNavTabs matches exact order: Home, Guide, Sports, Apps, Movies, Radio, Weather, Settings")
+    navViews = TopNavViews()
+    Assert(navViews.Count() = 8 and navViews[0] = "home" and navViews[1] = "guide" and navViews[2] = "sports" and navViews[3] = "apps" and navViews[4] = "movies" and navViews[5] = "radio" and navViews[6] = "weather" and navViews[7] = "settings", "TopNavViews replaces live with sports in exact order")
+
+    chips = SportsFilterChips()
+    Assert(chips.Count() = 7 and chips[0] = "ALL" and chips[1] = "LIVE" and chips[2] = "NBA" and chips[3] = "NFL" and chips[4] = "MLB" and chips[5] = "NHL" and chips[6] = "NCAA", "SportsFilterChips includes ALL, LIVE, NBA, NFL, MLB, NHL, NCAA")
+
+    liveNba = { league: "NBA", subLeague: "NBA", state: "in", awayAbbr: "LAL", homeAbbr: "BOS", awayScore: "98", homeScore: "94", displayClock: "4:12", period: 4, statusDetail: "4:12 - 4th", startTime: 0, primaryBroadcast: "ESPN" }
+    Assert(FormatScoreboardLine(liveNba) = "LAL 98 - 94 BOS  4:12 Q4", "FormatScoreboardLine formats live NBA game as TEAM XX - XX TEAM  MM:SS Period")
+
+    preNba = { league: "NBA", subLeague: "NBA", state: "pre", awayAbbr: "LAL", homeAbbr: "BOS", awayScore: "0", homeScore: "0", displayClock: "", period: 0, statusDetail: "11/28 - 7:30 PM EST", startTime: 0, primaryBroadcast: "ESPN" }
+    Assert(FormatScoreboardLine(preNba) = "LAL @ BOS  7:30 PM", "FormatScoreboardLine formats upcoming game cleanly without date/tz clutter")
+
+    postNba = { league: "NBA", subLeague: "NBA", state: "post", awayAbbr: "LAL", homeAbbr: "BOS", awayScore: "112", homeScore: "105", displayClock: "0:00", period: 4, statusDetail: "Final", startTime: 0, primaryBroadcast: "TNT" }
+    Assert(FormatScoreboardLine(postNba) = "LAL 112 - 105 BOS  FINAL", "FormatScoreboardLine formats final game cleanly as TEAM XX - XX TEAM  FINAL")
+
+    liveNhl = { league: "NHL", subLeague: "NHL", state: "in", awayAbbr: "BOS", homeAbbr: "NYR", awayScore: "2", homeScore: "1", displayClock: "11:05", period: 2, statusDetail: "11:05 - 2nd", startTime: 0, primaryBroadcast: "NHL Network" }
+    Assert(FormatScoreboardLine(liveNhl) = "BOS 2 - 1 NYR  11:05 P2", "FormatScoreboardLine formats NHL period as P1/P2/P3")
+
+    Assert(FormatScoreboardChannelBadge(liveNba, { number: "206", title: "ESPN" }) = "▶ CH 206 · ESPN", "FormatScoreboardChannelBadge formats matched direct-to-channel badge")
+    Assert(FormatScoreboardChannelBadge(liveNba, invalid) = "ESPN · Open Guide", "FormatScoreboardChannelBadge formats unmatched broadcast fallback")
+
+    Assert(ParseIsoSeconds("1970-01-01T00:00:00Z") = 0, "ParseIsoSeconds decodes Unix epoch exactly")
+    nowSec = ParseIsoSeconds("2026-11-28T23:00:00Z")
+    Assert(nowSec > 1790000000, "ParseIsoSeconds decodes 2026 ISO timestamp")
+    staleFinal = { id: "old1", league: "NFL", subLeague: "NFL", state: "post", startTime: ParseIsoSeconds("2026-11-20T18:00:00Z") }
+    recentFinal = { id: "new1", league: "NBA", subLeague: "NBA", state: "post", startTime: ParseIsoSeconds("2026-11-28T19:00:00Z") }
+    upcomingToday = { id: "pre1", league: "NHL", subLeague: "NHL", state: "pre", startTime: ParseIsoSeconds("2026-11-29T01:00:00Z") }
+    staleUpcoming = { id: "oldpre", league: "MLB", subLeague: "MLB", state: "pre", startTime: ParseIsoSeconds("2026-11-22T18:00:00Z") }
+    freshList = FilterFreshSportsGames([staleFinal, recentFinal, upcomingToday, staleUpcoming], nowSec)
+    Assert(freshList.Count() = 2 and freshList[0].id = "new1" and freshList[1].id = "pre1", "FilterFreshSportsGames drops stale games from prior days/weeks")
+
+    chipGames = [
+        { id: "g1", league: "NBA", subLeague: "NBA", state: "in" }
+        { id: "g2", league: "NHL", subLeague: "NHL", state: "pre" }
+        { id: "g3", league: "NCAA", subLeague: "NCAAF", state: "in" }
+    ]
+    Assert(FilterSportsGamesByChip(chipGames, "ALL").Count() = 3, "FilterSportsGamesByChip ALL returns all games")
+    Assert(FilterSportsGamesByChip(chipGames, "LIVE").Count() = 2, "FilterSportsGamesByChip LIVE returns only in-progress games")
+    Assert(FilterSportsGamesByChip(chipGames, "NHL").Count() = 1 and FilterSportsGamesByChip(chipGames, "NHL")[0].id = "g2", "FilterSportsGamesByChip NHL filters by league")
+    Assert(FilterSportsGamesByChip(chipGames, "NCAA").Count() = 1 and FilterSportsGamesByChip(chipGames, "NCAA")[0].id = "g3", "FilterSportsGamesByChip NCAA matches college sub-leagues")
+
     if m.failed > 0 then print "FAILURES: "; m.failed else print "ALL FEATURE TESTS PASSED"
 end sub
 sub Assert(condition as Boolean, label as String)

@@ -50,9 +50,10 @@ sub runExtra()
     end if
     if m.top.mode = "scores"
         feeds = [
-            { league: "NFL", subLeague: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" }
             { league: "NBA", subLeague: "NBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" }
+            { league: "NFL", subLeague: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" }
             { league: "MLB", subLeague: "MLB", url: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard" }
+            { league: "NHL", subLeague: "NHL", url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard" }
             { league: "NCAA", subLeague: "NCAAF", url: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard" }
             { league: "NCAA", subLeague: "NCAAB", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard" }
         ]
@@ -66,7 +67,9 @@ sub runExtra()
                 end for
             end if
         end for
-        sortedGames = SortSportsGames(allGames)
+        now = CreateObject("roDateTime").AsSeconds()
+        freshGames = FilterFreshSportsGames(allGames, now)
+        sortedGames = SortSportsGames(freshGames)
         m.top.result = { mode: "scores", requestId: m.top.requestId, data: { games: sortedGames } }
         return
     end if

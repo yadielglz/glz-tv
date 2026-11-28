@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="ScoreboardCard" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showItem" />
+    <field id="focusPercent" type="float" onChange="showFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/ScoreboardCard.brs" />
+  <children>
+    <!-- Card Border & Dark DirecTV HD Surface -->
+    <Rectangle id="cardBorder" width="594" height="132" color="0x2B3038FF" />
+    <Rectangle id="cardBg" translation="[1,1]" width="592" height="130" color="0x12161EFF" />
+
+    <!-- Top League / State Pill + Matchup Names -->
+    <Rectangle id="cardStateBg" translation="[16,12]" width="136" height="24" color="0x1A2638FF" />
+    <Label id="cardStateLabel" translation="[16,12]" width="136" height="24" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+    <Label id="cardTeamsLabel" translation="[164,12]" width="414" height="24" horizAlign="right" vertAlign="center" color="0x94A3B8FF" font="font:SmallestSystemFont" />
+
+    <!-- Middle Clean Scoreboard Line: [ TEAM XX - XX TEAM  MM:SS Period ] -->
+    <Poster id="cardAwayLogo" translation="[16,46]" width="30" height="30" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="cardScoreLine" translation="[54,44]" width="486" height="36" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" font="font:MediumBoldSystemFont" />
+    <Poster id="cardHomeLogo" translation="[548,46]" width="30" height="30" loadDisplayMode="scaleToFit" visible="false" />
+
+    <!-- Bottom Matched Direct-to-Channel Bar -->
+    <Rectangle translation="[1,88]" width="592" height="1" color="0x2B3038FF" />
+    <Rectangle id="cardFooterBg" translation="[1,89]" width="592" height="42" color="0x0D1118FF" />
+    <Label id="cardChannelBadge" translation="[16,96]" width="398" height="28" vertAlign="center" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
+    <Label id="cardActionHint" translation="[422,96]" width="156" height="28" horizAlign="right" vertAlign="center" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+
+    <!-- DirecTV Electric Blue Focus Ring -->
+    <Rectangle id="focusTop" width="594" height="3" color="0x1990FFFF" visible="false" />
+    <Rectangle id="focusBottom" translation="[0,129]" width="594" height="3" color="0x1990FFFF" visible="false" />
+    <Rectangle id="focusLeft" width="4" height="132" color="0x1990FFFF" visible="false" />
+    <Rectangle id="focusRight" translation="[590,0]" width="4" height="132" color="0x1990FFFF" visible="false" />
+  </children>
+</component>

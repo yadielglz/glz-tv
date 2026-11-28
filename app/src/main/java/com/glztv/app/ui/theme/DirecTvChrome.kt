@@ -113,11 +113,11 @@ object DtvChrome {
 
 enum class DtvNavTab(val label: String) {
     Home("Home"),
-    LiveTv("Live TV"),
     Guide("Guide"),
+    Sports("Sports"),
+    Apps("Apps"),
     Movies("Movies"),
     Radio("Radio"),
-    Apps("Apps"),
     Weather("Weather"),
     SportsBar("Sports Bar")
 }
@@ -142,7 +142,7 @@ fun formatDtvCompactDate(millis: Long): String = synchronized(dtvDateFmt) {
 }
 
 /**
- * Shared DirecTV HD Top Command Bar pinned identically across Home, Guide, Movies, Radio, Apps, and Weather.
+ * Shared DirecTV HD Top Command Bar pinned identically across Home, Guide, Sports, Apps, Movies, Radio, and Weather.
  */
 @Composable
 fun DtvTopCommandBar(
@@ -196,11 +196,11 @@ fun DtvTopCommandBar(
 
                 val navTabs = buildList {
                     add(DtvNavTab.Home)
-                    add(DtvNavTab.LiveTv)
                     add(DtvNavTab.Guide)
+                    add(DtvNavTab.Sports)
+                    add(DtvNavTab.Apps)
                     if (showMoviesTab) add(DtvNavTab.Movies)
                     add(DtvNavTab.Radio)
-                    add(DtvNavTab.Apps)
                     add(DtvNavTab.Weather)
                     if (sportsBarKioskEnabled) add(DtvNavTab.SportsBar)
                 }

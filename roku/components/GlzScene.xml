@@ -11,45 +11,37 @@
       <Rectangle translation="[0,76]" width="1280" height="2" color="0x2B3038FF" />
       <Poster id="headerLogo" translation="[28,16]" width="126" height="44" uri="pkg:/images/glztv_logo_horizontal.png" loadDisplayMode="scaleToFit" />
       <Group id="topNavGroup" visible="false">
-        <Rectangle id="navTabBg0" translation="[166,0]" width="70" height="76" color="0x0D111800" />
-        <Label id="navTabLabel0" translation="[166,0]" width="70" height="73" horizAlign="center" vertAlign="center" text="Home" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine0" translation="[166,73]" width="70" height="3" color="0x1990FFFF" visible="true" />
+        <Rectangle id="navTabBg0" translation="[166,0]" width="82" height="76" color="0x0D111800" />
+        <Label id="navTabLabel0" translation="[166,0]" width="82" height="73" horizAlign="center" vertAlign="center" text="Home" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine0" translation="[166,73]" width="82" height="3" color="0x1990FFFF" visible="true" />
 
-        <Rectangle id="navTabBg1" translation="[238,0]" width="62" height="76" color="0x0D111800" />
-        <Label id="navTabLabel1" translation="[238,0]" width="62" height="73" horizAlign="center" vertAlign="center" text="Favs" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine1" translation="[238,73]" width="62" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg1" translation="[252,0]" width="84" height="76" color="0x0D111800" />
+        <Label id="navTabLabel1" translation="[252,0]" width="84" height="73" horizAlign="center" vertAlign="center" text="Guide" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine1" translation="[252,73]" width="84" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg2" translation="[302,0]" width="82" height="76" color="0x0D111800" />
-        <Label id="navTabLabel2" translation="[302,0]" width="82" height="73" horizAlign="center" vertAlign="center" text="Live TV" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine2" translation="[302,73]" width="82" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg2" translation="[340,0]" width="88" height="76" color="0x0D111800" />
+        <Label id="navTabLabel2" translation="[340,0]" width="88" height="73" horizAlign="center" vertAlign="center" text="Sports" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine2" translation="[340,73]" width="88" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg3" translation="[386,0]" width="68" height="76" color="0x0D111800" />
-        <Label id="navTabLabel3" translation="[386,0]" width="68" height="73" horizAlign="center" vertAlign="center" text="Guide" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine3" translation="[386,73]" width="68" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg3" translation="[432,0]" width="78" height="76" color="0x0D111800" />
+        <Label id="navTabLabel3" translation="[432,0]" width="78" height="73" horizAlign="center" vertAlign="center" text="Apps" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine3" translation="[432,73]" width="78" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg4" translation="[456,0]" width="76" height="76" color="0x0D111800" />
-        <Label id="navTabLabel4" translation="[456,0]" width="76" height="73" horizAlign="center" vertAlign="center" text="Movies" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine4" translation="[456,73]" width="76" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg4" translation="[514,0]" width="88" height="76" color="0x0D111800" />
+        <Label id="navTabLabel4" translation="[514,0]" width="88" height="73" horizAlign="center" vertAlign="center" text="Movies" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine4" translation="[514,73]" width="88" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg5" translation="[534,0]" width="66" height="76" color="0x0D111800" />
-        <Label id="navTabLabel5" translation="[534,0]" width="66" height="73" horizAlign="center" vertAlign="center" text="Apps" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine5" translation="[534,73]" width="66" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg5" translation="[606,0]" width="80" height="76" color="0x0D111800" />
+        <Label id="navTabLabel5" translation="[606,0]" width="80" height="73" horizAlign="center" vertAlign="center" text="Radio" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine5" translation="[606,73]" width="80" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg6" translation="[602,0]" width="56" height="76" color="0x0D111800" />
-        <Label id="navTabLabel6" translation="[602,0]" width="56" height="73" horizAlign="center" vertAlign="center" text="PPV" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine6" translation="[602,73]" width="56" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg6" translation="[690,0]" width="96" height="76" color="0x0D111800" />
+        <Label id="navTabLabel6" translation="[690,0]" width="96" height="73" horizAlign="center" vertAlign="center" text="Weather" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine6" translation="[690,73]" width="96" height="3" color="0x1990FFFF" visible="false" />
 
-        <Rectangle id="navTabBg7" translation="[660,0]" width="68" height="76" color="0x0D111800" />
-        <Label id="navTabLabel7" translation="[660,0]" width="68" height="73" horizAlign="center" vertAlign="center" text="Radio" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine7" translation="[660,73]" width="68" height="3" color="0x1990FFFF" visible="false" />
-
-        <Rectangle id="navTabBg8" translation="[730,0]" width="86" height="76" color="0x0D111800" />
-        <Label id="navTabLabel8" translation="[730,0]" width="86" height="73" horizAlign="center" vertAlign="center" text="Weather" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine8" translation="[730,73]" width="86" height="3" color="0x1990FFFF" visible="false" />
-
-        <Rectangle id="navTabBg9" translation="[818,0]" width="86" height="76" color="0x0D111800" />
-        <Label id="navTabLabel9" translation="[818,0]" width="86" height="73" horizAlign="center" vertAlign="center" text="Settings" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
-        <Rectangle id="navTabLine9" translation="[818,73]" width="86" height="3" color="0x1990FFFF" visible="false" />
+        <Rectangle id="navTabBg7" translation="[790,0]" width="96" height="76" color="0x0D111800" />
+        <Label id="navTabLabel7" translation="[790,0]" width="96" height="73" horizAlign="center" vertAlign="center" text="Settings" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Rectangle id="navTabLine7" translation="[790,73]" width="96" height="3" color="0x1990FFFF" visible="false" />
       </Group>
       <Group id="topNavFocus" focusable="true" />
       <!-- Borderless Weather / Clock / Guest Status -->
@@ -118,6 +110,50 @@
         <!-- Full-Bleed Entertainment Apps Screen Grid -->
         <Group id="appsView" translation="[36,158]" visible="false">
           <MarkupGrid id="appsGrid" itemComponentName="AppTile" itemSize="[228,150]" itemSpacing="[16,16]" numColumns="5" numRows="3" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+        </Group>
+
+        <!-- Dedicated Live Sports Scoreboard View -->
+        <Group id="sportsView" translation="[36,154]" visible="false">
+          <!-- League Filter Chips: ALL, LIVE, NBA, NFL, MLB, NHL, NCAA -->
+          <Rectangle id="sportsChipBg0" translation="[0,0]" width="108" height="36" color="0x1A2638FF" />
+          <Label id="sportsChipLabel0" translation="[0,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="ALL" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine0" translation="[0,33]" width="108" height="3" color="0x1990FFFF" visible="true" />
+
+          <Rectangle id="sportsChipBg1" translation="[120,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel1" translation="[120,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="LIVE" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine1" translation="[120,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="sportsChipBg2" translation="[240,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel2" translation="[240,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="NBA" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine2" translation="[240,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="sportsChipBg3" translation="[360,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel3" translation="[360,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="NFL" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine3" translation="[360,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="sportsChipBg4" translation="[480,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel4" translation="[480,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="MLB" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine4" translation="[480,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="sportsChipBg5" translation="[600,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel5" translation="[600,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="NHL" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine5" translation="[600,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="sportsChipBg6" translation="[720,0]" width="108" height="36" color="0x12161EFF" />
+          <Label id="sportsChipLabel6" translation="[720,0]" width="108" height="33" horizAlign="center" vertAlign="center" text="NCAA" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="sportsChipLine6" translation="[720,33]" width="108" height="3" color="0x1990FFFF" visible="false" />
+
+          <Label id="sportsFilterSummary" translation="[844,0]" width="364" height="36" horizAlign="right" vertAlign="center" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
+          <Group id="sportsFilterFocus" focusable="true" />
+
+          <MarkupGrid id="sportsGrid" translation="[0,50]" itemComponentName="ScoreboardCard" itemSize="[594,132]" itemSpacing="[20,16]" numColumns="2" numRows="3" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+
+          <Group id="sportsEmptyGroup" translation="[0,50]" visible="false">
+            <Rectangle width="1208" height="220" color="0x2B3038FF" />
+            <Rectangle translation="[1,1]" width="1206" height="218" color="0x12161EFF" />
+            <Rectangle width="1208" height="3" color="0x1990FFFF" />
+            <Label id="sportsEmptyLabel" translation="[40,60]" width="1128" height="100" horizAlign="center" vertAlign="center" wrap="true" color="0xCBD5E1FF" font="font:SmallSystemFont" text="Loading live sports scoreboards…" />
+          </Group>
         </Group>
       </Group>
 

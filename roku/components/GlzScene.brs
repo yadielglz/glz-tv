@@ -5,12 +5,31 @@ sub init()
     m.list = m.top.findNode("channelList")
     m.appsView = m.top.findNode("appsView")
     m.appsGrid = m.top.findNode("appsGrid")
+    m.sportsView = m.top.findNode("sportsView")
+    m.sportsGrid = m.top.findNode("sportsGrid")
+    m.sportsFilterFocus = m.top.findNode("sportsFilterFocus")
+    m.sportsFilterSummary = m.top.findNode("sportsFilterSummary")
+    m.sportsEmptyGroup = m.top.findNode("sportsEmptyGroup")
+    m.sportsEmptyLabel = m.top.findNode("sportsEmptyLabel")
+    m.sportsChips = SportsFilterChips()
+    m.sportsChipBgs = []
+    m.sportsChipLabels = []
+    m.sportsChipLines = []
+    for i = 0 to m.sportsChips.Count() - 1
+        m.sportsChipBgs.Push(m.top.findNode("sportsChipBg" + i.ToStr()))
+        m.sportsChipLabels.Push(m.top.findNode("sportsChipLabel" + i.ToStr()))
+        m.sportsChipLines.Push(m.top.findNode("sportsChipLine" + i.ToStr()))
+    end for
+    m.sportsFilterIndex = 0
+    m.sportsActiveFilter = 0
+    m.sportsFilteredCards = []
     m.topNavGroup = m.top.findNode("topNavGroup")
     m.topNavFocus = m.top.findNode("topNavFocus")
+    m.views = TopNavViews()
     m.navTabBgs = []
     m.navTabLabels = []
     m.navTabLines = []
-    for i = 0 to 9
+    for i = 0 to m.views.Count() - 1
         m.navTabBgs.Push(m.top.findNode("navTabBg" + i.ToStr()))
         m.navTabLabels.Push(m.top.findNode("navTabLabel" + i.ToStr()))
         m.navTabLines.Push(m.top.findNode("navTabLine" + i.ToStr()))
@@ -114,7 +133,8 @@ sub init()
     if savedOsd >= 3 and savedOsd <= 15 then m.osdTimeout = savedOsd
     m.osdTimer.duration = m.osdTimeout
     m.startView = m.registry.Read("startView")
-    if m.startView <> "live" and m.startView <> "home" then m.startView = "home"
+    if m.startView = "live" then m.startView = "guide"
+    if m.startView <> "guide" and m.startView <> "home" then m.startView = "home"
     m.autoResumePref = m.registry.Read("autoResume")
     m.channels = [] : m.movies = [] : m.rows = [] : m.stations = [] : m.summaries = {} : m.schedule = [] : m.sportsGames = []
     m.apps = DefaultEntertainmentApps()
@@ -128,7 +148,6 @@ sub init()
     m.optionActions = [] : m.optionFavoriteChannel = invalid
     m.lastError = "" : m.autoStarted = false : m.pending = true
     m.syncsSinceCatalog = 0 : m.queuedForce = false : m.queuedAction = "sync"
-    m.views = ["home", "favorites", "live", "guide", "movies", "apps", "events", "radio", "weather", "settings"]
     m.task.ObserveField("result", "onHubResult")
     m.extra.ObserveField("result", "onExtraResult")
     m.extraTimer.ObserveField("fire", "runNextExtra")
@@ -136,6 +155,7 @@ sub init()
     m.list.ObserveField("itemSelected", "selectRow")
     m.list.ObserveField("itemFocused", "showDetails")
     m.appsGrid.ObserveField("itemSelected", "onHomeAppSelected")
+    m.sportsGrid.ObserveField("itemSelected", "onSportsCardSelected")
     m.appDrawerGrid.ObserveField("itemSelected", "onDrawerAppSelected")
     m.miniList.ObserveField("itemSelected", "onMiniSelected")
     m.miniList.ObserveField("itemFocused", "onMiniFocused")
@@ -609,7 +629,7 @@ sub onHubResult()
         else if not m.autoStarted
             m.autoStarted = true
             if m.registry.Read("startView") = "" and LCase(Text(config.startDestination)) = "live_tv"
-                openSectionByName("live")
+                openSectionByName("guide")
             else
                 m.navFocused = false
                 renderTopNav()
@@ -725,12 +745,20 @@ sub openSection(index as Integer)
     m.view = m.views[index] : m.guideChannel = invalid : m.focusedIndex = 0
     renderRows()
     if m.view = "radio" or (m.view = "home" and m.stations.Count() = 0) then queueExtra("radio")
-    if m.view = "guide" or m.view = "home" or m.view = "favorites" then queueExtra("summary")
-    if m.view = "home" or m.view = "events" then queueExtra("scores")
+    if m.view = "guide" or m.view = "home" or m.view = "sports" then queueExtra("summary")
+    if m.view = "home" or m.view = "sports" then queueExtra("scores")
     if m.view = "weather" and m.weather = invalid then queueExtra("weather")
     if m.view = "apps"
         m.navFocused = false
         m.appsGrid.SetFocus(true)
+    else if m.view = "sports"
+        m.navFocused = false
+        if m.sportsFilteredCards.Count() > 0
+            m.sportsGrid.SetFocus(true)
+        else
+            m.sportsFilterFocus.SetFocus(true)
+        end if
+        renderSportsChips()
     else if m.view <> "weather" and m.rows.Count() > 0
         m.navFocused = false
         m.list.SetFocus(true)
@@ -742,8 +770,10 @@ sub openSection(index as Integer)
 end sub
 
 sub openSectionByName(name as String)
+    target = name
+    if target = "live" then target = "guide"
     for i = 0 to m.views.Count() - 1
-        if m.views[i] = name
+        if m.views[i] = target
             openSection(i) : return
         end if
     end for
@@ -782,7 +812,7 @@ end function
 function focusedLiveChannel() as Dynamic
     if m.pending or m.video.visible then return invalid
     if m.view = "schedule" then return m.guideChannel
-    if m.view = "movies" or m.view = "apps" or m.view = "radio" or m.view = "weather" or m.view = "settings" then return invalid
+    if m.view = "movies" or m.view = "apps" or m.view = "sports" or m.view = "radio" or m.view = "weather" or m.view = "settings" then return invalid
     index = m.list.itemFocused
     if index < 0 then index = m.focusedIndex
     if index < 0 or index >= m.rows.Count() then return invalid
@@ -850,31 +880,24 @@ function buildHomeRows(now as Integer) as Object
             recentsAdded++
         end if
     end for
-    ' 4. Live Sports Scoreboard (NBA, NFL, MLB, NCAA) with Direct Watchable Channel Tuning
+    ' 4. Live Sports Scoreboard (NBA, NFL, MLB, NHL, NCAA) with Direct Watchable Channel Tuning
     scoresAdded = 0
-    if type(m.sportsGames) = "roArray" and m.sportsGames.Count() > 0
-        for each game in m.sportsGames
+    freshGames = FilterFreshSportsGames(m.sportsGames, now)
+    if freshGames.Count() > 0
+        for each game in freshGames
             if scoresAdded >= 6 then exit for
             directCh = MatchScoreboardChannel(game, m.channels, m.summaries, now)
             badge = Text(game.subLeague, "SCORE")
             if Text(game.state) = "in" then badge = "● " + badge
-            statusPart = Text(game.statusDetail)
-            if statusPart = ""
-                if Text(game.state) = "in" then statusPart = "LIVE" else if Text(game.state) = "post" then statusPart = "FINAL" else statusPart = "UPCOMING"
-            end if
+            scoreTitle = FormatScoreboardLine(game)
+            chBadge = FormatScoreboardChannelBadge(game, directCh)
             if directCh <> invalid
-                chLabel = "▶ Watch"
-                if Text(directCh.number) <> "" then chLabel += " CH " + Text(directCh.number)
-                chLabel += " · " + Text(directCh.title)
-                desc = statusPart + " · " + chLabel
                 logoUrl = Text(directCh.logo)
                 if logoUrl = "" then logoUrl = Text(game.homeLogo, Text(game.awayLogo))
-                rows.Push({ kind: "play", target: directCh, number: badge, title: ScoreboardRowHeadline(game), description: desc, logo: logoUrl })
+                rows.Push({ kind: "play", target: directCh, game: game, number: badge, title: scoreTitle, description: chBadge, logo: logoUrl })
             else
-                netLabel = Text(game.primaryBroadcast, "Scoreboard")
-                desc = statusPart + " · " + netLabel + " (OK for Guide)"
                 logoUrl = Text(game.homeLogo, Text(game.awayLogo))
-                rows.Push({ kind: "guide", target: invalid, number: badge, title: ScoreboardRowHeadline(game), description: desc, logo: logoUrl })
+                rows.Push({ kind: "sports", target: invalid, game: game, number: badge, title: scoreTitle, description: chBadge, logo: logoUrl })
             end if
             scoresAdded++
         end for
@@ -898,7 +921,7 @@ function buildHomeRows(now as Integer) as Object
             current = CurrentProgramme(ChannelSummary(m.summaries, channel.id), now)
             if current <> invalid
                 badge = Text(channel.number, "ON")
-                rows.Push({ kind: "play", target: channel, number: badge, title: channelTitleWithStar(channel), description: ResolveChannelShowLine(channel, m.summaries, m.sportsGames, now), logo: Text(channel.logo) })
+                rows.Push({ kind: "play", target: channel, number: badge, title: channelTitleWithStar(channel), description: ResolveChannelShowLine(channel, m.summaries, freshGames, now), logo: Text(channel.logo) })
                 seenUrls[channel.url] = true
                 onNowAdded++
             end if
@@ -915,7 +938,7 @@ function buildHomeRows(now as Integer) as Object
     for each channel in m.channels
         if not seenUrls.DoesExist(channel.url) and not IsLiveEventChannel(channel) and onNowAdded < 6
             badge = Text(channel.number, "TV")
-            prog = ResolveChannelShowLine(channel, m.summaries, m.sportsGames, now)
+            prog = ResolveChannelShowLine(channel, m.summaries, freshGames, now)
             rows.Push({ kind: "play", target: channel, number: badge, title: channelTitleWithStar(channel), description: prog, logo: Text(channel.logo) })
             seenUrls[channel.url] = true
             onNowAdded++
@@ -933,7 +956,7 @@ end function
 
 function buildSettingsRows() as Object
     startLabel = "Home Screen"
-    if m.startView = "live" then startLabel = "Live TV"
+    if m.startView = "guide" then startLabel = "Channel Guide"
     resumeEnabled = m.config.resumeLastChannel = true
     if m.autoResumePref = "true" then resumeEnabled = true
     if m.autoResumePref = "false" then resumeEnabled = false
@@ -1015,16 +1038,147 @@ sub onDrawerAppSelected()
     launchEntertainmentApp(m.apps[idx], true)
 end sub
 
+sub renderSportsChips()
+    chipsFocused = (m.sportsFilterFocus <> invalid and m.sportsFilterFocus.HasFocus())
+    for i = 0 to m.sportsChips.Count() - 1
+        bg = m.sportsChipBgs[i]
+        lbl = m.sportsChipLabels[i]
+        line = m.sportsChipLines[i]
+        isFocused = (chipsFocused and i = m.sportsFilterIndex)
+        isActive = (i = m.sportsActiveFilter)
+        if bg <> invalid
+            if isFocused
+                bg.color = "0x1990FFFF"
+            else if isActive
+                bg.color = "0x1A2638FF"
+            else
+                bg.color = "0x12161EFF"
+            end if
+        end if
+        if lbl <> invalid
+            if isFocused or isActive
+                lbl.color = "0xFFFFFFFF"
+            else
+                lbl.color = "0x94A3B8FF"
+            end if
+        end if
+        if line <> invalid
+            line.visible = (isFocused or isActive)
+        end if
+    end for
+end sub
+
+sub buildSportsCards(now as Integer)
+    freshGames = FilterFreshSportsGames(m.sportsGames, now)
+    chip = "ALL"
+    if m.sportsActiveFilter >= 0 and m.sportsActiveFilter < m.sportsChips.Count()
+        chip = m.sportsChips[m.sportsActiveFilter]
+    end if
+    filtered = FilterSportsGamesByChip(freshGames, chip)
+    m.sportsFilteredCards = []
+    root = CreateObject("roSGNode", "ContentNode")
+    liveCount = 0
+    matchedCount = 0
+    for each game in filtered
+        if LCase(Text(game.state)) = "in" then liveCount++
+        directCh = MatchScoreboardChannel(game, m.channels, m.summaries, now)
+        if directCh <> invalid then matchedCount++
+        m.sportsFilteredCards.Push({ game: game, channel: directCh })
+        item = root.CreateChild("ContentNode")
+        item.title = FormatScoreboardLine(game)
+        st = LCase(Text(game.state))
+        lgLabel = Text(game.subLeague, Text(game.league, "SPORTS"))
+        if st = "in"
+            item.shortDescriptionLine1 = "● LIVE · " + lgLabel
+        else if st = "post"
+            item.shortDescriptionLine1 = "FINAL · " + lgLabel
+        else
+            item.shortDescriptionLine1 = "UPCOMING · " + lgLabel
+        end if
+        item.shortDescriptionLine2 = FormatScoreboardChannelBadge(game, directCh)
+        awayName = SportsTeamDisplay(game.awayRank, Text(game.awayName, Text(game.awayAbbr)))
+        homeName = SportsTeamDisplay(game.homeRank, Text(game.homeName, Text(game.homeAbbr)))
+        item.description = awayName + " @ " + homeName
+        matchedFlag = "0"
+        if directCh <> invalid then matchedFlag = "1"
+        item.rating = st + "|" + matchedFlag
+        awayLogo = Text(game.awayLogo).Trim()
+        homeLogo = Text(game.homeLogo).Trim()
+        if IsWebUrl(awayLogo) then item.hdPosterUrl = awayLogo
+        if IsWebUrl(homeLogo) then item.sdPosterUrl = homeLogo
+    end for
+    m.sportsGrid.content = root
+    hasCards = (m.sportsFilteredCards.Count() > 0)
+    m.sportsGrid.visible = hasCards
+    if m.sportsEmptyGroup <> invalid then m.sportsEmptyGroup.visible = not hasCards
+    if not hasCards and m.sportsEmptyLabel <> invalid
+        if freshGames.Count() = 0
+            m.sportsEmptyLabel.text = "No games scheduled right now. Press * to Refresh scoreboards."
+        else
+            m.sportsEmptyLabel.text = "No " + chip + " games right now. Choose ALL or another league chip above."
+        end if
+    end if
+    if m.sportsFilterSummary <> invalid
+        m.sportsFilterSummary.text = liveCount.ToStr() + " Live · " + m.sportsFilteredCards.Count().ToStr() + " Games · " + matchedCount.ToStr() + " Watchable"
+    end if
+    m.top.findNode("channelCount").text = m.sportsFilteredCards.Count().ToStr() + " games · OK Tunes Channel"
+end sub
+
+sub onSportsCardSelected()
+    if m.video.visible then return
+    idx = m.sportsGrid.itemSelected
+    if idx < 0 or idx >= m.sportsFilteredCards.Count() then return
+    card = m.sportsFilteredCards[idx]
+    if type(card) <> "roAssociativeArray" then return
+    if card.channel <> invalid
+        playItem(card.channel)
+    else
+        openSectionByName("guide")
+    end if
+end sub
+
+function handleSportsFilterKey(key as String) as Boolean
+    total = m.sportsChips.Count()
+    if key = "left"
+        m.sportsFilterIndex = (m.sportsFilterIndex - 1 + total) mod total
+        m.sportsActiveFilter = m.sportsFilterIndex
+        buildSportsCards(CreateObject("roDateTime").AsSeconds())
+        renderSportsChips()
+        return true
+    else if key = "right"
+        m.sportsFilterIndex = (m.sportsFilterIndex + 1) mod total
+        m.sportsActiveFilter = m.sportsFilterIndex
+        buildSportsCards(CreateObject("roDateTime").AsSeconds())
+        renderSportsChips()
+        return true
+    else if LCase(key) = "ok" or key = "down"
+        m.sportsActiveFilter = m.sportsFilterIndex
+        buildSportsCards(CreateObject("roDateTime").AsSeconds())
+        if m.sportsFilteredCards.Count() > 0
+            m.sportsGrid.SetFocus(true)
+        end if
+        renderSportsChips()
+        return true
+    else if key = "up" or key = "back"
+        focusTopNav()
+        renderSportsChips()
+        return true
+    end if
+    return true
+end function
+
 sub applyViewLayout()
     isHome = m.view = "home"
     isWeather = m.view = "weather"
     isApps = m.view = "apps"
-    isFullWidth = isWeather or isApps
+    isSports = m.view = "sports"
+    isFullWidth = isWeather or isApps or isSports
     m.top.findNode("homeHero").visible = isHome
     m.list.visible = not isFullWidth
     m.top.findNode("detailPanel").visible = not isFullWidth
     m.top.findNode("weatherCard").visible = isWeather
     m.appsView.visible = isApps
+    m.sportsView.visible = isSports
     titleNode = m.top.findNode("sectionTitle")
     divNode = m.top.findNode("sectionDivider")
     divAccent = m.top.findNode("sectionDividerAccent")
@@ -1072,14 +1226,13 @@ sub renderRows()
     applyViewLayout()
     isWeather = m.view = "weather"
     isApps = m.view = "apps"
+    isSports = m.view = "sports"
     titles = {
         home: "On Now & Featured · OK Plays Immediately"
-        favorites: "Favorites · Press * to add or remove channels"
-        live: "Live TV · Up/Down surfs channels · OK opens OSD"
         guide: "Programme Guide · OK opens 24-hour channel schedule"
-        movies: "Movies On Demand · Instant Cinema"
+        sports: "Live Sports Scoreboards · OK Tunes Direct to Channel"
         apps: "Entertainment Apps · Full-Bleed Quick Launch"
-        events: "PPV / Live Sports Events"
+        movies: "Movies On Demand · Instant Cinema"
         radio: "Live Radio · Audio continues while browsing"
         weather: "Weather · Forecast location from GlzHub"
         settings: "Settings & Device Diagnostics"
@@ -1098,6 +1251,11 @@ sub renderRows()
         updateFooter() : return
     end if
     now = CreateObject("roDateTime").AsSeconds()
+    if isSports
+        buildSportsCards(now)
+        renderSportsChips()
+        updateFooter() : return
+    end if
     if m.view = "home"
         m.rows = buildHomeRows(now)
     else if m.view = "favorites"
@@ -1201,7 +1359,24 @@ sub showDetailsForIndex(index as Integer)
     end if
     row = m.rows[index]
     if m.view = "home"
-        if row.kind = "movie" and row.target <> invalid
+        if type(row.game) = "roAssociativeArray"
+            g = row.game
+            logo = Text(row.logo)
+            if not IsWebUrl(logo) then logo = ""
+            m.top.findNode("channelLogo").uri = logo
+            m.top.findNode("detailTitle").text = FormatScoreboardLine(g)
+            awayFull = SportsTeamDisplay(g.awayRank, Text(g.awayFull, Text(g.awayName)))
+            homeFull = SportsTeamDisplay(g.homeRank, Text(g.homeFull, Text(g.homeName)))
+            m.top.findNode("detailMeta").text = Text(g.subLeague, Text(g.league, "SPORTS")) + " · " + FormatScoreboardClockPeriod(g)
+            infoText = awayFull + " @ " + homeFull + Chr(10) + FormatScoreboardChannelBadge(g, row.target)
+            if row.target <> invalid
+                infoText += Chr(10) + "Press OK to tune directly to this channel."
+            else
+                infoText += Chr(10) + "Press OK to open the Sports tab."
+            end if
+            m.top.findNode("detailGroup").text = infoText
+            return
+        else if row.kind = "movie" and row.target <> invalid
             mv = row.target
             logo = Text(mv.logo)
             if not IsWebUrl(logo) then logo = ""
@@ -1306,7 +1481,7 @@ sub handleSettingSelection(row as Object)
         m.registry.Write("osdTimeout", m.osdTimeout.ToStr()) : m.registry.Flush()
         renderRows()
     else if key = "start"
-        if m.startView = "home" then m.startView = "live" else m.startView = "home"
+        if m.startView = "home" then m.startView = "guide" else m.startView = "home"
         m.registry.Write("startView", m.startView) : m.registry.Flush()
         renderRows()
     else if key = "resume"
@@ -1334,6 +1509,8 @@ sub selectRow()
     if m.view = "home"
         if row.kind = "radio" and row.target <> invalid
             playRadio(row.target)
+        else if row.kind = "sports"
+            openSectionByName("sports")
         else if row.kind = "guide"
             openSectionByName("guide")
         else if row.target <> invalid
@@ -2147,7 +2324,7 @@ sub playRadio(row as Object)
     end for
     if not hasUa
         ver = Text(m.appVersion)
-        if ver = "" then ver = "1.48.7.15"
+        if ver = "" then ver = "1.48.7.30"
         headers["User-Agent"] = "GlzTV-Roku/" + ver
     end if
     radioRow = {
@@ -2315,7 +2492,7 @@ sub onOption()
         toggleFavoriteForChannel(m.optionFavoriteChannel)
     else if action = "refresh"
         m.status.text = "Refreshing from GlzHub…"
-        startSync(true) : queueExtra("summary") : queueExtra("radio") : queueExtra("weather")
+        startSync(true) : queueExtra("summary") : queueExtra("radio") : queueExtra("weather") : queueExtra("scores")
         if m.view = "schedule" and m.guideChannel <> invalid then queueExtra("guide", m.guideChannel.id)
     else if action = "settings"
         closePlayer() : openSectionByName("settings")
@@ -2358,6 +2535,15 @@ sub restoreFocus()
         m.navFocused = false
         renderTopNav()
         m.appsGrid.SetFocus(true)
+    else if m.view = "sports"
+        m.navFocused = false
+        renderTopNav()
+        if m.sportsFilteredCards.Count() > 0
+            m.sportsGrid.SetFocus(true)
+        else
+            m.sportsFilterFocus.SetFocus(true)
+        end if
+        renderSportsChips()
     else if m.view = "weather" or m.rows.Count() = 0
         focusTopNav()
     else
@@ -2499,6 +2685,23 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             return false
         end if
         return true
+    end if
+    if m.view = "sports"
+        if m.sportsFilterFocus.HasFocus()
+            return handleSportsFilterKey(key)
+        end if
+        if m.sportsGrid.HasFocus()
+            if key = "back"
+                m.sportsFilterFocus.SetFocus(true)
+                renderSportsChips()
+                return true
+            else if key = "up" and m.sportsGrid.itemFocused < 2
+                m.sportsFilterFocus.SetFocus(true)
+                renderSportsChips()
+                return true
+            end if
+            return false
+        end if
     end if
     if m.view = "apps" and m.appsGrid.HasFocus()
         if key = "back"

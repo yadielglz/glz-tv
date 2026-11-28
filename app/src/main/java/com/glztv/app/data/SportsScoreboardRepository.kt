@@ -41,7 +41,9 @@ data class SportsGame(
     val startTimeMillis: Long,
     val awayTeam: SportsTeam,
     val homeTeam: SportsTeam,
-    val broadcasts: List<String>
+    val broadcasts: List<String>,
+    val clock: String = "",
+    val periodLabel: String = ""
 ) {
     val isLive: Boolean get() = state == "in"
     val isFinal: Boolean get() = state == "post"
@@ -52,6 +54,39 @@ data class SportsGame(
 
     val matchupTitle: String
         get() = "${awayTeam.rankedShortName} vs ${homeTeam.rankedShortName}"
+
+    /** Regular scoreboard scoreline: "LAL 98 - 94 BOS" (or "LAL @ BOS" for upcoming). */
+    val regularScoreLine: String
+        get() = if (isUpcoming) {
+            "${awayTeam.abbreviation} @ ${homeTeam.abbreviation}"
+        } else {
+            "${awayTeam.abbreviation} ${awayTeam.score.ifBlank { "0" }} - ${homeTeam.score.ifBlank { "0" }} ${homeTeam.abbreviation}"
+        }
+
+    /** Regular scoreboard clock + period: "4:12 Q4", "Bot 7", "7:30 PM", or "FINAL". */
+    val clockPeriodLabel: String
+        get() = when {
+            isLive -> {
+                val parts = listOfNotNull(
+                    clock.takeIf { it.isNotBlank() && it != "0:00" },
+                    periodLabel.takeIf { it.isNotBlank() }
+                )
+                if (parts.isNotEmpty()) parts.joinToString(" ")
+                else statusDetail.ifBlank { "LIVE" }
+            }
+            isFinal -> statusDetail.ifBlank { "FINAL" }
+            else -> {
+                if (startTimeMillis > 0L) {
+                    SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(startTimeMillis))
+                } else {
+                    statusDetail.ifBlank { "TODAY" }
+                }
+            }
+        }
+
+    /** Full single-line scoreboard: "[ TEAM XX - XX TEAM  MM:SS Period ]" */
+    val regularScoreboardLine: String
+        get() = "$regularScoreLine  $clockPeriodLabel"
 
     val liveHeadline: String
         get() = when {
@@ -80,14 +115,48 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
             FeedSpec("NFL", "NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
             FeedSpec("NBA", "NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
             FeedSpec("MLB", "MLB", "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"),
+            FeedSpec("NHL", "NHL", "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"),
             FeedSpec("NCAA", "NCAAF", "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard"),
             FeedSpec("NCAA", "NCAAB", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard")
         )
 
         private val MAJOR_BROADCAST_NETWORKS = setOf(
             "ABC", "CBS", "FOX", "NBC", "ESPN", "ESPN2", "FS1", "TNT", "TBS", "CW",
-            "NFL NETWORK", "NBA TV", "MLB NETWORK", "BTN", "SEC NETWORK", "ACC NETWORK"
+            "NFL NETWORK", "NBA TV", "MLB NETWORK", "NHL NETWORK", "BTN", "SEC NETWORK", "ACC NETWORK"
         )
+
+        private fun formatPeriodLabel(subLeague: String, period: Int, shortDetail: String): String {
+            val d = shortDetail.trim()
+            if (d.contains("Halftime", ignoreCase = true) || d.equals("HT", ignoreCase = true)) return "HALF"
+            if (subLeague == "MLB") {
+                val m = Regex("(Top|Bot|Mid|End)\\s+\\d+(?:st|nd|rd|th)?", RegexOption.IGNORE_CASE).find(d)
+                if (m != null) return m.value
+                return if (period > 0) "Inn $period" else ""
+            }
+            if (subLeague == "NHL") {
+                return when (period) {
+                    1 -> "P1"
+                    2 -> "P2"
+                    3 -> "P3"
+                    4 -> "OT"
+                    else -> if (period > 4) "SO" else ""
+                }
+            }
+            if (subLeague == "NCAAB") {
+                return when (period) {
+                    1 -> "1H"
+                    2 -> "2H"
+                    else -> if (period > 2) "OT${if (period > 3) period - 2 else ""}" else ""
+                }
+            }
+            return when (period) {
+                1 -> "Q1"
+                2 -> "Q2"
+                3 -> "Q3"
+                4 -> "Q4"
+                else -> if (period > 4) "OT${if (period > 5) period - 4 else ""}" else ""
+            }
+        }
 
         fun parseScoreboardJson(
             rawJson: String,
@@ -101,7 +170,9 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
                 val ev = events.optJSONObject(i) ?: continue
                 val id = ev.optString("id").ifBlank { "$subLeague-$i" }
                 val startMs = parseIsoDateMillis(ev.optString("date"))
-                val statusObj = ev.optJSONObject("status")
+                val competitions = ev.optJSONArray("competitions")
+                val comp = competitions?.optJSONObject(0) ?: continue
+                val statusObj = comp.optJSONObject("status") ?: ev.optJSONObject("status")
                 val statusType = statusObj?.optJSONObject("type")
                 val rawState = statusType?.optString("state", "pre").orEmpty().lowercase(Locale.US)
                 val state = when (rawState) {
@@ -112,9 +183,10 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
                 val detail = statusType?.optString("shortDetail").orEmpty()
                     .ifBlank { statusType?.optString("detail").orEmpty() }
                     .ifBlank { statusType?.optString("description").orEmpty() }
+                val clock = statusObj?.optString("displayClock").orEmpty().trim()
+                val period = statusObj?.optInt("period", 0) ?: 0
+                val periodLabel = formatPeriodLabel(subLeague, period, detail)
 
-                val competitions = ev.optJSONArray("competitions")
-                val comp = competitions?.optJSONObject(0) ?: continue
                 val competitors = comp.optJSONArray("competitors") ?: continue
                 if (competitors.length() < 2) continue
 
@@ -160,7 +232,9 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
                     startTimeMillis = startMs,
                     awayTeam = away,
                     homeTeam = home,
-                    broadcasts = broadcasts.toList()
+                    broadcasts = broadcasts.toList(),
+                    clock = clock,
+                    periodLabel = periodLabel
                 )
             }
             return games
@@ -263,6 +337,13 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
             }
         }.awaitAll().flatten()
 
-        sortGames(fetched)
+        val now = System.currentTimeMillis()
+        val windowStart = now - 12 * 3600_000L
+        val windowEnd = now + 20 * 3600_000L
+        val currentGames = fetched.filter { game ->
+            game.isLive || game.startTimeMillis == 0L ||
+                (game.startTimeMillis in windowStart..windowEnd)
+        }
+        sortGames(if (currentGames.isNotEmpty()) currentGames else fetched)
     }
 }
