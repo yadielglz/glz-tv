@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,13 +40,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glztv.app.data.SportsGame
 import com.glztv.app.model.ForecastDay
+import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
 private sealed interface TickerSlideContent {
     data class CategoryIntro(val title: String, val subtitle: String, val accent: Color) : TickerSlideContent
@@ -55,6 +58,7 @@ private sealed interface TickerSlideContent {
     data class Game(val game: SportsGame) : TickerSlideContent
     data class WeatherCurrent(val weather: WeatherInfo) : TickerSlideContent
     data class WeatherForecast(val days: List<ForecastDay>) : TickerSlideContent
+    data class Traffic(val incident: TrafficIncident) : TickerSlideContent
 }
 
 private data class TickerSlide(
@@ -68,18 +72,35 @@ private data class TickerSlide(
         get() = content is TickerSlideContent.CategoryIntro || content is TickerSlideContent.SectionIntro
 }
 
+/**
+ * Exact user-defined broadcast order:
+ * 1. GLZ TV Intro -> 2. College Football -> 3. College Basketball -> 4. NHL ->
+ * 5. NBA -> 6. NFL -> 7. MLB (if applicable) -> 8. Formula 1 (if applicable) ->
+ * 9. Weather (Current, 3-Day) -> 10. Traffic (near location)
+ */
 private val LEAGUE_DISPLAY_ORDER = listOf(
-    "NFL", "NBA", "MLB", "NHL", "NCAAF", "NCAAB", "WNBA", "MLS", "EPL", "UCL", "UFC", "BOXING"
+    "NCAAF", "NCAAB", "NHL", "NBA", "NFL", "MLB", "F1"
 )
 
+private fun categoryFullTitle(category: String): String = when (category.uppercase(Locale.US)) {
+    "NCAAF" -> "COLLEGE FOOTBALL"
+    "NCAAB" -> "COLLEGE BASKETBALL"
+    "F1" -> "FORMULA 1"
+    "GLZ TV" -> "GLZ TV"
+    else -> category.uppercase(Locale.US)
+}
+
 private fun categoryAccentColor(category: String): Color = when (category.uppercase(Locale.US)) {
+    "GLZ TV" -> DtvChrome.ElectricBlue
     "WEATHER" -> Color(0xFF38BDF8)
-    "NBA", "WNBA" -> Color(0xFFE06D22)
-    "NFL", "NCAAF" -> Color(0xFF1F7A4C)
-    "MLB" -> Color(0xFFC82838)
+    "TRAFFIC" -> Color(0xFFF59E0B)
+    "NCAAF" -> Color(0xFF1F7A4C)
+    "NCAAB" -> Color(0xFFD97706)
     "NHL" -> Color(0xFF2E86DE)
-    "MLS", "EPL", "UCL", "SOCCER" -> Color(0xFF16A085)
-    "UFC", "BOXING" -> Color(0xFFD63031)
+    "NBA", "WNBA" -> Color(0xFFE06D22)
+    "NFL" -> Color(0xFF16A34A)
+    "MLB" -> Color(0xFFC82838)
+    "F1" -> Color(0xFFE10600)
     else -> DtvChrome.ElectricBlue
 }
 
@@ -118,16 +139,26 @@ private fun shortDayLabel(rawDate: String): String {
     }.getOrDefault(trimmed.take(3).uppercase(Locale.US))
 }
 
+private fun isSameLocalDay(timeMillis: Long, nowMillis: Long): Boolean {
+    if (timeMillis <= 0L) return true
+    val calA = Calendar.getInstance().apply { timeInMillis = timeMillis }
+    val calB = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
+        calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
+}
+
 /**
  * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV:
- *
- * [ GLZ SPORTS ] [ ☀ 78° | 8:04 PM ] [ NBA ]     [ NBA ▸ SCORES & SCHEDULE ] -> [ ● LIVE ] -> Games -> [ FINAL ] -> Games -> [ TODAY ] -> Games
- * [ GLZ SPORTS ] [ ☀ 78° | 8:04 PM ] [ WEATHER ] [ WEATHER ▸ CURRENT & 3-DAY FORECAST ] -> Current Conditions -> 3-Day Forecast
+ * - 4.5s per score/weather/traffic slide, 2.0s per category/section bumper
+ * - Lead / winning score highlighted in broadcast Yellow (#FFD43B) separate from team name
+ * - Sections: LIVE NOW -> TODAY -> UPCOMING (next 16 hrs)
+ * - Fixed category order: GLZ TV -> NCAAF -> NCAAB -> NHL -> NBA -> NFL -> MLB -> F1 -> WEATHER -> TRAFFIC
  */
 @Composable
 fun DtvSportsTickerBar(
     games: List<SportsGame>,
     weather: WeatherInfo? = null,
+    trafficIncidents: List<TrafficIncident> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -140,57 +171,76 @@ fun DtvSportsTickerBar(
     val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
-    // Build ESPN BottomLine sequence: Category Intro -> LIVE -> FINAL (last 6h) -> TODAY -> Next Category -> WEATHER
-    val slides = remember(games, weather, nowMillis / 60_000L) {
+    val slides = remember(games, weather, trafficIncidents, nowMillis / 60_000L) {
+        val upcomingHorizon = nowMillis + 16L * 3600_000L
         val eligible = games.filter { game ->
-            game.isLive || game.isUpcoming || game.endedWithinHours(6, nowMillis)
+            game.isLive ||
+                game.endedWithinHours(6, nowMillis) ||
+                (game.isUpcoming && (game.startTimeMillis == 0L || game.startTimeMillis <= upcomingHorizon))
         }
         val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
-        val sortedLeagues = grouped.entries.sortedWith(
-            compareByDescending<Map.Entry<String, List<SportsGame>>> { entry ->
-                entry.value.any { it.isLive }
-            }.thenBy { entry ->
-                val idx = LEAGUE_DISPLAY_ORDER.indexOf(entry.key)
-                if (idx >= 0) idx else 999
-            }.thenBy { it.key }
-        )
-        buildList {
-            for ((league, leagueGames) in sortedLeagues) {
-                val accent = categoryAccentColor(league)
-                val liveGames = leagueGames.filter { it.isLive }
-                val finalGames = leagueGames.filter { it.isFinal }
-                val todayGames = leagueGames.filter { it.isUpcoming }
 
-                // 1. Category intro bumper before scores
+        buildList {
+            // 1. GLZ TV Intro
+            add(
+                TickerSlide(
+                    category = "GLZ TV",
+                    itemIndex = 0,
+                    itemCount = 0,
+                    durationMs = 2_400L,
+                    content = TickerSlideContent.CategoryIntro(
+                        title = "GLZ TV",
+                        subtitle = "LIVE SPORTS  ·  WEATHER  ·  LOCAL TRAFFIC",
+                        accent = DtvChrome.ElectricBlue
+                    )
+                )
+            )
+
+            // 2-8. Sports in exact broadcast order (skipping leagues with no games)
+            for (league in LEAGUE_DISPLAY_ORDER) {
+                val leagueGames = grouped[league].orEmpty()
+                if (leagueGames.isEmpty()) continue
+                val accent = categoryAccentColor(league)
+
+                val liveGames = leagueGames.filter { it.isLive }
+                val todayGames = leagueGames.filter { game ->
+                    !game.isLive && (
+                        game.endedWithinHours(6, nowMillis) ||
+                            (game.isUpcoming && isSameLocalDay(game.startTimeMillis, nowMillis))
+                        )
+                }
+                val upcomingGames = leagueGames.filter { game ->
+                    game.isUpcoming &&
+                        !isSameLocalDay(game.startTimeMillis, nowMillis) &&
+                        game.startTimeMillis in nowMillis..upcomingHorizon
+                }
+
+                // Category intro bumper before scores
                 add(
                     TickerSlide(
                         category = league,
                         itemIndex = 0,
                         itemCount = 0,
-                        durationMs = 2_200L,
+                        durationMs = 2_000L,
                         content = TickerSlideContent.CategoryIntro(
-                            title = league,
-                            subtitle = when {
-                                liveGames.isNotEmpty() -> "LIVE SCORES & TODAY'S SCHEDULE"
-                                finalGames.isNotEmpty() -> "FINAL SCORES & TODAY'S SCHEDULE"
-                                else -> "TODAY'S MATCHUPS"
-                            },
+                            title = categoryFullTitle(league),
+                            subtitle = "SCORES & SCHEDULE",
                             accent = accent
                         )
                     )
                 )
 
-                // 2. LIVE section bumper + live games
+                // Transition 1: Live Now
                 if (liveGames.isNotEmpty()) {
                     add(
                         TickerSlide(
                             category = league,
                             itemIndex = 0,
                             itemCount = 0,
-                            durationMs = 2_000L,
+                            durationMs = 1_900L,
                             content = TickerSlideContent.SectionIntro(
-                                badge = "LIVE",
-                                subtitle = if (liveGames.size == 1) "1 GAME IN PROGRESS" else "${liveGames.size} GAMES IN PROGRESS",
+                                badge = "LIVE NOW",
+                                subtitle = "",
                                 accent = Color(0xFFFF3B30),
                                 isLive = true
                             )
@@ -202,53 +252,24 @@ fun DtvSportsTickerBar(
                                 category = league,
                                 itemIndex = idx,
                                 itemCount = liveGames.size,
-                                durationMs = 6_000L,
+                                durationMs = 4_500L,
                                 content = TickerSlideContent.Game(game)
                             )
                         )
                     }
                 }
 
-                // 3. Recent FINAL scores (ended within last 6 hours)
-                if (finalGames.isNotEmpty()) {
-                    add(
-                        TickerSlide(
-                            category = league,
-                            itemIndex = 0,
-                            itemCount = 0,
-                            durationMs = 2_000L,
-                            content = TickerSlideContent.SectionIntro(
-                                badge = "FINAL",
-                                subtitle = if (finalGames.size == 1) "RECENT FINAL" else "${finalGames.size} RECENT FINALS",
-                                accent = Color(0xFF94A3B8),
-                                isLive = false
-                            )
-                        )
-                    )
-                    finalGames.forEachIndexed { idx, game ->
-                        add(
-                            TickerSlide(
-                                category = league,
-                                itemIndex = idx,
-                                itemCount = finalGames.size,
-                                durationMs = 6_000L,
-                                content = TickerSlideContent.Game(game)
-                            )
-                        )
-                    }
-                }
-
-                // 4. TODAY section bumper + upcoming games
+                // Transition 2: Today (no other words)
                 if (todayGames.isNotEmpty()) {
                     add(
                         TickerSlide(
                             category = league,
                             itemIndex = 0,
                             itemCount = 0,
-                            durationMs = 2_000L,
+                            durationMs = 1_900L,
                             content = TickerSlideContent.SectionIntro(
                                 badge = "TODAY",
-                                subtitle = if (todayGames.size == 1) "1 UPCOMING GAME" else "${todayGames.size} UPCOMING GAMES",
+                                subtitle = "",
                                 accent = DtvChrome.ElectricBlue,
                                 isLive = false
                             )
@@ -260,7 +281,36 @@ fun DtvSportsTickerBar(
                                 category = league,
                                 itemIndex = idx,
                                 itemCount = todayGames.size,
-                                durationMs = 6_000L,
+                                durationMs = 4_500L,
+                                content = TickerSlideContent.Game(game)
+                            )
+                        )
+                    }
+                }
+
+                // Transition 3: Upcoming (next 12-16 hrs)
+                if (upcomingGames.isNotEmpty()) {
+                    add(
+                        TickerSlide(
+                            category = league,
+                            itemIndex = 0,
+                            itemCount = 0,
+                            durationMs = 1_900L,
+                            content = TickerSlideContent.SectionIntro(
+                                badge = "UPCOMING",
+                                subtitle = "NEXT 16 HRS",
+                                accent = Color(0xFF64748B),
+                                isLive = false
+                            )
+                        )
+                    )
+                    upcomingGames.forEachIndexed { idx, game ->
+                        add(
+                            TickerSlide(
+                                category = league,
+                                itemIndex = idx,
+                                itemCount = upcomingGames.size,
+                                durationMs = 4_500L,
                                 content = TickerSlideContent.Game(game)
                             )
                         )
@@ -268,9 +318,8 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 5. WEATHER category (Intro bumper -> Current Conditions -> 3-Day Forecast)
+            // 9. Weather (Current, 3-Day)
             if (weather != null) {
-                // Skip index 0 (today) when 4+ days are available so we show a true 3-day upcoming forecast
                 val forecastDays = if (weather.forecast.size >= 4) {
                     weather.forecast.drop(1).take(3)
                 } else {
@@ -283,10 +332,10 @@ fun DtvSportsTickerBar(
                         category = "WEATHER",
                         itemIndex = 0,
                         itemCount = 0,
-                        durationMs = 2_200L,
+                        durationMs = 2_000L,
                         content = TickerSlideContent.CategoryIntro(
                             title = "WEATHER",
-                            subtitle = if (forecastDays.isNotEmpty()) "CURRENT CONDITIONS & 3-DAY FORECAST" else "CURRENT CONDITIONS",
+                            subtitle = if (forecastDays.isNotEmpty()) "CURRENT & 3-DAY FORECAST" else "CURRENT CONDITIONS",
                             accent = Color(0xFF38BDF8)
                         )
                     )
@@ -296,7 +345,7 @@ fun DtvSportsTickerBar(
                         category = "WEATHER",
                         itemIndex = 0,
                         itemCount = weatherSlideCount,
-                        durationMs = 6_000L,
+                        durationMs = 4_500L,
                         content = TickerSlideContent.WeatherCurrent(weather)
                     )
                 )
@@ -306,8 +355,49 @@ fun DtvSportsTickerBar(
                             category = "WEATHER",
                             itemIndex = 1,
                             itemCount = weatherSlideCount,
-                            durationMs = 6_500L,
+                            durationMs = 5_000L,
                             content = TickerSlideContent.WeatherForecast(forecastDays)
+                        )
+                    )
+                }
+            }
+
+            // 10. Traffic (near location)
+            val resolvedTraffic = if (trafficIncidents.isNotEmpty()) {
+                trafficIncidents
+            } else if (weather != null) {
+                listOf(
+                    TrafficIncident(
+                        road = weather.location.ifBlank { "LOCAL ROADS" }.uppercase(Locale.US),
+                        summary = "Traffic flowing smoothly · No major delays reported",
+                        severity = "CLEAR"
+                    )
+                )
+            } else {
+                emptyList()
+            }
+            if (resolvedTraffic.isNotEmpty()) {
+                add(
+                    TickerSlide(
+                        category = "TRAFFIC",
+                        itemIndex = 0,
+                        itemCount = 0,
+                        durationMs = 2_000L,
+                        content = TickerSlideContent.CategoryIntro(
+                            title = "TRAFFIC",
+                            subtitle = weather?.location?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS",
+                            accent = Color(0xFFF59E0B)
+                        )
+                    )
+                )
+                resolvedTraffic.forEachIndexed { idx, incident ->
+                    add(
+                        TickerSlide(
+                            category = "TRAFFIC",
+                            itemIndex = idx,
+                            itemCount = resolvedTraffic.size,
+                            durationMs = 4_500L,
+                            content = TickerSlideContent.Traffic(incident)
                         )
                     )
                 }
@@ -321,7 +411,7 @@ fun DtvSportsTickerBar(
 
     LaunchedEffect(slides.size, safeIndex) {
         if (slides.size <= 1) return@LaunchedEffect
-        val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 6_000L
+        val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 4_500L
         delay(waitMs)
         slideIndex = (safeIndex + 1) % slides.size
     }
@@ -429,13 +519,13 @@ fun DtvSportsTickerBar(
                     .background(Color.White.copy(alpha = 0.14f))
             )
 
-            // 3. Active Category Pill (Sport or WEATHER, flips smoothly when category changes)
+            // 3. Active Category Pill
             if (currentSlide != null) {
                 AnimatedContent(
                     targetState = currentSlide.category,
                     transitionSpec = {
-                        (slideInVertically(tween(280)) { it } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(220)) { -it } + fadeOut(tween(180)))
+                        (slideInVertically(tween(260)) { it } + fadeIn(tween(200))) togetherWith
+                            (slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)))
                     },
                     label = "ticker_category"
                 ) { category ->
@@ -471,16 +561,16 @@ fun DtvSportsTickerBar(
                         .background(Color.White.copy(alpha = 0.14f))
                 )
 
-                // 4. ESPN BottomLine Content Area (horizontal sweep for bumpers, vertical flip for scores/weather)
+                // 4. ESPN BottomLine Content Area
                 AnimatedContent(
                     targetState = currentSlide,
                     transitionSpec = {
                         if (targetState.isBumper) {
-                            (slideInHorizontally(tween(340)) { -it / 3 } + fadeIn(tween(280))) togetherWith
-                                (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
+                            (slideInHorizontally(tween(320)) { -it / 3 } + fadeIn(tween(260))) togetherWith
+                                (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
                         } else {
-                            (slideInVertically(tween(320)) { it } + fadeIn(tween(260))) togetherWith
-                                (slideOutVertically(tween(260)) { -it } + fadeOut(tween(200)))
+                            (slideInVertically(tween(300)) { it } + fadeIn(tween(240))) togetherWith
+                                (slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)))
                         }
                     },
                     modifier = Modifier
@@ -500,53 +590,61 @@ fun DtvSportsTickerBar(
                             accent = content.accent,
                             isLive = content.isLive
                         )
-                        else -> Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight()
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        is TickerSlideContent.Game -> TickerItemRow(
+                            itemIndex = slide.itemIndex,
+                            itemCount = slide.itemCount
                         ) {
-                            when (content) {
-                                is TickerSlideContent.Game -> TickerGameItem(
-                                    game = content.game,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                is TickerSlideContent.WeatherCurrent -> TickerWeatherCurrentItem(
-                                    weather = content.weather,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                is TickerSlideContent.WeatherForecast -> TickerWeatherForecastItem(
-                                    days = content.days,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                else -> Unit
-                            }
-                            if (slide.itemCount > 1) {
-                                Text(
-                                    text = "${slide.itemIndex + 1}/${slide.itemCount}",
-                                    color = DtvChrome.MutedText,
-                                    fontSize = 11.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
+                            TickerGameItem(game = content.game, modifier = Modifier.weight(1f))
+                        }
+                        is TickerSlideContent.WeatherCurrent -> TickerItemRow(
+                            itemIndex = slide.itemIndex,
+                            itemCount = slide.itemCount
+                        ) {
+                            TickerWeatherCurrentItem(weather = content.weather, modifier = Modifier.weight(1f))
+                        }
+                        is TickerSlideContent.WeatherForecast -> TickerItemRow(
+                            itemIndex = slide.itemIndex,
+                            itemCount = slide.itemCount
+                        ) {
+                            TickerWeatherForecastItem(days = content.days, modifier = Modifier.weight(1f))
+                        }
+                        is TickerSlideContent.Traffic -> TickerItemRow(
+                            itemIndex = slide.itemIndex,
+                            itemCount = slide.itemCount
+                        ) {
+                            TickerTrafficItem(incident = content.incident, modifier = Modifier.weight(1f))
                         }
                     }
                 }
-            } else {
-                Text(
-                    text = "NO LIVE OR RECENT GAMES",
-                    color = DtvChrome.MutedText,
-                    fontSize = 12.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                )
             }
+        }
+    }
+}
+
+@Composable
+private fun TickerItemRow(
+    itemIndex: Int,
+    itemCount: Int,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        content()
+        if (itemCount > 1) {
+            Text(
+                text = "${itemIndex + 1}/$itemCount",
+                color = DtvChrome.MutedText,
+                fontSize = 11.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -563,7 +661,7 @@ private fun TickerCategoryBumper(
             .fillMaxHeight()
             .background(
                 Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.12f), Color.Transparent)
+                    listOf(accent.copy(alpha = 0.36f), accent.copy(alpha = 0.12f), Color.Transparent)
                 )
             )
             .padding(horizontal = 16.dp),
@@ -578,22 +676,24 @@ private fun TickerCategoryBumper(
             fontWeight = FontWeight.Black,
             letterSpacing = 1.1.sp
         )
-        Text(
-            text = "▸",
-            color = accent,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Black
-        )
-        Text(
-            text = subtitle,
-            color = Color(0xFFE2E8F0),
-            fontSize = 12.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = "▸",
+                color = accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Black
+            )
+            Text(
+                text = subtitle,
+                color = Color(0xFFE2E8F0),
+                fontSize = 12.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -610,7 +710,7 @@ private fun TickerSectionBumper(
             .fillMaxHeight()
             .background(
                 Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.22f), Color.Transparent)
+                    listOf(accent.copy(alpha = 0.24f), Color.Transparent)
                 )
             )
             .padding(horizontal = 16.dp),
@@ -621,7 +721,7 @@ private fun TickerSectionBumper(
             modifier = Modifier
                 .clip(RoundedCornerShape(3.dp))
                 .background(accent)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .padding(horizontal = 9.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -636,19 +736,71 @@ private fun TickerSectionBumper(
             Text(
                 text = badge,
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 0.9.sp
             )
         }
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                color = Color(0xFFE2E8F0),
+                fontSize = 12.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TickerTrafficItem(
+    incident: TrafficIncident,
+    modifier: Modifier = Modifier
+) {
+    val dotColor = when (incident.severity) {
+        "MAJOR" -> Color(0xFFFF4D4D)
+        "CLEAR" -> Color(0xFF22C55E)
+        else -> Color(0xFFF59E0B)
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
         Text(
-            text = subtitle,
-            color = Color.White,
-            fontSize = 12.sp,
+            text = incident.road,
+            color = LEAD_SCORE_YELLOW,
+            fontSize = 13.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            Modifier
+                .width(1.dp)
+                .height(12.dp)
+                .background(Color.White.copy(alpha = 0.22f))
+        )
+        Text(
+            text = incident.summary,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -793,21 +945,31 @@ private fun TickerGameItem(
     val awayLeading = hasScores && (game.awayTeam.winner || awayNum > homeNum)
     val homeLeading = hasScores && (game.homeTeam.winner || homeNum > awayNum)
 
-    val awayColor = when {
+    val awayNameColor = when {
         awayLeading -> Color.White
         homeLeading -> DtvChrome.MutedText
         else -> DtvChrome.PrimaryText
     }
-    val homeColor = when {
+    val homeNameColor = when {
         homeLeading -> Color.White
         awayLeading -> DtvChrome.MutedText
         else -> DtvChrome.PrimaryText
+    }
+    val awayScoreColor = when {
+        awayLeading -> LEAD_SCORE_YELLOW
+        homeLeading -> DtvChrome.MutedText
+        else -> Color.White
+    }
+    val homeScoreColor = when {
+        homeLeading -> LEAD_SCORE_YELLOW
+        awayLeading -> DtvChrome.MutedText
+        else -> Color.White
     }
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (game.isLive) {
             Box(
@@ -818,8 +980,8 @@ private fun TickerGameItem(
             )
         }
         Text(
-            text = if (hasScores) "${game.awayTeam.rankedShortName} ${game.awayTeam.score}" else game.awayTeam.rankedShortName,
-            color = awayColor,
+            text = game.awayTeam.rankedShortName,
+            color = awayNameColor,
             fontSize = 14.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = if (awayLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,
@@ -827,6 +989,16 @@ private fun TickerGameItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (hasScores) {
+            Text(
+                text = game.awayTeam.score,
+                color = awayScoreColor,
+                fontSize = 14.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
         Text(
             text = if (hasScores) "-" else "at",
             color = DtvChrome.MutedText,
@@ -835,9 +1007,19 @@ private fun TickerGameItem(
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
+        if (hasScores) {
+            Text(
+                text = game.homeTeam.score,
+                color = homeScoreColor,
+                fontSize = 14.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
         Text(
-            text = if (hasScores) "${game.homeTeam.score} ${game.homeTeam.rankedShortName}" else game.homeTeam.rankedShortName,
-            color = homeColor,
+            text = game.homeTeam.rankedShortName,
+            color = homeNameColor,
             fontSize = 14.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = if (homeLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,

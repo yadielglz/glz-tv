@@ -1048,7 +1048,7 @@ private fun DtvScoreboardGameRow(
                     } else {
                         Text(
                             text = game.awayTeam.score.ifBlank { "0" },
-                            color = awayScoreColor,
+                            color = if (awayLeading) Color(0xFFFFD43B) else awayScoreColor,
                             fontSize = 16.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
@@ -1063,7 +1063,7 @@ private fun DtvScoreboardGameRow(
                         )
                         Text(
                             text = game.homeTeam.score.ifBlank { "0" },
-                            color = homeScoreColor,
+                            color = if (homeLeading) Color(0xFFFFD43B) else homeScoreColor,
                             fontSize = 16.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,

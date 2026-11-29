@@ -135,7 +135,8 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
             FeedSpec("MLB", "MLB", "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"),
             FeedSpec("NHL", "NHL", "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"),
             FeedSpec("NCAA", "NCAAF", "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard"),
-            FeedSpec("NCAA", "NCAAB", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard")
+            FeedSpec("NCAA", "NCAAB", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard"),
+            FeedSpec("F1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard")
         )
 
         private val MAJOR_BROADCAST_NETWORKS = setOf(
@@ -259,9 +260,11 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
         }
 
         private fun parseTeam(comp: JSONObject): SportsTeam {
-            val team = comp.optJSONObject("team") ?: JSONObject()
+            val team = comp.optJSONObject("team") ?: comp.optJSONObject("athlete") ?: JSONObject()
             val abbr = team.optString("abbreviation").trim()
+                .ifBlank { team.optString("shortName").trim() }
             val shortName = team.optString("shortDisplayName").trim()
+                .ifBlank { team.optString("shortName").trim() }
                 .ifBlank { team.optString("name").trim() }
                 .ifBlank { abbr }
             val displayName = team.optString("displayName").trim().ifBlank { shortName }
@@ -357,7 +360,7 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
 
         val now = System.currentTimeMillis()
         val upcomingStart = now - 2 * 3600_000L
-        val upcomingEnd = now + 20 * 3600_000L
+        val upcomingEnd = now + 16 * 3600_000L
         val currentGames = fetched.filter { game ->
             when {
                 game.isLive -> true

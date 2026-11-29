@@ -112,7 +112,9 @@ class WeatherRepository(client: OkHttpClient) {
             windDirection = windDir,
             uvIndex = currentUv,
             pressureHpa = current.optDouble("surface_pressure", 1013.25).toInt(),
-            hourly = hourlyList
+            hourly = hourlyList,
+            latitude = latitude,
+            longitude = longitude
         )
     }
 

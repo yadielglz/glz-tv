@@ -356,7 +356,7 @@ private fun DtvSportsTabScoreboardCard(
                 } else {
                     Text(
                         text = game.awayTeam.score.ifBlank { "0" },
-                        color = awayColor,
+                        color = if (awayLeading) Color(0xFFFFD43B) else awayColor,
                         fontSize = 20.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold
@@ -370,7 +370,7 @@ private fun DtvSportsTabScoreboardCard(
                     )
                     Text(
                         text = game.homeTeam.score.ifBlank { "0" },
-                        color = homeColor,
+                        color = if (homeLeading) Color(0xFFFFD43B) else homeColor,
                         fontSize = 20.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold

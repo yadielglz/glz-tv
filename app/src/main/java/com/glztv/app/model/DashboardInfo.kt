@@ -13,7 +13,15 @@ data class WeatherInfo(
     val windDirection: String = "N",
     val uvIndex: Double = 0.0,
     val pressureHpa: Int = 1013,
-    val hourly: List<HourlyForecast> = emptyList()
+    val hourly: List<HourlyForecast> = emptyList(),
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0
+)
+
+data class TrafficIncident(
+    val road: String,
+    val summary: String,
+    val severity: String = "MODERATE" // "MAJOR", "MODERATE", "CLEAR"
 )
 
 data class ForecastDay(

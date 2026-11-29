@@ -170,6 +170,7 @@ import com.glztv.app.data.EpgRepository
 import com.glztv.app.data.PlaylistRepository
 import com.glztv.app.data.PreferencesRepository
 import com.glztv.app.data.WeatherRepository
+import com.glztv.app.data.TrafficRepository
 import com.glztv.app.data.OpenSubtitlesRepository
 import com.glztv.app.data.SportsGame
 import com.glztv.app.data.SportsScoreboardRepository
@@ -228,6 +229,7 @@ import com.glztv.app.ui.components.SlimHeader
 import com.glztv.app.ui.components.UpdateModalDialog
 import com.glztv.app.model.NetworkInfo
 import com.glztv.app.model.WeatherInfo
+import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.EntertainmentApp
 import com.glztv.app.player.RadioPlayerController
 import com.glztv.app.ui.GlzTvApp
@@ -397,6 +399,7 @@ internal fun TvScreen(
     val playlistRepository = remember { PlaylistRepository(context, sourcePreferences, client) }
     val epgRepository = remember { EpgRepository(context, sourcePreferences, client) }
     val weatherRepository = remember { WeatherRepository(client) }
+    val trafficRepository = remember { TrafficRepository(client) }
     val scoreboardRepository = remember { SportsScoreboardRepository(client) }
     val openSubtitlesRepository = remember { OpenSubtitlesRepository(client, prefs) }
     val scope = rememberCoroutineScope()
@@ -411,6 +414,7 @@ internal fun TvScreen(
     var status by remember { mutableStateOf("Add an M3U playlist to start watching.") }
     var loading by remember { mutableStateOf(false) }
     var weather by remember { mutableStateOf<WeatherInfo?>(null) }
+    var trafficIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var networkInfo by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -1014,6 +1018,19 @@ internal fun TvScreen(
             delay(30 * 60 * 1000L)
         }
     }
+    LaunchedEffect(weather?.latitude, weather?.longitude, weather?.location) {
+        val w = weather ?: return@LaunchedEffect
+        while (true) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    trafficRepository.loadNearby(w.latitude, w.longitude, w.location)
+                }
+            }.onSuccess { incidents ->
+                trafficIncidents = incidents
+            }
+            delay(10 * 60 * 1000L)
+        }
+    }
     LaunchedEffect(networkPermissionRevision, networkOverrideRevision) {
         while (true) {
             networkInfo = withContext(Dispatchers.IO) {
@@ -1374,6 +1391,7 @@ internal fun TvScreen(
                     onCycleSleepTimer = { cycleSleepTimer() },
                     sportsGames = sportsGames,
                     weather = weather,
+                    trafficIncidents = trafficIncidents,
                     sportsTickerEnabled = sportsTickerEnabled,
                     onToggleSportsTicker = { toggleSportsTicker() },
                     onStreamUnavailable = { streamHealth.markUnavailable(it) },
@@ -4763,6 +4781,7 @@ private fun ImmersivePlayerScreen(
     onCycleSleepTimer: () -> Unit = {},
     sportsGames: List<SportsGame> = emptyList(),
     weather: WeatherInfo? = null,
+    trafficIncidents: List<TrafficIncident> = emptyList(),
     sportsTickerEnabled: Boolean = false,
     onToggleSportsTicker: () -> Unit = {},
     onStreamUnavailable: ((Channel) -> Unit)? = null,
@@ -6059,7 +6078,8 @@ private fun ImmersivePlayerScreen(
         ) {
             DtvSportsTickerBar(
                 games = sportsGames,
-                weather = weather
+                weather = weather,
+                trafficIncidents = trafficIncidents
             )
         }
     }
