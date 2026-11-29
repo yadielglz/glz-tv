@@ -47,9 +47,9 @@ import java.util.Locale
 
 private data class TickerSlide(
     val league: String,
-    val pageIndex: Int,
-    val pageCount: Int,
-    val games: List<SportsGame>
+    val gameIndex: Int,
+    val gameCount: Int,
+    val game: SportsGame
 )
 
 private val LEAGUE_DISPLAY_ORDER = listOf(
@@ -80,10 +80,10 @@ private fun compactWeatherGlyph(code: Int): String = when (code) {
 /**
  * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV:
  *
- * [ GLZ SPORTS ] [ ☀ 78° · 8:04 PM ] [ NBA ] [ ● LAL 104 - 99 BOS  3:42 4Q  │  NYK 88 - 91 MIA  6:12 3Q ]
+ * [ GLZ SPORTS ] [ ☀ 78° | 8:04 PM ] [ NBA ] [ ● Lakers 104 - 99 Celtics   3:42 4Q   ESPN       1/5 ]
  *
- * Groups scores by sport/league and cycles cleanly sport-by-sport (2 games per slide, 5.5s per slide)
- * with smooth vertical ESPN-style flip transitions.
+ * Groups live, upcoming, and recently ended games (within the last 6 hours) by sport/league
+ * and transitions cleanly one game at a time (6s per game) with vertical ESPN-style flips.
  */
 @Composable
 fun DtvSportsTickerBar(
@@ -91,9 +91,23 @@ fun DtvSportsTickerBar(
     weather: WeatherInfo? = null,
     modifier: Modifier = Modifier
 ) {
-    val slides = remember(games) {
-        if (games.isEmpty()) return@remember emptyList<TickerSlide>()
-        val grouped = games.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
+
+    // Keep live games, upcoming games, and ended games within the last 6 hours across all sports
+    val slides = remember(games, nowMillis / 60_000L) {
+        val eligible = games.filter { game ->
+            game.isLive || game.isUpcoming || game.endedWithinHours(6, nowMillis)
+        }
+        if (eligible.isEmpty()) return@remember emptyList<TickerSlide>()
+        val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
         val sortedLeagues = grouped.entries.sortedWith(
             compareByDescending<Map.Entry<String, List<SportsGame>>> { entry ->
                 entry.value.any { it.isLive }
@@ -104,14 +118,21 @@ fun DtvSportsTickerBar(
         )
         buildList {
             for ((league, leagueGames) in sortedLeagues) {
-                val pages = leagueGames.chunked(2)
-                pages.forEachIndexed { idx, pageGames ->
+                // Within each sport: Live -> Recent Finals (last 6h) -> Upcoming
+                val orderedInLeague = leagueGames.sortedBy {
+                    when {
+                        it.isLive -> 0
+                        it.isFinal -> 1
+                        else -> 2
+                    }
+                }
+                orderedInLeague.forEachIndexed { idx, game ->
                     add(
                         TickerSlide(
                             league = league,
-                            pageIndex = idx,
-                            pageCount = pages.size,
-                            games = pageGames
+                            gameIndex = idx,
+                            gameCount = orderedInLeague.size,
+                            game = game
                         )
                     )
                 }
@@ -119,24 +140,14 @@ fun DtvSportsTickerBar(
         }
     }
 
-    var slideIndex by remember(slides) { mutableIntStateOf(0) }
-    LaunchedEffect(slides) {
+    var slideIndex by remember(slides.size) { mutableIntStateOf(0) }
+    LaunchedEffect(slides.size) {
         if (slides.size <= 1) return@LaunchedEffect
         while (true) {
-            delay(5_500L)
+            delay(6_000L)
             slideIndex = (slideIndex + 1) % slides.size
         }
     }
-
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(15_000L)
-            nowMillis = System.currentTimeMillis()
-        }
-    }
-    val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
-    val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
     val hasLive = remember(games) { games.any { it.isLive } }
     val currentSlide = slides.getOrNull(slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
@@ -284,44 +295,34 @@ fun DtvSportsTickerBar(
                         .background(Color.White.copy(alpha = 0.14f))
                 )
 
-                // 4. ESPN BottomLine-style Sport-by-Sport Score Flipper
+                // 4. ESPN BottomLine-style Single-Game Score Flipper (1 game per transition, 6s pacing)
                 AnimatedContent(
                     targetState = currentSlide,
                     transitionSpec = {
-                        (slideInVertically(tween(300)) { it } + fadeIn(tween(240))) togetherWith
-                            (slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)))
+                        (slideInVertically(tween(320)) { it } + fadeIn(tween(260))) togetherWith
+                            (slideOutVertically(tween(260)) { -it } + fadeOut(tween(200)))
                     },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 16.dp),
                     label = "ticker_scores"
                 ) { slide ->
                     Row(
                         modifier = Modifier.fillMaxHeight(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        slide.games.forEachIndexed { idx, game ->
-                            if (idx > 0) {
-                                Box(
-                                    Modifier
-                                        .width(1.dp)
-                                        .height(14.dp)
-                                        .background(Color.White.copy(alpha = 0.22f))
-                                )
-                            }
-                            TickerGameItem(
-                                game = game,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
+                        TickerGameItem(
+                            game = slide.game,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                         Spacer(Modifier.weight(1f))
-                        if (slide.pageCount > 1) {
+                        if (slide.gameCount > 1) {
                             Text(
-                                text = "${slide.pageIndex + 1}/${slide.pageCount}",
+                                text = "${slide.gameIndex + 1}/${slide.gameCount}",
                                 color = DtvChrome.MutedText,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontFamily = BarlowCondensedFontFamily,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -330,7 +331,7 @@ fun DtvSportsTickerBar(
                 }
             } else {
                 Text(
-                    text = "NO LIVE GAMES SCHEDULED",
+                    text = "NO LIVE OR RECENT GAMES",
                     color = DtvChrome.MutedText,
                     fontSize = 12.sp,
                     fontFamily = BarlowCondensedFontFamily,
@@ -351,8 +352,8 @@ private fun TickerGameItem(
     val awayNum = game.awayTeam.score.toIntOrNull()
     val homeNum = game.homeTeam.score.toIntOrNull()
     val hasScores = (game.isLive || game.isFinal) && awayNum != null && homeNum != null
-    val awayLeading = hasScores && (game.awayTeam.winner || awayNum!! > homeNum!!)
-    val homeLeading = hasScores && (game.homeTeam.winner || homeNum!! > awayNum!!)
+    val awayLeading = hasScores && (game.awayTeam.winner || awayNum > homeNum)
+    val homeLeading = hasScores && (game.homeTeam.winner || homeNum > awayNum)
 
     val awayColor = when {
         awayLeading -> Color.White
@@ -368,7 +369,7 @@ private fun TickerGameItem(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (game.isLive) {
             Box(
@@ -379,9 +380,9 @@ private fun TickerGameItem(
             )
         }
         Text(
-            text = if (hasScores) "${game.awayTeam.rankedAbbr} ${game.awayTeam.score}" else game.awayTeam.rankedAbbr,
+            text = if (hasScores) "${game.awayTeam.rankedShortName} ${game.awayTeam.score}" else game.awayTeam.rankedShortName,
             color = awayColor,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = if (awayLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,
             letterSpacing = 0.4.sp,
@@ -397,9 +398,9 @@ private fun TickerGameItem(
             maxLines = 1
         )
         Text(
-            text = if (hasScores) "${game.homeTeam.score} ${game.homeTeam.rankedAbbr}" else game.homeTeam.rankedAbbr,
+            text = if (hasScores) "${game.homeTeam.score} ${game.homeTeam.rankedShortName}" else game.homeTeam.rankedShortName,
             color = homeColor,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = if (homeLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,
             letterSpacing = 0.4.sp,
@@ -407,12 +408,33 @@ private fun TickerGameItem(
             overflow = TextOverflow.Ellipsis
         )
         if (game.clockPeriodLabel.isNotBlank()) {
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(12.dp)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
             Text(
                 text = game.clockPeriodLabel,
-                color = if (game.isLive) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-                fontSize = 11.sp,
+                color = when {
+                    game.isLive -> DtvChrome.ElectricBlueSoft
+                    game.isFinal -> Color(0xFFD0D7E2)
+                    else -> DtvChrome.MutedText
+                },
+                fontSize = 12.sp,
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1
+            )
+        }
+        if (game.primaryBroadcast.isNotBlank() && !game.isFinal) {
+            Text(
+                text = "·  ${game.primaryBroadcast}",
+                color = DtvChrome.MutedText,
+                fontSize = 11.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.3.sp,
                 maxLines = 1
             )

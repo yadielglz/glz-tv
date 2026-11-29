@@ -49,6 +49,24 @@ data class SportsGame(
     val isFinal: Boolean get() = state == "post"
     val isUpcoming: Boolean get() = state == "pre"
 
+    /**
+     * Returns true if this ended (Final) game finished within the last [hours] hours,
+     * estimating end time from startTimeMillis + typical game duration per sport.
+     */
+    fun endedWithinHours(hours: Int, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!isFinal) return false
+        if (startTimeMillis <= 0L) return true
+        val typicalDurationMs = when (subLeague.uppercase(Locale.US)) {
+            "NFL", "NCAAF", "MLB" -> 3L * 3600_000L
+            "NBA", "WNBA", "NHL", "NCAAB" -> 150L * 60_000L
+            "MLS", "EPL", "UCL", "SOCCER" -> 120L * 60_000L
+            else -> 150L * 60_000L
+        }
+        val estimatedEnd = startTimeMillis + typicalDurationMs
+        val elapsedSinceEnd = nowMillis - estimatedEnd
+        return elapsedSinceEnd <= hours.toLong() * 3600_000L
+    }
+
     val primaryBroadcast: String
         get() = broadcasts.firstOrNull { it.isNotBlank() }.orEmpty()
 
@@ -338,11 +356,14 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
         }.awaitAll().flatten()
 
         val now = System.currentTimeMillis()
-        val windowStart = now - 12 * 3600_000L
-        val windowEnd = now + 20 * 3600_000L
+        val upcomingStart = now - 2 * 3600_000L
+        val upcomingEnd = now + 20 * 3600_000L
         val currentGames = fetched.filter { game ->
-            game.isLive || game.startTimeMillis == 0L ||
-                (game.startTimeMillis in windowStart..windowEnd)
+            when {
+                game.isLive -> true
+                game.isFinal -> game.endedWithinHours(6, now)
+                else -> game.startTimeMillis == 0L || (game.startTimeMillis in upcomingStart..upcomingEnd)
+            }
         }
         sortGames(if (currentGames.isNotEmpty()) currentGames else fetched)
     }
