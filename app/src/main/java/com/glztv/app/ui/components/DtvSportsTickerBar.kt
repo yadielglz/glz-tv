@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glztv.app.R
 import com.glztv.app.data.SportsGame
 import com.glztv.app.model.ForecastDay
 import com.glztv.app.model.TrafficIncident
@@ -443,34 +447,48 @@ fun DtvSportsTickerBar(
                 .fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. GLZ SPORTS brand anchor
+            // 1. GLZ TV logo brand anchor (deep navy glossy fill + electric-blue accents for high contrast on dark ticker)
             Row(
                 modifier = Modifier
                     .background(
                         Brush.verticalGradient(
-                            listOf(DtvChrome.ElectricBlue, Color(0xFF0062B8))
+                            listOf(Color(0xFF102847), Color(0xFF071426))
                         )
                     )
-                    .fillMaxHeight()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    .fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (hasLive) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFF4D4D))
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(DtvChrome.ElectricBlue)
+                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (hasLive) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF4D4D))
+                        )
+                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+                        contentDescription = "GLZ TV",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(17.dp)
                     )
                 }
-                Text(
-                    text = "GLZ SPORTS",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.9.sp
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(DtvChrome.ElectricBlue.copy(alpha = 0.65f))
                 )
             }
 
