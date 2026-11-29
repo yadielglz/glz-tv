@@ -91,6 +91,7 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsBasketball
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Wifi
@@ -199,6 +200,9 @@ import com.glztv.app.ui.screens.GoogleTvPlayerOsd
 import com.glztv.app.ui.screens.AppsScreen
 import com.glztv.app.ui.screens.MoviesScreen
 import com.glztv.app.ui.screens.SportsScreen
+import com.glztv.app.ui.screens.MultiViewScreen
+import com.glztv.app.ui.components.DtvSportsTickerBar
+import com.glztv.app.player.StreamHealthManager
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
 import com.glztv.app.ui.theme.DtvTopCommandBar
@@ -550,6 +554,24 @@ internal fun TvScreen(
     }
     var lastUserInteractionTime by remember { mutableStateOf(System.currentTimeMillis()) }
     var lastSpeedTestResult by remember { mutableStateOf<SpeedTestResult?>(null) }
+    val streamHealth = remember { StreamHealthManager() }
+    LaunchedEffect(streamHealth.hiddenKeys.isNotEmpty()) {
+        if (streamHealth.hiddenKeys.isEmpty()) return@LaunchedEffect
+        while (streamHealth.hiddenKeys.isNotEmpty()) {
+            delay(15_000L)
+            withContext(Dispatchers.IO) {
+                streamHealth.probeDueChannels(client)
+            }
+        }
+    }
+    var sportsTickerEnabled by remember {
+        mutableStateOf(prefs.getBoolean("sports_ticker_enabled", false))
+    }
+    fun toggleSportsTicker() {
+        val next = !sportsTickerEnabled
+        sportsTickerEnabled = next
+        prefs.edit().putBoolean("sports_ticker_enabled", next).apply()
+    }
 
     // Sleep Timer (Off -> 15m -> 30m -> 60m -> 90m -> Off): stops playback & enters Ambient Screensaver
     var sleepTimerEndMillis by remember { mutableStateOf<Long?>(null) }
@@ -622,6 +644,9 @@ internal fun TvScreen(
         if (playlistUrl.isBlank()) {
             showSettings = true
             return
+        }
+        if (forceRefresh) {
+            streamHealth.clearAll()
         }
         loading = true
         status = "Loading your lineup…"
@@ -1008,8 +1033,11 @@ internal fun TvScreen(
         }
     }
 
-    val ordered = remember(channels.toList()) {
-        channels.sortedWith(
+    val hiddenStreamKeys = streamHealth.hiddenKeys
+    val ordered = remember(channels.toList(), hiddenStreamKeys) {
+        val visible = if (hiddenStreamKeys.isEmpty()) channels
+        else channels.filterNot { streamHealth.isHidden(it) }.ifEmpty { channels }
+        visible.sortedWith(
             compareBy<Channel> { channelNumberValue(it.number) }
                 .thenBy { it.number }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
@@ -1289,13 +1317,21 @@ internal fun TvScreen(
                     primary = activeChannel,
                     secondary = activeMultiSecondary,
                     guide = guide,
-                    captionsEnabled = captionsEnabled,
-                    captionLanguage = captionLanguage,
                     onExpand = {
                         multiViewSecondary = null
                         tuneChannel(it)
                     },
-                    onExit = { multiViewSecondary = null }
+                    onExit = { multiViewSecondary = null },
+                    videoPaneSlot = { paneChannel, isFocused, mod ->
+                        VideoPlayer(
+                            channel = paneChannel,
+                            captionsEnabled = captionsEnabled,
+                            captionLanguage = captionLanguage,
+                            modifier = mod,
+                            muted = !isFocused,
+                            createMediaSession = isFocused
+                        )
+                    }
                 ) else if (activeChannel != null) ImmersivePlayerScreen(
                     channel = activeChannel,
                     channels = ordered,
@@ -1336,6 +1372,11 @@ internal fun TvScreen(
                     onAddToMultiView = { multiViewSecondary = it },
                     sleepTimerRemainingMinutes = sleepTimerRemainingMin,
                     onCycleSleepTimer = { cycleSleepTimer() },
+                    sportsGames = sportsGames,
+                    sportsTickerEnabled = sportsTickerEnabled,
+                    onToggleSportsTicker = { toggleSportsTicker() },
+                    onStreamUnavailable = { streamHealth.markUnavailable(it) },
+                    onStreamHealthy = { streamHealth.markHealthy(it) },
                     onTune = tuneChannel,
                     onExit = {
                         playerActive = false
@@ -1384,6 +1425,8 @@ internal fun TvScreen(
                     channels = ordered,
                     guide = guide,
                     loading = false,
+                    tickerEnabled = sportsTickerEnabled,
+                    onToggleTicker = { toggleSportsTicker() },
                     onWatchChannel = { ch ->
                         stopRadio()
                         section = AppSection.Live
@@ -4717,6 +4760,11 @@ private fun ImmersivePlayerScreen(
     onAddToMultiView: (Channel) -> Unit,
     sleepTimerRemainingMinutes: Int? = null,
     onCycleSleepTimer: () -> Unit = {},
+    sportsGames: List<SportsGame> = emptyList(),
+    sportsTickerEnabled: Boolean = false,
+    onToggleSportsTicker: () -> Unit = {},
+    onStreamUnavailable: ((Channel) -> Unit)? = null,
+    onStreamHealthy: ((Channel) -> Unit)? = null,
     onTune: (Channel) -> Unit,
     onExit: () -> Unit
 ) {
@@ -5101,7 +5149,11 @@ private fun ImmersivePlayerScreen(
                 if (readyChannelId == channel.id) {
                     now = System.currentTimeMillis()
                     showOsd = true
+                    onStreamHealthy?.invoke(channel)
                 }
+            },
+            onStreamUnavailable = { failedChannel ->
+                onStreamUnavailable?.invoke(failedChannel)
             }
         )
 
@@ -5843,6 +5895,14 @@ private fun ImmersivePlayerScreen(
                                     onClick = { showDiagnostics = !showDiagnostics },
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                GoogleTvDrawerActionRow(
+                                    title = if (sportsTickerEnabled) "Hide Live Sports Ticker" else "Live Sports Ticker",
+                                    subtitle = if (sportsTickerEnabled) "Bottom scoreboard ticker active" else "Show scrolling live scores on player",
+                                    icon = Icons.Default.SportsBasketball,
+                                    active = sportsTickerEnabled,
+                                    onClick = { onToggleSportsTicker() },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
 
@@ -5985,274 +6045,18 @@ private fun ImmersivePlayerScreen(
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun MultiViewScreen(
-    primary: Channel,
-    secondary: Channel,
-    guide: EpgGuide,
-    captionsEnabled: Boolean,
-    captionLanguage: String,
-    onExpand: (Channel) -> Unit,
-    onExit: () -> Unit
-) {
-    var activePane by remember { mutableStateOf(0) }
-    val focusRequester = remember { FocusRequester() }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    val clockFmt = remember { java.text.SimpleDateFormat("h:mm a", Locale.getDefault()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(10_000L)
-            now = System.currentTimeMillis()
-        }
-    }
-    BackHandler(onBack = onExit)
-    LaunchedEffect(Unit) {
-        delay(60)
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    val panes = remember(primary, secondary) { listOf(primary, secondary) }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF07090D))
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { activePane = 0; true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { activePane = 1; true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        onExpand(if (activePane == 0) primary else secondary)
-                        true
-                    }
-                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                        onExit()
-                        true
-                    }
-                    else -> false
-                }
-            }
-    ) {
-        // Equal 50/50 DirecTV Multi-View Split
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Optional DirecTV bottom Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
+        AnimatedVisibility(
+            visible = sportsTickerEnabled &&
+                drawer == PlayerDrawer.None &&
+                surfChannel == null &&
+                sportsGames.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
+            exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
         ) {
-            panes.forEachIndexed { index, paneChannel ->
-                val isFocused = activePane == index
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black)
-                        .border(
-                            width = if (isFocused) 2.5.dp else 1.dp,
-                            color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .clickable {
-                            if (activePane == index) onExpand(paneChannel) else activePane = index
-                        }
-                ) {
-                    VideoPlayer(
-                        channel = paneChannel,
-                        captionsEnabled = captionsEnabled,
-                        captionLanguage = captionLanguage,
-                        modifier = Modifier.fillMaxSize(),
-                        muted = !isFocused,
-                        createMediaSession = isFocused
-                    )
-                    // Compact top-left DirecTV audio badge (keeps lower-third scores unobstructed)
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xCC0A0D13))
-                            .border(
-                                1.dp,
-                                if (isFocused) DtvChrome.ElectricBlue.copy(alpha = 0.85f) else DtvChrome.Divider,
-                                RoundedCornerShape(3.dp)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isFocused) DtvChrome.ElectricBlue else DtvChrome.MutedText)
-                        )
-                        if (paneChannel.number.isNotBlank()) {
-                            Text(
-                                text = paneChannel.number,
-                                color = DtvChrome.ElectricBlueSoft,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = paneChannel.name,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isFocused) "AUDIO" else "MUTED",
-                            color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // GLZ TV DirecTV-style Bottom Bar
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(DtvChrome.ElectricBlue)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF151A22), Color(0xFF0A0D12))
-                    )
-                )
-                .padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            // Left: GLZ TV Brand + MULTI-VIEW pill
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                    contentDescription = "GLZ TV",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.height(24.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(DtvChrome.ElectricBlue.copy(alpha = 0.22f))
-                        .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "MULTI-VIEW",
-                        color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                }
-            }
-
-            // Center: Both active channel summaries
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                panes.forEachIndexed { index, paneChannel ->
-                    val isFocused = activePane == index
-                    val prog = remember(paneChannel.id, guide, now) {
-                        guide.nowProgrammeForChannel(paneChannel, now)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isFocused) Color(0xFF142132) else Color(0xFF11151C))
-                            .border(
-                                1.dp,
-                                if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                                RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        GoogleTvChannelLogo(
-                            channel = paneChannel,
-                            size = 30.dp,
-                            guide = guide,
-                            shape = RoundedCornerShape(3.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                if (paneChannel.number.isNotBlank()) {
-                                    Text(
-                                        text = paneChannel.number,
-                                        color = DtvChrome.ElectricBlueSoft,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = paneChannel.name,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = prog?.title?.takeIf { it.isNotBlank() }
-                                    ?: paneChannel.eventTitle?.takeIf { it.isNotBlank() }
-                                    ?: "Live Broadcast",
-                                color = DtvChrome.SecondaryText,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Right: Hints + live clock
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = clockFmt.format(Date(now)),
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "◀▶ Audio  ·  OK Fullscreen  ·  BACK Exit",
-                    color = DtvChrome.MutedText,
-                    fontSize = 10.sp
-                )
-            }
+            DtvSportsTickerBar(games = sportsGames)
         }
     }
 }
@@ -6981,7 +6785,8 @@ private fun VideoPlayer(
     onAudioLanguageChanged: (String?) -> Unit = {},
     onSubtitleChanged: (Boolean, String?) -> Unit = { _, _ -> },
     onPlaybackError: (PlaybackErrorCategory) -> Unit = {},
-    onPlaybackReady: (String) -> Unit = {}
+    onPlaybackReady: (String) -> Unit = {},
+    onStreamUnavailable: (Channel) -> Unit = {}
 ) {
     val context = LocalContext.current
     val httpFactory = remember {
@@ -7051,6 +6856,7 @@ private fun VideoPlayer(
                     else "Retrying stream…"
                 } else if (!switchToNextSource()) {
                     playbackMessage = "Stream unavailable"
+                    onStreamUnavailable(channel)
                 }
             }
 
@@ -7061,6 +6867,7 @@ private fun VideoPlayer(
                     playbackMessage = "Connecting…"
                 } else if (playbackState == Player.STATE_ENDED && !switchToNextSource()) {
                     playbackMessage = "Stream unavailable"
+                    onStreamUnavailable(channel)
                 }
             }
 
@@ -7284,6 +7091,7 @@ private fun VideoPlayer(
                 } else if (!reprobeArmed) {
                     reprobeArmed = true
                     playbackMessage = "Stream unavailable"
+                    onStreamUnavailable(channel)
                     launch {
                         delay(DEAD_SOURCE_REPROBE_MS)
                         player.prepare()

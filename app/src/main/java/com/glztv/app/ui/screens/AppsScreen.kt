@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -288,13 +289,40 @@ private fun DtvAppsInstalledCard(
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         if (artworkBitmap != null) {
-            // Full-bleed edge-to-edge fill of the entire button
-            Image(
-                bitmap = artworkBitmap,
-                contentDescription = app.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (hasBanner) {
+                // Wide 16:9 Android TV banner fills button edge-to-edge
+                Image(
+                    bitmap = artworkBitmap,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                // Square icon: soft blurred ambient background fill + crisp centered icon (no logo cropping!)
+                Image(
+                    bitmap = artworkBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(18.dp)
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0x88080B12))
+                )
+                Image(
+                    bitmap = artworkBitmap,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 18.dp)
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            }
         } else {
             Box(
                 modifier = Modifier
@@ -418,20 +446,48 @@ private fun DtvAppsManagedCard(
                 )
             }
             installedIcon != null -> {
+                // Soft blurred ambient fill + crisp centered icon (no logo cropping)
+                Image(
+                    bitmap = installedIcon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(18.dp)
+                )
+                Box(Modifier.fillMaxSize().background(Color(0x80080B12)))
                 Image(
                     bitmap = installedIcon,
                     contentDescription = app.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 18.dp)
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             brandLogoUrl != null && !remoteLogoFailed -> {
+                // Soft blurred ambient fill + crisp centered brand logo
+                AsyncImage(
+                    model = brandLogoUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(18.dp)
+                )
+                Box(Modifier.fillMaxSize().background(Color(0x70080B12)))
                 AsyncImage(
                     model = brandLogoUrl,
                     contentDescription = app.name,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     onError = { remoteLogoFailed = true },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 18.dp)
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             }
             else -> {

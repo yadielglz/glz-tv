@@ -1010,7 +1010,9 @@ private fun DtvScoreboardGameRow(
                 }
             }
 
-            // Regular scoreboard line: [ TEAM XX - XX TEAM   MM:SS Period ]
+            // Regular scoreboard line with leader/winner highlight: [ TEAM XX - XX TEAM   MM:SS Period ]
+            val awayScoreColor = if (game.isUpcoming || awayLeading || !homeLeading) Color.White else DtvChrome.MutedText
+            val homeScoreColor = if (game.isUpcoming || homeLeading || !awayLeading) Color.White else DtvChrome.MutedText
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1029,12 +1031,51 @@ private fun DtvScoreboardGameRow(
                         )
                     }
                     Text(
-                        text = game.regularScoreLine,
-                        color = if (isFocused) Color.White else DtvChrome.PrimaryText,
-                        fontSize = 15.sp,
+                        text = game.awayTeam.abbreviation,
+                        color = awayScoreColor,
+                        fontSize = 14.sp,
                         fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
+                        fontWeight = if (awayLeading) FontWeight.Black else FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (game.isUpcoming) {
+                        Text(
+                            text = "@",
+                            color = DtvChrome.MutedText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            text = game.awayTeam.score.ifBlank { "0" },
+                            color = awayScoreColor,
+                            fontSize = 16.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "-",
+                            color = DtvChrome.MutedText,
+                            fontSize = 13.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = game.homeTeam.score.ifBlank { "0" },
+                            color = homeScoreColor,
+                            fontSize = 16.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = game.homeTeam.abbreviation,
+                        color = homeScoreColor,
+                        fontSize = 14.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = if (homeLeading) FontWeight.Black else FontWeight.Bold,
                         maxLines = 1
                     )
                     if (game.homeTeam.logoUrl.isNotBlank()) {
