@@ -1373,6 +1373,7 @@ internal fun TvScreen(
                     sleepTimerRemainingMinutes = sleepTimerRemainingMin,
                     onCycleSleepTimer = { cycleSleepTimer() },
                     sportsGames = sportsGames,
+                    weather = weather,
                     sportsTickerEnabled = sportsTickerEnabled,
                     onToggleSportsTicker = { toggleSportsTicker() },
                     onStreamUnavailable = { streamHealth.markUnavailable(it) },
@@ -4761,6 +4762,7 @@ private fun ImmersivePlayerScreen(
     sleepTimerRemainingMinutes: Int? = null,
     onCycleSleepTimer: () -> Unit = {},
     sportsGames: List<SportsGame> = emptyList(),
+    weather: WeatherInfo? = null,
     sportsTickerEnabled: Boolean = false,
     onToggleSportsTicker: () -> Unit = {},
     onStreamUnavailable: ((Channel) -> Unit)? = null,
@@ -6046,17 +6048,19 @@ private fun ImmersivePlayerScreen(
             }
         }
 
-        // Optional DirecTV bottom Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
+        // Optional ESPN BottomLine-style Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
         AnimatedVisibility(
             visible = sportsTickerEnabled &&
                 drawer == PlayerDrawer.None &&
-                surfChannel == null &&
-                sportsGames.isNotEmpty(),
+                surfChannel == null,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
             exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
         ) {
-            DtvSportsTickerBar(games = sportsGames)
+            DtvSportsTickerBar(
+                games = sportsGames,
+                weather = weather
+            )
         }
     }
 }
