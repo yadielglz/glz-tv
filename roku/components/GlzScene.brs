@@ -1229,7 +1229,7 @@ sub renderRows()
     isSports = m.view = "sports"
     titles = {
         home: "On Now & Featured · OK Plays Immediately"
-        guide: "Programme Guide · OK opens 24-hour channel schedule"
+        guide: "Live Channels · OK tunes directly"
         sports: "Live Sports Scoreboards · OK Tunes Direct to Channel"
         apps: "Entertainment Apps · Full-Bleed Quick Launch"
         movies: "Movies On Demand · Instant Cinema"
@@ -1519,9 +1519,7 @@ sub selectRow()
     else if m.view = "settings"
         handleSettingSelection(row)
     else if m.view = "guide"
-        m.guideChannel = row : m.schedule = [] : m.view = "schedule" : m.focusedIndex = 0
-        m.status.text = "Loading schedule for " + row.title + "…"
-        renderRows() : queueExtra("guide", row.id)
+        playItem(row)
     else if m.view = "schedule"
         dialog = CreateObject("roSGNode", "Dialog")
         dialog.title = row.title
