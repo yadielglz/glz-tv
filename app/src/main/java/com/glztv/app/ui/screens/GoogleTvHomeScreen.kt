@@ -141,6 +141,8 @@ fun GoogleTvHomeScreen(
     radioPlaybackState: RadioPlaybackState? = null,
     onToggleRadioPlayPause: () -> Unit = {},
     onStopRadio: () -> Unit = {},
+    sportsTickerEnabled: Boolean = false,
+    trafficIncidents: List<com.glztv.app.model.TrafficIncident> = emptyList(),
     onOpenSpeedTest: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -187,7 +189,12 @@ fun GoogleTvHomeScreen(
 
     val isRadioBannerMode = radioPlaying || currentRadioStation != null
     val showPreviewVideo = !isRadioBannerMode && previewChannel != null && previewContent != null
-    val heroHeight = if (viewport.isCompactHeight) 178.dp else 196.dp
+    val heroHeight = when {
+        isRadioBannerMode && sportsTickerEnabled -> 150.dp
+        isRadioBannerMode || sportsTickerEnabled -> if (viewport.isCompactHeight) 162.dp else 174.dp
+        viewport.isCompactHeight -> 178.dp
+        else -> 196.dp
+    }
 
     Column(
         modifier = modifier
@@ -809,6 +816,19 @@ fun GoogleTvHomeScreen(
                 playbackState = radioPlaybackState,
                 onTogglePlayPause = onToggleRadioPlayPause,
                 onStop = onStopRadio
+            )
+        }
+
+        // ── 5. Persistent Broadcast Ticker (takes Radio slot when Radio is off, or docks below Radio)
+        AnimatedVisibility(
+            visible = sportsTickerEnabled,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            com.glztv.app.ui.components.DtvSportsTickerBar(
+                games = sportsGames,
+                weather = weather,
+                trafficIncidents = trafficIncidents
             )
         }
     }

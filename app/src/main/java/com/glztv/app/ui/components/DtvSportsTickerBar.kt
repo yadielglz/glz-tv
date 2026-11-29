@@ -1,6 +1,7 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,7 @@ import java.util.Locale
 private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
 private sealed interface TickerSlideContent {
+    data object BrandPulse : TickerSlideContent
     data class CategoryIntro(val title: String, val subtitle: String, val accent: Color) : TickerSlideContent
     data class SectionIntro(val badge: String, val subtitle: String, val accent: Color, val isLive: Boolean = false) : TickerSlideContent
     data class Game(val game: SportsGame) : TickerSlideContent
@@ -74,7 +77,9 @@ private data class TickerSlide(
     val sectionBadge: String? = null
 ) {
     val isBumper: Boolean
-        get() = content is TickerSlideContent.CategoryIntro || content is TickerSlideContent.SectionIntro
+        get() = content is TickerSlideContent.BrandPulse ||
+            content is TickerSlideContent.CategoryIntro ||
+            content is TickerSlideContent.SectionIntro
 }
 
 /**
@@ -186,18 +191,14 @@ fun DtvSportsTickerBar(
         val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
 
         buildList {
-            // 1. GLZ TV Intro
+            // 1. GLZ TV Logo Pulse Intro
             add(
                 TickerSlide(
                     category = "GLZ TV",
                     itemIndex = 0,
                     itemCount = 0,
-                    durationMs = 2_400L,
-                    content = TickerSlideContent.CategoryIntro(
-                        title = "GLZ TV",
-                        subtitle = "LIVE SPORTS  ·  WEATHER  ·  LOCAL TRAFFIC",
-                        accent = DtvChrome.ElectricBlue
-                    )
+                    durationMs = 2_200L,
+                    content = TickerSlideContent.BrandPulse
                 )
             )
 
@@ -353,7 +354,7 @@ fun DtvSportsTickerBar(
                         category = "WEATHER",
                         itemIndex = 0,
                         itemCount = weatherSlideCount,
-                        durationMs = 4_500L,
+                        durationMs = 6_600L,
                         content = TickerSlideContent.WeatherCurrent(weather)
                     )
                 )
@@ -363,7 +364,7 @@ fun DtvSportsTickerBar(
                             category = "WEATHER",
                             itemIndex = 1,
                             itemCount = weatherSlideCount,
-                            durationMs = 5_000L,
+                            durationMs = 6_600L,
                             content = TickerSlideContent.WeatherForecast(forecastDays)
                         )
                     )
@@ -404,7 +405,7 @@ fun DtvSportsTickerBar(
                             category = "TRAFFIC",
                             itemIndex = idx,
                             itemCount = resolvedTraffic.size,
-                            durationMs = 4_500L,
+                            durationMs = 6_600L,
                             content = TickerSlideContent.Traffic(incident)
                         )
                     )
@@ -657,6 +658,7 @@ fun DtvSportsTickerBar(
                     label = "ticker_content"
                 ) { slide ->
                     when (val content = slide.content) {
+                        is TickerSlideContent.BrandPulse -> TickerBrandPulseBumper()
                         is TickerSlideContent.CategoryIntro -> TickerCategoryBumper(
                             title = content.title,
                             subtitle = content.subtitle,
@@ -724,6 +726,58 @@ private fun TickerItemRow(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun TickerBrandPulseBumper() {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "glz_logo_pulse")
+    val pulseScale by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(650),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(650),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        DtvChrome.ElectricBlue.copy(alpha = 0.28f),
+                        DtvChrome.ElectricBlue.copy(alpha = 0.10f),
+                        Color.Transparent
+                    )
+                )
+            )
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+            contentDescription = "GLZ TV",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .height(18.dp)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = pulseAlpha
+                }
+        )
     }
 }
 

@@ -61,6 +61,7 @@ fun MultiViewScreen(
     guide: EpgGuide,
     onExpand: (Channel) -> Unit,
     onExit: () -> Unit,
+    tickerBar: (@Composable () -> Unit)? = null,
     videoPaneSlot: @Composable (channel: Channel, isFocused: Boolean, modifier: Modifier) -> Unit
 ) {
     var activePane by remember { mutableStateOf(0) }
@@ -106,32 +107,36 @@ fun MultiViewScreen(
                 }
             }
     ) {
+        // Optional top ticker bar (takes real estate from top so 50/50 16:9 aspect ratios remain intact)
+        tickerBar?.invoke()
+
         // Equal 50/50 DirecTV Multi-View Split
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             panes.forEachIndexed { index, paneChannel ->
                 val isFocused = activePane == index
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black)
-                        .border(
-                            width = if (isFocused) 2.5.dp else 1.dp,
-                            color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .clickable {
-                            if (activePane == index) onExpand(paneChannel) else activePane = index
-                        }
-                ) {
-                    videoPaneSlot(paneChannel, isFocused, Modifier.fillMaxSize())
+                androidx.compose.runtime.key(paneChannel.id) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black)
+                            .border(
+                                width = if (isFocused) 2.5.dp else 1.dp,
+                                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                            .clickable {
+                                if (activePane == index) onExpand(paneChannel) else activePane = index
+                            }
+                    ) {
+                        videoPaneSlot(paneChannel, isFocused, Modifier.fillMaxSize())
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -177,6 +182,7 @@ fun MultiViewScreen(
                             letterSpacing = 0.5.sp
                         )
                     }
+                }
                 }
             }
         }

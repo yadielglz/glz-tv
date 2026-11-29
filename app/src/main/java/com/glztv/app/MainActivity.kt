@@ -1339,6 +1339,15 @@ internal fun TvScreen(
                         tuneChannel(it)
                     },
                     onExit = { multiViewSecondary = null },
+                    tickerBar = if (sportsTickerEnabled) {
+                        {
+                            DtvSportsTickerBar(
+                                games = sportsGames,
+                                weather = weather,
+                                trafficIncidents = trafficIncidents
+                            )
+                        }
+                    } else null,
                     videoPaneSlot = { paneChannel, isFocused, mod ->
                         VideoPlayer(
                             channel = paneChannel,
@@ -1346,7 +1355,7 @@ internal fun TvScreen(
                             captionLanguage = captionLanguage,
                             modifier = mod,
                             muted = !isFocused,
-                            createMediaSession = isFocused
+                            createMediaSession = false
                         )
                     }
                 ) else if (activeChannel != null) ImmersivePlayerScreen(
@@ -1660,6 +1669,8 @@ internal fun TvScreen(
                     radioPlaybackState = radioState,
                     onToggleRadioPlayPause = { toggleRadioPlayPause() },
                     onStopRadio = { stopRadio() },
+                    sportsTickerEnabled = sportsTickerEnabled,
+                    trafficIncidents = trafficIncidents,
                     onOpenSpeedTest = {
                         speedTestTargetUrl = null
                         showSpeedTestDialog = true
@@ -6816,13 +6827,13 @@ private fun VideoPlayer(
     val httpFactory = remember {
         DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
     }
-    val player = remember(muted) {
+    val player = remember {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (muted) 3_000 else 10_000,
-                if (muted) 8_000 else 25_000,
-                if (muted) 1_000 else 1_500,
-                if (muted) 2_000 else 3_000
+                6_000,
+                20_000,
+                1_200,
+                2_500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
