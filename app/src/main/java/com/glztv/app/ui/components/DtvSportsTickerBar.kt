@@ -70,7 +70,8 @@ private data class TickerSlide(
     val itemIndex: Int,
     val itemCount: Int,
     val durationMs: Long,
-    val content: TickerSlideContent
+    val content: TickerSlideContent,
+    val sectionBadge: String? = null
 ) {
     val isBumper: Boolean
         get() = content is TickerSlideContent.CategoryIntro || content is TickerSlideContent.SectionIntro
@@ -257,7 +258,8 @@ fun DtvSportsTickerBar(
                                 itemIndex = idx,
                                 itemCount = liveGames.size,
                                 durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game)
+                                content = TickerSlideContent.Game(game),
+                                sectionBadge = "LIVE NOW"
                             )
                         )
                     }
@@ -286,7 +288,8 @@ fun DtvSportsTickerBar(
                                 itemIndex = idx,
                                 itemCount = todayGames.size,
                                 durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game)
+                                content = TickerSlideContent.Game(game),
+                                sectionBadge = "TODAY"
                             )
                         )
                     }
@@ -315,7 +318,8 @@ fun DtvSportsTickerBar(
                                 itemIndex = idx,
                                 itemCount = upcomingGames.size,
                                 durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game)
+                                content = TickerSlideContent.Game(game),
+                                sectionBadge = "UPCOMING"
                             )
                         )
                     }
@@ -578,6 +582,62 @@ fun DtvSportsTickerBar(
                         .fillMaxHeight()
                         .background(Color.White.copy(alpha = 0.14f))
                 )
+
+                // 3b. Persistent LIVE NOW / TODAY / UPCOMING badge next to sport during game slides
+                AnimatedContent(
+                    targetState = currentSlide.sectionBadge,
+                    transitionSpec = {
+                        (slideInVertically(tween(240)) { it } + fadeIn(tween(180))) togetherWith
+                            (slideOutVertically(tween(180)) { -it } + fadeOut(tween(140)))
+                    },
+                    label = "ticker_section_badge"
+                ) { badge ->
+                    if (badge != null) {
+                        val isLiveBadge = badge == "LIVE NOW"
+                        val badgeBg = when (badge) {
+                            "LIVE NOW" -> Color(0xFFD92D20)
+                            "TODAY" -> Color(0xFF0057A3)
+                            else -> Color(0xFF334155)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .background(badgeBg)
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isLiveBadge) {
+                                    Box(
+                                        Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                }
+                                Text(
+                                    text = badge,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.14f))
+                            )
+                        }
+                    }
+                }
 
                 // 4. ESPN BottomLine Content Area
                 AnimatedContent(
