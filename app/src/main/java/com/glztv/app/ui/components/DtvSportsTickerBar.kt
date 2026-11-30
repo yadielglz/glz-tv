@@ -1,7 +1,6 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -429,16 +428,10 @@ fun DtvSportsTickerBar(
     var slideIndex by remember(slides.size) { mutableIntStateOf(0) }
     val safeIndex = slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
     val currentSlide = slides.getOrNull(safeIndex)
-    val countdownProgress = remember { Animatable(0f) }
-
     LaunchedEffect(slides.size, safeIndex) {
         if (slides.size <= 1) return@LaunchedEffect
         val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 4_500L
-        countdownProgress.snapTo(0f)
-        countdownProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = waitMs.toInt(), easing = LinearEasing)
-        )
+        delay(waitMs)
         slideIndex = (safeIndex + 1) % slides.size
     }
 
@@ -710,15 +703,6 @@ fun DtvSportsTickerBar(
                             }
                         }
                     }
-
-                    // Slim 1.5dp animated countdown hairline along bottom of content slot
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(countdownProgress.value.coerceIn(0f, 1f))
-                            .height(1.5.dp)
-                            .background(categoryAccentColor(currentSlide.category).copy(alpha = 0.85f))
-                    )
                 }
             }
         }
