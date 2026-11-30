@@ -37,7 +37,7 @@ class WeatherRepository(client: OkHttpClient) {
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max" +
-                "&wind_speed_unit=mph&temperature_unit=fahrenheit&forecast_days=5&timezone=auto"
+                "&wind_speed_unit=mph&temperature_unit=fahrenheit&forecast_days=6&timezone=auto"
         )
         val forecast = JSONObject(forecastJson)
         val current = forecast.getJSONObject("current")
@@ -50,7 +50,7 @@ class WeatherRepository(client: OkHttpClient) {
         val uvMax = daily.optJSONArray("uv_index_max")
         
         val days = buildList {
-            for (index in 0 until minOf(5, dates.length())) {
+            for (index in 0 until minOf(6, dates.length())) {
                 add(
                     ForecastDay(
                         date = dates.getString(index),

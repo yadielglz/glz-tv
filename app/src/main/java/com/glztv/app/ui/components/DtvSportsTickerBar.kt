@@ -338,12 +338,12 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 9. Weather (Current, 3-Day at 6.6s)
+            // 9. Weather (Current at 6.6s, 5-Day Forecast at 8.5s)
             if (weather != null) {
-                val forecastDays = if (weather.forecast.size >= 4) {
-                    weather.forecast.drop(1).take(3)
+                val forecastDays = if (weather.forecast.size >= 6) {
+                    weather.forecast.drop(1).take(5)
                 } else {
-                    weather.forecast.take(3)
+                    weather.forecast.take(5)
                 }
                 val weatherSlideCount = if (forecastDays.isNotEmpty()) 2 else 1
 
@@ -355,7 +355,7 @@ fun DtvSportsTickerBar(
                         durationMs = 2_000L,
                         content = TickerSlideContent.CategoryIntro(
                             title = "WEATHER",
-                            subtitle = if (forecastDays.isNotEmpty()) "CURRENT & 3-DAY FORECAST" else "CURRENT CONDITIONS",
+                            subtitle = if (forecastDays.isNotEmpty()) "CURRENT & 5-DAY FORECAST" else "CURRENT CONDITIONS",
                             accent = Color(0xFF38BDF8)
                         )
                     )
@@ -375,7 +375,7 @@ fun DtvSportsTickerBar(
                             category = "WEATHER",
                             itemIndex = 1,
                             itemCount = weatherSlideCount,
-                            durationMs = 6_600L,
+                            durationMs = 8_500L,
                             content = TickerSlideContent.WeatherForecast(forecastDays)
                         )
                     )
@@ -1058,12 +1058,12 @@ private fun TickerWeatherForecastItem(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "3-DAY",
+            text = "5-DAY",
             color = Color(0xFF38BDF8),
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.5.sp,
@@ -1080,20 +1080,20 @@ private fun TickerWeatherForecastItem(
                 Text(
                     text = "·",
                     color = DtvChrome.MutedText,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontFamily = BarlowCondensedFontFamily,
                     fontWeight = FontWeight.Bold
                 )
             }
-            val rainPart = if (day.precipitationChance >= 20) " ${day.precipitationChance}%" else ""
+            val rainPart = if (day.precipitationChance >= 30) " ${day.precipitationChance}%" else ""
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = shortDayLabel(day.date),
                     color = DtvChrome.SecondaryText,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontFamily = BarlowCondensedFontFamily,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
@@ -1101,7 +1101,7 @@ private fun TickerWeatherForecastItem(
                 Text(
                     text = "${compactWeatherGlyph(day.weatherCode)} ${day.high}°/${day.low}°$rainPart",
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontFamily = BarlowCondensedFontFamily,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
