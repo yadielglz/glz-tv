@@ -272,18 +272,18 @@ private fun DtvSportsTabScoreboardCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(98.dp)
+            .height(114.dp)
             .graphicsLayer {
                 scaleX = focusScale
                 scaleY = focusScale
             }
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isFocused) Color.Black else Color.Transparent)
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (isFocused) Color(0xFF0E1622) else Color.Transparent)
             .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)
             .border(
                 width = if (isFocused) 2.dp else 1.dp,
                 color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(4.dp)
+                shape = RoundedCornerShape(2.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
@@ -299,14 +299,13 @@ private fun DtvSportsTabScoreboardCard(
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(accentColor))
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Flush pill-free dark broadcast top strip: League + Clock left | Direct Channel right
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0C1018))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -315,116 +314,35 @@ private fun DtvSportsTabScoreboardCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (game.isLive) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(DtvChrome.LiveRed))
+                        com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
                     }
                     Text(
                         text = game.subLeague,
                         color = DtvChrome.ElectricBlueSoft,
                         fontSize = 10.sp,
                         fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.9.sp
                     )
-                }
-                Text(
-                    text = game.clockPeriodLabel,
-                    color = if (game.isLive) Color(0xFFFCA5A5) else DtvChrome.SecondaryText,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            // Regular Scoreboard Line with Leader/Winner Highlight: [ TEAM XX - XX TEAM ]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (game.awayTeam.logoUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = game.awayTeam.logoUrl,
-                        contentDescription = game.awayTeam.abbreviation,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = game.awayTeam.abbreviation,
-                    color = awayColor,
-                    fontSize = 17.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = if (awayLeading) FontWeight.Black else FontWeight.Bold,
-                    maxLines = 1
-                )
-                Spacer(Modifier.width(6.dp))
-                if (game.isUpcoming) {
                     Text(
-                        text = "@",
+                        text = "·",
                         color = DtvChrome.MutedText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                } else {
-                    Text(
-                        text = game.awayTeam.score.ifBlank { "0" },
-                        color = if (awayLeading) Color(0xFFFFD43B) else awayColor,
-                        fontSize = 20.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold
+                        fontSize = 10.sp
                     )
                     Text(
-                        text = " - ",
-                        color = DtvChrome.MutedText,
-                        fontSize = 16.sp,
+                        text = game.clockPeriodLabel,
+                        color = if (game.isLive) Color(0xFFFCA5A5) else DtvChrome.SecondaryText,
+                        fontSize = 11.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = game.homeTeam.score.ifBlank { "0" },
-                        color = if (homeLeading) Color(0xFFFFD43B) else homeColor,
-                        fontSize = 20.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold
-                    )
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = game.homeTeam.abbreviation,
-                    color = homeColor,
-                    fontSize = 17.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = if (homeLeading) FontWeight.Black else FontWeight.Bold,
-                    maxLines = 1
-                )
-                if (game.homeTeam.logoUrl.isNotBlank()) {
-                    Spacer(Modifier.width(6.dp))
-                    AsyncImage(
-                        model = game.homeTeam.logoUrl,
-                        contentDescription = game.homeTeam.abbreviation,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            // Direct Channel Tuning Footer: crisp electric-blue ▶ CH pill vs muted TV: badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 if (directChannel != null) {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.20f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        GoogleTvChannelLogo(channel = directChannel, size = 15.dp, guide = guide, shape = RoundedCornerShape(2.dp))
+                        GoogleTvChannelLogo(channel = directChannel, size = 14.dp, guide = guide, shape = RoundedCornerShape(2.dp))
                         Text(
                             text = buildString {
                                 append("▶ ")
@@ -433,43 +351,117 @@ private fun DtvSportsTabScoreboardCard(
                             },
                             color = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
                             fontSize = 10.sp,
+                            fontFamily = BarlowCondensedFontFamily,
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "WATCH",
-                            color = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF1A202A))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    Text(
+                        text = game.primaryBroadcast.takeIf { it.isNotBlank() }?.let { "TV: $it" } ?: "SCOREBOARD",
+                        color = DtvChrome.MutedText,
+                        fontSize = 10.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Crisp 1dp hairline divider
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+            // 2-Row Broadcast Box Score with bigger 30dp logos & Yellow lead/winning scores
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                // Away Team Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
+                        if (game.awayTeam.logoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = game.awayTeam.logoUrl,
+                                contentDescription = game.awayTeam.abbreviation,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
                         Text(
-                            text = game.primaryBroadcast.takeIf { it.isNotBlank() }?.let { "TV: $it" } ?: "SCOREBOARD",
-                            color = DtvChrome.MutedText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = game.awayTeam.rankedShortName,
+                            color = awayColor,
+                            fontSize = 16.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (awayLeading || game.isUpcoming) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!game.isUpcoming) {
+                        Text(
+                            text = game.awayTeam.score.ifBlank { "0" },
+                            color = if (awayLeading) Color(0xFFFFD43B) else awayColor,
+                            fontSize = 21.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+
+                // Home Team Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (game.homeTeam.logoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = game.homeTeam.logoUrl,
+                                contentDescription = game.homeTeam.abbreviation,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Text(
+                            text = game.homeTeam.rankedShortName,
+                            color = homeColor,
+                            fontSize = 16.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (homeLeading || game.isUpcoming) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!game.isUpcoming) {
+                        Text(
+                            text = game.homeTeam.score.ifBlank { "0" },
+                            color = if (homeLeading) Color(0xFFFFD43B) else homeColor,
+                            fontSize = 21.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }

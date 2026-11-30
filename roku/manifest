@@ -1,8 +1,8 @@
 title=Glz TV
 major_version=1
 minor_version=49
-build_version=205
-glz_version=1.49.2.05
+build_version=209
+glz_version=1.49.2.09
 ui_resolutions=hd
 splash_color=#06080B
 splash_min_time=1500

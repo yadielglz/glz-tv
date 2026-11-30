@@ -4874,7 +4874,25 @@ private fun ImmersivePlayerScreen(
     var surfRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
     var streamUnavailableBanner by remember(channel.id) { mutableStateOf(false) }
-    var showChannelBug by remember(channel.id) { mutableStateOf(true) }
+    var nyePreviewSec by remember { mutableStateOf<Int?>(null) }
+    var nyeNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            nyeNowMillis = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(nyePreviewSec) {
+        val current = nyePreviewSec ?: return@LaunchedEffect
+        delay(1_000L)
+        nyePreviewSec = if (current >= 15) null else current + 1
+    }
+    val nyeCountdown = remember(nyeNowMillis, nyePreviewSec) {
+        com.glztv.app.ui.components.computeNewYearCountdown(
+            nowMillis = nyeNowMillis,
+            previewElapsedSec = nyePreviewSec
+        )
+    }
     var digitBuffer by remember { mutableStateOf("") }
     var digitRevision by remember { mutableStateOf(0) }
     val matchedDigitChannel = remember(digitBuffer, channels) {
@@ -4909,9 +4927,6 @@ private fun ImmersivePlayerScreen(
         surfIndex = null
         digitBuffer = ""
         streamUnavailableBanner = false
-        showChannelBug = true
-        delay(2_500L)
-        showChannelBug = false
     }
     LaunchedEffect(showOsd, drawer) {
         if (showOsd || drawer != PlayerDrawer.None) {
@@ -5262,6 +5277,7 @@ private fun ImmersivePlayerScreen(
                     osdRevision++
                     onCycleSleepTimer()
                 },
+                nyeCountdown = nyeCountdown,
                 onInteraction = {
                     osdRevision++
                 }
@@ -5295,42 +5311,19 @@ private fun ImmersivePlayerScreen(
             }
         }
 
-        // Minimal 2.5s corner channel bug when flipping channels without full OSD
+        // New Year's Eve Top-Right Broadcast Corner Bug (final 15 min on Dec 31, 2 min Jan 1 celebration, or 15s Stream Options preview)
+        val showNyeCornerBug = (nyeCountdown is com.glztv.app.ui.components.NewYearCountdownState.Final15Min ||
+            nyeCountdown is com.glztv.app.ui.components.NewYearCountdownState.Celebration) &&
+            !showOsd && drawer == PlayerDrawer.None && digitBuffer.isEmpty()
         AnimatedVisibility(
-            visible = showChannelBug && !showOsd && drawer == PlayerDrawer.None && surfChannel == null && !streamUnavailableBanner,
+            visible = showNyeCornerBug,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 24.dp, start = 32.dp),
-            enter = fadeIn(tween(180)),
+                .align(Alignment.TopEnd)
+                .padding(top = 24.dp, end = 32.dp),
+            enter = fadeIn(tween(240)),
             exit = fadeOut(tween(350))
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xCC0A0E16))
-                    .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
-                if (channel.number.isNotBlank()) {
-                    Text(
-                        text = channel.number,
-                        color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                }
-                Text(
-                    text = channel.name,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            com.glztv.app.ui.components.NewYearCornerBroadcastBug(state = nyeCountdown)
         }
 
         // Smart Stream Unavailable Quick-Recovery Banner with 1-click Next Working Channel
@@ -6059,6 +6052,21 @@ private fun ImmersivePlayerScreen(
                                     icon = Icons.Default.SportsBasketball,
                                     active = sportsTickerEnabled,
                                     onClick = { onToggleSportsTicker() },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                GoogleTvDrawerActionRow(
+                                    title = if (nyePreviewSec != null) "Stop NYE Preview" else "Preview NYE Countdown",
+                                    subtitle = if (nyePreviewSec != null) "15-second New Year's Eve demo running" else "Preview the 15s midnight countdown & celebration",
+                                    icon = Icons.Default.Star,
+                                    active = nyePreviewSec != null,
+                                    onClick = {
+                                        if (nyePreviewSec != null) {
+                                            nyePreviewSec = null
+                                        } else {
+                                            nyePreviewSec = 0
+                                            drawer = PlayerDrawer.None
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }

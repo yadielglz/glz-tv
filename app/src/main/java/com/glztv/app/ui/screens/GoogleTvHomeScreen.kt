@@ -986,10 +986,10 @@ private fun DtvScoreboardGameRow(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top micro-header: League badge on left, Direct Watch Channel on right
+            // Pill-free broadcast micro-header: League + pulsing dot on left, direct channel text on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1000,7 +1000,7 @@ private fun DtvScoreboardGameRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (game.isLive) {
-                        Box(Modifier.size(5.dp).clip(CircleShape).background(DtvChrome.LiveRed))
+                        com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 5.dp)
                     }
                     Text(
                         text = game.subLeague,
@@ -1008,7 +1008,7 @@ private fun DtvScoreboardGameRow(
                         fontSize = 9.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
+                        letterSpacing = 0.8.sp
                     )
                 }
                 if (directChannel != null) {
@@ -1022,32 +1022,28 @@ private fun DtvScoreboardGameRow(
                             append(directChannel.callSign.ifBlank { directChannel.name }.take(12))
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.22f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = chLabel,
-                            color = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = chLabel,
+                        color = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
+                        fontSize = 9.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        maxLines = 1
+                    )
                 } else if (game.primaryBroadcast.isNotBlank()) {
                     Text(
-                        text = game.primaryBroadcast,
+                        text = "TV: ${game.primaryBroadcast}",
                         color = DtvChrome.MutedText,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
             }
 
-            // Regular scoreboard line with leader/winner highlight: [ TEAM XX - XX TEAM   MM:SS Period ]
+            // Pill-free broadcast scoreboard line with bigger 24dp logos & Yellow lead score
             val awayScoreColor = if (game.isUpcoming || awayLeading || !homeLeading) Color.White else DtvChrome.MutedText
             val homeScoreColor = if (game.isUpcoming || homeLeading || !awayLeading) Color.White else DtvChrome.MutedText
             Row(
@@ -1057,14 +1053,14 @@ private fun DtvScoreboardGameRow(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (game.awayTeam.logoUrl.isNotBlank()) {
                         AsyncImage(
                             model = game.awayTeam.logoUrl,
                             contentDescription = game.awayTeam.abbreviation,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     Text(
@@ -1086,22 +1082,22 @@ private fun DtvScoreboardGameRow(
                         Text(
                             text = game.awayTeam.score.ifBlank { "0" },
                             color = if (awayLeading) Color(0xFFFFD43B) else awayScoreColor,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
                             maxLines = 1
                         )
                         Text(
-                            text = "-",
+                            text = "—",
                             color = DtvChrome.MutedText,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = game.homeTeam.score.ifBlank { "0" },
                             color = if (homeLeading) Color(0xFFFFD43B) else homeScoreColor,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
                             maxLines = 1
@@ -1120,7 +1116,7 @@ private fun DtvScoreboardGameRow(
                             model = game.homeTeam.logoUrl,
                             contentDescription = game.homeTeam.abbreviation,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }

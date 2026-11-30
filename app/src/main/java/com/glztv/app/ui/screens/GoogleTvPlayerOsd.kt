@@ -112,6 +112,7 @@ fun GoogleTvPlayerOsd(
     onOpenMultiView: () -> Unit = {},
     sleepTimerRemainingMinutes: Int? = null,
     onCycleSleepTimer: () -> Unit = {},
+    nyeCountdown: com.glztv.app.ui.components.NewYearCountdownState = com.glztv.app.ui.components.NewYearCountdownState.None,
     onInteraction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -353,11 +354,12 @@ fun GoogleTvPlayerOsd(
 
                 Spacer(Modifier.width(24.dp))
 
-                // Right: Monochrome Broadcast Bug + Crisp Current Time & Date
+                // Right: Optional NYE Inline Countdown + Monochrome Broadcast Bug + Crisp Current Time & Date
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    com.glztv.app.ui.components.NewYearOsdInlineCountdown(state = nyeCountdown)
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.R.drawable.glztv_logo_bug),
                         contentDescription = "GlzTV",
