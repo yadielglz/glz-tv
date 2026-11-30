@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -245,10 +246,23 @@ private fun DtvAppsInstalledCard(
         else app.icon?.toSafeImageBitmap(192, 192)
     }
 
+    val focusScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isFocused) 1.025f else 1.0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = 450f
+        ),
+        label = "app_card_scale"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(104.dp)
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
             .clip(RoundedCornerShape(6.dp))
             .background(Color(0xFF141A24))
             .border(

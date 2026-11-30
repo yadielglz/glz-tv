@@ -57,6 +57,7 @@ fun DtvChannelSurfBar(
     guide: EpgGuide?,
     nowMillis: Long,
     isCurrentChannel: Boolean,
+    countdownProgress: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val progress = currentProgramme?.let {
@@ -230,6 +231,21 @@ fun DtvChannelSurfBar(
                     maxLines = 1
                 )
             }
+        }
+
+        // Smooth 9-second draining auto-tune countdown bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(countdownProgress.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(if (isCurrentChannel) DtvChrome.MutedText else DtvChrome.ElectricBlue)
+            )
         }
     }
 }

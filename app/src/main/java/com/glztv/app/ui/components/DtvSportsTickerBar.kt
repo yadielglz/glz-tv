@@ -1,7 +1,13 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,12 +16,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -43,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.glztv.app.R
 import com.glztv.app.data.SportsGame
 import com.glztv.app.model.ForecastDay
@@ -55,6 +66,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
@@ -84,9 +97,9 @@ private data class TickerSlide(
 
 /**
  * Exact user-defined broadcast order:
- * 1. GLZ TV Intro -> 2. College Football -> 3. College Basketball -> 4. NHL ->
- * 5. NBA -> 6. NFL -> 7. MLB (if applicable) -> 8. Formula 1 (if applicable) ->
- * 9. Weather (Current, 3-Day) -> 10. Traffic (near location)
+ * 1. GLZ TV Centered Logo Wave Intro (6.5s) -> 2. College Football -> 3. College Basketball ->
+ * 4. NHL -> 5. NBA -> 6. NFL -> 7. MLB (if applicable) -> 8. Formula 1 (if applicable) ->
+ * 9. Weather (Current, 3-Day, 6.6s) -> 10. Traffic (near location, 6.6s)
  */
 private val LEAGUE_DISPLAY_ORDER = listOf(
     "NCAAF", "NCAAB", "NHL", "NBA", "NFL", "MLB", "F1"
@@ -158,11 +171,10 @@ private fun isSameLocalDay(timeMillis: Long, nowMillis: Long): Boolean {
 }
 
 /**
- * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV:
- * - 4.5s per score/weather/traffic slide, 2.0s per category/section bumper
- * - Lead / winning score highlighted in broadcast Yellow (#FFD43B) separate from team name
- * - Sections: LIVE NOW -> TODAY -> UPCOMING (next 16 hrs)
- * - Fixed category order: GLZ TV -> NCAAF -> NCAAB -> NHL -> NBA -> NFL -> MLB -> F1 -> WEATHER -> TRAFFIC
+ * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV, Multi-View & Home:
+ * - Centered pulsing GLZ TV logo with animated broadcast waves (6.5s intro)
+ * - 4.5s per sports slide (with 16dp team logos + Yellow lead scores), 6.6s per Weather/Traffic slide
+ * - 1.5dp animated countdown hairline along the bottom of the active content slot
  */
 @Composable
 fun DtvSportsTickerBar(
@@ -191,13 +203,13 @@ fun DtvSportsTickerBar(
         val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
 
         buildList {
-            // 1. GLZ TV Logo Pulse Intro
+            // 1. Centered GLZ TV Logo Pulse + Animated Broadcast Waves Intro (6.5s)
             add(
                 TickerSlide(
                     category = "GLZ TV",
                     itemIndex = 0,
                     itemCount = 0,
-                    durationMs = 2_200L,
+                    durationMs = 6_500L,
                     content = TickerSlideContent.BrandPulse
                 )
             )
@@ -327,7 +339,7 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 9. Weather (Current, 3-Day)
+            // 9. Weather (Current, 3-Day at 6.6s)
             if (weather != null) {
                 val forecastDays = if (weather.forecast.size >= 4) {
                     weather.forecast.drop(1).take(3)
@@ -371,7 +383,7 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 10. Traffic (near location)
+            // 10. Traffic (near location at 6.6s)
             val resolvedTraffic = if (trafficIncidents.isNotEmpty()) {
                 trafficIncidents
             } else if (weather != null) {
@@ -417,11 +429,16 @@ fun DtvSportsTickerBar(
     var slideIndex by remember(slides.size) { mutableIntStateOf(0) }
     val safeIndex = slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
     val currentSlide = slides.getOrNull(safeIndex)
+    val countdownProgress = remember { Animatable(0f) }
 
     LaunchedEffect(slides.size, safeIndex) {
         if (slides.size <= 1) return@LaunchedEffect
         val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 4_500L
-        delay(waitMs)
+        countdownProgress.snapTo(0f)
+        countdownProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = waitMs.toInt(), easing = LinearEasing)
+        )
         slideIndex = (safeIndex + 1) % slides.size
     }
 
@@ -452,7 +469,7 @@ fun DtvSportsTickerBar(
                 .fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. GLZ TV logo brand anchor (deep navy glossy fill + electric-blue accents for high contrast on dark ticker)
+            // 1. GLZ TV logo brand anchor
             Row(
                 modifier = Modifier
                     .background(
@@ -475,12 +492,7 @@ fun DtvSportsTickerBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (hasLive) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFFF4D4D))
-                        )
+                        PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
                     }
                     Image(
                         painter = painterResource(id = R.drawable.glztv_logo_horizontal),
@@ -542,47 +554,49 @@ fun DtvSportsTickerBar(
                     .background(Color.White.copy(alpha = 0.14f))
             )
 
-            // 3. Active Category Pill
+            // 3. Active Category Pill (hidden during centered GLZ TV wave intro so intro spans cleanly)
             if (currentSlide != null) {
-                AnimatedContent(
-                    targetState = currentSlide.category,
-                    transitionSpec = {
-                        (slideInVertically(tween(260)) { it } + fadeIn(tween(200))) togetherWith
-                            (slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)))
-                    },
-                    label = "ticker_category"
-                ) { category ->
-                    val accent = categoryAccentColor(category)
-                    Row(
-                        modifier = Modifier
-                            .background(Color(0xFF1A2230))
-                            .fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .fillMaxHeight()
-                                .background(accent)
-                        )
-                        Text(
-                            text = category,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.9.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp)
-                        )
+                if (currentSlide.content !is TickerSlideContent.BrandPulse) {
+                    AnimatedContent(
+                        targetState = currentSlide.category,
+                        transitionSpec = {
+                            (slideInVertically(tween(260)) { it } + fadeIn(tween(200))) togetherWith
+                                (slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)))
+                        },
+                        label = "ticker_category"
+                    ) { category ->
+                        val accent = categoryAccentColor(category)
+                        Row(
+                            modifier = Modifier
+                                .background(Color(0xFF1A2230))
+                                .fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(accent)
+                            )
+                            Text(
+                                text = category,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontFamily = BarlowCondensedFontFamily,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.9.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            )
+                        }
                     }
-                }
 
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(Color.White.copy(alpha = 0.14f))
+                    )
+                }
 
                 // 3b. Persistent LIVE NOW / TODAY / UPCOMING badge next to sport during game slides
                 AnimatedContent(
@@ -613,12 +627,7 @@ fun DtvSportsTickerBar(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 if (isLiveBadge) {
-                                    Box(
-                                        Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
-                                    )
+                                    PulsingLiveDot(color = Color.White, size = 5.dp)
                                 }
                                 Text(
                                     text = badge,
@@ -640,61 +649,76 @@ fun DtvSportsTickerBar(
                     }
                 }
 
-                // 4. ESPN BottomLine Content Area
-                AnimatedContent(
-                    targetState = currentSlide,
-                    transitionSpec = {
-                        if (targetState.isBumper) {
-                            (slideInHorizontally(tween(320)) { -it / 3 } + fadeIn(tween(260))) togetherWith
-                                (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
-                        } else {
-                            (slideInVertically(tween(300)) { it } + fadeIn(tween(240))) togetherWith
-                                (slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)))
-                        }
-                    },
+                // 4. ESPN BottomLine Content Area + Bottom Countdown Hairline
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
-                    label = "ticker_content"
-                ) { slide ->
-                    when (val content = slide.content) {
-                        is TickerSlideContent.BrandPulse -> TickerBrandPulseBumper()
-                        is TickerSlideContent.CategoryIntro -> TickerCategoryBumper(
-                            title = content.title,
-                            subtitle = content.subtitle,
-                            accent = content.accent
-                        )
-                        is TickerSlideContent.SectionIntro -> TickerSectionBumper(
-                            badge = content.badge,
-                            subtitle = content.subtitle,
-                            accent = content.accent,
-                            isLive = content.isLive
-                        )
-                        is TickerSlideContent.Game -> TickerItemRow(
-                            itemIndex = slide.itemIndex,
-                            itemCount = slide.itemCount
-                        ) {
-                            TickerGameItem(game = content.game, modifier = Modifier.weight(1f))
-                        }
-                        is TickerSlideContent.WeatherCurrent -> TickerItemRow(
-                            itemIndex = slide.itemIndex,
-                            itemCount = slide.itemCount
-                        ) {
-                            TickerWeatherCurrentItem(weather = content.weather, modifier = Modifier.weight(1f))
-                        }
-                        is TickerSlideContent.WeatherForecast -> TickerItemRow(
-                            itemIndex = slide.itemIndex,
-                            itemCount = slide.itemCount
-                        ) {
-                            TickerWeatherForecastItem(days = content.days, modifier = Modifier.weight(1f))
-                        }
-                        is TickerSlideContent.Traffic -> TickerItemRow(
-                            itemIndex = slide.itemIndex,
-                            itemCount = slide.itemCount
-                        ) {
-                            TickerTrafficItem(incident = content.incident, modifier = Modifier.weight(1f))
+                        .fillMaxHeight()
+                ) {
+                    AnimatedContent(
+                        targetState = currentSlide,
+                        transitionSpec = {
+                            if (targetState.content is TickerSlideContent.BrandPulse || initialState.content is TickerSlideContent.BrandPulse) {
+                                fadeIn(tween(380)) togetherWith fadeOut(tween(300))
+                            } else if (targetState.isBumper) {
+                                (slideInHorizontally(tween(320)) { -it / 3 } + fadeIn(tween(260))) togetherWith
+                                    (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                            } else {
+                                (slideInVertically(tween(300)) { it } + fadeIn(tween(240))) togetherWith
+                                    (slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)))
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "ticker_content"
+                    ) { slide ->
+                        when (val content = slide.content) {
+                            is TickerSlideContent.BrandPulse -> TickerBrandPulseBumper()
+                            is TickerSlideContent.CategoryIntro -> TickerCategoryBumper(
+                                title = content.title,
+                                subtitle = content.subtitle,
+                                accent = content.accent
+                            )
+                            is TickerSlideContent.SectionIntro -> TickerSectionBumper(
+                                badge = content.badge,
+                                subtitle = content.subtitle,
+                                accent = content.accent,
+                                isLive = content.isLive
+                            )
+                            is TickerSlideContent.Game -> TickerItemRow(
+                                itemIndex = slide.itemIndex,
+                                itemCount = slide.itemCount
+                            ) {
+                                TickerGameItem(game = content.game, modifier = Modifier.weight(1f))
+                            }
+                            is TickerSlideContent.WeatherCurrent -> TickerItemRow(
+                                itemIndex = slide.itemIndex,
+                                itemCount = slide.itemCount
+                            ) {
+                                TickerWeatherCurrentItem(weather = content.weather, modifier = Modifier.weight(1f))
+                            }
+                            is TickerSlideContent.WeatherForecast -> TickerItemRow(
+                                itemIndex = slide.itemIndex,
+                                itemCount = slide.itemCount
+                            ) {
+                                TickerWeatherForecastItem(days = content.days, modifier = Modifier.weight(1f))
+                            }
+                            is TickerSlideContent.Traffic -> TickerItemRow(
+                                itemIndex = slide.itemIndex,
+                                itemCount = slide.itemCount
+                            ) {
+                                TickerTrafficItem(incident = content.incident, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
+
+                    // Slim 1.5dp animated countdown hairline along bottom of content slot
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth(countdownProgress.value.coerceIn(0f, 1f))
+                            .height(1.5.dp)
+                            .background(categoryAccentColor(currentSlide.category).copy(alpha = 0.85f))
+                    )
                 }
             }
         }
@@ -729,49 +753,91 @@ private fun TickerItemRow(
     }
 }
 
+/**
+ * Centered GLZ TV logo pulsing over smooth animated electric-blue broadcast sine waves (6.5s intro).
+ */
 @Composable
 private fun TickerBrandPulseBumper() {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "glz_logo_pulse")
+    val transition = rememberInfiniteTransition(label = "glz_wave_intro")
+    val wavePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2_400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
     val pulseScale by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(650),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        initialValue = 0.93f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_scale"
     )
     val pulseAlpha by transition.animateFloat(
-        initialValue = 0.72f,
+        initialValue = 0.78f,
         targetValue = 1.0f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(650),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_alpha"
     )
+
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
+            .fillMaxSize()
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        DtvChrome.ElectricBlue.copy(alpha = 0.28f),
-                        DtvChrome.ElectricBlue.copy(alpha = 0.10f),
-                        Color.Transparent
+                        Color(0xFF071326),
+                        Color(0xFF0E2647),
+                        Color(0xFF071326)
                     )
                 )
-            )
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.CenterStart
+            ),
+        contentAlignment = Alignment.Center
     ) {
+        // Animated layered broadcast sine waves flowing behind the centered logo
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val centerY = h / 2f
+            val step = 10f
+
+            fun drawWave(amplitude: Float, freq: Float, phaseShift: Float, strokePx: Float, color: Color) {
+                val path = Path()
+                var x = 0f
+                var first = true
+                while (x <= w) {
+                    val norm = (x / w) * freq * (2.0 * PI).toFloat()
+                    val y = centerY + sin((norm - wavePhase + phaseShift).toDouble()).toFloat() * amplitude
+                    if (first) {
+                        path.moveTo(x, y)
+                        first = false
+                    } else {
+                        path.lineTo(x, y)
+                    }
+                    x += step
+                }
+                drawPath(path = path, color = color, style = Stroke(width = strokePx))
+            }
+
+            drawWave(h * 0.30f, 2.2f, 0f, 2.4f, DtvChrome.ElectricBlue.copy(alpha = 0.45f))
+            drawWave(h * 0.22f, 3.1f, 1.8f, 1.8f, Color(0xFF38BDF8).copy(alpha = 0.38f))
+            drawWave(h * 0.16f, 4.0f, 3.4f, 1.2f, Color.White.copy(alpha = 0.20f))
+        }
+
+        // Centered pulsing GLZ TV logo
         Image(
             painter = painterResource(id = R.drawable.glztv_logo_horizontal),
             contentDescription = "GLZ TV",
             contentScale = ContentScale.Fit,
             modifier = Modifier
-                .height(18.dp)
+                .height(19.dp)
                 .graphicsLayer {
                     scaleX = pulseScale
                     scaleY = pulseScale
@@ -858,12 +924,7 @@ private fun TickerSectionBumper(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (isLive) {
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                )
+                PulsingLiveDot(color = Color.White, size = 5.dp)
             }
             Text(
                 text = badge,
@@ -1104,11 +1165,14 @@ private fun TickerGameItem(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (game.isLive) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF4D4D))
+            PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
+        }
+        if (game.awayTeam.logoUrl.isNotBlank()) {
+            AsyncImage(
+                model = game.awayTeam.logoUrl,
+                contentDescription = game.awayTeam.abbreviation,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(16.dp)
             )
         }
         Text(
@@ -1159,6 +1223,14 @@ private fun TickerGameItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (game.homeTeam.logoUrl.isNotBlank()) {
+            AsyncImage(
+                model = game.homeTeam.logoUrl,
+                contentDescription = game.homeTeam.abbreviation,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(16.dp)
+            )
+        }
         if (game.clockPeriodLabel.isNotBlank()) {
             Box(
                 Modifier

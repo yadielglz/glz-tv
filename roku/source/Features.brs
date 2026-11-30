@@ -408,7 +408,7 @@ function OsdButtonOrder() as Object
 end function
 
 function ChannelSurfDwellSeconds() as Float
-    return 7.0
+    return 9.0
 end function
 
 function WrapChannelIndex(currentIndex as Integer, delta as Integer, total as Integer) as Integer

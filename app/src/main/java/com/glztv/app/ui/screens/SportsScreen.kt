@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -259,11 +260,23 @@ private fun DtvSportsTabScoreboardCard(
         game.isLive -> DtvChrome.LiveRed
         else -> DtvChrome.CardBorder
     }
+    val focusScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isFocused) 1.02f else 1.0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = 450f
+        ),
+        label = "sports_card_scale"
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(98.dp)
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
             .clip(RoundedCornerShape(4.dp))
             .background(if (isFocused) Color.Black else Color.Transparent)
             .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)

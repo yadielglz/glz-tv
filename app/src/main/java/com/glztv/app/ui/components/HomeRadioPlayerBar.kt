@@ -115,12 +115,19 @@ fun HomeRadioPlayerBar(
                     }
                 }
 
-                Box(
+                Row(
                     modifier = Modifier
                         .background(DtvChrome.ElectricBlue.copy(alpha = 0.18f), RoundedCornerShape(2.dp))
                         .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    AnimatedEqualizerBars(
+                        active = isPlaying,
+                        color = DtvChrome.ElectricBlueSoft,
+                        height = 10.dp
+                    )
                     Text(
                         text = if (isPlaying) "RADIO ON AIR" else if (isBuffering) "CONNECTING" else "PAUSED",
                         color = DtvChrome.ElectricBlueSoft,

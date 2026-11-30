@@ -1334,6 +1334,9 @@ internal fun TvScreen(
                     primary = activeChannel,
                     secondary = activeMultiSecondary,
                     guide = guide,
+                    channels = ordered,
+                    onChangePrimary = { tuneChannel(it) },
+                    onChangeSecondary = { multiViewSecondary = it },
                     onExpand = {
                         multiViewSecondary = null
                         tuneChannel(it)
@@ -4869,6 +4872,9 @@ private fun ImmersivePlayerScreen(
     var surfChannel by remember { mutableStateOf<Channel?>(null) }
     var surfIndex by remember { mutableStateOf<Int?>(null) }
     var surfRevision by remember { mutableStateOf(0) }
+    val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
+    var streamUnavailableBanner by remember(channel.id) { mutableStateOf(false) }
+    var showChannelBug by remember(channel.id) { mutableStateOf(true) }
     var digitBuffer by remember { mutableStateOf("") }
     var digitRevision by remember { mutableStateOf(0) }
     val matchedDigitChannel = remember(digitBuffer, channels) {
@@ -4902,6 +4908,10 @@ private fun ImmersivePlayerScreen(
         surfChannel = null
         surfIndex = null
         digitBuffer = ""
+        streamUnavailableBanner = false
+        showChannelBug = true
+        delay(2_500L)
+        showChannelBug = false
     }
     LaunchedEffect(showOsd, drawer) {
         if (showOsd || drawer != PlayerDrawer.None) {
@@ -4910,10 +4920,14 @@ private fun ImmersivePlayerScreen(
             digitBuffer = ""
         }
     }
-    // Channel Surfer auto-tune: dwelling 7.0s on a surfed channel tunes to it automatically
+    // Channel Surfer auto-tune: dwelling 9.0s on a surfed channel tunes to it automatically
     LaunchedEffect(surfIndex, surfRevision) {
         val target = surfChannel ?: return@LaunchedEffect
-        delay(7_000L)
+        surfCountdown.snapTo(1f)
+        surfCountdown.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 9_000, easing = androidx.compose.animation.core.LinearEasing)
+        )
         surfChannel = null
         surfIndex = null
         if (!isSameChannel(target, channel)) {
@@ -4933,8 +4947,13 @@ private fun ImmersivePlayerScreen(
 
     fun stepSurfChannel(direction: Int) {
         if (channels.isEmpty()) return
-        val baseIndex = surfIndex?.takeIf { it in channels.indices } ?: currentChannelIndex()
-        val nextIndex = ((baseIndex + direction) % channels.size + channels.size) % channels.size
+        val existingIdx = surfIndex?.takeIf { it in channels.indices }
+        val nextIndex = if (existingIdx == null) {
+            // Start on the current channel on first UP/DOWN press so user sees where they are before stepping
+            currentChannelIndex()
+        } else {
+            ((existingIdx + direction) % channels.size + channels.size) % channels.size
+        }
         digitBuffer = ""
         now = System.currentTimeMillis()
         surfIndex = nextIndex
@@ -5180,11 +5199,15 @@ private fun ImmersivePlayerScreen(
             onPlaybackReady = { readyChannelId ->
                 if (readyChannelId == channel.id) {
                     now = System.currentTimeMillis()
+                    streamUnavailableBanner = false
                     showOsd = true
                     onStreamHealthy?.invoke(channel)
                 }
             },
             onStreamUnavailable = { failedChannel ->
+                if (failedChannel.id == channel.id) {
+                    streamUnavailableBanner = true
+                }
                 onStreamUnavailable?.invoke(failedChannel)
             }
         )
@@ -5266,8 +5289,111 @@ private fun ImmersivePlayerScreen(
                     currentProgramme = surfProg,
                     guide = guide,
                     nowMillis = now,
-                    isCurrentChannel = isSameChannel(previewCh, channel)
+                    isCurrentChannel = isSameChannel(previewCh, channel),
+                    countdownProgress = surfCountdown.value
                 )
+            }
+        }
+
+        // Minimal 2.5s corner channel bug when flipping channels without full OSD
+        AnimatedVisibility(
+            visible = showChannelBug && !showOsd && drawer == PlayerDrawer.None && surfChannel == null && !streamUnavailableBanner,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 24.dp, start = 32.dp),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(350))
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xCC0A0E16))
+                    .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
+                if (channel.number.isNotBlank()) {
+                    Text(
+                        text = channel.number,
+                        color = DtvChrome.ElectricBlueSoft,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+                Text(
+                    text = channel.name,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Smart Stream Unavailable Quick-Recovery Banner with 1-click Next Working Channel
+        AnimatedVisibility(
+            visible = streamUnavailableBanner && drawer == PlayerDrawer.None,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (sportsTickerEnabled) 46.dp else 24.dp),
+            enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
+        ) {
+            val nextWorking = remember(channel.id, channels) {
+                if (channels.size <= 1) null
+                else {
+                    val curIdx = currentChannelIndex()
+                    channels[(curIdx + 1) % channels.size]
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xF00B1018))
+                    .border(1.5.dp, Color(0xFFFF4D4D).copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "STREAM UNAVAILABLE",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "${channel.name} is temporarily offline and auto-recovering in the background",
+                        color = DtvChrome.SecondaryText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (nextWorking != null) {
+                    Button(
+                        onClick = {
+                            streamUnavailableBanner = false
+                            onTune(nextWorking)
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = DtvChrome.ElectricBlue,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = "Next Channel (${nextWorking.number.ifBlank { nextWorking.name }})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -579,12 +580,16 @@ fun GoogleTvHomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Box(
-                                Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (liveCount > 0) DtvChrome.LiveRed else DtvChrome.ElectricBlue)
-                            )
+                            if (liveCount > 0) {
+                                com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(DtvChrome.ElectricBlue)
+                                )
+                            }
                             Text(
                                 text = if (selectedLeague == "ALL") "LIVE SCOREBOARD" else "$selectedLeague SCOREBOARD",
                                 color = DtvChrome.PrimaryText,
@@ -936,9 +941,21 @@ private fun DtvScoreboardGameRow(
     val homeScoreInt = game.homeTeam.score.toIntOrNull()
     val awayLeading = awayScoreInt != null && homeScoreInt != null && awayScoreInt > homeScoreInt
     val homeLeading = awayScoreInt != null && homeScoreInt != null && homeScoreInt > awayScoreInt
+    val focusScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isFocused) 1.02f else 1.0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = 450f
+        ),
+        label = "home_scoreboard_scale"
+    )
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
             .clip(RoundedCornerShape(3.dp))
             .background(if (isFocused) Color.Black else Color.Transparent)
             .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)

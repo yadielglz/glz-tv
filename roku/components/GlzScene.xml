@@ -467,7 +467,7 @@
       <Label id="surfNext" translation="[136,122]" width="740" height="24" color="0x94A3B8FF" font="font:SmallestSystemFont" />
       <Poster translation="[1106,22]" width="142" height="40" uri="pkg:/images/glztv_logo_bug.png" loadDisplayMode="scaleToFit" />
       <Label id="surfClock" translation="[1020,68]" width="228" height="28" horizAlign="right" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
-      <Label id="surfHint" translation="[840,124]" width="408" height="24" horizAlign="right" color="0x4DA8FFFF" text="OK: Tune Now  •  Auto-tune 7s  •  Back: Cancel" font="font:SmallestBoldSystemFont" />
+      <Label id="surfHint" translation="[840,124]" width="408" height="24" horizAlign="right" color="0x4DA8FFFF" text="OK: Tune Now  •  Auto-tune 9s  •  Back: Cancel" font="font:SmallestBoldSystemFont" />
     </Group>
 
     <!-- Smooth Transition Animations -->
@@ -491,7 +491,7 @@
     <Timer id="extrasTimer" duration="0.2" repeat="false" />
     <Timer id="osdTimer" duration="5" repeat="false" />
     <Timer id="miniTimer" duration="12" repeat="false" />
-    <Timer id="surfTimer" duration="7" repeat="false" />
+    <Timer id="surfTimer" duration="9" repeat="false" />
     <Timer id="sleepTimer" duration="900" repeat="false" />
     <Timer id="radioEqTimer" duration="0.25" repeat="true" />
     <Timer id="clockTimer" duration="30" repeat="true" />

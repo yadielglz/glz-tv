@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -180,6 +181,14 @@ fun GoogleTvGuideScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DtvChrome.ScreenBg)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
+                ) {
+                    selectedCategory = if (selectedCategory == "FAVORITES") "ALL" else "FAVORITES"
+                    true
+                } else false
+            }
     ) {
         // 1. Shared DirecTV HD Top Command Bar
         topBar?.invoke()

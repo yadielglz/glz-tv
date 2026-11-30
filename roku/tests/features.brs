@@ -131,7 +131,7 @@ sub Main()
     ' v1.48.7.15 OSD button order, Sleep timer, Channel Surfer dwell & cyclical wrap, and Entertainment Apps
     osdOrder = OsdButtonOrder()
     Assert(osdOrder.Count() = 8 and osdOrder[0] = "Guide" and osdOrder[1] = "Info" and osdOrder[2] = "CC" and osdOrder[3] = "Audio" and osdOrder[4] = "Apps" and osdOrder[5] = "Multi-View" and osdOrder[6] = "Favorite" and osdOrder[7] = "Sleep", "OsdButtonOrder matches exact v1.48.7.15 strip order without Channels")
-    Assert(ChannelSurfDwellSeconds() = 7.0, "ChannelSurfDwellSeconds is 7.0s")
+    Assert(ChannelSurfDwellSeconds() = 9.0, "ChannelSurfDwellSeconds is 9.0s")
     Assert(WrapChannelIndex(0, -1, 5) = 4, "WrapChannelIndex wraps upward from first to last")
     Assert(WrapChannelIndex(4, 1, 5) = 0, "WrapChannelIndex wraps downward from last to first")
     Assert(WrapChannelIndex(2, 1, 5) = 3 and WrapChannelIndex(0, 1, 0) = -1, "WrapChannelIndex steps normally and guards empty lineup")

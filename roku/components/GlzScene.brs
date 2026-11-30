@@ -1615,7 +1615,7 @@ sub stepChannelSurf(delta as Integer)
         hideMiniGuide()
         baseIdx = currentPlayingChannelIndex()
         if baseIdx < 0 then baseIdx = 0
-        m.surfIndex = WrapChannelIndex(baseIdx, delta, total)
+        m.surfIndex = baseIdx
         m.surfActive = true
         m.surfBar.visible = true
         if m.surfBarSlideIn <> invalid then m.surfBarSlideIn.control = "start"
