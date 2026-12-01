@@ -173,6 +173,111 @@ fun SportsScreen(
                 )
             }
         } else {
+            // Pin currently LIVE directly-tunable games in a crisp "ON NOW" strip above the grid
+            val liveTunable = remember(games, channels, guide, now) {
+                games.filter { it.isLive }
+                    .mapNotNull { g ->
+                        val ch = SportsChannelMatcher.findDirectChannel(g, channels, guide, now)
+                        if (ch != null) g to ch else null
+                    }
+                    .take(6)
+            }
+            if (liveTunable.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0B1018))
+                        .padding(top = 8.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = horizontalPad),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
+                        Text(
+                            text = "ON NOW · WATCH LIVE",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.0.sp
+                        )
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPad),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(liveTunable, key = { idx, pair -> "on-now-$idx-${pair.first.id}" }) { _, (game, ch) ->
+                            var focused by remember { mutableStateOf(false) }
+                            val awayInt = game.awayTeam.score.toIntOrNull()
+                            val homeInt = game.homeTeam.score.toIntOrNull()
+                            val awayLead = awayInt != null && homeInt != null && awayInt > homeInt
+                            val homeLead = awayInt != null && homeInt != null && homeInt > awayInt
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (focused) Color(0xFF14243B) else Color(0xFF111722))
+                                    .border(
+                                        width = if (focused) 2.dp else 1.dp,
+                                        color = if (focused) DtvChrome.ElectricBlue else DtvChrome.LiveRed.copy(alpha = 0.55f),
+                                        shape = RoundedCornerShape(2.dp)
+                                    )
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .clickable { onWatchChannel(ch) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${game.awayTeam.abbreviation} ",
+                                    color = if (awayLead) Color.White else DtvChrome.SecondaryText,
+                                    fontSize = 13.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = game.awayTeam.score.ifBlank { "0" },
+                                    color = if (awayLead) Color(0xFFFFD43B) else DtvChrome.SecondaryText,
+                                    fontSize = 14.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    text = "—",
+                                    color = DtvChrome.MutedText,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = game.homeTeam.score.ifBlank { "0" },
+                                    color = if (homeLead) Color(0xFFFFD43B) else DtvChrome.SecondaryText,
+                                    fontSize = 14.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    text = " ${game.homeTeam.abbreviation}",
+                                    color = if (homeLead) Color.White else DtvChrome.SecondaryText,
+                                    fontSize = 13.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.16f)))
+                                Text(
+                                    text = "▶ CH ${ch.number.ifBlank { ch.callSign.ifBlank { ch.name } }}",
+                                    color = if (focused) Color.White else DtvChrome.ElectricBlueSoft,
+                                    fontSize = 11.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
+            }
+
             val cols = if (viewport.widthDp >= 1080.dp) 3 else 2
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),

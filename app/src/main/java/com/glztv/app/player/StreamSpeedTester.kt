@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 data class SpeedTestResult(
@@ -18,35 +18,56 @@ data class SpeedTestResult(
 )
 
 object StreamSpeedTester {
-    private const val SPEED_TEST_URL_FALLBACK = "https://speed.cloudflare.com/__down?bytes=15000000"
+    private val DOWNLOAD_FALLBACK_URLS = listOf(
+        "https://speed.cloudflare.com/__down?bytes=15000000",
+        "https://ash-speed.hetzner.com/10MB.bin",
+        "https://proof.ovh.net/files/10Mb.dat"
+    )
     private const val PING_URL_FALLBACK = "https://1.1.1.1"
+    private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
     suspend fun runTest(
         client: OkHttpClient = createPermissiveOkHttpClient(),
         targetStreamUrl: String? = null,
         onProgress: (Double) -> Unit = {}
     ): SpeedTestResult = withContext(Dispatchers.IO) {
-        val pingUrl = if (!targetStreamUrl.isNullOrBlank()) targetStreamUrl else PING_URL_FALLBACK
-        val downloadUrl = if (!targetStreamUrl.isNullOrBlank()) targetStreamUrl else SPEED_TEST_URL_FALLBACK
+        val speedClient = client.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
 
-        val pings = mutableListOf<Long>()
+        val pingUrl = if (!targetStreamUrl.isNullOrBlank()) targetStreamUrl else PING_URL_FALLBACK
+        val downloadUrls = buildList {
+            if (!targetStreamUrl.isNullOrBlank()) add(targetStreamUrl)
+            addAll(DOWNLOAD_FALLBACK_URLS)
+        }
+
         // 1. Ping test (3 quick sample requests)
+        val pings = mutableListOf<Long>()
         for (i in 0 until 3) {
             val start = System.currentTimeMillis()
             val ok = runCatching {
-                val req = Request.Builder().url(pingUrl).head().build()
-                client.newCall(req).execute().use { it.isSuccessful }
+                val req = Request.Builder()
+                    .url(pingUrl)
+                    .head()
+                    .header("User-Agent", BROWSER_UA)
+                    .build()
+                speedClient.newCall(req).execute().use { it.code in 200..399 }
             }.getOrDefault(false)
 
             if (ok) {
-                pings.add(System.currentTimeMillis() - start)
+                pings.add((System.currentTimeMillis() - start).coerceAtLeast(1L))
             } else {
-                // Fallback ping
                 val fbStart = System.currentTimeMillis()
                 runCatching {
-                    val req = Request.Builder().url(PING_URL_FALLBACK).head().build()
-                    client.newCall(req).execute().use { }
-                    pings.add(System.currentTimeMillis() - fbStart)
+                    val req = Request.Builder()
+                        .url(PING_URL_FALLBACK)
+                        .head()
+                        .header("User-Agent", BROWSER_UA)
+                        .build()
+                    speedClient.newCall(req).execute().use { }
+                    pings.add((System.currentTimeMillis() - fbStart).coerceAtLeast(1L))
                 }
             }
         }
@@ -57,63 +78,88 @@ object StreamSpeedTester {
             diffs.average().toLong()
         } else 4L
 
-        // 2. Download bandwidth test
-        var totalBytes = 0L
-        val testDurationMs = 4000L // 4 seconds of streaming test
-        val startTime = System.currentTimeMillis()
-        var lastReportTime = startTime
+        // 2. Download bandwidth test with multi-CDN fallback and safe early-stop cancellation
+        val testDurationMs = 4_000L
+        var lastError: String? = null
 
-        try {
+        for (candidateUrl in downloadUrls) {
+            var totalBytes = 0L
+            val startTime = System.currentTimeMillis()
+            var lastReportTime = startTime
+            var stoppedEarly = false
+
             val req = Request.Builder()
-                .url(downloadUrl)
-                .header("User-Agent", "GLZ-TV-SpeedTest/1.0")
+                .url(candidateUrl)
+                .header("User-Agent", BROWSER_UA)
+                .header("Accept-Encoding", "identity")
                 .build()
+            val call = speedClient.newCall(req)
 
-            client.newCall(req).execute().use { response ->
-                val body = response.body ?: throw IOException("Empty response body")
-                val stream = body.byteStream()
-                val buffer = ByteArray(32 * 1024)
-                var bytesRead: Int
-
-                while (stream.read(buffer).also { bytesRead = it } != -1) {
-                    totalBytes += bytesRead
-                    val elapsed = System.currentTimeMillis() - startTime
-                    if (elapsed > 0 && System.currentTimeMillis() - lastReportTime >= 150) {
-                        val currentMbps = (totalBytes * 8.0) / (elapsed / 1000.0) / 1_000_000.0
-                        onProgress((currentMbps * 10).toInt() / 10.0)
-                        lastReportTime = System.currentTimeMillis()
+            val attemptError = runCatching {
+                val response = call.execute()
+                try {
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("HTTP ${response.code}")
                     }
-                    if (elapsed >= testDurationMs) break
+                    val body = response.body ?: throw IllegalStateException("Empty response")
+                    val stream = body.byteStream()
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val bytesRead = stream.read(buffer)
+                        if (bytesRead == -1) break
+                        totalBytes += bytesRead
+                        val now = System.currentTimeMillis()
+                        val elapsed = now - startTime
+                        if (elapsed > 0 && now - lastReportTime >= 150) {
+                            val currentMbps = (totalBytes * 8.0) / (elapsed / 1000.0) / 1_000_000.0
+                            onProgress((currentMbps * 10).toInt() / 10.0)
+                            lastReportTime = now
+                        }
+                        if (elapsed >= testDurationMs) {
+                            stoppedEarly = true
+                            // Cancel cleanly before closing so HTTP/2 RST_STREAM doesn't fail the test
+                            call.cancel()
+                            break
+                        }
+                    }
+                } finally {
+                    // Swallow expected StreamResetException/IOException when closing an intentionally cancelled stream
+                    runCatching { response.close() }
                 }
+            }.exceptionOrNull()
+
+            // If we downloaded a meaningful sample (>= 64 KB) or completed normally, return success!
+            val elapsedTotal = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
+            if ((attemptError == null || stoppedEarly) && totalBytes >= 64 * 1024L) {
+                val finalMbps = (totalBytes * 8.0) / (elapsedTotal / 1000.0) / 1_000_000.0
+                val roundedMbps = (finalMbps * 10).toInt() / 10.0
+                val rating = when {
+                    roundedMbps >= 25.0 -> "Optimal for 4K Ultra HD"
+                    roundedMbps >= 12.0 -> "Great for 1080p Full HD"
+                    roundedMbps >= 5.0 -> "Fair for 720p HD"
+                    else -> "Buffering Risk · Slow Connection"
+                }
+                return@withContext SpeedTestResult(
+                    pingMs = avgPing,
+                    jitterMs = jitter,
+                    speedMbps = roundedMbps,
+                    rating = rating,
+                    isSuccess = true
+                )
             }
 
-            val elapsedTotal = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
-            val finalMbps = ((totalBytes * 8.0) / (elapsedTotal / 1000.0) / 1_000_000.0)
-            val roundedMbps = (finalMbps * 10).toInt() / 10.0
-
-            val rating = when {
-                roundedMbps >= 25.0 -> "Optimal for 4K Ultra HD"
-                roundedMbps >= 12.0 -> "Great for 1080p Full HD"
-                roundedMbps >= 5.0 -> "Fair for 720p HD"
-                else -> "Buffering Risk · Slow Connection"
+            if (attemptError != null) {
+                lastError = attemptError.message ?: "Connection error"
             }
-
-            SpeedTestResult(
-                pingMs = avgPing,
-                jitterMs = jitter,
-                speedMbps = roundedMbps,
-                rating = rating,
-                isSuccess = true
-            )
-        } catch (e: Exception) {
-            SpeedTestResult(
-                pingMs = avgPing,
-                jitterMs = jitter,
-                speedMbps = 0.0,
-                rating = "Test Incomplete",
-                isSuccess = false,
-                errorMessage = e.message ?: "Connection error"
-            )
         }
+
+        SpeedTestResult(
+            pingMs = avgPing,
+            jitterMs = jitter,
+            speedMbps = 0.0,
+            rating = "Test Incomplete",
+            isSuccess = false,
+            errorMessage = lastError ?: "Unable to reach speed test servers"
+        )
     }
 }

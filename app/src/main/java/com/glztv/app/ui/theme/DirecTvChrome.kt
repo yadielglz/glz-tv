@@ -157,18 +157,23 @@ fun DtvTopCommandBar(
     onOpenUpdate: () -> Unit = {},
     onOpenWelcome: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    networkLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(24.dp)
     val barHeight = if (viewport.isCompactHeight) 42.dp else 46.dp
+    val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .background(Color.White.copy(alpha = 0.08f))
+                .height(if (holidayEnabled) 2.dp else 1.dp)
+                .then(
+                    if (holidayEnabled) Modifier.background(com.glztv.app.ui.components.HolidayThemePalette.TopAccentGradient)
+                    else Modifier.background(Color.White.copy(alpha = 0.08f))
+                )
         )
         Row(
             modifier = Modifier
@@ -184,14 +189,25 @@ fun DtvTopCommandBar(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                    contentDescription = "GlzTV",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .padding(end = 14.dp)
-                        .height(if (viewport.isCompactHeight) 22.dp else 25.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(end = 14.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+                        contentDescription = "GlzTV",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(if (viewport.isCompactHeight) 22.dp else 25.dp)
+                    )
+                    if (holidayEnabled) {
+                        Text(
+                            text = "❄",
+                            color = com.glztv.app.ui.components.HolidayThemePalette.Gold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider))
 
                 val navTabs = buildList {
@@ -215,7 +231,7 @@ fun DtvTopCommandBar(
                 }
             }
 
-            // Right: Borderless inline broadcast telemetry (Update · Weather · Clock · Name · Settings)
+            // Right: Borderless inline broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
             Row(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -234,6 +250,19 @@ fun DtvTopCommandBar(
                             modifier = Modifier.size(13.dp)
                         )
                     }
+                }
+
+                if (!networkLabel.isNullOrBlank()) {
+                    Text(
+                        text = networkLabel,
+                        color = DtvChrome.ElectricBlueSoft,
+                        fontSize = 11.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
                 }
 
                 if (weather != null) {

@@ -201,6 +201,12 @@ fun GoogleTvGuideScreen(
                 .height(bannerHeight)
                 .background(DtvChrome.BannerGradient)
         ) {
+            if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
+                com.glztv.app.ui.components.HolidaySnowfallOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    flakeCount = 18
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -594,11 +600,16 @@ private fun DtvGuideChannelRow(
                         val frac = (clampedEnd - clampedStart) / totalDuration
                         val cellWidth = (timelineWidth * frac).coerceAtLeast(24.dp)
                         val isLiveNow = now in prog.startMillis..prog.endMillis
+                        val progFrac = if (isLiveNow) {
+                            ((now - prog.startMillis).toFloat() / (prog.endMillis - prog.startMillis).coerceAtLeast(1L))
+                                .coerceIn(0f, 1f)
+                        } else 0f
                         val sub = "${formatDtvCompactTime(prog.startMillis)} - ${formatDtvCompactTime(prog.endMillis)}"
                         DtvGuideProgrammeCell(
                             title = prog.title,
                             subtitle = sub,
                             isLiveNow = isLiveNow,
+                            progress = progFrac,
                             width = cellWidth,
                             focusRequester = if (!firstAttached) { firstAttached = true; firstCellFocusRequester } else null,
                             onFocus = { onFocusCell(prog) },
@@ -634,7 +645,8 @@ private fun DtvGuideProgrammeCell(
     width: Dp,
     focusRequester: FocusRequester?,
     onFocus: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    progress: Float = 0f
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -677,10 +689,13 @@ private fun DtvGuideProgrammeCell(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.CenterStart
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
                 text = title,
                 color = if (isFocused) Color.White else DtvChrome.PrimaryText,
@@ -696,6 +711,22 @@ private fun DtvGuideProgrammeCell(
                     fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (isLiveNow && progress > 0f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color.White.copy(alpha = 0.08f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(DtvChrome.ElectricBlue)
                 )
             }
         }

@@ -197,10 +197,10 @@ fun GoogleTvHomeScreen(
         else -> 196.dp
     }
 
+    val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
+    Box(modifier = modifier.fillMaxSize().background(DtvChrome.ScreenBg)) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(DtvChrome.ScreenBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         // ── 1. Shared DirecTV HD Top Bar ("GlzTV") ────────────────────────────────
         DtvTopCommandBar(
@@ -836,6 +836,13 @@ fun GoogleTvHomeScreen(
                 trafficIncidents = trafficIncidents
             )
         }
+    }
+    if (holidayEnabled) {
+        com.glztv.app.ui.components.HolidaySnowfallOverlay(
+            modifier = Modifier.fillMaxSize(),
+            flakeCount = 30
+        )
+    }
     }
 }
 

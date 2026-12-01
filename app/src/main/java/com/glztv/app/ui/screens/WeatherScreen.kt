@@ -63,11 +63,26 @@ fun WeatherScreen(
 
     val inputFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val dayFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+    val isNight = remember { com.glztv.app.ui.components.isLocalNight(System.currentTimeMillis()) }
+    val skyMoodBrush = remember(weather?.weatherCode, isNight) {
+        val code = weather?.weatherCode ?: -1
+        val topTint = when {
+            code in 95..99 -> Color(0xFF14182B) // thunderstorm indigo-slate
+            code in 51..67 || code in 80..82 -> Color(0xFF0E1B29) // rain steel-blue
+            code in 71..77 || code in 85..86 -> Color(0xFF14212E) // snow frost-slate
+            code == 0 && !isNight -> Color(0xFF1A1B1E) // clear warm slate-amber tint
+            isNight -> Color(0xFF0B1124) // clear night deep indigo
+            else -> Color(0xFF101722) // partly cloudy cool slate
+        }
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(topTint, DtvChrome.ScreenBg, Color(0xFF070A0F))
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DtvChrome.ScreenBg)
+            .background(skyMoodBrush)
     ) {
         // 1. Shared DirecTV HD Top Command Bar
         topBar?.invoke()

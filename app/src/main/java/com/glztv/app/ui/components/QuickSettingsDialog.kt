@@ -109,20 +109,22 @@ fun QuickSettingsDialog(
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = {})
                 },
-            shape = RoundedCornerShape(
-                topStart = GlzCardDefaults.RadiusMedium,
-                bottomStart = GlzCardDefaults.RadiusMedium,
-                topEnd = 0.dp,
-                bottomEnd = 0.dp
-            ),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-            tonalElevation = 16.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            shape = RoundedCornerShape(2.dp),
+            color = Color(0xF50B0F17),
+            tonalElevation = 0.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, com.glztv.app.ui.theme.DtvChrome.Divider)
         ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(com.glztv.app.ui.theme.DtvChrome.ElectricBlue)
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
             ) {
                 // Unified Header matching Weather, Radio & Settings
                 Row(
@@ -367,6 +369,7 @@ fun QuickSettingsDialog(
                         modifier = Modifier.weight(0.75f)
                     )
                 }
+            }
             }
         }
     }

@@ -576,6 +576,14 @@ internal fun TvScreen(
         sportsTickerEnabled = next
         prefs.edit().putBoolean("sports_ticker_enabled", next).apply()
     }
+    var holidayThemeEnabled by remember {
+        mutableStateOf(prefs.getBoolean("holiday_theme_enabled", false))
+    }
+    fun toggleHolidayTheme() {
+        val next = !holidayThemeEnabled
+        holidayThemeEnabled = next
+        prefs.edit().putBoolean("holiday_theme_enabled", next).apply()
+    }
 
     // Sleep Timer (Off -> 15m -> 30m -> 60m -> 90m -> Off): stops playback & enters Ambient Screensaver
     var sleepTimerEndMillis by remember { mutableStateOf<Long?>(null) }
@@ -1124,6 +1132,9 @@ internal fun TvScreen(
         }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -1294,7 +1305,10 @@ internal fun TvScreen(
                 },
                 onOpenUpdate = { showUpdateModal = true },
                 onOpenWelcome = { showYouModal = true },
-                onOpenSettings = { showSettings = true }
+                onOpenSettings = { showSettings = true },
+                networkLabel = lastSpeedTestResult?.takeIf { it.isSuccess }?.let {
+                    "${String.format(Locale.US, "%.0f", it.speedMbps)} Mbps"
+                } ?: networkInfo?.connection?.takeIf { it.isNotBlank() }
             )
         }
         Box(Modifier.fillMaxSize().padding(if (immersive || isDtvFullScreenSection) PaddingValues(0.dp) else padding)) {
@@ -1806,6 +1820,10 @@ internal fun TvScreen(
             hubStatus = hubStatus,
             screensaverTimeoutMinutes = screensaverTimeoutMinutes,
             appLanguage = appLanguage,
+            holidayThemeEnabled = holidayThemeEnabled,
+            onToggleHolidayTheme = { toggleHolidayTheme() },
+            sportsTickerEnabled = sportsTickerEnabled,
+            onToggleSportsTicker = { toggleSportsTicker() },
             onOpenSpeedTest = {
                 speedTestTargetUrl = null
                 showSpeedTestDialog = true
@@ -1868,6 +1886,7 @@ internal fun TvScreen(
         StreamSpeedTestDialog(
             client = client,
             targetUrl = speedTestTargetUrl,
+            onResult = { lastSpeedTestResult = it },
             onDismiss = { showSpeedTestDialog = false }
         )
     }
@@ -2001,6 +2020,7 @@ internal fun TvScreen(
                 }
             }
         )
+    }
     }
     }
 }
@@ -7413,35 +7433,6 @@ private fun currentNetworkTransport(context: Context): String? {
     }
 }
 
-private val THEME_VALUES = listOf(
-    "dark" to "GLZ Dark",
-    "ocean" to "Ocean Breeze",
-    "sunset" to "Sunset Glow",
-    "emerald" to "Emerald Forest",
-    "cyberpunk" to "Neon Cyberpunk",
-    "midnight" to "Midnight Gold",
-    "arctic" to "Arctic Frost",
-    "crimson" to "Crimson Eclipse",
-    "amethyst" to "Amethyst Neon",
-    "synthwave" to "Tokyo Synthwave",
-    "solar" to "Solar Flare",
-    "stealth" to "Carbon Stealth"
-)
-
-private val THEME_LABELS_ES = mapOf(
-    "dark" to "GLZ Oscuro",
-    "ocean" to "Brisa Marina",
-    "sunset" to "Resplandor del Atardecer",
-    "emerald" to "Bosque Esmeralda",
-    "cyberpunk" to "Cyberpunk Neón",
-    "midnight" to "Oro de Medianoche",
-    "arctic" to "Escarcha Ártica",
-    "crimson" to "Eclipse Carmesí",
-    "amethyst" to "Amatista Neón",
-    "synthwave" to "Tokyo Synthwave",
-    "solar" to "Llamarada Solar",
-    "stealth" to "Carbono Sigilo"
-)
 private val OSD_VALUES = listOf(5, 7, 8, 10)
 private val START_DESTINATIONS = listOf(
     AppSection.Home to "Home Screen",
@@ -7458,13 +7449,6 @@ private fun onOff(value: Boolean, language: String = "en") =
         if (value) "Activado" else "Desactivado"
     } else {
         if (value) "On" else "Off"
-    }
-
-private fun themeLabel(value: String, language: String = "en") =
-    if (language.startsWith("es", ignoreCase = true)) {
-        THEME_LABELS_ES[value] ?: THEME_VALUES.firstOrNull { it.first == value }?.second ?: "GLZ Oscuro"
-    } else {
-        THEME_VALUES.firstOrNull { it.first == value }?.second ?: "GLZ Dark"
     }
 
 private fun startDestinationLabel(name: String, language: String = "en"): String {
@@ -7672,6 +7656,10 @@ private fun SettingsDialog(
     hubStatus: String,
     screensaverTimeoutMinutes: Int = 5,
     appLanguage: String = "en",
+    holidayThemeEnabled: Boolean = false,
+    onToggleHolidayTheme: () -> Unit = {},
+    sportsTickerEnabled: Boolean = false,
+    onToggleSportsTicker: () -> Unit = {},
     onOpenSpeedTest: () -> Unit,
     onOpenSetupWizard: () -> Unit = {},
     onSyncNow: suspend ((Int, String) -> Unit) -> String,
@@ -7869,12 +7857,18 @@ private fun SettingsDialog(
                     } else {
                         SettingsLabel(strings.sectionAppearance.uppercase())
                         SettingsChoiceRow(
-                            name = strings.theme,
-                            valueText = themeLabel(themeValue, appLanguageValue),
-                            onPrev = { themeValue = cycleList(THEME_VALUES.map { it.first }, themeValue, -1) },
-                            onNext = { themeValue = cycleList(THEME_VALUES.map { it.first }, themeValue, 1) },
+                            name = if (appLanguageValue == "es") "Tema Navideño" else "Holiday Theme",
+                            valueText = onOff(holidayThemeEnabled, appLanguageValue),
+                            onPrev = { onToggleHolidayTheme() },
+                            onNext = { onToggleHolidayTheme() },
                             first = true,
                             focusRequester = initialFocus
+                        )
+                        SettingsChoiceRow(
+                            name = if (appLanguageValue == "es") "Barra de Deportes en Vivo" else "Live Sports Ticker",
+                            valueText = onOff(sportsTickerEnabled, appLanguageValue),
+                            onPrev = { onToggleSportsTicker() },
+                            onNext = { onToggleSportsTicker() }
                         )
                         SettingsChoiceRow(
                             name = strings.appLanguage,

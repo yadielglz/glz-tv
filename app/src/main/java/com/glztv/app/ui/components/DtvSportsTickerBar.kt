@@ -436,6 +436,7 @@ fun DtvSportsTickerBar(
     }
 
     val hasLive = remember(games) { games.any { it.isLive } }
+    val holidayEnabled = LocalHolidayThemeEnabled.current
 
     Box(
         modifier = modifier
@@ -447,13 +448,16 @@ fun DtvSportsTickerBar(
                 )
             )
     ) {
-        // Subtle 1dp top broadcast hairline
+        // Subtle top broadcast hairline (festive crimson-gold when Holiday Theme is active)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(if (holidayEnabled) 1.5.dp else 1.dp)
                 .align(Alignment.TopCenter)
-                .background(DtvChrome.ElectricBlue.copy(alpha = 0.55f))
+                .then(
+                    if (holidayEnabled) Modifier.background(HolidayThemePalette.TopAccentGradient)
+                    else Modifier.background(DtvChrome.ElectricBlue.copy(alpha = 0.55f))
+                )
         )
 
         Row(
