@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06090f">
+  <title>GLZ TV | Live Broadcast, Guide, Sports &amp; Radio</title>
+  <meta name="description" content="GLZ TV Web Experience — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather connected to GLZ Hub.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.49.4.04">
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
+</head>
+<body>
+  <!-- Auth Overlay (skipped automatically when already signed into GLZ Hub) -->
+  <div id="tvAuthOverlay" class="auth-overlay hidden">
+    <form id="tvAuthForm" class="auth-card">
+      <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="auth-logo">
+      <h1 class="auth-title">Sign in to GLZ TV</h1>
+      <p class="auth-sub">Use your GLZ Hub account to stream Live TV, Guide, Sports, Movies, and Radio directly in your browser.</p>
+      <div class="auth-field">
+        <label for="tvAuthEmail">Email</label>
+        <input id="tvAuthEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+      </div>
+      <div class="auth-field">
+        <label for="tvAuthPassword">Password</label>
+        <input id="tvAuthPassword" type="password" autocomplete="current-password" required placeholder="••••••••">
+      </div>
+      <div id="tvAuthError" class="auth-error"></div>
+      <button id="tvAuthSubmit" type="submit" class="btn-primary">Launch GLZ TV</button>
+      <a href="/" class="auth-back-link">← Return to GLZ Hub Control Center</a>
+    </form>
+  </div>
+
+  <!-- Optional Holiday Theme Snowfall Overlay -->
+  <canvas id="snowCanvas" class="snow-canvas hidden"></canvas>
+
+  <!-- Main GLZ TV App Shell -->
+  <div id="tvApp" class="tv-app hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="/tv" class="brand-link" id="tvBrandBtn" title="GLZ TV Home">
+          <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="brand-logo">
+        </a>
+        <nav class="nav-tabs" aria-label="Primary Navigation">
+          <button class="nav-tab active" data-tab="home">Home</button>
+          <button class="nav-tab" data-tab="guide">Guide</button>
+          <button class="nav-tab" data-tab="sports">Sports</button>
+          <button class="nav-tab" data-tab="movies">Movies</button>
+          <button class="nav-tab" data-tab="radio">Radio</button>
+          <button class="nav-tab" data-tab="weather">Weather</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <div class="topbar-status">
+          <span id="topWeather" class="topbar-weather">--°</span>
+          <span id="topClock" class="topbar-clock">--:--</span>
+        </div>
+        <button id="openMultiViewBtn" class="icon-btn" title="2-Screen Multi-View">Multi-View</button>
+        <button id="openSettingsBtn" class="icon-btn" title="Settings &amp; Ticker">Settings</button>
+        <a href="/" class="icon-btn accent" title="Back to GLZ Hub Control Center">GLZ Hub</a>
+      </div>
+    </header>
+
+    <main id="tvStage" class="stage">
+      <!-- HOME VIEW -->
+      <section id="view-home" class="view-section">
+        <div class="home-hero">
+          <div id="homePipCard" class="pip-card" title="Click to watch fullscreen">
+            <video id="homePipVideo" muted playsinline autoplay></video>
+            <div class="pip-overlay">
+              <div class="pip-top">
+                <div class="pip-live-tag">
+                  <span class="live-dot"></span>
+                  <span id="pipLiveBadge">LIVE TV PREVIEW</span>
+                </div>
+                <div class="pip-controls">
+                  <button id="pipPrevBtn" class="pip-btn" type="button" title="Previous Channel">CH −</button>
+                  <button id="pipNextBtn" class="pip-btn" type="button" title="Next Channel">CH +</button>
+                  <button id="pipMuteBtn" class="pip-btn" type="button" title="Toggle Preview Sound">Unmute</button>
+                  <button id="pipFullBtn" class="pip-btn" type="button" title="Watch Fullscreen">Fullscreen</button>
+                </div>
+              </div>
+              <div class="pip-bottom">
+                <div class="pip-channel-info">
+                  <img id="pipChLogo" class="pip-logo hidden" alt="">
+                  <div>
+                    <div id="pipChNum" class="pip-ch-num">CH --</div>
+                    <div id="pipChName" class="pip-ch-name">Loading Channels…</div>
+                    <div id="pipChProg" class="pip-ch-prog">Connected to GLZ Hub</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="home-side">
+            <div class="broadcast-panel">
+              <div id="homeGreeting" class="welcome-greeting">Welcome to GLZ TV</div>
+              <div id="homeGreetingSub" class="welcome-sub">Direct from GLZ Hub · Live Broadcast</div>
+            </div>
+
+            <div id="homeWeatherCard" class="broadcast-panel home-weather-strip" title="Open 5-Day Forecast">
+              <div class="home-weather-meta">
+                <div id="homeWeatherLoc" class="home-weather-loc">LOCAL WEATHER</div>
+                <div id="homeWeatherCond" class="home-weather-cond">Loading forecast…</div>
+              </div>
+              <div id="homeWeatherTemp" class="home-temp">--°</div>
+            </div>
+
+            <div class="broadcast-panel home-scores-panel">
+              <div class="section-header">
+                <span class="section-title">Live Scores</span>
+                <span id="homeScoresMeta" class="section-meta">ESPN</span>
+              </div>
+              <div id="homeScoresList">
+                <div class="welcome-sub">Loading live scores…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="homeEventsBlock" class="hidden">
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title"><span class="live-dot"></span> Live Events</span>
+            <span id="homeEventsCount" class="section-meta"></span>
+          </div>
+          <div id="homeEventsGrid" class="rail-grid"></div>
+        </div>
+
+        <div>
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title">Quick Tune Channels</span>
+            <span id="homeChannelsMeta" class="section-meta"></span>
+          </div>
+          <div id="homeChannelsGrid" class="rail-grid"></div>
+        </div>
+
+        <div id="homeMoviesBlock" class="hidden">
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title">Featured Movies</span>
+            <span id="homeMoviesMeta" class="section-meta">VOD</span>
+          </div>
+          <div id="homeMoviesGrid" class="movies-grid"></div>
+        </div>
+      </section>
+
+      <!-- GUIDE VIEW -->
+      <section id="view-guide" class="view-section hidden">
+        <div class="guide-toolbar">
+          <div id="guideCategories" class="cat-strip"></div>
+          <input id="guideSearch" class="guide-search" type="search" placeholder="Search channels or programs…">
+        </div>
+        <div id="guideList" class="guide-list"></div>
+      </section>
+
+      <!-- SPORTS VIEW -->
+      <section id="view-sports" class="view-section hidden">
+        <div id="sportsOnNowBlock" class="hidden">
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title"><span class="live-dot"></span> On Now · Watch Live</span>
+            <span id="sportsOnNowMeta" class="section-meta"></span>
+          </div>
+          <div id="sportsOnNowGrid" class="rail-grid"></div>
+        </div>
+        <div class="guide-toolbar">
+          <div id="sportsLeagueTabs" class="cat-strip"></div>
+          <button id="refreshSportsBtn" class="btn-secondary" type="button">Refresh Scores</button>
+        </div>
+        <div id="sportsGrid" class="sports-grid"></div>
+      </section>
+
+      <!-- MOVIES VIEW -->
+      <section id="view-movies" class="view-section hidden">
+        <div class="section-header">
+          <span class="section-title">On Demand Movies</span>
+          <span id="moviesCountMeta" class="section-meta">0 Titles</span>
+        </div>
+        <div id="moviesGrid" class="movies-grid"></div>
+      </section>
+
+      <!-- RADIO VIEW -->
+      <section id="view-radio" class="view-section hidden">
+        <div class="section-header">
+          <span class="section-title">Live Radio</span>
+          <span id="radioCountMeta" class="section-meta">0 Stations</span>
+        </div>
+        <div id="radioGrid" class="radio-grid"></div>
+      </section>
+
+      <!-- WEATHER VIEW -->
+      <section id="view-weather" class="view-section hidden">
+        <div id="weatherHero" class="weather-hero">
+          <div>
+            <div id="weatherCity" class="home-weather-loc" style="font-size: 16px;">LOCAL WEATHER</div>
+            <div id="weatherBigTemp" class="weather-big-temp">--°</div>
+            <div id="weatherBigCond" class="welcome-sub" style="font-size: 15px;">Loading conditions…</div>
+          </div>
+          <div class="weather-metrics">
+            <div class="weather-metric">
+              <div class="weather-metric-label">Feels Like</div>
+              <div id="weatherFeels" class="weather-metric-val">--°</div>
+            </div>
+            <div class="weather-metric">
+              <div class="weather-metric-label">Humidity</div>
+              <div id="weatherHumidity" class="weather-metric-val">--%</div>
+            </div>
+            <div class="weather-metric">
+              <div class="weather-metric-label">Wind</div>
+              <div id="weatherWind" class="weather-metric-val">-- mph</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title">5-Day Forecast</span>
+            <span class="section-meta">Open-Meteo</span>
+          </div>
+          <div id="weatherForecastGrid" class="forecast-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Persistent Radio Mini-Player Dock -->
+    <div id="radioDock" class="radio-dock hidden">
+      <div class="radio-dock-left">
+        <div class="eq-bars"><span></span><span></span><span></span></div>
+        <div>
+          <div id="radioDockName" class="radio-dock-name">Station</div>
+          <div id="radioDockGenre" class="welcome-sub">Live Radio</div>
+        </div>
+      </div>
+      <div class="osd-btn-group">
+        <button id="radioDockToggle" class="btn-secondary" type="button">Pause</button>
+        <button id="radioDockStop" class="btn-secondary" type="button">Stop</button>
+      </div>
+    </div>
+
+    <!-- ESPN BottomLine Live Ticker -->
+    <div id="mainTickerBar" class="ticker-bar hidden"></div>
+  </div>
+
+  <!-- Fullscreen Player & 2-Screen Multi-View Overlay -->
+  <div id="playerOverlay" class="player-overlay hidden">
+    <div id="playerStage" class="player-stage">
+      <div id="paneA" class="video-pane audio-focused">
+        <video id="playerVideoA" playsinline autoplay></video>
+        <div id="paneBadgeA" class="pane-badge hidden">
+          <div class="eq-bars" id="paneEqA"><span></span><span></span><span></span></div>
+          <span id="paneLabelA">CH --</span>
+        </div>
+      </div>
+      <div id="paneB" class="video-pane hidden">
+        <video id="playerVideoB" playsinline autoplay muted></video>
+        <div id="paneBadgeB" class="pane-badge">
+          <div class="eq-bars hidden" id="paneEqB"><span></span><span></span><span></span></div>
+          <span id="paneLabelB">Select 2nd Channel</span>
+        </div>
+      </div>
+
+      <!-- DirecTV HD On-Screen Display -->
+      <div id="playerOsd" class="player-osd">
+        <div class="osd-top">
+          <div class="osd-btn-group">
+            <button id="osdBackBtn" class="btn-secondary" type="button">← Back</button>
+            <button id="osdMultiViewBtn" class="btn-secondary" type="button">Multi-View</button>
+            <button id="osdSwapPaneBBtn" class="btn-secondary hidden" type="button">Change Pane B</button>
+          </div>
+          <div class="osd-btn-group">
+            <button id="osdGuideBtn" class="btn-secondary" type="button">Guide (G)</button>
+            <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker (T)</button>
+            <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen (F)</button>
+          </div>
+        </div>
+
+        <div class="osd-bottom">
+          <div class="osd-info-row">
+            <div class="pip-channel-info">
+              <img id="osdLogo" class="pip-logo hidden" alt="">
+              <div>
+                <div class="pip-ch-num" style="display:flex;align-items:center;gap:8px;">
+                  <span class="live-dot" id="osdLiveDot"></span>
+                  <span id="osdChNum">CH --</span>
+                  <span id="osdGroup" style="color:var(--text-muted);"></span>
+                </div>
+                <div id="osdTitle" class="pip-ch-name">Channel Name</div>
+                <div id="osdProg" class="pip-ch-prog">Live Broadcast</div>
+              </div>
+            </div>
+            <div id="osdClock" class="topbar-clock" style="font-size:15px;"></div>
+          </div>
+
+          <div class="osd-controls-row">
+            <div class="osd-btn-group">
+              <button id="osdPrevChBtn" class="btn-secondary" type="button">CH −</button>
+              <button id="osdPlayPauseBtn" class="btn-secondary" type="button">Pause</button>
+              <button id="osdNextChBtn" class="btn-secondary" type="button">CH +</button>
+              <button id="osdMuteBtn" class="btn-secondary" type="button">Mute</button>
+              <button id="osdFavBtn" class="btn-secondary" type="button">★ Favorite</button>
+            </div>
+            <div class="osd-btn-group">
+              <label for="osdCaptionSelect" class="section-meta">CC</label>
+              <select id="osdCaptionSelect" class="osd-select">
+                <option value="off">Off</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Guide Drawer -->
+      <aside id="quickDrawer" class="quick-drawer hidden">
+        <div class="drawer-head">
+          <span id="drawerTitle">Channel Guide</span>
+          <button id="closeDrawerBtn" class="btn-secondary" type="button">Close</button>
+        </div>
+        <div id="drawerList" class="drawer-list"></div>
+      </aside>
+    </div>
+
+    <!-- Player Docked Ticker -->
+    <div id="playerTickerBar" class="ticker-bar hidden"></div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 class="modal-title">GLZ TV Settings</h2>
+        <button id="closeSettingsBtn" class="btn-secondary" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-group-label">Appearance</div>
+        <div class="setting-row">
+          <span class="setting-row-name">Holiday Theme</span>
+          <button id="setHolidayBtn" class="setting-toggle" type="button">OFF</button>
+        </div>
+        <div class="setting-row">
+          <span class="setting-row-name">Live Ticker</span>
+          <button id="setTickerBtn" class="setting-toggle" type="button">OFF</button>
+        </div>
+
+        <div id="tickerSubSettings" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="settings-group-label">Ticker Settings</div>
+          <div class="setting-row">
+            <span class="setting-row-name">Show Sports</span>
+            <button id="setShowSportsBtn" class="setting-toggle on" type="button">ON</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-row-name">Show Time</span>
+            <button id="setShowTimeBtn" class="setting-toggle on" type="button">ON</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-row-name">Show Location</span>
+            <button id="setShowLocationBtn" class="setting-toggle on" type="button">ON</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-row-name">Show Weather</span>
+            <button id="setShowWeatherBtn" class="setting-toggle on" type="button">ON</button>
+          </div>
+          <div class="setting-input-wrap">
+            <label class="setting-row-name" for="setLocationInput">Ticker Location (Weather)</label>
+            <input id="setLocationInput" type="text" placeholder="e.g. San Juan, Miami, New York">
+            <span id="setLocationHelp" class="setting-help">City or municipality (GlzHub always overrides when configured)</span>
+          </div>
+        </div>
+
+        <div class="settings-group-label">Account &amp; Shortcuts</div>
+        <div class="setting-row">
+          <span id="setAccountEmail" class="setting-row-name">Signed in</span>
+          <button id="tvSignOutBtn" class="btn-secondary" type="button">Sign Out</button>
+        </div>
+        <div class="setting-help">
+          Keyboard: <strong>↑ / ↓</strong> Channel Surf · <strong>G</strong> Quick Guide · <strong>T</strong> Live Ticker · <strong>M</strong> Mute · <strong>F</strong> Fullscreen · <strong>Esc</strong> Back
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="saveSettingsBtn" class="btn-primary" style="width:auto;padding:8px 18px;" type="button">Save &amp; Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden Radio Audio Element -->
+  <audio id="radioAudio" preload="none"></audio>
+
+  <!-- Toast -->
+  <div id="tvToast" class="toast hidden"></div>
+
+  <script type="module" src="/tv/tv.js?v=1.49.4.04"></script>
+</body>
+</html>

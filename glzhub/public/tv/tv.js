@@ -1,0 +1,1486 @@
+import { liveChannels, LIVE_EVENTS_GROUP } from "../live-tv.js";
+
+const PREFS_KEY = "glztv_web_prefs";
+const FAVS_KEY = "glztv_web_favs";
+const RECENTS_KEY = "glztv_web_recents";
+const DEFAULT_LOCATION = "San Juan";
+
+const LEAGUE_ENDPOINTS = [
+  { key: "NCAAF", label: "NCAAF", url: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard" },
+  { key: "NCAAB", label: "NCAAB", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard" },
+  { key: "NHL", label: "NHL", url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard" },
+  { key: "NBA", label: "NBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" },
+  { key: "NFL", label: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" },
+  { key: "MLB", label: "MLB", url: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard" },
+  { key: "F1", label: "F1", url: "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard" }
+];
+
+const LEAGUE_ACCENTS = {
+  "GLZ TV": "#00a8e8",
+  WEATHER: "#38bdf8",
+  NCAAF: "#1f7a4c",
+  NCAAB: "#d97706",
+  NHL: "#2e86de",
+  NBA: "#e06d22",
+  NFL: "#16a34a",
+  MLB: "#c82838",
+  F1: "#e10600"
+};
+
+// ── Exported Pure Helpers (tested in glzhub/tests/web-tv.test.mjs) ───────────
+export function resolveEffectiveLocation(hubLocation, localLocation, fallback = DEFAULT_LOCATION) {
+  const hub = typeof hubLocation === "string" ? hubLocation.trim() : "";
+  if (hub) return hub;
+  const local = typeof localLocation === "string" ? localLocation.trim() : "";
+  return local || fallback;
+}
+
+export function filterGuideChannels(channels = [], { category = "ALL", query = "", favorites = new Set() } = {}) {
+  const q = String(query || "").trim().toLowerCase();
+  return channels.filter((ch) => {
+    if (category === "FAVORITES" && !favorites.has(ch.key)) return false;
+    if (category !== "ALL" && category !== "FAVORITES" && (ch.group || "TV") !== category) return false;
+    if (!q) return true;
+    const hay = `${ch.title || ""} ${ch.group || ""} ${ch.metadata?.tvg_chno || ""} ${ch.nowPlaying?.title || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+export function buildTickerSlides({ games = [], weather = null, options = {} } = {}) {
+  const opts = {
+    showSports: options.showSports !== false,
+    showWeather: options.showWeather !== false,
+    showLocation: options.showLocation !== false
+  };
+  const slides = [];
+  if (opts.showSports) {
+    for (const league of LEAGUE_ENDPOINTS) {
+      const leagueGames = games.filter((g) => g.league === league.key);
+      for (const g of leagueGames) {
+        slides.push({ type: "game", category: league.key, durationMs: 4500, game: g });
+      }
+    }
+  }
+  if (opts.showWeather && weather) {
+    slides.push({ type: "weather_current", category: "WEATHER", durationMs: 6500, weather, showLocation: opts.showLocation });
+    if (Array.isArray(weather.forecast) && weather.forecast.length) {
+      slides.push({ type: "weather_forecast", category: "WEATHER", durationMs: 8000, days: weather.forecast.slice(0, 5) });
+    }
+  }
+  if (!slides.length) {
+    slides.push({ type: "brand", category: "GLZ TV", durationMs: 6000 });
+  }
+  return slides;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function weatherGlyph(code) {
+  if (code === 0) return "☀";
+  if (code === 1 || code === 2) return "⛅";
+  if (code === 3) return "☁";
+  if (code === 45 || code === 48) return "🌫";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "🌧";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "❄";
+  if (code >= 95 && code <= 99) return "⛈";
+  return "⛅";
+}
+
+function weatherCondition(code) {
+  if (code === 0) return "Clear";
+  if (code === 1) return "Mostly Clear";
+  if (code === 2) return "Partly Cloudy";
+  if (code === 3) return "Overcast";
+  if (code === 45 || code === 48) return "Fog";
+  if (code >= 51 && code <= 57) return "Drizzle";
+  if (code >= 61 && code <= 67) return "Rain";
+  if (code >= 71 && code <= 77) return "Snow";
+  if (code >= 80 && code <= 82) return "Showers";
+  if (code >= 95 && code <= 99) return "Thunderstorms";
+  return "Fair";
+}
+
+function weatherSkyClass(code) {
+  if (code >= 95) return "sky-storm";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "sky-rain";
+  return "sky-clear";
+}
+
+function shortDay(dateStr) {
+  const dt = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(dt.getTime())) return String(dateStr || "").slice(0, 3).toUpperCase();
+  return dt.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
+}
+
+function parseXmltvDate(raw) {
+  const m = String(raw || "").match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/);
+  if (!m) return 0;
+  const tz = m[7] ? `${m[7].slice(0, 3)}:${m[7].slice(3)}` : "Z";
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${tz}`;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : 0;
+}
+
+// ── Browser App Bootstrap ────────────────────────────────────────────────────
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    config: null,
+    session: null,
+    activeTab: "home",
+    playlists: [],
+    events: [],
+    channels: [],
+    movies: [],
+    stations: [],
+    sites: [],
+    epgByTvgId: new Map(),
+    games: [],
+    weather: null,
+    hubWeatherLocation: "",
+    guestName: "",
+    guideCategory: "ALL",
+    guideQuery: "",
+    sportsLeague: "ALL",
+    favorites: new Set(),
+    recents: [],
+    prefs: {
+      holidayTheme: false,
+      tickerEnabled: false,
+      showSports: true,
+      showTime: true,
+      showLocation: true,
+      showWeather: true,
+      localLocation: DEFAULT_LOCATION
+    },
+    pipChannel: null,
+    pipHls: null,
+    playerOpen: false,
+    playerItem: null, // channel or movie
+    multiView: false,
+    paneAChannel: null,
+    paneBChannel: null,
+    focusedPane: "A",
+    hlsA: null,
+    hlsB: null,
+    drawerMode: null, // "guide" | "paneB" | null
+    osdTimer: null,
+    radioStation: null,
+    radioPlaying: false,
+    tickerIndex: 0,
+    tickerTimer: null,
+    snowRaf: null
+  };
+
+  function loadLocalPrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+      state.prefs = { ...state.prefs, ...saved };
+    } catch {}
+    try {
+      const favs = JSON.parse(localStorage.getItem(FAVS_KEY) || "[]");
+      if (Array.isArray(favs)) state.favorites = new Set(favs);
+    } catch {}
+    try {
+      const recents = JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]");
+      if (Array.isArray(recents)) state.recents = recents;
+    } catch {}
+  }
+
+  function saveLocalPrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
+  }
+
+  function saveFavorites() {
+    try { localStorage.setItem(FAVS_KEY, JSON.stringify([...state.favorites])); } catch {}
+  }
+
+  function pushRecent(channelKey) {
+    state.recents = [channelKey, ...state.recents.filter((k) => k !== channelKey)].slice(0, 12);
+    try { localStorage.setItem(RECENTS_KEY, JSON.stringify(state.recents)); } catch {}
+  }
+
+  function showToast(msg) {
+    const el = $("tvToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+  }
+
+  function restoreSession() {
+    try {
+      const s = JSON.parse(localStorage.getItem("glzhub_session") || "null");
+      if (s?.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now())) {
+        state.session = s;
+      }
+    } catch {}
+  }
+
+  async function api(path, options = {}) {
+    const headers = { "content-type": "application/json", ...(options.headers || {}) };
+    if (state.session?.access_token) headers.authorization = `Bearer ${state.session.access_token}`;
+    const res = await fetch(path, { ...options, headers });
+    if (res.status === 401) {
+      localStorage.removeItem("glzhub_session");
+      state.session = null;
+      showAuth();
+      throw new Error("Session expired");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  function showAuth() {
+    stopAllVideo();
+    $("tvApp").classList.add("hidden");
+    $("tvAuthOverlay").classList.remove("hidden");
+  }
+
+  function showApp() {
+    $("tvAuthOverlay").classList.add("hidden");
+    $("tvApp").classList.remove("hidden");
+    $("setAccountEmail").textContent = state.session?.user?.email || "Signed in";
+  }
+
+  // ── Media Playback Helper (HLS.js + Native fallback) ───────────────────────
+  function attachStream(videoEl, url, existingHls, onTracks) {
+    if (existingHls) {
+      try { existingHls.destroy(); } catch {}
+    }
+    videoEl.pause();
+    videoEl.removeAttribute("src");
+    videoEl.load();
+    if (!url) return null;
+
+    const isHls = /\.m3u8(\?|$)/i.test(url) || (!/\.(mp4|m4v|webm)(\?|$)/i.test(url));
+    if (isHls && window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+        backBufferLength: 30
+      });
+      hls.loadSource(url);
+      hls.attachMedia(videoEl);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        videoEl.play().catch(() => {});
+        if (onTracks) onTracks(hls);
+      });
+      hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+        if (onTracks) onTracks(hls);
+      });
+      hls.on(window.Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) {
+          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+          else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        }
+      });
+      return hls;
+    }
+
+    videoEl.src = url;
+    videoEl.play().catch(() => {});
+    if (onTracks) onTracks(null);
+    return null;
+  }
+
+  function stopPipVideo() {
+    if (state.pipHls) {
+      try { state.pipHls.destroy(); } catch {}
+      state.pipHls = null;
+    }
+    const v = $("homePipVideo");
+    if (v) {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    }
+  }
+
+  function stopPlayerVideos() {
+    if (state.hlsA) { try { state.hlsA.destroy(); } catch {} state.hlsA = null; }
+    if (state.hlsB) { try { state.hlsB.destroy(); } catch {} state.hlsB = null; }
+    for (const id of ["playerVideoA", "playerVideoB"]) {
+      const v = $(id);
+      if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+    }
+  }
+
+  function stopAllVideo() {
+    stopPipVideo();
+    stopPlayerVideos();
+  }
+
+  // ── EPG Lookup ─────────────────────────────────────────────────────────────
+  function getCurrentProgram(channel) {
+    const tvgId = channel?.metadata?.tvg_id || channel?.tvg_id || "";
+    if (!tvgId) return null;
+    const list = state.epgByTvgId.get(tvgId.toLowerCase());
+    if (!list || !list.length) return null;
+    const now = Date.now();
+    const prog = list.find((p) => p.start <= now && p.stop > now);
+    if (!prog) return null;
+    const pct = Math.max(0, Math.min(100, Math.round(((now - prog.start) / Math.max(1, prog.stop - prog.start)) * 100)));
+    return { ...prog, pct };
+  }
+
+  async function loadEpgForPublishedPlaylist() {
+    const pub = state.playlists.find((p) => p.is_published !== false) || state.playlists[0];
+    if (!pub) return;
+    try {
+      const res = await fetch(`/api/v1/admin/playlists/${pub.id}/guide.xml`, {
+        headers: { authorization: `Bearer ${state.session.access_token}` }
+      });
+      if (!res.ok) return;
+      const xml = await res.text();
+      if (!xml || !xml.includes("<programme")) return;
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      const map = new Map();
+      const now = Date.now();
+      const windowEnd = now + 12 * 3600_000;
+      for (const el of doc.querySelectorAll("programme")) {
+        const chId = (el.getAttribute("channel") || "").trim().toLowerCase();
+        if (!chId) continue;
+        const start = parseXmltvDate(el.getAttribute("start"));
+        const stop = parseXmltvDate(el.getAttribute("stop"));
+        if (!start || !stop || stop < now - 3600_000 || start > windowEnd) continue;
+        const title = el.querySelector("title")?.textContent?.trim() || "";
+        const desc = el.querySelector("desc")?.textContent?.trim() || "";
+        if (!title) continue;
+        if (!map.has(chId)) map.set(chId, []);
+        map.get(chId).push({ title, desc, start, stop });
+      }
+      state.epgByTvgId = map;
+      renderCurrentView();
+      updatePipHeader();
+    } catch {}
+  }
+
+  // ── Data Loaders ───────────────────────────────────────────────────────────
+  async function loadHubData() {
+    const [plRes, evRes, mvRes, rdRes, stRes] = await Promise.allSettled([
+      api("/api/v1/admin/playlists"),
+      api("/api/v1/admin/event-channels"),
+      api("/api/v1/admin/movies"),
+      api("/api/v1/admin/radio-stations"),
+      api("/api/v1/admin/sites")
+    ]);
+
+    state.playlists = plRes.status === "fulfilled" ? (plRes.value.playlists || []) : [];
+    state.events = evRes.status === "fulfilled" ? (evRes.value.events || []) : [];
+    state.movies = mvRes.status === "fulfilled" ? (mvRes.value.movies || []) : [];
+    state.stations = rdRes.status === "fulfilled" ? (rdRes.value.stations || []) : [];
+    state.sites = stRes.status === "fulfilled" ? (stRes.value.sites || []) : [];
+
+    // Extract GlzHub weatherLocation override & guest name from first site
+    const firstSite = state.sites[0];
+    if (firstSite) {
+      const hubLoc = firstSite.weather_location || firstSite.weatherLocation || "";
+      state.hubWeatherLocation = String(hubLoc).trim();
+      state.guestName = firstSite.guest_name || firstSite.name || "";
+      if (firstSite.id) {
+        api(`/api/v1/admin/guest-experience?siteId=${encodeURIComponent(firstSite.id)}`)
+          .then((res) => {
+            const exp = res?.experience || res;
+            if (exp?.guest_name) state.guestName = exp.guest_name;
+            if (exp?.weather_location) {
+              state.hubWeatherLocation = String(exp.weather_location).trim();
+              loadWeather();
+            }
+            updateGreeting();
+          })
+          .catch(() => {});
+      }
+    }
+
+    state.channels = liveChannels(state.playlists, "", state.events).map((ch, idx) => ({
+      ...ch,
+      channelNum: ch.metadata?.tvg_chno || String(idx + 1)
+    }));
+
+    updateGreeting();
+    if (!state.pipChannel && state.channels.length) {
+      const recentMatch = state.recents.map((k) => state.channels.find((c) => c.key === k)).find(Boolean);
+      setPipChannel(recentMatch || state.channels[0], state.activeTab === "home");
+    }
+
+    renderCurrentView();
+    loadEpgForPublishedPlaylist();
+  }
+
+  async function loadSports() {
+    const results = await Promise.allSettled(
+      LEAGUE_ENDPOINTS.map(async (lg) => {
+        const res = await fetch(lg.url);
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (data.events || []).map((ev) => {
+          const comp = ev.competitions?.[0];
+          const competitors = comp?.competitors || [];
+          const away = competitors.find((c) => c.homeAway === "away") || competitors[1];
+          const home = competitors.find((c) => c.homeAway === "home") || competitors[0];
+          const statusType = ev.status?.type || {};
+          const stateStr = statusType.state || "pre";
+          return {
+            id: ev.id,
+            league: lg.key,
+            name: ev.shortName || ev.name || "",
+            isLive: stateStr === "in",
+            isFinal: stateStr === "post",
+            statusText: statusType.shortDetail || statusType.description || "",
+            away: {
+              abbr: away?.team?.abbreviation || "AWY",
+              name: away?.team?.shortDisplayName || away?.team?.displayName || "Away",
+              logo: away?.team?.logo || "",
+              score: away?.score ?? "",
+              record: away?.records?.[0]?.summary || ""
+            },
+            home: {
+              abbr: home?.team?.abbreviation || "HME",
+              name: home?.team?.shortDisplayName || home?.team?.displayName || "Home",
+              logo: home?.team?.logo || "",
+              score: home?.score ?? "",
+              record: home?.records?.[0]?.summary || ""
+            }
+          };
+        });
+      })
+    );
+    state.games = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    renderHomeScores();
+    if (state.activeTab === "sports") renderSports();
+    restartTicker();
+  }
+
+  async function loadWeather() {
+    const loc = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
+    try {
+      const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc)}&count=1&language=en&format=json`);
+      const geo = await geoRes.json();
+      const place = geo.results?.[0];
+      if (!place) return;
+      const lat = place.latitude;
+      const lon = place.longitude;
+      const wRes = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=6`
+      );
+      const w = await wRes.json();
+      const cur = w.current || {};
+      const daily = w.daily || {};
+      const times = daily.time || [];
+      const forecast = times.slice(1, 6).map((t, i) => ({
+        date: t,
+        day: shortDay(t),
+        code: daily.weather_code?.[i + 1] ?? 1,
+        high: Math.round(daily.temperature_2m_max?.[i + 1] ?? 0),
+        low: Math.round(daily.temperature_2m_min?.[i + 1] ?? 0)
+      }));
+
+      state.weather = {
+        location: place.name || loc,
+        temp: Math.round(cur.temperature_2m ?? 0),
+        feelsLike: Math.round(cur.apparent_temperature ?? 0),
+        humidity: Math.round(cur.relative_humidity_2m ?? 0),
+        windMph: Math.round(cur.wind_speed_10m ?? 0),
+        code: cur.weather_code ?? 1,
+        forecast
+      };
+
+      updateWeatherUI();
+      restartTicker();
+    } catch {}
+  }
+
+  // ── UI Rendering ───────────────────────────────────────────────────────────
+  function updateGreeting() {
+    const hr = new Date().getHours();
+    const part = hr < 12 ? "Good Morning" : hr < 18 ? "Good Afternoon" : "Good Evening";
+    $("homeGreeting").textContent = state.guestName ? `${part}, ${state.guestName}` : `${part} · GLZ TV`;
+    $("homeGreetingSub").textContent = `${state.channels.length} Live Channels · ${state.movies.length} Movies · ${state.stations.length} Radio Stations`;
+  }
+
+  function updateClock() {
+    const text = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    $("topClock").textContent = text;
+    $("osdClock").textContent = text;
+  }
+
+  function updateWeatherUI() {
+    const w = state.weather;
+    if (!w) return;
+    const glyph = weatherGlyph(w.code);
+    const cond = weatherCondition(w.code);
+    $("topWeather").textContent = `${glyph} ${w.temp}°`;
+    $("homeWeatherLoc").textContent = state.prefs.showLocation ? w.location.toUpperCase() : "LOCAL WEATHER";
+    $("homeWeatherCond").textContent = `${glyph} ${cond} · Feels ${w.feelsLike}°`;
+    $("homeWeatherTemp").textContent = `${w.temp}°`;
+
+    $("weatherCity").textContent = state.prefs.showLocation ? w.location.toUpperCase() : "LOCAL WEATHER";
+    $("weatherBigTemp").textContent = `${w.temp}°`;
+    $("weatherBigCond").textContent = `${glyph} ${cond}`;
+    $("weatherFeels").textContent = `${w.feelsLike}°`;
+    $("weatherHumidity").textContent = `${w.humidity}%`;
+    $("weatherWind").textContent = `${w.windMph} mph`;
+
+    const hero = $("weatherHero");
+    hero.classList.remove("sky-clear", "sky-rain", "sky-storm");
+    hero.classList.add(weatherSkyClass(w.code));
+
+    $("weatherForecastGrid").innerHTML = w.forecast.map((d) => `
+      <div class="forecast-card">
+        <div class="forecast-day">${escapeHtml(d.day)}</div>
+        <div class="forecast-glyph">${weatherGlyph(d.code)}</div>
+        <div class="forecast-temps">${d.high}°<span>${d.low}°</span></div>
+        <div class="welcome-sub">${escapeHtml(weatherCondition(d.code))}</div>
+      </div>
+    `).join("");
+  }
+
+  function channelLogoHtml(ch, cls = "channel-tile-logo") {
+    if (ch.logo) {
+      return `<img src="${escapeHtml(ch.logo)}" class="${cls}" alt="" loading="lazy" onerror="this.style.display='none'">`;
+    }
+    const initials = (ch.title || "TV").slice(0, 2).toUpperCase();
+    return `<div class="${cls} fallback">${escapeHtml(initials)}</div>`;
+  }
+
+  function setPipChannel(ch, autoplay = true) {
+    state.pipChannel = ch;
+    updatePipHeader();
+    if (autoplay && !state.playerOpen && state.activeTab === "home" && ch?.media_url) {
+      const v = $("homePipVideo");
+      state.pipHls = attachStream(v, ch.media_url, state.pipHls);
+    }
+  }
+
+  function updatePipHeader() {
+    const ch = state.pipChannel;
+    if (!ch) return;
+    $("pipChNum").textContent = `CH ${ch.channelNum}`;
+    $("pipChName").textContent = ch.title || "Live Channel";
+    const prog = getCurrentProgram(ch);
+    $("pipChProg").textContent = prog ? `${prog.title}` : (ch.group || "Live Broadcast");
+    const logo = $("pipChLogo");
+    if (ch.logo) {
+      logo.src = ch.logo;
+      logo.classList.remove("hidden");
+    } else {
+      logo.classList.add("hidden");
+    }
+  }
+
+  function renderHomeScores() {
+    const list = $("homeScoresList");
+    const prioritized = [
+      ...state.games.filter((g) => g.isLive),
+      ...state.games.filter((g) => g.isFinal),
+      ...state.games.filter((g) => !g.isLive && !g.isFinal)
+    ].slice(0, 4);
+
+    if (!prioritized.length) {
+      list.innerHTML = `<div class="welcome-sub">No active games right now.</div>`;
+      return;
+    }
+
+    list.innerHTML = prioritized.map((g) => {
+      const aNum = Number(g.away.score);
+      const hNum = Number(g.home.score);
+      const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
+      const aLead = hasScores && aNum > hNum;
+      const hLead = hasScores && hNum > aNum;
+      return `
+        <div class="mini-score-row" data-open-sports="${escapeHtml(g.league)}">
+          <div class="mini-score-teams">
+            ${g.away.logo ? `<img class="team-logo-24" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
+            <span class="team-abbr">${escapeHtml(g.away.abbr)}</span>
+            <span class="score-val ${aLead ? "leading" : ""}">${hasScores ? escapeHtml(g.away.score) : ""}</span>
+            <span class="ticker-muted">@</span>
+            ${g.home.logo ? `<img class="team-logo-24" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
+            <span class="team-abbr">${escapeHtml(g.home.abbr)}</span>
+            <span class="score-val ${hLead ? "leading" : ""}">${hasScores ? escapeHtml(g.home.score) : ""}</span>
+          </div>
+          <span class="score-status ${g.isLive ? "live" : ""}">${escapeHtml(g.statusText)}</span>
+        </div>
+      `;
+    }).join("");
+
+    list.querySelectorAll("[data-open-sports]").forEach((row) => {
+      row.addEventListener("click", () => {
+        state.sportsLeague = row.dataset.openSports || "ALL";
+        switchTab("sports");
+      });
+    });
+  }
+
+  function renderHome() {
+    renderHomeScores();
+
+    const liveEvs = state.channels.filter((c) => c.isLiveEvent);
+    $("homeEventsBlock").classList.toggle("hidden", !liveEvs.length);
+    if (liveEvs.length) {
+      $("homeEventsCount").textContent = `${liveEvs.length} LIVE`;
+      $("homeEventsGrid").innerHTML = liveEvs.slice(0, 8).map(renderChannelTile).join("");
+    }
+
+    const favChannels = state.channels.filter((c) => state.favorites.has(c.key));
+    const recentChannels = state.recents.map((k) => state.channels.find((c) => c.key === k)).filter(Boolean);
+    const seen = new Set();
+    const quick = [...favChannels, ...recentChannels, ...state.channels].filter((c) => {
+      if (seen.has(c.key)) return false;
+      seen.add(c.key);
+      return true;
+    }).slice(0, 12);
+
+    $("homeChannelsMeta").textContent = `${state.channels.length} TOTAL`;
+    $("homeChannelsGrid").innerHTML = quick.map(renderChannelTile).join("");
+    bindChannelTileClicks($("view-home"));
+
+    const featuredMovies = state.movies.filter((m) => m.show_on_home).length
+      ? state.movies.filter((m) => m.show_on_home).slice(0, 6)
+      : state.movies.slice(0, 6);
+    $("homeMoviesBlock").classList.toggle("hidden", !featuredMovies.length);
+    if (featuredMovies.length) {
+      $("homeMoviesGrid").innerHTML = featuredMovies.map(renderMovieCard).join("");
+      bindMovieClicks($("homeMoviesGrid"));
+    }
+  }
+
+  function renderChannelTile(ch) {
+    const active = state.pipChannel?.key === ch.key ? "active" : "";
+    return `
+      <button type="button" class="channel-tile ${active}" data-tune-key="${escapeHtml(ch.key)}">
+        ${channelLogoHtml(ch)}
+        <div class="channel-tile-body">
+          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)} ${state.favorites.has(ch.key) ? "★" : ""}</div>
+          <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
+          <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
+        </div>
+      </button>
+    `;
+  }
+
+  function bindChannelTileClicks(root) {
+    root.querySelectorAll("[data-tune-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ch = state.channels.find((c) => c.key === btn.dataset.tuneKey);
+        if (ch) openPlayer(ch);
+      });
+    });
+  }
+
+  function renderGuide() {
+    const groups = [...new Set(state.channels.map((c) => c.group || "TV"))];
+    const cats = [
+      { id: "ALL", label: `All (${state.channels.length})` },
+      { id: "FAVORITES", label: `★ Favorites (${state.favorites.size})` },
+      ...groups.map((g) => ({ id: g, label: g }))
+    ];
+
+    $("guideCategories").innerHTML = cats.map((c) => `
+      <button type="button" class="cat-btn ${state.guideCategory === c.id ? "active" : ""}" data-cat="${escapeHtml(c.id)}">
+        ${escapeHtml(c.label)}
+      </button>
+    `).join("");
+
+    $("guideCategories").querySelectorAll("[data-cat]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.guideCategory = b.dataset.cat;
+        renderGuide();
+      });
+    });
+
+    const enriched = state.channels.map((ch) => ({ ...ch, nowPlaying: getCurrentProgram(ch) }));
+    const filtered = filterGuideChannels(enriched, {
+      category: state.guideCategory,
+      query: state.guideQuery,
+      favorites: state.favorites
+    });
+
+    if (!filtered.length) {
+      $("guideList").innerHTML = `<div class="broadcast-panel welcome-sub">No channels match your filter.</div>`;
+      return;
+    }
+
+    $("guideList").innerHTML = filtered.map((ch) => {
+      const prog = ch.nowPlaying;
+      const isFav = state.favorites.has(ch.key);
+      return `
+        <div class="guide-row ${state.paneAChannel?.key === ch.key ? "active" : ""}" data-row-key="${escapeHtml(ch.key)}">
+          <div class="guide-ch-num">${escapeHtml(ch.channelNum)}</div>
+          ${channelLogoHtml(ch, "channel-tile-logo")}
+          <div style="min-width:0;">
+            <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
+            <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
+          </div>
+          <div class="guide-prog-col" style="min-width:0;">
+            <div class="guide-prog-title">${escapeHtml(prog ? prog.title : "Live Broadcast")}</div>
+            ${prog ? `<div class="prog-hairline"><div class="prog-hairline-fill" style="width:${prog.pct}%"></div></div>` : `<div class="guide-prog-sub">HD Stream</div>`}
+          </div>
+          <div class="guide-actions">
+            <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" data-fav-key="${escapeHtml(ch.key)}" title="Toggle Favorite">${isFav ? "★" : "☆"}</button>
+            <button type="button" class="btn-secondary" data-mv-key="${escapeHtml(ch.key)}" title="Open in Multi-View">2-Up</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    $("guideList").querySelectorAll("[data-row-key]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-fav-key]") || e.target.closest("[data-mv-key]")) return;
+        const ch = state.channels.find((c) => c.key === row.dataset.rowKey);
+        if (ch) openPlayer(ch);
+      });
+    });
+
+    $("guideList").querySelectorAll("[data-fav-key]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleFavorite(btn.dataset.favKey);
+        renderGuide();
+      });
+    });
+
+    $("guideList").querySelectorAll("[data-mv-key]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const ch = state.channels.find((c) => c.key === btn.dataset.mvKey);
+        if (!ch) return;
+        const primary = state.paneAChannel || state.pipChannel || state.channels[0];
+        openPlayer(primary, ch);
+      });
+    });
+  }
+
+  function renderSports() {
+    const sportsChannels = state.channels.filter((c) =>
+      c.isLiveEvent || /sport|espn|fox sports|nfl|nba|mlb|nhl|f1|bein|tudn|golf/i.test(`${c.group} ${c.title}`)
+    ).slice(0, 8);
+    $("sportsOnNowBlock").classList.toggle("hidden", !sportsChannels.length);
+    if (sportsChannels.length) {
+      $("sportsOnNowMeta").textContent = `${sportsChannels.length} CHANNELS`;
+      $("sportsOnNowGrid").innerHTML = sportsChannels.map(renderChannelTile).join("");
+      bindChannelTileClicks($("sportsOnNowGrid"));
+    }
+
+    const tabs = [{ key: "ALL", label: "All Leagues" }, ...LEAGUE_ENDPOINTS];
+    $("sportsLeagueTabs").innerHTML = tabs.map((t) => `
+      <button type="button" class="cat-btn ${state.sportsLeague === t.key ? "active" : ""}" data-league="${escapeHtml(t.key)}">
+        ${escapeHtml(t.label)}
+      </button>
+    `).join("");
+
+    $("sportsLeagueTabs").querySelectorAll("[data-league]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.sportsLeague = b.dataset.league;
+        renderSports();
+      });
+    });
+
+    const filtered = state.sportsLeague === "ALL"
+      ? state.games
+      : state.games.filter((g) => g.league === state.sportsLeague);
+
+    if (!filtered.length) {
+      $("sportsGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No games scheduled for this league right now.</div>`;
+      return;
+    }
+
+    $("sportsGrid").innerHTML = filtered.map((g) => {
+      const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
+      const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
+      const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
+      const accent = LEAGUE_ACCENTS[g.league] || "#00a8e8";
+      return `
+        <article class="score-card ${g.isLive ? "is-live" : ""}" style="${g.isLive ? "" : `border-top-color:${accent}`}">
+          <div class="score-card-head">
+            <span>${escapeHtml(g.league)}</span>
+            <span class="${g.isLive ? "score-status live" : ""}">${g.isLive ? "● " : ""}${escapeHtml(g.statusText)}</span>
+          </div>
+          <div class="score-card-team">
+            <div class="score-card-team-left">
+              ${g.away.logo ? `<img class="team-logo-30" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
+              <span class="score-card-name">${escapeHtml(g.away.name)}</span>
+              ${g.away.record ? `<span class="score-card-record">${escapeHtml(g.away.record)}</span>` : ""}
+            </div>
+            <span class="score-card-num ${aLead ? "leading" : ""}">${hasScores ? escapeHtml(g.away.score) : "—"}</span>
+          </div>
+          <div class="score-card-team">
+            <div class="score-card-team-left">
+              ${g.home.logo ? `<img class="team-logo-30" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
+              <span class="score-card-name">${escapeHtml(g.home.name)}</span>
+              ${g.home.record ? `<span class="score-card-record">${escapeHtml(g.home.record)}</span>` : ""}
+            </div>
+            <span class="score-card-num ${hLead ? "leading" : ""}">${hasScores ? escapeHtml(g.home.score) : "—"}</span>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function renderMovieCard(m) {
+    const meta = [m.release_year, m.runtime_minutes ? `${m.runtime_minutes}m` : "", ...(m.genres || []).slice(0, 1)]
+      .filter(Boolean).join(" · ") || "On Demand";
+    return `
+      <button type="button" class="movie-card" data-movie-id="${escapeHtml(m.id)}">
+        ${m.poster_url
+          ? `<img class="movie-poster" src="${escapeHtml(m.poster_url)}" alt="${escapeHtml(m.title)}" loading="lazy">`
+          : `<div class="movie-poster-empty">${escapeHtml(m.title)}</div>`}
+        <div class="movie-info">
+          <div class="movie-title">${escapeHtml(m.title)}</div>
+          <div class="movie-meta">${escapeHtml(meta)}</div>
+        </div>
+      </button>
+    `;
+  }
+
+  function bindMovieClicks(root) {
+    root.querySelectorAll("[data-movie-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mv = state.movies.find((m) => String(m.id) === String(btn.dataset.movieId));
+        if (mv && mv.stream_url) {
+          openPlayer({
+            key: `movie:${mv.id}`,
+            title: mv.title,
+            channelNum: "VOD",
+            group: (mv.genres || []).join(" · ") || "On Demand",
+            media_url: mv.stream_url,
+            logo: mv.poster_url || "",
+            isMovie: true
+          });
+        }
+      });
+    });
+  }
+
+  function renderMovies() {
+    $("moviesCountMeta").textContent = `${state.movies.length} TITLES`;
+    if (!state.movies.length) {
+      $("moviesGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No movies published in GLZ Hub yet.</div>`;
+      return;
+    }
+    $("moviesGrid").innerHTML = state.movies.map(renderMovieCard).join("");
+    bindMovieClicks($("moviesGrid"));
+  }
+
+  function renderRadio() {
+    $("radioCountMeta").textContent = `${state.stations.length} STATIONS`;
+    if (!state.stations.length) {
+      $("radioGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No radio stations configured in GLZ Hub.</div>`;
+      return;
+    }
+    $("radioGrid").innerHTML = state.stations.map((st) => {
+      const active = state.radioStation?.id === st.id && state.radioPlaying;
+      return `
+        <button type="button" class="radio-card ${active ? "playing" : ""}" data-radio-id="${escapeHtml(st.id)}">
+          ${st.logo_url
+            ? `<img class="channel-tile-logo" src="${escapeHtml(st.logo_url)}" alt="" onerror="this.style.display='none'">`
+            : `<div class="channel-tile-logo fallback">FM</div>`}
+          <div class="channel-tile-body">
+            <div class="channel-tile-name">${escapeHtml(st.name)}</div>
+            <div class="channel-tile-group">${escapeHtml(st.genre || "Live Radio")}</div>
+          </div>
+          ${active ? `<div class="eq-bars"><span></span><span></span><span></span></div>` : ""}
+        </button>
+      `;
+    }).join("");
+
+    $("radioGrid").querySelectorAll("[data-radio-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const st = state.stations.find((s) => String(s.id) === String(btn.dataset.radioId));
+        if (st) playRadio(st);
+      });
+    });
+  }
+
+  function playRadio(station) {
+    const audio = $("radioAudio");
+    stopPipVideo();
+    state.radioStation = station;
+    audio.src = station.stream_url;
+    audio.play().then(() => {
+      state.radioPlaying = true;
+      updateRadioDock();
+      renderRadio();
+    }).catch(() => showToast("Unable to play radio stream"));
+  }
+
+  function updateRadioDock() {
+    const dock = $("radioDock");
+    if (!state.radioStation) {
+      dock.classList.add("hidden");
+      return;
+    }
+    dock.classList.remove("hidden");
+    $("radioDockName").textContent = state.radioStation.name;
+    $("radioDockGenre").textContent = state.radioPlaying ? (state.radioStation.genre || "Playing Live") : "Paused";
+    $("radioDockToggle").textContent = state.radioPlaying ? "Pause" : "Resume";
+  }
+
+  function renderCurrentView() {
+    if (state.activeTab === "home") renderHome();
+    else if (state.activeTab === "guide") renderGuide();
+    else if (state.activeTab === "sports") renderSports();
+    else if (state.activeTab === "movies") renderMovies();
+    else if (state.activeTab === "radio") renderRadio();
+    else if (state.activeTab === "weather") updateWeatherUI();
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".view-section").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${tab}`));
+    if (tab === "home" && !state.playerOpen && state.pipChannel) {
+      setPipChannel(state.pipChannel, true);
+    } else if (tab !== "home") {
+      stopPipVideo();
+    }
+    renderCurrentView();
+  }
+
+  function toggleFavorite(key) {
+    if (state.favorites.has(key)) state.favorites.delete(key);
+    else state.favorites.add(key);
+    saveFavorites();
+    updateOsdMeta();
+  }
+
+  // ── Fullscreen Player & 2-Screen Multi-View ────────────────────────────────
+  function openPlayer(primary, secondary = null) {
+    if (!primary) return;
+    stopPipVideo();
+    if (state.radioPlaying) {
+      $("radioAudio").pause();
+      state.radioPlaying = false;
+      updateRadioDock();
+    }
+
+    state.playerOpen = true;
+    state.playerItem = primary;
+    state.paneAChannel = primary;
+    state.multiView = Boolean(secondary);
+    state.paneBChannel = secondary || null;
+    state.focusedPane = "A";
+    if (!primary.isMovie) pushRecent(primary.key);
+
+    $("playerOverlay").classList.remove("hidden");
+    applyMultiViewLayout();
+
+    const vA = $("playerVideoA");
+    vA.muted = false;
+    state.hlsA = attachStream(vA, primary.media_url, state.hlsA, syncCaptions);
+
+    if (secondary) {
+      const vB = $("playerVideoB");
+      vB.muted = true;
+      state.hlsB = attachStream(vB, secondary.media_url, state.hlsB);
+    }
+
+    updateOsdMeta();
+    showOsd();
+    renderTickerInto($("playerTickerBar"));
+  }
+
+  function closePlayer() {
+    stopPlayerVideos();
+    state.playerOpen = false;
+    state.multiView = false;
+    state.drawerMode = null;
+    $("quickDrawer").classList.add("hidden");
+    $("playerOverlay").classList.add("hidden");
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (state.activeTab === "home" && state.paneAChannel && !state.paneAChannel.isMovie) {
+      setPipChannel(state.paneAChannel, true);
+    }
+    renderCurrentView();
+  }
+
+  function applyMultiViewLayout() {
+    const stage = $("playerStage");
+    stage.classList.toggle("multiview", state.multiView);
+    $("paneB").classList.toggle("hidden", !state.multiView);
+    $("paneBadgeA").classList.toggle("hidden", !state.multiView);
+    $("osdSwapPaneBBtn").classList.toggle("hidden", !state.multiView);
+    $("osdMultiViewBtn").textContent = state.multiView ? "Exit Multi-View" : "Multi-View";
+    updatePaneFocus();
+  }
+
+  function updatePaneFocus() {
+    const isA = state.focusedPane === "A";
+    $("paneA").classList.toggle("audio-focused", isA);
+    $("paneB").classList.toggle("audio-focused", !isA);
+    $("paneEqA").classList.toggle("hidden", !isA);
+    $("paneEqB").classList.toggle("hidden", isA);
+    $("playerVideoA").muted = !isA;
+    $("playerVideoB").muted = isA;
+    $("paneLabelA").textContent = state.paneAChannel ? `CH ${state.paneAChannel.channelNum} · ${state.paneAChannel.title}` : "Pane A";
+    $("paneLabelB").textContent = state.paneBChannel ? `CH ${state.paneBChannel.channelNum} · ${state.paneBChannel.title}` : "Click to Pick Channel";
+  }
+
+  function updateOsdMeta() {
+    const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
+    if (!ch) return;
+    $("osdChNum").textContent = ch.isMovie ? "ON DEMAND" : `CH ${ch.channelNum}`;
+    $("osdGroup").textContent = ch.group ? `· ${ch.group}` : "";
+    $("osdTitle").textContent = ch.title || "GLZ TV";
+    const prog = ch.isMovie ? null : getCurrentProgram(ch);
+    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? "Movie Stream" : "Live Broadcast");
+    $("osdLiveDot").classList.toggle("hidden", Boolean(ch.isMovie));
+    const logo = $("osdLogo");
+    if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
+    else logo.classList.add("hidden");
+
+    const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+    $("osdPlayPauseBtn").textContent = v.paused ? "Play" : "Pause";
+    $("osdMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
+    $("osdFavBtn").textContent = state.favorites.has(ch.key) ? "★ Favorited" : "☆ Favorite";
+    $("osdFavBtn").classList.toggle("hidden", Boolean(ch.isMovie));
+  }
+
+  function syncCaptions(hls) {
+    const sel = $("osdCaptionSelect");
+    const tracks = [];
+    if (hls?.subtitleTracks?.length) {
+      hls.subtitleTracks.forEach((t, i) => tracks.push({ val: `hls:${i}`, label: t.name || t.lang || `Track ${i + 1}` }));
+    }
+    Array.from($("playerVideoA").textTracks || []).forEach((t, i) => {
+      if (t.kind === "captions" || t.kind === "subtitles") {
+        tracks.push({ val: `native:${i}`, label: t.label || t.language || `CC ${i + 1}` });
+      }
+    });
+    sel.innerHTML = `<option value="off">Off</option>` + tracks.map((t) => `<option value="${escapeHtml(t.val)}">${escapeHtml(t.label)}</option>`).join("");
+  }
+
+  function showOsd() {
+    $("playerOsd").classList.remove("osd-hidden");
+    clearTimeout(state.osdTimer);
+    if (!state.drawerMode) {
+      state.osdTimer = setTimeout(() => {
+        if (state.playerOpen && !state.drawerMode) $("playerOsd").classList.add("osd-hidden");
+      }, 6000);
+    }
+  }
+
+  function surfChannel(delta) {
+    if (!state.channels.length) return;
+    const current = state.playerOpen ? state.paneAChannel : state.pipChannel;
+    const idx = Math.max(0, state.channels.findIndex((c) => c.key === current?.key));
+    const next = state.channels[(idx + delta + state.channels.length) % state.channels.length];
+    if (state.playerOpen) {
+      state.paneAChannel = next;
+      pushRecent(next.key);
+      state.hlsA = attachStream($("playerVideoA"), next.media_url, state.hlsA, syncCaptions);
+      updateOsdMeta();
+      updatePaneFocus();
+      showOsd();
+    } else {
+      setPipChannel(next, true);
+    }
+  }
+
+  function openQuickDrawer(mode) {
+    state.drawerMode = mode;
+    $("drawerTitle").textContent = mode === "paneB" ? "Select 2nd Channel" : "Quick Guide";
+    $("quickDrawer").classList.remove("hidden");
+    $("drawerList").innerHTML = state.channels.map((ch) => `
+      <button type="button" class="channel-tile ${ch.key === state.paneAChannel?.key ? "active" : ""}" data-drawer-key="${escapeHtml(ch.key)}">
+        ${channelLogoHtml(ch)}
+        <div class="channel-tile-body">
+          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)}</div>
+          <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
+          <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
+        </div>
+      </button>
+    `).join("");
+
+    $("drawerList").querySelectorAll("[data-drawer-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ch = state.channels.find((c) => c.key === btn.dataset.drawerKey);
+        if (!ch) return;
+        if (mode === "paneB") {
+          state.multiView = true;
+          state.paneBChannel = ch;
+          applyMultiViewLayout();
+          state.hlsB = attachStream($("playerVideoB"), ch.media_url, state.hlsB);
+          updatePaneFocus();
+        } else {
+          state.paneAChannel = ch;
+          pushRecent(ch.key);
+          state.hlsA = attachStream($("playerVideoA"), ch.media_url, state.hlsA, syncCaptions);
+          updateOsdMeta();
+          updatePaneFocus();
+        }
+        closeQuickDrawer();
+      });
+    });
+    showOsd();
+  }
+
+  function closeQuickDrawer() {
+    state.drawerMode = null;
+    $("quickDrawer").classList.add("hidden");
+    showOsd();
+  }
+
+  // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
+  function renderTickerInto(container) {
+    if (!container) return;
+    if (!state.prefs.tickerEnabled) {
+      container.classList.add("hidden");
+      return;
+    }
+    container.classList.remove("hidden");
+    const slides = buildTickerSlides({ games: state.games, weather: state.weather, options: state.prefs });
+    const slide = slides[state.tickerIndex % slides.length];
+    const hasLive = state.games.some((g) => g.isLive);
+
+    const locText = state.prefs.showLocation && state.weather?.location ? state.weather.location.toUpperCase() : "";
+    const weatherText = state.prefs.showWeather && state.weather ? `${weatherGlyph(state.weather.code)} ${state.weather.temp}°` : "";
+    const timeText = state.prefs.showTime ? new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    const infoParts = [
+      locText ? `<span class="ticker-info-loc">${escapeHtml(locText)}</span>` : "",
+      weatherText ? `<span>${escapeHtml(weatherText)}</span>` : "",
+      timeText ? `<span class="ticker-info-clock">${escapeHtml(timeText)}</span>` : ""
+    ].filter(Boolean);
+
+    const accent = LEAGUE_ACCENTS[slide.category] || "#00a8e8";
+    let bodyHtml = "";
+    if (slide.type === "game") {
+      const g = slide.game;
+      const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
+      const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
+      const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
+      bodyHtml = `
+        <span>${escapeHtml(g.away.abbr)}</span>
+        <span class="${aLead ? "ticker-lead" : ""}">${hasScores ? escapeHtml(g.away.score) : ""}</span>
+        <span class="ticker-muted">@</span>
+        <span>${escapeHtml(g.home.abbr)}</span>
+        <span class="${hLead ? "ticker-lead" : ""}">${hasScores ? escapeHtml(g.home.score) : ""}</span>
+        <span class="ticker-muted">· ${escapeHtml(g.statusText)}</span>
+      `;
+    } else if (slide.type === "weather_current") {
+      const w = slide.weather;
+      const label = slide.showLocation ? w.location.toUpperCase() : "LOCAL";
+      bodyHtml = `
+        <span class="ticker-info-loc">${escapeHtml(label)}</span>
+        <span>${weatherGlyph(w.code)} ${w.temp}° ${escapeHtml(weatherCondition(w.code))}</span>
+        <span class="ticker-muted">· Feels ${w.feelsLike}° · Humidity ${w.humidity}% · Wind ${w.windMph} mph</span>
+      `;
+    } else if (slide.type === "weather_forecast") {
+      bodyHtml = `<span class="ticker-info-loc">5-DAY</span>` + slide.days.map((d) =>
+        `<span>${escapeHtml(d.day)} ${weatherGlyph(d.code)} ${d.high}°/${d.low}°</span>`
+      ).join(`<span class="ticker-muted">·</span>`);
+    } else {
+      bodyHtml = `<span class="ticker-muted">GLZ TV LIVE BROADCAST · CONNECTED TO GLZ HUB</span>`;
+    }
+
+    container.innerHTML = `
+      <div class="ticker-brand">
+        ${hasLive ? `<span class="live-dot"></span>` : ""}
+        <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV">
+      </div>
+      ${infoParts.length ? `<div class="ticker-info">${infoParts.join(`<span class="ticker-info-sep"></span>`)}</div>` : ""}
+      <div class="ticker-cat" style="border-left-color:${accent}">${escapeHtml(slide.category)}</div>
+      <div class="ticker-content">${bodyHtml}</div>
+    `;
+  }
+
+  function restartTicker() {
+    clearTimeout(state.tickerTimer);
+    renderTickerInto($("mainTickerBar"));
+    renderTickerInto($("playerTickerBar"));
+    if (!state.prefs.tickerEnabled) return;
+    const slides = buildTickerSlides({ games: state.games, weather: state.weather, options: state.prefs });
+    const current = slides[state.tickerIndex % slides.length];
+    state.tickerTimer = setTimeout(() => {
+      state.tickerIndex = (state.tickerIndex + 1) % Math.max(1, slides.length);
+      restartTicker();
+    }, current?.durationMs || 5000);
+  }
+
+  // ── Holiday Theme Snowfall ─────────────────────────────────────────────────
+  function applyHolidayTheme() {
+    const enabled = Boolean(state.prefs.holidayTheme);
+    $("tvApp").classList.toggle("holiday-mode", enabled);
+    const canvas = $("snowCanvas");
+    canvas.classList.toggle("hidden", !enabled);
+    if (state.snowRaf) { cancelAnimationFrame(state.snowRaf); state.snowRaf = null; }
+    if (!enabled) return;
+
+    const ctx = canvas.getContext("2d");
+    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+    resize();
+    const flakes = Array.from({ length: 34 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: 1.2 + Math.random() * 2.2,
+      vy: 0.45 + Math.random() * 0.9,
+      vx: -0.25 + Math.random() * 0.5
+    }));
+    const tick = () => {
+      if (!state.prefs.holidayTheme) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      for (const f of flakes) {
+        f.y += f.vy; f.x += f.vx;
+        if (f.y > canvas.height) { f.y = -4; f.x = Math.random() * canvas.width; }
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      state.snowRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  // ── Settings Modal ─────────────────────────────────────────────────────────
+  function syncSettingsModal() {
+    const setToggle = (id, on) => {
+      const b = $(id);
+      b.textContent = on ? "ON" : "OFF";
+      b.classList.toggle("on", on);
+    };
+    setToggle("setHolidayBtn", state.prefs.holidayTheme);
+    setToggle("setTickerBtn", state.prefs.tickerEnabled);
+    setToggle("setShowSportsBtn", state.prefs.showSports);
+    setToggle("setShowTimeBtn", state.prefs.showTime);
+    setToggle("setShowLocationBtn", state.prefs.showLocation);
+    setToggle("setShowWeatherBtn", state.prefs.showWeather);
+    $("tickerSubSettings").classList.toggle("hidden", !state.prefs.tickerEnabled);
+
+    const hubLocked = Boolean(state.hubWeatherLocation);
+    const locInput = $("setLocationInput");
+    locInput.value = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
+    locInput.disabled = hubLocked;
+    $("setLocationHelp").textContent = hubLocked
+      ? "Managed by GLZ Hub — Hub always overrides local location"
+      : "City or municipality (GLZ Hub always overrides when configured)";
+  }
+
+  // ── Event Bindings ─────────────────────────────────────────────────────────
+  function bindEvents() {
+    document.querySelectorAll(".nav-tab").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+    $("tvBrandBtn").addEventListener("click", (e) => { e.preventDefault(); switchTab("home"); });
+    $("homeWeatherCard").addEventListener("click", () => switchTab("weather"));
+
+    $("homePipCard").addEventListener("click", (e) => {
+      if (e.target.closest(".pip-btn")) return;
+      if (state.pipChannel) openPlayer(state.pipChannel);
+    });
+    $("pipFullBtn").addEventListener("click", () => { if (state.pipChannel) openPlayer(state.pipChannel); });
+    $("pipPrevBtn").addEventListener("click", () => surfChannel(-1));
+    $("pipNextBtn").addEventListener("click", () => surfChannel(1));
+    $("pipMuteBtn").addEventListener("click", () => {
+      const v = $("homePipVideo");
+      v.muted = !v.muted;
+      $("pipMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
+    });
+
+    $("guideSearch").addEventListener("input", (e) => {
+      state.guideQuery = e.target.value;
+      renderGuide();
+    });
+
+    $("refreshSportsBtn").addEventListener("click", () => {
+      showToast("Refreshing live scores…");
+      loadSports();
+    });
+
+    $("openMultiViewBtn").addEventListener("click", () => {
+      if (state.channels.length < 2) { showToast("Need at least 2 channels for Multi-View"); return; }
+      const first = state.pipChannel || state.channels[0];
+      const second = state.channels.find((c) => c.key !== first.key) || state.channels[1];
+      openPlayer(first, second);
+    });
+
+    // Player controls
+    $("playerStage").addEventListener("mousemove", showOsd);
+    $("paneA").addEventListener("click", () => {
+      if (state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
+      else showOsd();
+    });
+    $("paneB").addEventListener("click", () => {
+      if (!state.multiView) return;
+      if (!state.paneBChannel) openQuickDrawer("paneB");
+      else { state.focusedPane = "B"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
+    });
+    $("osdBackBtn").addEventListener("click", closePlayer);
+    $("osdPrevChBtn").addEventListener("click", () => surfChannel(-1));
+    $("osdNextChBtn").addEventListener("click", () => surfChannel(1));
+    $("osdPlayPauseBtn").addEventListener("click", () => {
+      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+      if (v.paused) v.play().catch(() => {}); else v.pause();
+      updateOsdMeta();
+    });
+    $("osdMuteBtn").addEventListener("click", () => {
+      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+      v.muted = !v.muted;
+      updateOsdMeta();
+    });
+    $("osdFavBtn").addEventListener("click", () => {
+      if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key);
+    });
+    $("osdGuideBtn").addEventListener("click", () => openQuickDrawer("guide"));
+    $("osdSwapPaneBBtn").addEventListener("click", () => openQuickDrawer("paneB"));
+    $("closeDrawerBtn").addEventListener("click", closeQuickDrawer);
+    $("osdMultiViewBtn").addEventListener("click", () => {
+      if (state.multiView) {
+        if (state.hlsB) { try { state.hlsB.destroy(); } catch {} state.hlsB = null; }
+        state.multiView = false;
+        state.paneBChannel = null;
+        state.focusedPane = "A";
+        applyMultiViewLayout();
+      } else {
+        openQuickDrawer("paneB");
+      }
+    });
+    $("osdTickerToggleBtn").addEventListener("click", () => {
+      state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
+      saveLocalPrefs();
+      restartTicker();
+      showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
+    });
+    $("osdFullscreenBtn").addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else $("playerOverlay").requestFullscreen?.().catch(() => {});
+    });
+    $("osdCaptionSelect").addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (state.hlsA) state.hlsA.subtitleTrack = val.startsWith("hls:") ? Number(val.slice(4)) : -1;
+      Array.from($("playerVideoA").textTracks || []).forEach((t, i) => {
+        t.mode = val === `native:${i}` ? "showing" : "disabled";
+      });
+    });
+
+    // Radio Dock
+    $("radioDockToggle").addEventListener("click", () => {
+      const audio = $("radioAudio");
+      if (state.radioPlaying) { audio.pause(); state.radioPlaying = false; }
+      else { audio.play().catch(() => {}); state.radioPlaying = true; }
+      updateRadioDock();
+      renderRadio();
+    });
+    $("radioDockStop").addEventListener("click", () => {
+      const audio = $("radioAudio");
+      audio.pause();
+      audio.removeAttribute("src");
+      state.radioStation = null;
+      state.radioPlaying = false;
+      updateRadioDock();
+      renderRadio();
+    });
+
+    // Settings Modal
+    $("openSettingsBtn").addEventListener("click", () => {
+      syncSettingsModal();
+      $("settingsModal").classList.remove("hidden");
+    });
+    $("closeSettingsBtn").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
+    $("setHolidayBtn").addEventListener("click", () => { state.prefs.holidayTheme = !state.prefs.holidayTheme; syncSettingsModal(); });
+    $("setTickerBtn").addEventListener("click", () => { state.prefs.tickerEnabled = !state.prefs.tickerEnabled; syncSettingsModal(); });
+    $("setShowSportsBtn").addEventListener("click", () => { state.prefs.showSports = !state.prefs.showSports; syncSettingsModal(); });
+    $("setShowTimeBtn").addEventListener("click", () => { state.prefs.showTime = !state.prefs.showTime; syncSettingsModal(); });
+    $("setShowLocationBtn").addEventListener("click", () => { state.prefs.showLocation = !state.prefs.showLocation; syncSettingsModal(); });
+    $("setShowWeatherBtn").addEventListener("click", () => { state.prefs.showWeather = !state.prefs.showWeather; syncSettingsModal(); });
+    $("saveSettingsBtn").addEventListener("click", () => {
+      if (!state.hubWeatherLocation) {
+        const entered = $("setLocationInput").value.trim();
+        if (entered) state.prefs.localLocation = entered;
+      }
+      saveLocalPrefs();
+      applyHolidayTheme();
+      restartTicker();
+      loadWeather();
+      $("settingsModal").classList.add("hidden");
+      showToast("Settings saved");
+    });
+    $("tvSignOutBtn").addEventListener("click", () => {
+      localStorage.removeItem("glzhub_session");
+      state.session = null;
+      $("settingsModal").classList.add("hidden");
+      showAuth();
+    });
+
+    // Auth Form
+    $("tvAuthForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("tvAuthError").textContent = "";
+      try {
+        if (!state.config) state.config = await api("/api/v1/public-config");
+        const res = await fetch(`${state.config.supabaseUrl}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: { "content-type": "application/json", apikey: state.config.publishableKey },
+          body: JSON.stringify({ email: $("tvAuthEmail").value.trim(), password: $("tvAuthPassword").value })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error_description || data.msg || "Sign-in failed.");
+        state.session = data;
+        localStorage.setItem("glzhub_session", JSON.stringify(data));
+        await bootSignedIn();
+      } catch (err) {
+        $("tvAuthError").textContent = err.message || "Sign-in failed.";
+      }
+    });
+
+    // Keyboard & Remote Shortcuts
+    document.addEventListener("keydown", (e) => {
+      if (e.target.matches("input, textarea, select")) return;
+      if (e.key === "Escape") {
+        if (!$("settingsModal").classList.contains("hidden")) $("settingsModal").classList.add("hidden");
+        else if (state.drawerMode) closeQuickDrawer();
+        else if (state.playerOpen) closePlayer();
+      } else if (state.playerOpen) {
+        if (e.key === "ArrowUp") { e.preventDefault(); surfChannel(1); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); surfChannel(-1); }
+        else if (e.key.toLowerCase() === "g") { state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide"); }
+        else if (e.key.toLowerCase() === "m") { $("osdMuteBtn").click(); }
+        else if (e.key.toLowerCase() === "f") { $("osdFullscreenBtn").click(); }
+        else if (e.key.toLowerCase() === "t") { $("osdTickerToggleBtn").click(); }
+      } else if (e.key.toLowerCase() === "t") {
+        state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
+        saveLocalPrefs();
+        restartTicker();
+        showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
+      }
+    });
+  }
+
+  async function bootSignedIn() {
+    showApp();
+    applyHolidayTheme();
+    updateClock();
+    setInterval(updateClock, 15_000);
+    await Promise.allSettled([loadHubData(), loadSports()]);
+    await loadWeather();
+    restartTicker();
+    setInterval(loadSports, 60_000);
+    setInterval(loadWeather, 15 * 60_000);
+  }
+
+  async function init() {
+    loadLocalPrefs();
+    bindEvents();
+    restoreSession();
+    try {
+      state.config = await fetch("/api/v1/public-config").then((r) => r.json());
+    } catch {}
+    if (state.session) {
+      await bootSignedIn();
+    } else {
+      showAuth();
+    }
+  }
+
+  init();
+}
