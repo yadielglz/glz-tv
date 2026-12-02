@@ -41,8 +41,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -323,6 +325,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (DeviceFormFactor.isMobileExperience(this)) {
             runCatching { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        } else {
+            applyImmersiveFullscreen()
         }
         GlzBackgroundSync.schedule(applicationContext)
         deepLinkChannelId.value = intent?.data?.takeIf { it.host == "channel" }?.lastPathSegment
@@ -330,6 +334,23 @@ class MainActivity : ComponentActivity() {
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
         }
         requestWifiIdentityPermission()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !DeviceFormFactor.isMobileExperience(this)) {
+            applyImmersiveFullscreen()
+        }
+    }
+
+    private fun applyImmersiveFullscreen() {
+        runCatching {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -5055,7 +5076,7 @@ private fun ImmersivePlayerScreen(
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 val keyCode = event.nativeKeyEvent.keyCode
 
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                     if (digitBuffer.isNotEmpty()) {
                         digitBuffer = ""
                         return@onPreviewKeyEvent true
@@ -5070,6 +5091,9 @@ private fun ImmersivePlayerScreen(
                     } else if (showOsd) {
                         showOsd = false
                         playerFocus.requestFocus()
+                        return@onPreviewKeyEvent true
+                    } else if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                        onExit()
                         return@onPreviewKeyEvent true
                     }
                 }
@@ -5105,18 +5129,21 @@ private fun ImmersivePlayerScreen(
                     osdRevision++
                     when (keyCode) {
                         KeyEvent.KEYCODE_BACK,
+                        KeyEvent.KEYCODE_BUTTON_B,
                         KeyEvent.KEYCODE_DPAD_UP -> {
                             showOsd = false
                             playerFocus.requestFocus()
                             return@onPreviewKeyEvent true
                         }
-                        KeyEvent.KEYCODE_CHANNEL_UP -> {
+                        KeyEvent.KEYCODE_CHANNEL_UP,
+                        KeyEvent.KEYCODE_BUTTON_R1 -> {
                             showOsd = false
                             playerFocus.requestFocus()
                             stepSurfChannel(1)
                             return@onPreviewKeyEvent true
                         }
-                        KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                        KeyEvent.KEYCODE_CHANNEL_DOWN,
+                        KeyEvent.KEYCODE_BUTTON_L1 -> {
                             showOsd = false
                             playerFocus.requestFocus()
                             stepSurfChannel(-1)
@@ -5128,6 +5155,7 @@ private fun ImmersivePlayerScreen(
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER,
                         KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BUTTON_A,
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
                             return@onPreviewKeyEvent false
                         }
@@ -5162,7 +5190,8 @@ private fun ImmersivePlayerScreen(
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER,
                     KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_BUTTON_A -> {
                         if (drawer == PlayerDrawer.None) {
                             if (digitBuffer.isNotEmpty()) {
                                 val target = matchedDigitChannel
@@ -5180,23 +5209,27 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    // DirecTV Bottom Channel Surfer: UP / CH+ steps +1, DOWN / CH- steps -1, auto-tunes on 2s dwell
+                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, DOWN / CH- / L1 steps -1
                     KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_CHANNEL_UP -> {
+                    KeyEvent.KEYCODE_CHANNEL_UP,
+                    KeyEvent.KEYCODE_BUTTON_R1 -> {
                         if (drawer == PlayerDrawer.None) {
                             stepSurfChannel(1)
                             true
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    KeyEvent.KEYCODE_CHANNEL_DOWN,
+                    KeyEvent.KEYCODE_BUTTON_L1 -> {
                         if (drawer == PlayerDrawer.None) {
                             stepSurfChannel(-1)
                             true
                         } else false
                     }
-                    // Some full remotes still have MENU — send it to the same panel as ▶.
-                    KeyEvent.KEYCODE_MENU -> {
+                    // Some full remotes / gamepads have MENU / START / Y — send it to Stream Options.
+                    KeyEvent.KEYCODE_MENU,
+                    KeyEvent.KEYCODE_BUTTON_START,
+                    KeyEvent.KEYCODE_BUTTON_Y -> {
                         if (drawer == PlayerDrawer.None) {
                             now = System.currentTimeMillis()
                             surfChannel = null
@@ -5214,7 +5247,18 @@ private fun ImmersivePlayerScreen(
             channel,
             captionsEnabled,
             captionLanguage,
-            Modifier.fillMaxSize(),
+            Modifier
+                .fillMaxSize()
+                .pointerInput(drawer, showOsd) {
+                    detectTapGestures(onTap = {
+                        if (drawer != PlayerDrawer.None) {
+                            drawer = PlayerDrawer.None
+                        } else {
+                            now = System.currentTimeMillis()
+                            showOsd = !showOsd
+                        }
+                    })
+                },
             controlState = playbackControls,
             preferredAudioLanguage = trackPreferences.audioLanguage,
             onAudioLanguageChanged = { trackPreferences.audioLanguage = it },

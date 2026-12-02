@@ -8,6 +8,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -67,13 +70,52 @@ val DefaultTvViewport = TvViewportSpec(
 
 val LocalTvViewport = staticCompositionLocalOf { DefaultTvViewport }
 
+/**
+ * Pure helper computing the adaptive TV density for landscape displays smaller than 960x540dp
+ * (such as 1334x750 handhelds like Retroid Pocket 4 Pro). Standard 960x540dp+ TVs stay untouched.
+ */
+fun computeAdaptiveTvDensity(
+    widthPx: Int,
+    heightPx: Int,
+    nativeDensity: Float,
+    isMobilePortrait: Boolean
+): Float {
+    if (isMobilePortrait || widthPx <= heightPx || nativeDensity <= 0f) return nativeDensity
+    val logicalW = widthPx / nativeDensity
+    val logicalH = heightPx / nativeDensity
+    if (logicalW >= 958f && logicalH >= 538f) return nativeDensity
+    val targetDensity = minOf(widthPx / 960f, heightPx / 540f)
+    return targetDensity.coerceIn(0.75f, nativeDensity)
+}
+
 @Composable
 fun ProvideTvViewport(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val baseDensity = LocalDensity.current
+    val isMobile = remember(context) { com.glztv.app.DeviceFormFactor.isMobileExperience(context) }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val spec = remember(maxWidth, maxHeight) {
-            computeTvViewportSpec(maxWidth, maxHeight)
+        val adaptedDensityValue = remember(constraints.maxWidth, constraints.maxHeight, baseDensity.density, isMobile) {
+            computeAdaptiveTvDensity(
+                widthPx = constraints.maxWidth,
+                heightPx = constraints.maxHeight,
+                nativeDensity = baseDensity.density,
+                isMobilePortrait = isMobile
+            )
         }
-        CompositionLocalProvider(LocalTvViewport provides spec) {
+        val effectiveDensity = remember(baseDensity, adaptedDensityValue) {
+            if (adaptedDensityValue == baseDensity.density) baseDensity
+            else Density(density = adaptedDensityValue, fontScale = baseDensity.fontScale)
+        }
+        val effectiveWidthDp = (constraints.maxWidth / effectiveDensity.density).dp
+        val effectiveHeightDp = (constraints.maxHeight / effectiveDensity.density).dp
+        val spec = remember(effectiveWidthDp, effectiveHeightDp) {
+            computeTvViewportSpec(effectiveWidthDp, effectiveHeightDp)
+        }
+        CompositionLocalProvider(
+            LocalDensity provides effectiveDensity,
+            LocalTvViewport provides spec
+        ) {
             content()
         }
     }
