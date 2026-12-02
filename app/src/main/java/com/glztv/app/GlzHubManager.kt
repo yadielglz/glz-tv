@@ -23,6 +23,7 @@ object GlzHubManager {
     const val APP_LANGUAGE = "app_language"
     const val SPORTS_BAR_KIOSK_ENABLED = "sports_bar_kiosk_enabled"
     const val MANAGED_MOVIES = "hub_managed_movies"
+    const val HUB_WEATHER_LOCATION = "hub_weather_location"
     private const val ACTIVITY_TYPE = "hub_activity_type"
     private const val ACTIVITY_LABEL = "hub_activity_label"
     private const val ACTIVITY_PACKAGE = "hub_activity_package"
@@ -78,6 +79,11 @@ object GlzHubManager {
     fun isEnrolled(prefs: SharedPreferences): Boolean =
         !prefs.getString(DEVICE_TOKEN, null).isNullOrBlank() &&
             prefs.getString(PAIRING_CODE, null).isNullOrBlank()
+
+    fun activeHubWeatherLocation(prefs: SharedPreferences): String? {
+        if (!isEnrolled(prefs)) return null
+        return prefs.getString(HUB_WEATHER_LOCATION, null)?.trim()?.takeIf(String::isNotBlank)
+    }
 
     fun sourceRequestHeaders(
         prefs: SharedPreferences,
@@ -232,7 +238,15 @@ object GlzHubManager {
             val normalized = if (lang.trim().startsWith("es", ignoreCase = true)) "es" else "en"
             editor.putString(APP_LANGUAGE, normalized)
         }
-        config.stringOrNull("weatherLocation")?.let { editor.putString("weather_location", it) }
+        if (config.has("weatherLocation")) {
+            val hubLoc = config.stringOrNull("weatherLocation")?.trim()
+            if (hubLoc.isNullOrBlank()) {
+                editor.remove(HUB_WEATHER_LOCATION)
+            } else {
+                editor.putString("weather_location", hubLoc)
+                editor.putString(HUB_WEATHER_LOCATION, hubLoc)
+            }
+        }
         if (config.has("customConnectionLabel")) {
             if (config.isNull("customConnectionLabel")) editor.remove("custom_connection_label")
             else editor.putString("custom_connection_label", config.optString("customConnectionLabel"))

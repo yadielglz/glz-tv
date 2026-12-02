@@ -169,17 +169,26 @@ private fun isSameLocalDay(timeMillis: Long, nowMillis: Long): Boolean {
         calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
 }
 
+data class TickerDisplayOptions(
+    val showSports: Boolean = true,
+    val showTime: Boolean = true,
+    val showLocation: Boolean = true,
+    val showWeather: Boolean = true,
+    val showTraffic: Boolean = true
+)
+
 /**
  * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV, Multi-View & Home:
  * - Centered pulsing GLZ TV logo with animated broadcast waves (6.5s intro)
  * - 4.5s per sports slide (with 16dp team logos + Yellow lead scores), 6.6s per Weather/Traffic slide
- * - 1.5dp animated countdown hairline along the bottom of the active content slot
+ * - Configurable Sports, Time, Location, Weather, and Traffic visibility via TickerDisplayOptions
  */
 @Composable
 fun DtvSportsTickerBar(
     games: List<SportsGame>,
     weather: WeatherInfo? = null,
     trafficIncidents: List<TrafficIncident> = emptyList(),
+    options: TickerDisplayOptions = TickerDisplayOptions(),
     modifier: Modifier = Modifier
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -192,12 +201,16 @@ fun DtvSportsTickerBar(
     val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
-    val slides = remember(games, weather, trafficIncidents, nowMillis / 60_000L) {
+    val slides = remember(games, weather, trafficIncidents, options, nowMillis / 60_000L) {
         val upcomingHorizon = nowMillis + 16L * 3600_000L
-        val eligible = games.filter { game ->
-            game.isLive ||
-                game.endedWithinHours(6, nowMillis) ||
-                (game.isUpcoming && (game.startTimeMillis == 0L || game.startTimeMillis <= upcomingHorizon))
+        val eligible = if (options.showSports) {
+            games.filter { game ->
+                game.isLive ||
+                    game.endedWithinHours(6, nowMillis) ||
+                    (game.isUpcoming && (game.startTimeMillis == 0L || game.startTimeMillis <= upcomingHorizon))
+            }
+        } else {
+            emptyList()
         }
         val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
 
@@ -339,7 +352,7 @@ fun DtvSportsTickerBar(
             }
 
             // 9. Weather (Current at 6.6s, 5-Day Forecast at 8.5s)
-            if (weather != null) {
+            if (options.showWeather && weather != null) {
                 val forecastDays = if (weather.forecast.size >= 6) {
                     weather.forecast.drop(1).take(5)
                 } else {
@@ -382,21 +395,13 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 10. Traffic (near location at 6.6s)
-            val resolvedTraffic = if (trafficIncidents.isNotEmpty()) {
-                trafficIncidents
-            } else if (weather != null) {
-                listOf(
-                    TrafficIncident(
-                        road = weather.location.ifBlank { "LOCAL ROADS" }.uppercase(Locale.US),
-                        summary = "Traffic flowing smoothly · No major delays reported",
-                        severity = "CLEAR"
-                    )
-                )
-            } else {
-                emptyList()
-            }
-            if (resolvedTraffic.isNotEmpty()) {
+            // 10. Live Traffic (only shown when real incidents or a confirmed live clear status exist)
+            if (options.showTraffic && trafficIncidents.isNotEmpty()) {
+                val trafficSubtitle = if (options.showLocation) {
+                    weather?.location?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS"
+                } else {
+                    "LOCAL ROADS"
+                }
                 add(
                     TickerSlide(
                         category = "TRAFFIC",
@@ -405,17 +410,17 @@ fun DtvSportsTickerBar(
                         durationMs = 2_000L,
                         content = TickerSlideContent.CategoryIntro(
                             title = "TRAFFIC",
-                            subtitle = weather?.location?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS",
+                            subtitle = trafficSubtitle,
                             accent = Color(0xFFF59E0B)
                         )
                     )
                 )
-                resolvedTraffic.forEachIndexed { idx, incident ->
+                trafficIncidents.forEachIndexed { idx, incident ->
                     add(
                         TickerSlide(
                             category = "TRAFFIC",
                             itemIndex = idx,
-                            itemCount = resolvedTraffic.size,
+                            itemCount = trafficIncidents.size,
                             durationMs = 6_600L,
                             content = TickerSlideContent.Traffic(incident)
                         )
@@ -506,50 +511,83 @@ fun DtvSportsTickerBar(
                 )
             }
 
-            // 2. Weather & Live Clock block
-            Row(
-                modifier = Modifier
-                    .background(Color(0xFF141B26))
-                    .fillMaxHeight()
-                    .padding(horizontal = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                if (weather != null) {
-                    Text(
-                        text = "${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp,
-                        maxLines = 1
-                    )
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .height(12.dp)
-                            .background(Color.White.copy(alpha = 0.22f))
-                    )
+            // 2. Location, Weather & Live Clock block (collapses cleanly if all hidden)
+            val anchorLocation = if (options.showLocation) {
+                weather?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
+            } else null
+            val showAnchorWeather = options.showWeather && weather != null
+            val showAnchorTime = options.showTime
+            val showInfoBlock = anchorLocation != null || showAnchorWeather || showAnchorTime
+
+            if (showInfoBlock) {
+                Row(
+                    modifier = Modifier
+                        .background(Color(0xFF141B26))
+                        .fillMaxHeight()
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (anchorLocation != null) {
+                        Text(
+                            text = anchorLocation,
+                            color = Color(0xFF38BDF8),
+                            fontSize = 11.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (showAnchorWeather || showAnchorTime) {
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .height(12.dp)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            )
+                        }
+                    }
+                    if (showAnchorWeather && weather != null) {
+                        Text(
+                            text = "${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.3.sp,
+                            maxLines = 1
+                        )
+                        if (showAnchorTime) {
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .height(12.dp)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            )
+                        }
+                    }
+                    if (showAnchorTime) {
+                        Text(
+                            text = clockText,
+                            color = DtvChrome.SecondaryText,
+                            fontSize = 12.sp,
+                            fontFamily = BarlowCondensedFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Text(
-                    text = clockText,
-                    color = DtvChrome.SecondaryText,
-                    fontSize = 12.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1
+
+                // Crisp divider
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(Color.White.copy(alpha = 0.14f))
                 )
             }
-
-            // Crisp divider
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(Color.White.copy(alpha = 0.14f))
-            )
 
             // 3. Active Category Pill (hidden during centered GLZ TV wave intro so intro spans cleanly)
             if (currentSlide != null) {
@@ -691,7 +729,11 @@ fun DtvSportsTickerBar(
                                 itemIndex = slide.itemIndex,
                                 itemCount = slide.itemCount
                             ) {
-                                TickerWeatherCurrentItem(weather = content.weather, modifier = Modifier.weight(1f))
+                                TickerWeatherCurrentItem(
+                                    weather = content.weather,
+                                    showLocation = options.showLocation,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             is TickerSlideContent.WeatherForecast -> TickerItemRow(
                                 itemIndex = slide.itemIndex,
@@ -991,6 +1033,7 @@ private fun TickerTrafficItem(
 @Composable
 private fun TickerWeatherCurrentItem(
     weather: WeatherInfo,
+    showLocation: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -999,7 +1042,7 @@ private fun TickerWeatherCurrentItem(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = weather.location.ifBlank { "CURRENT" }.uppercase(Locale.US),
+            text = if (showLocation) weather.location.ifBlank { "CURRENT" }.uppercase(Locale.US) else "LOCAL",
             color = Color(0xFF38BDF8),
             fontSize = 13.sp,
             fontFamily = BarlowCondensedFontFamily,

@@ -143,6 +143,7 @@ fun GoogleTvHomeScreen(
     onToggleRadioPlayPause: () -> Unit = {},
     onStopRadio: () -> Unit = {},
     sportsTickerEnabled: Boolean = false,
+    tickerOptions: com.glztv.app.ui.components.TickerDisplayOptions = com.glztv.app.ui.components.TickerDisplayOptions(),
     trafficIncidents: List<com.glztv.app.model.TrafficIncident> = emptyList(),
     onOpenSpeedTest: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -833,7 +834,8 @@ fun GoogleTvHomeScreen(
             com.glztv.app.ui.components.DtvSportsTickerBar(
                 games = sportsGames,
                 weather = weather,
-                trafficIncidents = trafficIncidents
+                trafficIncidents = trafficIncidents,
+                options = tickerOptions
             )
         }
     }

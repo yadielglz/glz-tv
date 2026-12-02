@@ -205,6 +205,7 @@ import com.glztv.app.ui.screens.MoviesScreen
 import com.glztv.app.ui.screens.SportsScreen
 import com.glztv.app.ui.screens.MultiViewScreen
 import com.glztv.app.ui.components.DtvSportsTickerBar
+import com.glztv.app.ui.components.TickerDisplayOptions
 import com.glztv.app.player.StreamHealthManager
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
@@ -596,6 +597,27 @@ internal fun TvScreen(
         val next = !sportsTickerEnabled
         sportsTickerEnabled = next
         prefs.edit().putBoolean("sports_ticker_enabled", next).apply()
+    }
+    var tickerOptions by remember {
+        mutableStateOf(
+            TickerDisplayOptions(
+                showSports = prefs.getBoolean("ticker_show_sports", true),
+                showTime = prefs.getBoolean("ticker_show_time", true),
+                showLocation = prefs.getBoolean("ticker_show_location", true),
+                showWeather = prefs.getBoolean("ticker_show_weather", true),
+                showTraffic = prefs.getBoolean("ticker_show_traffic", true)
+            )
+        )
+    }
+    fun updateTickerOptions(next: TickerDisplayOptions) {
+        tickerOptions = next
+        prefs.edit()
+            .putBoolean("ticker_show_sports", next.showSports)
+            .putBoolean("ticker_show_time", next.showTime)
+            .putBoolean("ticker_show_location", next.showLocation)
+            .putBoolean("ticker_show_weather", next.showWeather)
+            .putBoolean("ticker_show_traffic", next.showTraffic)
+            .apply()
     }
     var holidayThemeEnabled by remember {
         mutableStateOf(prefs.getBoolean("holiday_theme_enabled", false))
@@ -1382,7 +1404,8 @@ internal fun TvScreen(
                             DtvSportsTickerBar(
                                 games = sportsGames,
                                 weather = weather,
-                                trafficIncidents = trafficIncidents
+                                trafficIncidents = trafficIncidents,
+                                options = tickerOptions
                             )
                         }
                     } else null,
@@ -1440,6 +1463,7 @@ internal fun TvScreen(
                     weather = weather,
                     trafficIncidents = trafficIncidents,
                     sportsTickerEnabled = sportsTickerEnabled,
+                    tickerOptions = tickerOptions,
                     onToggleSportsTicker = { toggleSportsTicker() },
                     onStreamUnavailable = { streamHealth.markUnavailable(it) },
                     onStreamHealthy = { streamHealth.markHealthy(it) },
@@ -1708,6 +1732,7 @@ internal fun TvScreen(
                     onToggleRadioPlayPause = { toggleRadioPlayPause() },
                     onStopRadio = { stopRadio() },
                     sportsTickerEnabled = sportsTickerEnabled,
+                    tickerOptions = tickerOptions,
                     trafficIncidents = trafficIncidents,
                     onOpenSpeedTest = {
                         speedTestTargetUrl = null
@@ -1845,6 +1870,9 @@ internal fun TvScreen(
             onToggleHolidayTheme = { toggleHolidayTheme() },
             sportsTickerEnabled = sportsTickerEnabled,
             onToggleSportsTicker = { toggleSportsTicker() },
+            tickerOptions = tickerOptions,
+            onUpdateTickerOptions = { updateTickerOptions(it) },
+            hubManagedWeatherLocation = GlzHubManager.activeHubWeatherLocation(prefs),
             onOpenSpeedTest = {
                 speedTestTargetUrl = null
                 showSpeedTestDialog = true
@@ -1866,9 +1894,11 @@ internal fun TvScreen(
             onSave = { playlist, epg, headers, location, name, connectionLabel, ispName, theme,
                        captions, language, osdTimeout, screensaverTimeout, autoUpdate, wifiOnly, autoStart, resumeLast,
                        startDestination, updateChannel, chosenLang ->
+                // GlzHub always overrides local location when Hub provides weatherLocation
+                val effectiveLocation = GlzHubManager.activeHubWeatherLocation(prefs) ?: location
                 prefs.edit().putString(PLAYLIST_URL, playlist).putString(EPG_URL, epg)
                     .putString(REQUEST_HEADERS, headers)
-                    .putString(WEATHER_LOCATION, location)
+                    .putString(WEATHER_LOCATION, effectiveLocation)
                     .putString(GUEST_NAME, name)
                     .putString("custom_connection_label", connectionLabel)
                     .putString("custom_isp_name", ispName)
@@ -1894,7 +1924,7 @@ internal fun TvScreen(
                 captionLanguage = language
                 osdTimeoutSeconds = osdTimeout
                 screensaverTimeoutMinutes = screensaverTimeout
-                weatherLocation = location
+                weatherLocation = effectiveLocation
                 guestName = name
                 networkOverrideRevision++
                 showSettings = false
@@ -4838,6 +4868,7 @@ private fun ImmersivePlayerScreen(
     weather: WeatherInfo? = null,
     trafficIncidents: List<TrafficIncident> = emptyList(),
     sportsTickerEnabled: Boolean = false,
+    tickerOptions: TickerDisplayOptions = TickerDisplayOptions(),
     onToggleSportsTicker: () -> Unit = {},
     onStreamUnavailable: ((Channel) -> Unit)? = null,
     onStreamHealthy: ((Channel) -> Unit)? = null,
@@ -6288,7 +6319,8 @@ private fun ImmersivePlayerScreen(
             DtvSportsTickerBar(
                 games = sportsGames,
                 weather = weather,
-                trafficIncidents = trafficIncidents
+                trafficIncidents = trafficIncidents,
+                options = tickerOptions
             )
         }
     }
@@ -7704,6 +7736,9 @@ private fun SettingsDialog(
     onToggleHolidayTheme: () -> Unit = {},
     sportsTickerEnabled: Boolean = false,
     onToggleSportsTicker: () -> Unit = {},
+    tickerOptions: TickerDisplayOptions = TickerDisplayOptions(),
+    onUpdateTickerOptions: (TickerDisplayOptions) -> Unit = {},
+    hubManagedWeatherLocation: String? = null,
     onOpenSpeedTest: () -> Unit,
     onOpenSetupWizard: () -> Unit = {},
     onSyncNow: suspend ((Int, String) -> Unit) -> String,
@@ -7909,11 +7944,58 @@ private fun SettingsDialog(
                             focusRequester = initialFocus
                         )
                         SettingsChoiceRow(
-                            name = if (appLanguageValue == "es") "Barra de Deportes en Vivo" else "Live Sports Ticker",
+                            name = if (appLanguageValue == "es") "Barra en Vivo" else "Live Ticker",
                             valueText = onOff(sportsTickerEnabled, appLanguageValue),
                             onPrev = { onToggleSportsTicker() },
                             onNext = { onToggleSportsTicker() }
                         )
+                        if (sportsTickerEnabled) {
+                            SettingsLabel(if (appLanguageValue == "es") "AJUSTES DE BARRA" else "TICKER SETTINGS")
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Deportes" else "Show Sports",
+                                valueText = onOff(tickerOptions.showSports, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showSports = !tickerOptions.showSports)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showSports = !tickerOptions.showSports)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Hora" else "Show Time",
+                                valueText = onOff(tickerOptions.showTime, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showTime = !tickerOptions.showTime)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showTime = !tickerOptions.showTime)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Ubicación" else "Show Location",
+                                valueText = onOff(tickerOptions.showLocation, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showLocation = !tickerOptions.showLocation)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showLocation = !tickerOptions.showLocation)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Clima" else "Show Weather",
+                                valueText = onOff(tickerOptions.showWeather, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showWeather = !tickerOptions.showWeather)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showWeather = !tickerOptions.showWeather)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Tráfico" else "Show Traffic",
+                                valueText = onOff(tickerOptions.showTraffic, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) }
+                            )
+                            val locationLockedByHub = !hubManagedWeatherLocation.isNullOrBlank()
+                            ProtectedSourceField(
+                                value = if (locationLockedByHub) hubManagedWeatherLocation.orEmpty() else weatherLocationValue,
+                                onValueChange = { if (!locationLockedByHub) weatherLocationValue = it },
+                                label = if (appLanguageValue == "es") "Ubicación (Clima y Tráfico)" else "Ticker Location (Weather & Traffic)",
+                                help = if (locationLockedByHub) {
+                                    if (appLanguageValue == "es") "Administrado por GlzHub (siempre tiene prioridad)"
+                                    else "Managed by GlzHub (Hub always overrides)"
+                                } else {
+                                    if (appLanguageValue == "es") "Ciudad o municipio (GlzHub siempre tiene prioridad)"
+                                    else "City or municipality (GlzHub always overrides)"
+                                },
+                                enabled = !locationLockedByHub
+                            )
+                        }
                         SettingsChoiceRow(
                             name = strings.appLanguage,
                             valueText = if (appLanguageValue == "es") "Español" else "English",
