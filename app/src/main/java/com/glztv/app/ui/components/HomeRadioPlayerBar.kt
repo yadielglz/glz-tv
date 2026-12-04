@@ -79,7 +79,7 @@ fun HomeRadioPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(44.dp)
                 .background(DtvChrome.TopBarGradient)
                 .padding(horizontal = horizontalPad),
             verticalAlignment = Alignment.CenterVertically,

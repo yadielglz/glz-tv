@@ -191,11 +191,14 @@ fun GoogleTvHomeScreen(
 
     val isRadioBannerMode = radioPlaying || currentRadioStation != null
     val showPreviewVideo = !isRadioBannerMode && previewChannel != null && previewContent != null
+    val bothBottomBars = isRadioBannerMode && sportsTickerEnabled
+    val anyBottomBar = isRadioBannerMode || sportsTickerEnabled
+    val compactHero = bothBottomBars || viewport.isCompactHeight
     val heroHeight = when {
-        isRadioBannerMode && sportsTickerEnabled -> 150.dp
-        isRadioBannerMode || sportsTickerEnabled -> if (viewport.isCompactHeight) 162.dp else 174.dp
-        viewport.isCompactHeight -> 178.dp
-        else -> 196.dp
+        bothBottomBars -> 148.dp
+        anyBottomBar -> if (viewport.isCompactHeight) 156.dp else 166.dp
+        viewport.isCompactHeight -> 174.dp
+        else -> 188.dp
     }
 
     val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
@@ -296,12 +299,17 @@ fun GoogleTvHomeScreen(
             } else if (weather != null) {
                 HeroRightWeatherPanel(
                     weather = weather,
+                    compact = compactHero,
                     onClick = onOpenWeather,
                     modifier = Modifier
                         .fillMaxWidth(0.38f)
                         .fillMaxHeight()
                         .align(Alignment.CenterEnd)
-                        .padding(end = horizontalPad, top = 14.dp, bottom = 14.dp)
+                        .padding(
+                            end = horizontalPad,
+                            top = if (compactHero) 6.dp else 12.dp,
+                            bottom = if (compactHero) 6.dp else 12.dp
+                        )
                 )
             }
 
@@ -319,11 +327,16 @@ fun GoogleTvHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth(0.62f)
                     .fillMaxHeight()
-                    .padding(start = horizontalPad, top = 16.dp, bottom = 14.dp, end = 16.dp),
+                    .padding(
+                        start = horizontalPad,
+                        top = if (compactHero) 10.dp else 14.dp,
+                        bottom = if (compactHero) 10.dp else 12.dp,
+                        end = 16.dp
+                    ),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 if (isRadioBannerMode) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compactHero) 2.dp else 5.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -346,7 +359,7 @@ fun GoogleTvHomeScreen(
                         Text(
                             text = "Radio Playing",
                             color = Color.White,
-                            fontSize = if (viewport.isCompactHeight) 26.sp else 30.sp,
+                            fontSize = if (compactHero) 23.sp else 28.sp,
                             fontWeight = FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -359,7 +372,7 @@ fun GoogleTvHomeScreen(
                             Text(
                                 text = if (track != null) "${st.name}  ·  $track" else st.name,
                                 color = DtvChrome.SecondaryText,
-                                fontSize = 13.sp,
+                                fontSize = if (compactHero) 12.sp else 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -557,7 +570,7 @@ fun GoogleTvHomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = horizontalPad, vertical = 12.dp),
+                .padding(horizontal = horizontalPad, vertical = if (anyBottomBar) 8.dp else 10.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // LEFT COLUMN (44%): Live Scoreboard (NBA · NFL · MLB · NCAA) with Direct Channel Tuning
@@ -566,9 +579,10 @@ fun GoogleTvHomeScreen(
                 modifier = Modifier
                     .weight(0.44f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val visibleGames = filteredGames.take(4)
+                val maxScoreboardGames = if (anyBottomBar || viewport.isCompactHeight) 3 else 4
+                val visibleGames = filteredGames.take(maxScoreboardGames)
                 val visibleEvents = eventChannels.take(3)
                 if (visibleGames.isNotEmpty()) {
                     val liveCount = filteredGames.count { it.isLive }
@@ -851,6 +865,7 @@ fun GoogleTvHomeScreen(
 @Composable
 private fun HeroRightWeatherPanel(
     weather: WeatherInfo,
+    compact: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -877,7 +892,7 @@ private fun HeroRightWeatherPanel(
                 } else false
             }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 8.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -887,31 +902,32 @@ private fun HeroRightWeatherPanel(
             Text(
                 text = "LOCAL WEATHER",
                 color = DtvChrome.ElectricBlueSoft,
-                fontSize = 11.sp,
+                fontSize = if (compact) 10.sp else 11.sp,
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.0.sp
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 com.glztv.app.ui.components.DtvWeatherIcon(
                     weatherCode = weather.weatherCode,
-                    size = 40.dp,
+                    size = if (compact) 32.dp else 38.dp,
                     contentDescription = "Weather"
                 )
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "${weather.temperature}°",
                         color = Color.White,
-                        fontSize = 38.sp,
+                        fontSize = if (compact) 30.sp else 36.sp,
+                        lineHeight = if (compact) 32.sp else 38.sp,
                         fontWeight = FontWeight.Light
                     )
                     Text(
                         text = weather.location.ifBlank { "Current Location" },
                         color = DtvChrome.PrimaryText.copy(alpha = 0.88f),
-                        fontSize = 12.sp,
+                        fontSize = if (compact) 11.sp else 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -924,8 +940,9 @@ private fun HeroRightWeatherPanel(
                     add("${weather.humidity}% hum")
                 }.joinToString(" · "),
                 color = DtvChrome.SecondaryText,
-                fontSize = 11.sp,
-                maxLines = 1
+                fontSize = if (compact) 10.sp else 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -995,8 +1012,8 @@ private fun DtvScoreboardGameRow(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
             // Pill-free broadcast micro-header: League + pulsing dot on left, direct channel text on right
             Row(
