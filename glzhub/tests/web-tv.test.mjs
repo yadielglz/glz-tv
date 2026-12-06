@@ -7,7 +7,9 @@ import {
   buildTickerSlides,
   findDirectChannelForGame,
   buildStreamPlaybackUrl,
-  projectProgramsToTimeline
+  projectProgramsToTimeline,
+  stepSurferIndex,
+  findBestSpatialCandidate
 } from "../public/tv/tv.js";
 
 test("resolveEffectiveLocation lets GlzHub always override local location", () => {
@@ -134,4 +136,21 @@ test("projectProgramsToTimeline clips programmes to the 2.5h DirecTV window with
   assert.equal(projected[2].leftPct, 60);
   assert.equal(projected[2].widthPct, 40); // clipped 60 / 150
 });
+
+test("stepSurferIndex wraps cleanly in both directions and findBestSpatialCandidate picks aligned D-pad neighbor", () => {
+  assert.equal(stepSurferIndex(0, -1, 10), 9);
+  assert.equal(stepSurferIndex(9, 1, 10), 0);
+  assert.equal(stepSurferIndex(3, 1, 10), 4);
+
+  const origin = { left: 100, top: 100, width: 100, height: 40 };
+  const candidates = [
+    { id: "right_aligned", rect: { left: 230, top: 100, width: 100, height: 40 } },
+    { id: "right_far_below", rect: { left: 220, top: 300, width: 100, height: 40 } },
+    { id: "down_aligned", rect: { left: 100, top: 170, width: 100, height: 40 } }
+  ];
+  assert.equal(findBestSpatialCandidate(origin, candidates, "right")?.id, "right_aligned");
+  assert.equal(findBestSpatialCandidate(origin, candidates, "down")?.id, "down_aligned");
+  assert.equal(findBestSpatialCandidate(origin, candidates, "left"), null);
+});
+
 

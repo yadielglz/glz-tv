@@ -167,6 +167,58 @@ export function projectProgramsToTimeline(programs = [], windowStartMs, windowEn
     });
 }
 
+export function stepSurferIndex(currentIdx, delta, total) {
+  if (!total || total <= 0) return -1;
+  const base = currentIdx < 0 ? 0 : currentIdx;
+  return (base + delta + total) % total;
+}
+
+export function findBestSpatialCandidate(originRect, candidates, direction) {
+  if (!originRect || !Array.isArray(candidates) || !candidates.length) return null;
+  const ox = originRect.left + originRect.width / 2;
+  const oy = originRect.top + originRect.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const item of candidates) {
+    const r = item.rect;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const dx = cx - ox;
+    const dy = cy - oy;
+
+    let primary = 0;
+    let secondary = 0;
+    if (direction === "right") {
+      if (dx <= 4) continue;
+      primary = dx;
+      secondary = Math.abs(dy);
+    } else if (direction === "left") {
+      if (dx >= -4) continue;
+      primary = -dx;
+      secondary = Math.abs(dy);
+    } else if (direction === "down") {
+      if (dy <= 4) continue;
+      primary = dy;
+      secondary = Math.abs(dx);
+    } else if (direction === "up") {
+      if (dy >= -4) continue;
+      primary = -dy;
+      secondary = Math.abs(dx);
+    } else {
+      continue;
+    }
+
+    // Strongly favor elements aligned along the movement axis
+    const score = primary + secondary * 2.4;
+    if (score < bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -958,7 +1010,7 @@ if (typeof document !== "undefined") {
             const pct = isAiring ? Math.max(0, Math.min(100, Math.round(((now - p.start) / Math.max(1, p.stop - p.start)) * 100))) : 0;
             const isSel = isSelectedCh && state.selectedGuideProg?.start === p.start && state.selectedGuideProg?.title === p.title;
             return `
-              <div class="dtv-epg-prog ${isAiring ? "is-airing" : ""} ${isSel ? "is-selected" : ""}"
+              <div class="dtv-epg-prog ${isAiring ? "is-airing" : ""} ${isSel ? "is-selected" : ""}" tabindex="0"
                    style="left:${p.leftPct.toFixed(2)}%;width:calc(${p.widthPct.toFixed(2)}% - 2px);"
                    data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="${idx}" data-epg-airing="${isAiring ? "1" : "0"}">
                 <div class="dtv-epg-prog-title">${escapeHtml(p.title)}</div>
@@ -968,7 +1020,7 @@ if (typeof document !== "undefined") {
             `;
           }).join("")
         : `
-          <div class="dtv-epg-prog is-airing ${isSelectedCh ? "is-selected" : ""}"
+          <div class="dtv-epg-prog is-airing ${isSelectedCh ? "is-selected" : ""}" tabindex="0"
                style="left:0;width:calc(100% - 2px);"
                data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="-1" data-epg-airing="1">
             <div class="dtv-epg-prog-title">${escapeHtml(ch.title)} · Live Broadcast</div>
@@ -978,7 +1030,7 @@ if (typeof document !== "undefined") {
 
       return `
         <div class="dtv-epg-row ${isSelectedCh ? "selected-ch" : ""}">
-          <div class="dtv-epg-ch-cell" data-tune-ch="${escapeHtml(ch.key)}" title="Click to watch CH ${escapeHtml(ch.channelNum)} ${escapeHtml(ch.title)}">
+          <div class="dtv-epg-ch-cell" tabindex="0" data-tune-ch="${escapeHtml(ch.key)}" title="Click to watch CH ${escapeHtml(ch.channelNum)} ${escapeHtml(ch.title)}">
             <span class="dtv-epg-ch-num">${escapeHtml(ch.channelNum)}</span>
             ${channelLogoHtml(ch, "dtv-epg-ch-logo")}
             <span class="dtv-epg-ch-name">${escapeHtml(ch.title)}</span>
@@ -1025,6 +1077,7 @@ if (typeof document !== "undefined") {
       const idx = Number(cell.dataset.epgIdx);
       const prog = idx >= 0 ? (progCache.get(ch.key) || [])[idx] : null;
       cell.addEventListener("mouseenter", () => updateEpgInfoBanner(ch, prog));
+      cell.addEventListener("focus", () => updateEpgInfoBanner(ch, prog));
       cell.addEventListener("click", () => {
         const alreadySelected = state.selectedGuideChannelKey === ch.key &&
           ((!prog && !state.selectedGuideProg) || (prog && state.selectedGuideProg?.start === prog.start));
@@ -1380,20 +1433,124 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function openQuickDrawer(mode) {
-    state.drawerMode = mode;
-    $("drawerTitle").textContent = mode === "paneB" ? "Select 2nd Channel" : "Quick Guide";
-    $("quickDrawer").classList.remove("hidden");
-    $("drawerList").innerHTML = state.channels.map((ch) => `
-      <button type="button" class="channel-tile ${ch.key === state.paneAChannel?.key ? "active" : ""}" data-drawer-key="${escapeHtml(ch.key)}">
-        ${channelLogoHtml(ch)}
-        <div class="channel-tile-body">
-          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)}</div>
-          <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
-          <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
-        </div>
+  // ── 9-Second Start-on-Current Channel Surfer ───────────────────────────────
+  function dismissSurfer() {
+    clearTimeout(state.surferTimer);
+    state.surferIndex = -1;
+    $("channelSurferBanner")?.classList.add("hidden");
+  }
+
+  function renderSurferBanner() {
+    const total = state.channels.length;
+    if (!total || state.surferIndex < 0) return;
+    const prevIdx = stepSurferIndex(state.surferIndex, -1, total);
+    const nextIdx = stepSurferIndex(state.surferIndex, 1, total);
+    const prevCh = state.channels[prevIdx];
+    const curCh = state.channels[state.surferIndex];
+    const nextCh = state.channels[nextIdx];
+    if (!curCh) return;
+
+    $("surferPrevName").textContent = prevCh ? `CH ${prevCh.channelNum} · ${prevCh.title}` : "--";
+    $("surferNextName").textContent = nextCh ? `CH ${nextCh.channelNum} · ${nextCh.title}` : "--";
+    $("surferNum").textContent = `CH ${curCh.channelNum} · ${curCh.group || "LIVE"}`;
+    $("surferName").textContent = curCh.title;
+    const prog = getCurrentProgram(curCh);
+    $("surferProg").textContent = prog
+      ? `${prog.title} (${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)})`
+      : "Live HD Broadcast";
+    const logo = $("surferLogo");
+    if (curCh.logo) { logo.src = curCh.logo; logo.classList.remove("hidden"); }
+    else logo.classList.add("hidden");
+
+    const banner = $("channelSurferBanner");
+    banner.classList.remove("hidden");
+
+    // Reset 9.0s dwell countdown bar
+    const fill = $("surferDwellFill");
+    if (fill) {
+      fill.style.transition = "none";
+      fill.style.transform = "scaleX(1)";
+      void fill.offsetWidth;
+      fill.style.transition = "transform 9s linear";
+      fill.style.transform = "scaleX(0)";
+    }
+    clearTimeout(state.surferTimer);
+    state.surferTimer = setTimeout(dismissSurfer, 9000);
+  }
+
+  function openOrStepSurfer(delta = 0) {
+    if (!state.playerOpen || !state.channels.length) return;
+    if (state.drawerMode) closeQuickDrawer();
+    $("playerOsd").classList.add("osd-hidden");
+    const isAlreadyOpen = state.surferIndex >= 0 && !$("channelSurferBanner").classList.contains("hidden");
+    if (!isAlreadyOpen) {
+      // Start-on-current channel (9s dwell parity with Android TV & Roku)
+      const curIdx = state.channels.findIndex((c) => c.key === state.paneAChannel?.key);
+      state.surferIndex = curIdx >= 0 ? curIdx : 0;
+    } else if (delta !== 0) {
+      state.surferIndex = stepSurferIndex(state.surferIndex, delta, state.channels.length);
+    }
+    renderSurferBanner();
+  }
+
+  function commitSurfer() {
+    if (state.surferIndex < 0) return;
+    const ch = state.channels[state.surferIndex];
+    dismissSurfer();
+    if (!ch) return;
+    if (ch.key !== state.paneAChannel?.key) {
+      state.paneAChannel = ch;
+      state.currentActivity = `Watching ${ch.title}`;
+      pushRecent(ch.key);
+      state.hlsA = attachStream($("playerVideoA"), ch.media_url, state.hlsA, syncCaptions);
+      updateOsdMeta();
+      updatePaneFocus();
+    }
+    showOsd();
+  }
+
+  // ── DirecTV HD Slide-Out Channel Panel ─────────────────────────────────────
+  function renderDrawerChannels(mode) {
+    const groups = [...new Set(state.channels.map((c) => c.group || "TV"))];
+    const cats = [
+      { id: "ALL", label: `All (${state.channels.length})` },
+      { id: "FAVORITES", label: `★ (${state.favorites.size})` },
+      ...groups.map((g) => ({ id: g, label: g }))
+    ];
+    const activeCat = state.drawerCategory || "ALL";
+    $("drawerCats").innerHTML = cats.map((c) => `
+      <button type="button" class="cat-btn ${activeCat === c.id ? "active" : ""}" data-dcat="${escapeHtml(c.id)}">
+        ${escapeHtml(c.label)}
       </button>
     `).join("");
+    $("drawerCats").querySelectorAll("[data-dcat]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.drawerCategory = b.dataset.dcat;
+        renderDrawerChannels(mode);
+      });
+    });
+
+    const filtered = filterGuideChannels(state.channels, {
+      category: activeCat,
+      favorites: state.favorites
+    });
+
+    $("drawerList").innerHTML = filtered.map((ch) => {
+      const prog = getCurrentProgram(ch);
+      const isCur = ch.key === state.paneAChannel?.key;
+      return `
+        <button type="button" class="channel-tile ${isCur ? "active" : ""}" data-drawer-key="${escapeHtml(ch.key)}">
+          ${channelLogoHtml(ch)}
+          <div class="channel-tile-body">
+            <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)} ${state.favorites.has(ch.key) ? "★" : ""}</div>
+            <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
+            <div class="drawer-ch-prog">${escapeHtml(prog ? prog.title : (ch.group || "Live HD"))}</div>
+            ${prog ? `<div class="prog-hairline"><div class="prog-hairline-fill" style="width:${prog.pct}%"></div></div>` : ""}
+          </div>
+        </button>
+      `;
+    }).join("");
+
     $("drawerList").querySelectorAll("[data-drawer-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const ch = state.channels.find((c) => c.key === btn.dataset.drawerKey);
@@ -1415,6 +1572,20 @@ if (typeof document !== "undefined") {
         closeQuickDrawer();
       });
     });
+  }
+
+  function openQuickDrawer(mode) {
+    dismissSurfer();
+    state.drawerMode = mode;
+    state.drawerCategory = state.drawerCategory || "ALL";
+    $("drawerTitle").textContent = mode === "paneB" ? "Select 2nd Channel" : "Channels";
+    $("quickDrawer").classList.remove("hidden");
+    renderDrawerChannels(mode);
+    // Focus active channel for immediate D-pad / Xbox scrolling
+    setTimeout(() => {
+      const activeBtn = $("drawerList").querySelector(".channel-tile.active") || $("drawerList").querySelector(".channel-tile");
+      activeBtn?.focus();
+    }, 30);
     showOsd();
   }
 
@@ -1762,6 +1933,10 @@ if (typeof document !== "undefined") {
       v.muted = !v.muted; updateOsdMeta();
     });
     $("osdFavBtn").addEventListener("click", () => { if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key); });
+    $("osdSurfBtn")?.addEventListener("click", () => openOrStepSurfer(0));
+    $("surferPrev")?.addEventListener("click", () => openOrStepSurfer(-1));
+    $("surferNext")?.addEventListener("click", () => openOrStepSurfer(1));
+    $("surferActive")?.addEventListener("click", commitSurfer);
     $("osdGuideBtn").addEventListener("click", () => openQuickDrawer("guide"));
     $("osdSwapPaneBBtn").addEventListener("click", () => openQuickDrawer("paneB"));
     $("closeDrawerBtn").addEventListener("click", closeQuickDrawer);
@@ -1842,26 +2017,227 @@ if (typeof document !== "undefined") {
       }
     });
 
-    // Keyboard & Remote Shortcuts
-    document.addEventListener("keydown", (e) => {
-      if (e.target.matches("input, textarea, select")) return;
-      if (e.key === "Escape") {
-        if (!$("settingsModal").classList.contains("hidden")) $("settingsModal").classList.add("hidden");
-        else if (state.drawerMode) closeQuickDrawer();
-        else if (state.playerOpen) closePlayer();
+    // ── Universal Spatial D-Pad & Xbox Controller Navigation Engine ──────────
+    const FOCUS_SELECTOR = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex='0']";
+
+    function getActiveFocusRoot() {
+      if (!$("tvAuthOverlay").classList.contains("hidden")) return $("tvAuthOverlay");
+      if (!$("settingsModal").classList.contains("hidden")) return $("settingsModal");
+      if (state.playerOpen) {
+        if (state.drawerMode) return $("quickDrawer");
+        if (!$("channelSurferBanner").classList.contains("hidden")) return $("channelSurferBanner");
+        return $("playerOsd");
+      }
+      return $("tvApp");
+    }
+
+    function getFocusableElements(root) {
+      if (!root) return [];
+      return Array.from(root.querySelectorAll(FOCUS_SELECTOR)).filter((el) => {
+        if (el.closest(".hidden")) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+    }
+
+    function moveSpatialFocus(direction) {
+      document.body.classList.add("dpad-mode");
+      const root = getActiveFocusRoot();
+      const focusables = getFocusableElements(root);
+      if (!focusables.length) return;
+
+      const active = document.activeElement;
+      if (!active || !root.contains(active) || !focusables.includes(active)) {
+        focusables[0].focus();
+        focusables[0].scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+      }
+
+      const originRect = active.getBoundingClientRect();
+      const candidates = focusables
+        .filter((el) => el !== active)
+        .map((el) => ({ el, rect: el.getBoundingClientRect() }));
+
+      const best = findBestSpatialCandidate(originRect, candidates, direction);
+      if (best?.el) {
+        best.el.focus();
+        best.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+
+    function cycleMainTab(delta) {
+      const visibleTabs = Array.from(document.querySelectorAll(".nav-tab")).filter((t) => !t.classList.contains("hidden"));
+      if (!visibleTabs.length) return;
+      const curIdx = visibleTabs.findIndex((t) => t.dataset.tab === state.activeTab);
+      const next = visibleTabs[(curIdx + delta + visibleTabs.length) % visibleTabs.length];
+      if (next?.dataset.tab) switchTab(next.dataset.tab);
+    }
+
+    function handleDirectionalInput(direction) {
+      document.body.classList.add("dpad-mode");
+      if (state.playerOpen && !state.drawerMode) {
+        const surferOpen = !$("channelSurferBanner").classList.contains("hidden");
+        const osdHidden = $("playerOsd").classList.contains("osd-hidden");
+        if (surferOpen) {
+          if (direction === "up" || direction === "right") openOrStepSurfer(1);
+          else if (direction === "down" || direction === "left") openOrStepSurfer(-1);
+          return;
+        }
+        if (osdHidden) {
+          if (direction === "up") { openOrStepSurfer(1); return; }
+          if (direction === "down") { openOrStepSurfer(-1); return; }
+          if (direction === "left") { openQuickDrawer("guide"); return; }
+          showOsd();
+          return;
+        }
+        showOsd();
+      }
+      moveSpatialFocus(direction);
+    }
+
+    function handleSelectInput() {
+      document.body.classList.add("dpad-mode");
+      if (state.playerOpen && !state.drawerMode) {
+        if (!$("channelSurferBanner").classList.contains("hidden")) {
+          commitSurfer();
+          return;
+        }
+        if ($("playerOsd").classList.contains("osd-hidden")) {
+          showOsd();
+          setTimeout(() => $("osdPlayPauseBtn")?.focus(), 20);
+          return;
+        }
+      }
+      const active = document.activeElement;
+      if (active && active !== document.body && typeof active.click === "function") {
+        active.click();
+      }
+    }
+
+    function handleBackInput() {
+      if (!$("settingsModal").classList.contains("hidden")) {
+        $("settingsModal").classList.add("hidden");
+      } else if (state.drawerMode) {
+        closeQuickDrawer();
+      } else if (state.playerOpen && !$("channelSurferBanner").classList.contains("hidden")) {
+        dismissSurfer();
+      } else if (state.playerOpen && !$("playerOsd").classList.contains("osd-hidden")) {
+        $("playerOsd").classList.add("osd-hidden");
       } else if (state.playerOpen) {
-        if (e.key === "ArrowUp") { e.preventDefault(); surfChannel(1); }
-        else if (e.key === "ArrowDown") { e.preventDefault(); surfChannel(-1); }
-        else if (e.key.toLowerCase() === "g") { state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide"); }
-        else if (e.key.toLowerCase() === "m") { $("osdMuteBtn").click(); }
-        else if (e.key.toLowerCase() === "f") { $("osdFullscreenBtn").click(); }
-        else if (e.key.toLowerCase() === "t") { $("osdTickerToggleBtn").click(); }
+        closePlayer();
+      } else if (state.activeTab !== "home") {
+        switchTab("home");
+      }
+    }
+
+    document.addEventListener("mousemove", () => document.body.classList.remove("dpad-mode"));
+
+    // Keyboard & Remote D-Pad Shortcuts
+    document.addEventListener("keydown", (e) => {
+      if (e.target.matches("input, textarea, select")) {
+        if (e.key === "Escape") e.target.blur();
+        return;
+      }
+      if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") {
+        e.preventDefault();
+        handleBackInput();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        handleDirectionalInput("up");
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        handleDirectionalInput("down");
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        handleDirectionalInput("left");
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        handleDirectionalInput("right");
+      } else if (e.key === "Enter" || e.key === " ") {
+        if (state.playerOpen && (!$("channelSurferBanner").classList.contains("hidden") || $("playerOsd").classList.contains("osd-hidden"))) {
+          e.preventDefault();
+          handleSelectInput();
+        } else if (document.activeElement && document.activeElement.getAttribute("tabindex") === "0") {
+          e.preventDefault();
+          handleSelectInput();
+        }
+      } else if (state.playerOpen) {
+        if (e.key.toLowerCase() === "g" || e.key.toLowerCase() === "c") {
+          state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide");
+        } else if (e.key.toLowerCase() === "s") {
+          openOrStepSurfer(0);
+        } else if (e.key.toLowerCase() === "m") {
+          $("osdMuteBtn").click();
+        } else if (e.key.toLowerCase() === "f") {
+          $("osdFullscreenBtn").click();
+        } else if (e.key.toLowerCase() === "t") {
+          $("osdTickerToggleBtn").click();
+        }
       } else if (e.key.toLowerCase() === "t") {
         state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
         saveLocalPrefs(); restartTicker();
         showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
       }
     });
+
+    // Xbox / Standard HTML5 Gamepad API Poller (Edge on Xbox, Fire TV, Retroid, PC)
+    let prevPadButtons = [];
+    let lastDirAt = 0;
+    function pollGamepad() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = Array.from(pads || []).find((p) => p && p.connected);
+      if (pad) {
+        const now = performance.now();
+        const pressed = (idx) => Boolean(pad.buttons?.[idx]?.pressed);
+        const justPressed = (idx) => pressed(idx) && !prevPadButtons[idx];
+
+        // D-pad (12=Up, 13=Down, 14=Left, 15=Right) + Left Stick
+        const axX = pad.axes?.[0] || 0;
+        const axY = pad.axes?.[1] || 0;
+        let dir = null;
+        if (pressed(12) || axY < -0.55) dir = "up";
+        else if (pressed(13) || axY > 0.55) dir = "down";
+        else if (pressed(14) || axX < -0.55) dir = "left";
+        else if (pressed(15) || axX > 0.55) dir = "right";
+
+        if (dir && now - lastDirAt > 200) {
+          lastDirAt = now;
+          handleDirectionalInput(dir);
+        }
+
+        if (justPressed(0)) handleSelectInput(); // A
+        if (justPressed(1)) handleBackInput();   // B
+        if (justPressed(4)) { // LB
+          if (state.playerOpen && state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
+          else if (state.playerOpen) openOrStepSurfer(-1);
+          else cycleMainTab(-1);
+        }
+        if (justPressed(5)) { // RB
+          if (state.playerOpen && state.multiView) { state.focusedPane = "B"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
+          else if (state.playerOpen) openOrStepSurfer(1);
+          else cycleMainTab(1);
+        }
+        if (justPressed(2)) { // X -> Channels Panel (player) or Favorite
+          if (state.playerOpen) { state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide"); }
+          else if (state.activeTab === "guide") $("epgBannerFavBtn")?.click();
+        }
+        if (justPressed(3)) { // Y -> Toggle Live Ticker
+          state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
+          saveLocalPrefs(); restartTicker();
+          showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
+        }
+        if (justPressed(9)) { // Menu / Start -> Channels Panel or Settings
+          if (state.playerOpen) { state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide"); }
+          else { syncSettingsModal(); $("settingsModal").classList.toggle("hidden"); }
+        }
+
+        prevPadButtons = pad.buttons.map((b) => Boolean(b?.pressed));
+      }
+      requestAnimationFrame(pollGamepad);
+    }
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(pollGamepad);
+    }
   }
 
   async function bootSignedIn() {

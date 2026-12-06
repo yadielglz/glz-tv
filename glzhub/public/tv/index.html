@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.49.6.03">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.49.6.04">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -316,7 +316,8 @@
           <div class="osd-btn-group">
             <button id="osdAirPlayBtn" class="btn-secondary hidden" type="button">AirPlay</button>
             <button id="osdPipBtn" class="btn-secondary" type="button">PiP</button>
-            <button id="osdGuideBtn" class="btn-secondary" type="button">Guide</button>
+            <button id="osdSurfBtn" class="btn-secondary" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
+            <button id="osdGuideBtn" class="btn-secondary" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
             <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker</button>
             <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen</button>
           </div>
@@ -357,12 +358,37 @@
         </div>
       </div>
 
-      <!-- Quick Guide Drawer -->
+      <!-- 9-Second Start-on-Current Channel Surfer Banner (D-Pad ↑/↓ or Xbox LB/RB) -->
+      <div id="channelSurferBanner" class="surfer-banner hidden">
+        <div class="surfer-body">
+          <div id="surferPrev" class="surfer-adj prev" tabindex="0">
+            <span class="surfer-adj-hint">▼ CH − / LB</span>
+            <span id="surferPrevName" class="surfer-adj-name">--</span>
+          </div>
+          <div id="surferActive" class="surfer-active" tabindex="0">
+            <img id="surferLogo" class="pip-logo hidden" alt="">
+            <div style="min-width:0;flex:1;">
+              <div id="surferNum" class="surfer-active-num">CH --</div>
+              <div id="surferName" class="surfer-active-name">Channel</div>
+              <div id="surferProg" class="surfer-active-prog">Live Broadcast</div>
+            </div>
+            <span class="surfer-cta">A / Enter · Tune</span>
+          </div>
+          <div id="surferNext" class="surfer-adj next" tabindex="0">
+            <span class="surfer-adj-hint">▲ CH + / RB</span>
+            <span id="surferNextName" class="surfer-adj-name">--</span>
+          </div>
+        </div>
+        <div class="surfer-dwell-track"><div id="surferDwellFill" class="surfer-dwell-fill"></div></div>
+      </div>
+
+      <!-- DirecTV HD Slide-Out Channel Panel -->
       <aside id="quickDrawer" class="quick-drawer hidden">
         <div class="drawer-head">
-          <span id="drawerTitle">Channel Guide</span>
-          <button id="closeDrawerBtn" class="btn-secondary" type="button">Close</button>
+          <span id="drawerTitle">Channels</span>
+          <button id="closeDrawerBtn" class="btn-secondary" type="button">Close (B)</button>
         </div>
+        <div id="drawerCats" class="drawer-cats"></div>
         <div id="drawerList" class="drawer-list"></div>
       </aside>
     </div>
@@ -450,6 +476,6 @@
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
 
-  <script type="module" src="/tv/tv.js?v=1.49.6.03"></script>
+  <script type="module" src="/tv/tv.js?v=1.49.6.04"></script>
 </body>
 </html>
