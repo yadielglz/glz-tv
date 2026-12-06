@@ -4093,16 +4093,28 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   }
   if (path === "/api/v1/web/guide.xml" && request.method === "GET") {
     const { viewer } = await resolveWebSession(request, env, webTvDeps, true);
+    const ownerId = String(viewer.owner_id);
     let playlistId = viewer.playlist_id ? String(viewer.playlist_id) : "";
     if (!playlistId) {
       const pub = (await supabaseJson(
         env,
-        `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(String(viewer.owner_id))}&is_published=eq.true&order=created_at.asc&limit=1&select=id`
+        `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(ownerId)}&is_published=eq.true&order=created_at.asc&limit=1&select=id`
       )) as Record<string, unknown>[];
       playlistId = pub[0]?.id ? String(pub[0].id) : "";
     }
-    if (!playlistId) return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv></tv>", { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } });
-    return exportManagedGuide(request, env, ctx, playlistId, false, false);
+    if (playlistId) {
+      const directGuide = await exportManagedGuide(request, env, ctx, playlistId, false, false, ownerId);
+      if (directGuide.status !== 404) return directGuide;
+    }
+    const ownerGuides = (await supabaseJson(
+      env,
+      `/rest/v1/epg_guides?owner_id=eq.${encodeURIComponent(ownerId)}&order=updated_at.desc&limit=1&select=playlist_id`
+    ).catch(() => [])) as Record<string, unknown>[];
+    const fallbackPlaylistId = ownerGuides[0]?.playlist_id ? String(ownerGuides[0].playlist_id) : "";
+    if (fallbackPlaylistId) {
+      return exportManagedGuide(request, env, ctx, fallbackPlaylistId, false, false, ownerId);
+    }
+    return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv></tv>", { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } });
   }
   if (path === "/api/v1/radio/stations" && request.method === "GET") return publicRadioCatalog(request, env);
   const publicGuide = path.match(/^\/api\/v1\/guides\/([0-9a-f-]+)\.xml(\.gz)?$/i);

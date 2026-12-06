@@ -579,7 +579,11 @@ if (typeof document !== "undefined") {
     } catch {}
 
     showApp();
-    state.channels = liveChannels(state.playlists, "", state.events).map((ch, idx) => ({
+    const assignedPlaylistId = state.viewer?.playlist_id || "";
+    const baseChannels = assignedPlaylistId
+      ? [...liveChannels([], "__live_events__", state.events), ...liveChannels(state.playlists, assignedPlaylistId, [])]
+      : liveChannels(state.playlists, "", state.events);
+    state.channels = baseChannels.map((ch, idx) => ({
       ...ch,
       channelNum: ch.metadata?.tvg_chno || String(idx + 1)
     }));

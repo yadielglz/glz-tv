@@ -60,7 +60,7 @@ export function liveEventChannels(events = [], now = Date.now()) {
 export function liveChannels(playlists, playlistId = "", events = [], now = Date.now()) {
   const activeEvents = !playlistId || playlistId === "__live_events__" ? liveEventChannels(events, now) : [];
   if (playlistId === "__live_events__") return activeEvents;
-  const playlistItems = (playlists || []).filter(p => p.is_published !== false && (!playlistId || p.id === playlistId))
+  const playlistItems = (playlists || []).filter(p => playlistId ? p.id === playlistId : p.is_published !== false)
     .flatMap(p => [...(p.playlist_items || [])].sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
       .filter(item => item.metadata?.hidden !== true && item.metadata?.hidden !== "true" && item.metadata?.radio !== true && item.metadata?.radio !== "true")
       .map(item => ({ ...item, key: `${p.id}:${item.id}`, group: item.metadata?.group || p.title || "TV", logo: item.metadata?.tvg_logo || item.metadata?.tvgLogo || p.artwork_url || "" })));
