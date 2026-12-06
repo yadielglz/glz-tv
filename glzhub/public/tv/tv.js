@@ -1,5 +1,6 @@
-import { liveChannels, LIVE_EVENTS_GROUP } from "../live-tv.js";
+import { liveChannels } from "../live-tv.js";
 
+const SESSION_KEY = "glztv_viewer_session";
 const PREFS_KEY = "glztv_web_prefs";
 const FAVS_KEY = "glztv_web_favs";
 const RECENTS_KEY = "glztv_web_recents";
@@ -18,6 +19,7 @@ const LEAGUE_ENDPOINTS = [
 const LEAGUE_ACCENTS = {
   "GLZ TV": "#00a8e8",
   WEATHER: "#38bdf8",
+  TRAFFIC: "#f59e0b",
   NCAAF: "#1f7a4c",
   NCAAB: "#d97706",
   NHL: "#2e86de",
@@ -46,10 +48,52 @@ export function filterGuideChannels(channels = [], { category = "ALL", query = "
   });
 }
 
-export function buildTickerSlides({ games = [], weather = null, options = {} } = {}) {
+export function findDirectChannelForGame(game, channels = []) {
+  if (!game || !channels.length) return null;
+  const awayName = String(game.away?.name || "").toLowerCase();
+  const homeName = String(game.home?.name || "").toLowerCase();
+  const awayAbbr = String(game.away?.abbr || "").toLowerCase();
+  const homeAbbr = String(game.home?.abbr || "").toLowerCase();
+  const broadcast = String(game.broadcast || "").toLowerCase();
+
+  // 1. Match live event channel containing team names
+  const eventMatch = channels.find((ch) => {
+    if (!ch.isLiveEvent) return false;
+    const t = String(ch.title || "").toLowerCase();
+    return (awayName && t.includes(awayName)) || (homeName && t.includes(homeName)) ||
+      (awayAbbr && homeAbbr && t.includes(awayAbbr) && t.includes(homeAbbr));
+  });
+  if (eventMatch) return eventMatch;
+
+  // 2. Match broadcast network (ESPN, TNT, FOX, CBS, NBC, FS1, etc.)
+  if (broadcast) {
+    const netTokens = broadcast.split(/[/,]/).map((s) => s.trim()).filter((s) => s.length >= 2);
+    for (const net of netTokens) {
+      const ch = channels.find((c) => {
+        const title = String(c.title || "").toLowerCase();
+        return title === net || title.startsWith(`${net} `) || title.includes(` ${net} `) || title.endsWith(` ${net}`);
+      });
+      if (ch) return ch;
+    }
+  }
+  return null;
+}
+
+export function buildStreamPlaybackUrl(rawUrl, sessionToken, forceProxy = false) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  const isHttp = /^http:\/\//i.test(trimmed);
+  if ((isHttp || forceProxy) && sessionToken) {
+    return `/api/v1/web/stream?token=${encodeURIComponent(sessionToken)}&u=${encodeURIComponent(trimmed)}`;
+  }
+  return trimmed;
+}
+
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], options = {} } = {}) {
   const opts = {
     showSports: options.showSports !== false,
     showWeather: options.showWeather !== false,
+    showTraffic: options.showTraffic !== false,
     showLocation: options.showLocation !== false
   };
   const slides = [];
@@ -65,6 +109,11 @@ export function buildTickerSlides({ games = [], weather = null, options = {} } =
     slides.push({ type: "weather_current", category: "WEATHER", durationMs: 6500, weather, showLocation: opts.showLocation });
     if (Array.isArray(weather.forecast) && weather.forecast.length) {
       slides.push({ type: "weather_forecast", category: "WEATHER", durationMs: 8000, days: weather.forecast.slice(0, 5) });
+    }
+  }
+  if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
+    for (const incident of trafficIncidents) {
+      slides.push({ type: "traffic", category: "TRAFFIC", durationMs: 6500, incident, showLocation: opts.showLocation });
     }
   }
   if (!slides.length) {
@@ -128,23 +177,33 @@ function parseXmltvDate(raw) {
   return Number.isFinite(t) ? t : 0;
 }
 
+function detectDeviceLabel() {
+  const ua = navigator.userAgent || "";
+  if (/iPhone/i.test(ua)) return "iPhone · Safari";
+  if (/iPad/i.test(ua)) return "iPad · Safari";
+  if (/Android/i.test(ua)) return "Android · Web";
+  if (/Macintosh/i.test(ua)) return "Mac · Browser";
+  if (/Windows/i.test(ua)) return "Windows · Browser";
+  return "Web Browser";
+}
+
 // ── Browser App Bootstrap ────────────────────────────────────────────────────
 if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    config: null,
-    session: null,
+    sessionToken: "",
+    viewer: null,
     activeTab: "home",
     playlists: [],
     events: [],
     channels: [],
     movies: [],
     stations: [],
-    sites: [],
     epgByTvgId: new Map(),
     games: [],
     weather: null,
+    trafficIncidents: [],
     hubWeatherLocation: "",
     guestName: "",
     guideCategory: "ALL",
@@ -159,32 +218,34 @@ if (typeof document !== "undefined") {
       showTime: true,
       showLocation: true,
       showWeather: true,
+      showTraffic: true,
       localLocation: DEFAULT_LOCATION
     },
     pipChannel: null,
     pipHls: null,
     playerOpen: false,
-    playerItem: null, // channel or movie
     multiView: false,
     paneAChannel: null,
     paneBChannel: null,
     focusedPane: "A",
     hlsA: null,
     hlsB: null,
-    drawerMode: null, // "guide" | "paneB" | null
+    drawerMode: null,
     osdTimer: null,
     radioStation: null,
     radioPlaying: false,
     tickerIndex: 0,
     tickerTimer: null,
-    snowRaf: null
+    snowRaf: null,
+    sleepMinutes: 0,
+    sleepTimerId: null,
+    nyePreview: false,
+    heartbeatId: null,
+    currentActivity: "Home"
   };
 
   function loadLocalPrefs() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-      state.prefs = { ...state.prefs, ...saved };
-    } catch {}
+    try { state.prefs = { ...state.prefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") }; } catch {}
     try {
       const favs = JSON.parse(localStorage.getItem(FAVS_KEY) || "[]");
       if (Array.isArray(favs)) state.favorites = new Set(favs);
@@ -219,57 +280,86 @@ if (typeof document !== "undefined") {
 
   function restoreSession() {
     try {
-      const s = JSON.parse(localStorage.getItem("glzhub_session") || "null");
-      if (s?.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now())) {
-        state.session = s;
+      const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      if (saved?.sessionToken && (!saved.expiresAt || Date.parse(saved.expiresAt) > Date.now())) {
+        state.sessionToken = saved.sessionToken;
+        state.viewer = saved.viewer || null;
       }
     } catch {}
   }
 
-  async function api(path, options = {}) {
-    const headers = { "content-type": "application/json", ...(options.headers || {}) };
-    if (state.session?.access_token) headers.authorization = `Bearer ${state.session.access_token}`;
-    const res = await fetch(path, { ...options, headers });
-    if (res.status === 401) {
-      localStorage.removeItem("glzhub_session");
-      state.session = null;
-      showAuth();
-      throw new Error("Session expired");
-    }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  }
-
-  function showAuth() {
+  function clearSessionAndShowAuth(reason = "") {
+    localStorage.removeItem(SESSION_KEY);
+    state.sessionToken = "";
+    state.viewer = null;
+    clearInterval(state.heartbeatId);
     stopAllVideo();
     $("tvApp").classList.add("hidden");
+    $("playerOverlay").classList.add("hidden");
     $("tvAuthOverlay").classList.remove("hidden");
+    if (reason) $("tvAuthError").textContent = reason;
+  }
+
+  async function webApi(path, options = {}) {
+    const headers = { "content-type": "application/json", ...(options.headers || {}) };
+    if (state.sessionToken) headers.authorization = `Bearer ${state.sessionToken}`;
+    const res = await fetch(path, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      clearSessionAndShowAuth(data.error || "Session signed out.");
+      throw new Error(data.error || "Unauthorized");
+    }
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
   }
 
   function showApp() {
     $("tvAuthOverlay").classList.add("hidden");
     $("tvApp").classList.remove("hidden");
-    $("setAccountEmail").textContent = state.session?.user?.email || "Signed in";
+    const v = state.viewer;
+    $("setAccountEmail").textContent = v ? `${v.display_name} (@${v.username})` : "Signed in";
+    // Apply viewer permissions
+    const allowMovies = v?.allow_movies !== false;
+    const allowRadio = v?.allow_radio !== false;
+    const allowMv = v?.allow_multiview !== false && Number(v?.max_streams || 1) >= 2;
+    $("tabMovies")?.classList.toggle("hidden", !allowMovies);
+    $("mobTabMovies")?.classList.toggle("hidden", !allowMovies);
+    $("tabRadio")?.classList.toggle("hidden", !allowRadio);
+    $("mobTabRadio")?.classList.toggle("hidden", !allowRadio);
+    $("openMultiViewBtn")?.classList.toggle("hidden", !allowMv);
+    $("osdMultiViewBtn")?.classList.toggle("hidden", !allowMv);
   }
 
-  // ── Media Playback Helper (HLS.js + Native fallback) ───────────────────────
-  function attachStream(videoEl, url, existingHls, onTracks) {
+  // ── Media Playback Helper (Native iOS Safari HLS + Desktop HLS.js + Proxy Fallback) ─
+  function attachStream(videoEl, rawUrl, existingHls, onTracks, forceProxy = false) {
     if (existingHls) {
       try { existingHls.destroy(); } catch {}
     }
     videoEl.pause();
     videoEl.removeAttribute("src");
     videoEl.load();
-    if (!url) return null;
+    if (!rawUrl) return null;
 
-    const isHls = /\.m3u8(\?|$)/i.test(url) || (!/\.(mp4|m4v|webm)(\?|$)/i.test(url));
+    const url = buildStreamPlaybackUrl(rawUrl, state.sessionToken, forceProxy);
+    const isHls = /\.m3u8(\?|$)/i.test(rawUrl) || (!/\.(mp4|m4v|webm)(\?|$)/i.test(rawUrl));
+    const supportsNativeHls = Boolean(videoEl.canPlayType("application/vnd.apple.mpegurl"));
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+
+    // iOS Safari plays HLS natively (and supports AirPlay + native PiP!)
+    if (isHls && (isIos || (supportsNativeHls && !window.Hls?.isSupported()))) {
+      videoEl.src = url;
+      videoEl.onerror = () => {
+        if (!forceProxy) {
+          attachStream(videoEl, rawUrl, null, onTracks, true);
+        }
+      };
+      videoEl.play().catch(() => {});
+      if (onTracks) onTracks(null);
+      return null;
+    }
+
     if (isHls && window.Hls && window.Hls.isSupported()) {
-      const hls = new window.Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 30
-      });
+      const hls = new window.Hls({ enableWorker: true, lowLatencyMode: true, backBufferLength: 30 });
       hls.loadSource(url);
       hls.attachMedia(videoEl);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
@@ -281,8 +371,15 @@ if (typeof document !== "undefined") {
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (data.fatal) {
-          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
-          else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+          if (!forceProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            // Automatic HTTPS/CORS proxy failover when direct stream fails CORS
+            const nextHls = attachStream(videoEl, rawUrl, hls, onTracks, true);
+            if (videoEl.id === "playerVideoA") state.hlsA = nextHls;
+            else if (videoEl.id === "playerVideoB") state.hlsB = nextHls;
+            else if (videoEl.id === "homePipVideo") state.pipHls = nextHls;
+          } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+          }
         }
       });
       return hls;
@@ -295,16 +392,9 @@ if (typeof document !== "undefined") {
   }
 
   function stopPipVideo() {
-    if (state.pipHls) {
-      try { state.pipHls.destroy(); } catch {}
-      state.pipHls = null;
-    }
+    if (state.pipHls) { try { state.pipHls.destroy(); } catch {} state.pipHls = null; }
     const v = $("homePipVideo");
-    if (v) {
-      v.pause();
-      v.removeAttribute("src");
-      v.load();
-    }
+    if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
   }
 
   function stopPlayerVideos() {
@@ -334,12 +424,10 @@ if (typeof document !== "undefined") {
     return { ...prog, pct };
   }
 
-  async function loadEpgForPublishedPlaylist() {
-    const pub = state.playlists.find((p) => p.is_published !== false) || state.playlists[0];
-    if (!pub) return;
+  async function loadEpgGuide() {
     try {
-      const res = await fetch(`/api/v1/admin/playlists/${pub.id}/guide.xml`, {
-        headers: { authorization: `Bearer ${state.session.access_token}` }
+      const res = await fetch("/api/v1/web/guide.xml", {
+        headers: { authorization: `Bearer ${state.sessionToken}` }
       });
       if (!res.ok) return;
       const xml = await res.text();
@@ -355,10 +443,9 @@ if (typeof document !== "undefined") {
         const stop = parseXmltvDate(el.getAttribute("stop"));
         if (!start || !stop || stop < now - 3600_000 || start > windowEnd) continue;
         const title = el.querySelector("title")?.textContent?.trim() || "";
-        const desc = el.querySelector("desc")?.textContent?.trim() || "";
         if (!title) continue;
         if (!map.has(chId)) map.set(chId, []);
-        map.get(chId).push({ title, desc, start, stop });
+        map.get(chId).push({ title, start, stop });
       }
       state.epgByTvgId = map;
       renderCurrentView();
@@ -366,43 +453,18 @@ if (typeof document !== "undefined") {
     } catch {}
   }
 
-  // ── Data Loaders ───────────────────────────────────────────────────────────
-  async function loadHubData() {
-    const [plRes, evRes, mvRes, rdRes, stRes] = await Promise.allSettled([
-      api("/api/v1/admin/playlists"),
-      api("/api/v1/admin/event-channels"),
-      api("/api/v1/admin/movies"),
-      api("/api/v1/admin/radio-stations"),
-      api("/api/v1/admin/sites")
-    ]);
+  // ── Bootstrap Data Loaders ─────────────────────────────────────────────────
+  async function loadViewerBootstrap() {
+    const data = await webApi("/api/v1/web/bootstrap");
+    state.viewer = data.viewer;
+    state.playlists = data.playlists || [];
+    state.events = data.events || [];
+    state.movies = data.movies || [];
+    state.stations = data.stations || [];
+    state.hubWeatherLocation = String(data.site?.weatherLocation || "").trim();
+    state.guestName = data.site?.guestName || data.viewer?.display_name || "";
 
-    state.playlists = plRes.status === "fulfilled" ? (plRes.value.playlists || []) : [];
-    state.events = evRes.status === "fulfilled" ? (evRes.value.events || []) : [];
-    state.movies = mvRes.status === "fulfilled" ? (mvRes.value.movies || []) : [];
-    state.stations = rdRes.status === "fulfilled" ? (rdRes.value.stations || []) : [];
-    state.sites = stRes.status === "fulfilled" ? (stRes.value.sites || []) : [];
-
-    // Extract GlzHub weatherLocation override & guest name from first site
-    const firstSite = state.sites[0];
-    if (firstSite) {
-      const hubLoc = firstSite.weather_location || firstSite.weatherLocation || "";
-      state.hubWeatherLocation = String(hubLoc).trim();
-      state.guestName = firstSite.guest_name || firstSite.name || "";
-      if (firstSite.id) {
-        api(`/api/v1/admin/guest-experience?siteId=${encodeURIComponent(firstSite.id)}`)
-          .then((res) => {
-            const exp = res?.experience || res;
-            if (exp?.guest_name) state.guestName = exp.guest_name;
-            if (exp?.weather_location) {
-              state.hubWeatherLocation = String(exp.weather_location).trim();
-              loadWeather();
-            }
-            updateGreeting();
-          })
-          .catch(() => {});
-      }
-    }
-
+    showApp();
     state.channels = liveChannels(state.playlists, "", state.events).map((ch, idx) => ({
       ...ch,
       channelNum: ch.metadata?.tvg_chno || String(idx + 1)
@@ -415,7 +477,7 @@ if (typeof document !== "undefined") {
     }
 
     renderCurrentView();
-    loadEpgForPublishedPlaylist();
+    loadEpgGuide();
   }
 
   async function loadSports() {
@@ -431,10 +493,12 @@ if (typeof document !== "undefined") {
           const home = competitors.find((c) => c.homeAway === "home") || competitors[0];
           const statusType = ev.status?.type || {};
           const stateStr = statusType.state || "pre";
+          const broadcast = comp?.broadcasts?.[0]?.names?.[0] || comp?.geoBroadcasts?.[0]?.media?.shortName || "";
           return {
             id: ev.id,
             league: lg.key,
             name: ev.shortName || ev.name || "",
+            broadcast,
             isLive: stateStr === "in",
             isFinal: stateStr === "post",
             statusText: statusType.shortDetail || statusType.description || "",
@@ -462,7 +526,7 @@ if (typeof document !== "undefined") {
     restartTicker();
   }
 
-  async function loadWeather() {
+  async function loadWeatherAndTraffic() {
     const loc = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
     try {
       const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc)}&count=1&language=en&format=json`);
@@ -490,6 +554,8 @@ if (typeof document !== "undefined") {
 
       state.weather = {
         location: place.name || loc,
+        lat,
+        lon,
         temp: Math.round(cur.temperature_2m ?? 0),
         feelsLike: Math.round(cur.apparent_temperature ?? 0),
         humidity: Math.round(cur.relative_humidity_2m ?? 0),
@@ -499,6 +565,13 @@ if (typeof document !== "undefined") {
       };
 
       updateWeatherUI();
+      // Load server-side multi-source live traffic (zero browser CORS!)
+      try {
+        const tData = await webApi(`/api/v1/web/traffic?lat=${lat}&lon=${lon}&loc=${encodeURIComponent(state.weather.location)}`);
+        state.trafficIncidents = tData.incidents || [];
+      } catch {
+        state.trafficIncidents = [];
+      }
       restartTicker();
     } catch {}
   }
@@ -511,10 +584,35 @@ if (typeof document !== "undefined") {
     $("homeGreetingSub").textContent = `${state.channels.length} Live Channels · ${state.movies.length} Movies · ${state.stations.length} Radio Stations`;
   }
 
-  function updateClock() {
-    const text = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  function updateClockAndNye() {
+    const now = new Date();
+    const text = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     $("topClock").textContent = text;
     $("osdClock").textContent = text;
+
+    // NYE Countdown Corner Bug (Dec 31 final 15 min OR Preview mode)
+    const bug = $("nyeCornerBug");
+    const isDec31 = now.getMonth() === 11 && now.getDate() === 31;
+    const isJan1Early = now.getMonth() === 0 && now.getDate() === 1 && now.getHours() === 0 && now.getMinutes() < 2;
+    const midnight = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+    const secsLeft = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+
+    if (state.nyePreview) {
+      bug.classList.remove("hidden");
+      $("nyeBugLabel").textContent = `NEW YEAR ${now.getFullYear() + 1} · PREVIEW`;
+      const demoSecs = 14 * 60 + (59 - (now.getSeconds() % 60));
+      $("nyeBugTime").textContent = `${String(Math.floor(demoSecs / 60)).padStart(2, "0")}:${String(demoSecs % 60).padStart(2, "0")}`;
+    } else if (isDec31 && secsLeft <= 15 * 60) {
+      bug.classList.remove("hidden");
+      $("nyeBugLabel").textContent = `NEW YEAR ${now.getFullYear() + 1}`;
+      $("nyeBugTime").textContent = `${String(Math.floor(secsLeft / 60)).padStart(2, "0")}:${String(secsLeft % 60).padStart(2, "0")}`;
+    } else if (isJan1Early) {
+      bug.classList.remove("hidden");
+      $("nyeBugLabel").textContent = "CELEBRATION";
+      $("nyeBugTime").textContent = `HAPPY ${now.getFullYear()}!`;
+    } else {
+      bug.classList.add("hidden");
+    }
   }
 
   function updateWeatherUI() {
@@ -560,8 +658,7 @@ if (typeof document !== "undefined") {
     state.pipChannel = ch;
     updatePipHeader();
     if (autoplay && !state.playerOpen && state.activeTab === "home" && ch?.media_url) {
-      const v = $("homePipVideo");
-      state.pipHls = attachStream(v, ch.media_url, state.pipHls);
+      state.pipHls = attachStream($("homePipVideo"), ch.media_url, state.pipHls);
     }
   }
 
@@ -571,14 +668,10 @@ if (typeof document !== "undefined") {
     $("pipChNum").textContent = `CH ${ch.channelNum}`;
     $("pipChName").textContent = ch.title || "Live Channel";
     const prog = getCurrentProgram(ch);
-    $("pipChProg").textContent = prog ? `${prog.title}` : (ch.group || "Live Broadcast");
+    $("pipChProg").textContent = prog ? prog.title : (ch.group || "Live Broadcast");
     const logo = $("pipChLogo");
-    if (ch.logo) {
-      logo.src = ch.logo;
-      logo.classList.remove("hidden");
-    } else {
-      logo.classList.add("hidden");
-    }
+    if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
+    else logo.classList.add("hidden");
   }
 
   function renderHomeScores() {
@@ -587,7 +680,7 @@ if (typeof document !== "undefined") {
       ...state.games.filter((g) => g.isLive),
       ...state.games.filter((g) => g.isFinal),
       ...state.games.filter((g) => !g.isLive && !g.isFinal)
-    ].slice(0, 4);
+    ].slice(0, 3);
 
     if (!prioritized.length) {
       list.innerHTML = `<div class="welcome-sub">No active games right now.</div>`;
@@ -600,8 +693,9 @@ if (typeof document !== "undefined") {
       const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
       const aLead = hasScores && aNum > hNum;
       const hLead = hasScores && hNum > aNum;
+      const directCh = findDirectChannelForGame(g, state.channels);
       return `
-        <div class="mini-score-row" data-open-sports="${escapeHtml(g.league)}">
+        <div class="mini-score-row" data-game-id="${escapeHtml(g.id)}" data-open-sports="${escapeHtml(g.league)}" data-direct-ch="${escapeHtml(directCh?.key || "")}">
           <div class="mini-score-teams">
             ${g.away.logo ? `<img class="team-logo-24" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
             <span class="team-abbr">${escapeHtml(g.away.abbr)}</span>
@@ -611,22 +705,23 @@ if (typeof document !== "undefined") {
             <span class="team-abbr">${escapeHtml(g.home.abbr)}</span>
             <span class="score-val ${hLead ? "leading" : ""}">${hasScores ? escapeHtml(g.home.score) : ""}</span>
           </div>
-          <span class="score-status ${g.isLive ? "live" : ""}">${escapeHtml(g.statusText)}</span>
+          <span class="score-status ${g.isLive ? "live" : ""}">${directCh ? `▶ CH ${escapeHtml(directCh.channelNum)}` : escapeHtml(g.statusText)}</span>
         </div>
       `;
     }).join("");
 
-    list.querySelectorAll("[data-open-sports]").forEach((row) => {
+    list.querySelectorAll(".mini-score-row").forEach((row) => {
       row.addEventListener("click", () => {
-        state.sportsLeague = row.dataset.openSports || "ALL";
-        switchTab("sports");
+        const directKey = row.dataset.directCh;
+        const ch = directKey ? state.channels.find((c) => c.key === directKey) : null;
+        if (ch) openPlayer(ch);
+        else { state.sportsLeague = row.dataset.openSports || "ALL"; switchTab("sports"); }
       });
     });
   }
 
   function renderHome() {
     renderHomeScores();
-
     const liveEvs = state.channels.filter((c) => c.isLiveEvent);
     $("homeEventsBlock").classList.toggle("hidden", !liveEvs.length);
     if (liveEvs.length) {
@@ -687,26 +782,18 @@ if (typeof document !== "undefined") {
       { id: "FAVORITES", label: `★ Favorites (${state.favorites.size})` },
       ...groups.map((g) => ({ id: g, label: g }))
     ];
-
     $("guideCategories").innerHTML = cats.map((c) => `
       <button type="button" class="cat-btn ${state.guideCategory === c.id ? "active" : ""}" data-cat="${escapeHtml(c.id)}">
         ${escapeHtml(c.label)}
       </button>
     `).join("");
-
     $("guideCategories").querySelectorAll("[data-cat]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.guideCategory = b.dataset.cat;
-        renderGuide();
-      });
+      b.addEventListener("click", () => { state.guideCategory = b.dataset.cat; renderGuide(); });
     });
 
     const enriched = state.channels.map((ch) => ({ ...ch, nowPlaying: getCurrentProgram(ch) }));
-    const filtered = filterGuideChannels(enriched, {
-      category: state.guideCategory,
-      query: state.guideQuery,
-      favorites: state.favorites
-    });
+    const filtered = filterGuideChannels(enriched, { category: state.guideCategory, query: state.guideQuery, favorites: state.favorites });
+    const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
 
     if (!filtered.length) {
       $("guideList").innerHTML = `<div class="broadcast-panel welcome-sub">No channels match your filter.</div>`;
@@ -729,8 +816,8 @@ if (typeof document !== "undefined") {
             ${prog ? `<div class="prog-hairline"><div class="prog-hairline-fill" style="width:${prog.pct}%"></div></div>` : `<div class="guide-prog-sub">HD Stream</div>`}
           </div>
           <div class="guide-actions">
-            <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" data-fav-key="${escapeHtml(ch.key)}" title="Toggle Favorite">${isFav ? "★" : "☆"}</button>
-            <button type="button" class="btn-secondary" data-mv-key="${escapeHtml(ch.key)}" title="Open in Multi-View">2-Up</button>
+            <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" data-fav-key="${escapeHtml(ch.key)}">${isFav ? "★" : "☆"}</button>
+            ${allowMv ? `<button type="button" class="btn-secondary" data-mv-key="${escapeHtml(ch.key)}">2-Up</button>` : ""}
           </div>
         </div>
       `;
@@ -743,22 +830,15 @@ if (typeof document !== "undefined") {
         if (ch) openPlayer(ch);
       });
     });
-
     $("guideList").querySelectorAll("[data-fav-key]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleFavorite(btn.dataset.favKey);
-        renderGuide();
-      });
+      btn.addEventListener("click", (e) => { e.stopPropagation(); toggleFavorite(btn.dataset.favKey); renderGuide(); });
     });
-
     $("guideList").querySelectorAll("[data-mv-key]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const ch = state.channels.find((c) => c.key === btn.dataset.mvKey);
         if (!ch) return;
-        const primary = state.paneAChannel || state.pipChannel || state.channels[0];
-        openPlayer(primary, ch);
+        openPlayer(state.paneAChannel || state.pipChannel || state.channels[0], ch);
       });
     });
   }
@@ -780,18 +860,11 @@ if (typeof document !== "undefined") {
         ${escapeHtml(t.label)}
       </button>
     `).join("");
-
     $("sportsLeagueTabs").querySelectorAll("[data-league]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.sportsLeague = b.dataset.league;
-        renderSports();
-      });
+      b.addEventListener("click", () => { state.sportsLeague = b.dataset.league; renderSports(); });
     });
 
-    const filtered = state.sportsLeague === "ALL"
-      ? state.games
-      : state.games.filter((g) => g.league === state.sportsLeague);
-
+    const filtered = state.sportsLeague === "ALL" ? state.games : state.games.filter((g) => g.league === state.sportsLeague);
     if (!filtered.length) {
       $("sportsGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No games scheduled for this league right now.</div>`;
       return;
@@ -802,10 +875,11 @@ if (typeof document !== "undefined") {
       const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
       const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
       const accent = LEAGUE_ACCENTS[g.league] || "#00a8e8";
+      const directCh = findDirectChannelForGame(g, state.channels);
       return `
-        <article class="score-card ${g.isLive ? "is-live" : ""}" style="${g.isLive ? "" : `border-top-color:${accent}`}">
+        <article class="score-card ${g.isLive ? "is-live" : ""}" style="${g.isLive ? "" : `border-top-color:${accent}`};${directCh ? "cursor:pointer;" : ""}" data-direct-ch="${escapeHtml(directCh?.key || "")}">
           <div class="score-card-head">
-            <span>${escapeHtml(g.league)}</span>
+            <span>${escapeHtml(g.league)}${directCh ? ` · ▶ CH ${escapeHtml(directCh.channelNum)}` : (g.broadcast ? ` · ${escapeHtml(g.broadcast)}` : "")}</span>
             <span class="${g.isLive ? "score-status live" : ""}">${g.isLive ? "● " : ""}${escapeHtml(g.statusText)}</span>
           </div>
           <div class="score-card-team">
@@ -827,16 +901,21 @@ if (typeof document !== "undefined") {
         </article>
       `;
     }).join("");
+
+    $("sportsGrid").querySelectorAll("[data-direct-ch]").forEach((card) => {
+      if (!card.dataset.directCh) return;
+      card.addEventListener("click", () => {
+        const ch = state.channels.find((c) => c.key === card.dataset.directCh);
+        if (ch) openPlayer(ch);
+      });
+    });
   }
 
   function renderMovieCard(m) {
-    const meta = [m.release_year, m.runtime_minutes ? `${m.runtime_minutes}m` : "", ...(m.genres || []).slice(0, 1)]
-      .filter(Boolean).join(" · ") || "On Demand";
+    const meta = [m.release_year, m.runtime_minutes ? `${m.runtime_minutes}m` : "", ...(m.genres || []).slice(0, 1)].filter(Boolean).join(" · ") || "On Demand";
     return `
       <button type="button" class="movie-card" data-movie-id="${escapeHtml(m.id)}">
-        ${m.poster_url
-          ? `<img class="movie-poster" src="${escapeHtml(m.poster_url)}" alt="${escapeHtml(m.title)}" loading="lazy">`
-          : `<div class="movie-poster-empty">${escapeHtml(m.title)}</div>`}
+        ${m.poster_url ? `<img class="movie-poster" src="${escapeHtml(m.poster_url)}" alt="${escapeHtml(m.title)}" loading="lazy">` : `<div class="movie-poster-empty">${escapeHtml(m.title)}</div>`}
         <div class="movie-info">
           <div class="movie-title">${escapeHtml(m.title)}</div>
           <div class="movie-meta">${escapeHtml(meta)}</div>
@@ -849,7 +928,7 @@ if (typeof document !== "undefined") {
     root.querySelectorAll("[data-movie-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mv = state.movies.find((m) => String(m.id) === String(btn.dataset.movieId));
-        if (mv && mv.stream_url) {
+        if (mv?.stream_url) {
           openPlayer({
             key: `movie:${mv.id}`,
             title: mv.title,
@@ -866,12 +945,10 @@ if (typeof document !== "undefined") {
 
   function renderMovies() {
     $("moviesCountMeta").textContent = `${state.movies.length} TITLES`;
-    if (!state.movies.length) {
-      $("moviesGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No movies published in GLZ Hub yet.</div>`;
-      return;
-    }
-    $("moviesGrid").innerHTML = state.movies.map(renderMovieCard).join("");
-    bindMovieClicks($("moviesGrid"));
+    $("moviesGrid").innerHTML = state.movies.length
+      ? state.movies.map(renderMovieCard).join("")
+      : `<div class="broadcast-panel welcome-sub">No movies published in GLZ Hub yet.</div>`;
+    if (state.movies.length) bindMovieClicks($("moviesGrid"));
   }
 
   function renderRadio() {
@@ -884,9 +961,7 @@ if (typeof document !== "undefined") {
       const active = state.radioStation?.id === st.id && state.radioPlaying;
       return `
         <button type="button" class="radio-card ${active ? "playing" : ""}" data-radio-id="${escapeHtml(st.id)}">
-          ${st.logo_url
-            ? `<img class="channel-tile-logo" src="${escapeHtml(st.logo_url)}" alt="" onerror="this.style.display='none'">`
-            : `<div class="channel-tile-logo fallback">FM</div>`}
+          ${st.logo_url ? `<img class="channel-tile-logo" src="${escapeHtml(st.logo_url)}" alt="" onerror="this.style.display='none'">` : `<div class="channel-tile-logo fallback">FM</div>`}
           <div class="channel-tile-body">
             <div class="channel-tile-name">${escapeHtml(st.name)}</div>
             <div class="channel-tile-group">${escapeHtml(st.genre || "Live Radio")}</div>
@@ -895,7 +970,6 @@ if (typeof document !== "undefined") {
         </button>
       `;
     }).join("");
-
     $("radioGrid").querySelectorAll("[data-radio-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const st = state.stations.find((s) => String(s.id) === String(btn.dataset.radioId));
@@ -908,20 +982,29 @@ if (typeof document !== "undefined") {
     const audio = $("radioAudio");
     stopPipVideo();
     state.radioStation = station;
-    audio.src = station.stream_url;
+    state.currentActivity = `Radio: ${station.name}`;
+    audio.src = buildStreamPlaybackUrl(station.stream_url, state.sessionToken);
     audio.play().then(() => {
       state.radioPlaying = true;
       updateRadioDock();
       renderRadio();
+      // iOS / Browser Lock-Screen Media Session API
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: station.name,
+          artist: station.genre || "GLZ Radio",
+          album: "GLZ TV",
+          artwork: station.logo_url ? [{ src: station.logo_url, sizes: "512x512", type: "image/png" }] : []
+        });
+        navigator.mediaSession.setActionHandler("play", () => { audio.play(); state.radioPlaying = true; updateRadioDock(); });
+        navigator.mediaSession.setActionHandler("pause", () => { audio.pause(); state.radioPlaying = false; updateRadioDock(); });
+      }
     }).catch(() => showToast("Unable to play radio stream"));
   }
 
   function updateRadioDock() {
     const dock = $("radioDock");
-    if (!state.radioStation) {
-      dock.classList.add("hidden");
-      return;
-    }
+    if (!state.radioStation) { dock.classList.add("hidden"); return; }
     dock.classList.remove("hidden");
     $("radioDockName").textContent = state.radioStation.name;
     $("radioDockGenre").textContent = state.radioPlaying ? (state.radioStation.genre || "Playing Live") : "Paused";
@@ -939,13 +1022,11 @@ if (typeof document !== "undefined") {
 
   function switchTab(tab) {
     state.activeTab = tab;
-    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    state.currentActivity = `Browsing ${tab.toUpperCase()}`;
+    document.querySelectorAll(".nav-tab, .mobile-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view-section").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${tab}`));
-    if (tab === "home" && !state.playerOpen && state.pipChannel) {
-      setPipChannel(state.pipChannel, true);
-    } else if (tab !== "home") {
-      stopPipVideo();
-    }
+    if (tab === "home" && !state.playerOpen && state.pipChannel) setPipChannel(state.pipChannel, true);
+    else if (tab !== "home") stopPipVideo();
     renderCurrentView();
   }
 
@@ -960,18 +1041,17 @@ if (typeof document !== "undefined") {
   function openPlayer(primary, secondary = null) {
     if (!primary) return;
     stopPipVideo();
-    if (state.radioPlaying) {
-      $("radioAudio").pause();
-      state.radioPlaying = false;
-      updateRadioDock();
-    }
+    if (state.radioPlaying) { $("radioAudio").pause(); state.radioPlaying = false; updateRadioDock(); }
+
+    const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
+    const useMv = Boolean(secondary) && allowMv;
 
     state.playerOpen = true;
-    state.playerItem = primary;
     state.paneAChannel = primary;
-    state.multiView = Boolean(secondary);
-    state.paneBChannel = secondary || null;
+    state.multiView = useMv;
+    state.paneBChannel = useMv ? secondary : null;
     state.focusedPane = "A";
+    state.currentActivity = `Watching ${primary.title}`;
     if (!primary.isMovie) pushRecent(primary.key);
 
     $("playerOverlay").classList.remove("hidden");
@@ -980,8 +1060,10 @@ if (typeof document !== "undefined") {
     const vA = $("playerVideoA");
     vA.muted = false;
     state.hlsA = attachStream(vA, primary.media_url, state.hlsA, syncCaptions);
+    // Show AirPlay button on Safari/iOS when supported
+    $("osdAirPlayBtn").classList.toggle("hidden", typeof vA.webkitShowPlaybackTargetPicker !== "function");
 
-    if (secondary) {
+    if (useMv && secondary) {
       const vB = $("playerVideoB");
       vB.muted = true;
       state.hlsB = attachStream(vB, secondary.media_url, state.hlsB);
@@ -997,6 +1079,7 @@ if (typeof document !== "undefined") {
     state.playerOpen = false;
     state.multiView = false;
     state.drawerMode = null;
+    state.currentActivity = `Browsing ${state.activeTab.toUpperCase()}`;
     $("quickDrawer").classList.add("hidden");
     $("playerOverlay").classList.add("hidden");
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1007,8 +1090,7 @@ if (typeof document !== "undefined") {
   }
 
   function applyMultiViewLayout() {
-    const stage = $("playerStage");
-    stage.classList.toggle("multiview", state.multiView);
+    $("playerStage").classList.toggle("multiview", state.multiView);
     $("paneB").classList.toggle("hidden", !state.multiView);
     $("paneBadgeA").classList.toggle("hidden", !state.multiView);
     $("osdSwapPaneBBtn").classList.toggle("hidden", !state.multiView);
@@ -1079,6 +1161,7 @@ if (typeof document !== "undefined") {
     const next = state.channels[(idx + delta + state.channels.length) % state.channels.length];
     if (state.playerOpen) {
       state.paneAChannel = next;
+      state.currentActivity = `Watching ${next.title}`;
       pushRecent(next.key);
       state.hlsA = attachStream($("playerVideoA"), next.media_url, state.hlsA, syncCaptions);
       updateOsdMeta();
@@ -1103,7 +1186,6 @@ if (typeof document !== "undefined") {
         </div>
       </button>
     `).join("");
-
     $("drawerList").querySelectorAll("[data-drawer-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const ch = state.channels.find((c) => c.key === btn.dataset.drawerKey);
@@ -1116,6 +1198,7 @@ if (typeof document !== "undefined") {
           updatePaneFocus();
         } else {
           state.paneAChannel = ch;
+          state.currentActivity = `Watching ${ch.title}`;
           pushRecent(ch.key);
           state.hlsA = attachStream($("playerVideoA"), ch.media_url, state.hlsA, syncCaptions);
           updateOsdMeta();
@@ -1133,15 +1216,51 @@ if (typeof document !== "undefined") {
     showOsd();
   }
 
+  function cycleSleepTimer() {
+    const presets = [0, 15, 30, 60, 90];
+    const next = presets[(presets.indexOf(state.sleepMinutes) + 1) % presets.length];
+    state.sleepMinutes = next;
+    clearTimeout(state.sleepTimerId);
+    $("osdSleepBtn").textContent = next ? `Sleep: ${next}m` : "Sleep: Off";
+    if (next > 0) {
+      showToast(`Sleep timer set for ${next} min`);
+      state.sleepTimerId = setTimeout(() => {
+        closePlayer();
+        showToast("Sleep timer ended playback");
+      }, next * 60_000);
+    } else {
+      showToast("Sleep timer off");
+    }
+  }
+
+  async function runConnectionSpeedTest() {
+    const box = $("speedTestResult");
+    box.classList.remove("hidden");
+    box.textContent = "Testing connection speed…";
+    try {
+      const t0 = performance.now();
+      const res = await fetch("https://speed.cloudflare.com/__down?bytes=2000000", { cache: "no-store" });
+      const buf = await res.arrayBuffer();
+      const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+      const mbps = ((buf.byteLength * 8) / sec / 1_000_000).toFixed(1);
+      const grade = Number(mbps) >= 25 ? "4K / Multi-View Ready" : Number(mbps) >= 10 ? "1080p HD Ready" : "SD Stream Recommended";
+      box.textContent = `${mbps} Mbps · ${grade}`;
+    } catch {
+      box.textContent = "Speed test unavailable on this network.";
+    }
+  }
+
   // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
   function renderTickerInto(container) {
     if (!container) return;
-    if (!state.prefs.tickerEnabled) {
-      container.classList.add("hidden");
-      return;
-    }
+    if (!state.prefs.tickerEnabled) { container.classList.add("hidden"); return; }
     container.classList.remove("hidden");
-    const slides = buildTickerSlides({ games: state.games, weather: state.weather, options: state.prefs });
+    const slides = buildTickerSlides({
+      games: state.games,
+      weather: state.weather,
+      trafficIncidents: state.trafficIncidents,
+      options: state.prefs
+    });
     const slide = slides[state.tickerIndex % slides.length];
     const hasLive = state.games.some((g) => g.isLive);
 
@@ -1181,8 +1300,12 @@ if (typeof document !== "undefined") {
       bodyHtml = `<span class="ticker-info-loc">5-DAY</span>` + slide.days.map((d) =>
         `<span>${escapeHtml(d.day)} ${weatherGlyph(d.code)} ${d.high}°/${d.low}°</span>`
       ).join(`<span class="ticker-muted">·</span>`);
+    } else if (slide.type === "traffic") {
+      const inc = slide.incident;
+      const roadLabel = slide.showLocation ? inc.road : "LOCAL TRAFFIC";
+      bodyHtml = `<span class="ticker-lead">${escapeHtml(roadLabel)}</span><span class="ticker-muted">·</span><span>${escapeHtml(inc.summary)}</span>`;
     } else {
-      bodyHtml = `<span class="ticker-muted">GLZ TV LIVE BROADCAST · CONNECTED TO GLZ HUB</span>`;
+      bodyHtml = `<span class="ticker-muted">GLZ TV LIVE BROADCAST · MANAGED BY GLZ HUB</span>`;
     }
 
     container.innerHTML = `
@@ -1201,7 +1324,12 @@ if (typeof document !== "undefined") {
     renderTickerInto($("mainTickerBar"));
     renderTickerInto($("playerTickerBar"));
     if (!state.prefs.tickerEnabled) return;
-    const slides = buildTickerSlides({ games: state.games, weather: state.weather, options: state.prefs });
+    const slides = buildTickerSlides({
+      games: state.games,
+      weather: state.weather,
+      trafficIncidents: state.trafficIncidents,
+      options: state.prefs
+    });
     const current = slides[state.tickerIndex % slides.length];
     state.tickerTimer = setTimeout(() => {
       state.tickerIndex = (state.tickerIndex + 1) % Math.max(1, slides.length);
@@ -1219,8 +1347,8 @@ if (typeof document !== "undefined") {
     if (!enabled) return;
 
     const ctx = canvas.getContext("2d");
-    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
-    resize();
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
     const flakes = Array.from({ length: 34 }, () => ({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
@@ -1242,19 +1370,16 @@ if (typeof document !== "undefined") {
     tick();
   }
 
-  // ── Settings Modal ─────────────────────────────────────────────────────────
   function syncSettingsModal() {
-    const setToggle = (id, on) => {
-      const b = $(id);
-      b.textContent = on ? "ON" : "OFF";
-      b.classList.toggle("on", on);
-    };
+    const setToggle = (id, on) => { const b = $(id); b.textContent = on ? "ON" : "OFF"; b.classList.toggle("on", on); };
     setToggle("setHolidayBtn", state.prefs.holidayTheme);
     setToggle("setTickerBtn", state.prefs.tickerEnabled);
     setToggle("setShowSportsBtn", state.prefs.showSports);
     setToggle("setShowTimeBtn", state.prefs.showTime);
     setToggle("setShowLocationBtn", state.prefs.showLocation);
     setToggle("setShowWeatherBtn", state.prefs.showWeather);
+    setToggle("setShowTrafficBtn", state.prefs.showTraffic);
+    setToggle("previewNyeBtn", state.nyePreview);
     $("tickerSubSettings").classList.toggle("hidden", !state.prefs.tickerEnabled);
 
     const hubLocked = Boolean(state.hubWeatherLocation);
@@ -1266,37 +1391,40 @@ if (typeof document !== "undefined") {
       : "City or municipality (GLZ Hub always overrides when configured)";
   }
 
-  // ── Event Bindings ─────────────────────────────────────────────────────────
+  async function loginWithPayload(payload) {
+    const res = await fetch("/api/v1/web/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...payload, deviceLabel: detectDeviceLabel() })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Sign-in failed.");
+    state.sessionToken = data.sessionToken;
+    state.viewer = data.viewer;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      sessionToken: data.sessionToken,
+      expiresAt: data.expiresAt,
+      viewer: data.viewer
+    }));
+  }
+
   function bindEvents() {
-    document.querySelectorAll(".nav-tab").forEach((b) => {
+    document.querySelectorAll(".nav-tab, .mobile-tab-btn").forEach((b) => {
       b.addEventListener("click", () => switchTab(b.dataset.tab));
     });
     $("tvBrandBtn").addEventListener("click", (e) => { e.preventDefault(); switchTab("home"); });
     $("homeWeatherCard").addEventListener("click", () => switchTab("weather"));
 
-    $("homePipCard").addEventListener("click", (e) => {
-      if (e.target.closest(".pip-btn")) return;
-      if (state.pipChannel) openPlayer(state.pipChannel);
-    });
+    $("homePipCard").addEventListener("click", (e) => { if (!e.target.closest(".pip-btn") && state.pipChannel) openPlayer(state.pipChannel); });
     $("pipFullBtn").addEventListener("click", () => { if (state.pipChannel) openPlayer(state.pipChannel); });
     $("pipPrevBtn").addEventListener("click", () => surfChannel(-1));
     $("pipNextBtn").addEventListener("click", () => surfChannel(1));
     $("pipMuteBtn").addEventListener("click", () => {
-      const v = $("homePipVideo");
-      v.muted = !v.muted;
-      $("pipMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
+      const v = $("homePipVideo"); v.muted = !v.muted; $("pipMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
     });
 
-    $("guideSearch").addEventListener("input", (e) => {
-      state.guideQuery = e.target.value;
-      renderGuide();
-    });
-
-    $("refreshSportsBtn").addEventListener("click", () => {
-      showToast("Refreshing live scores…");
-      loadSports();
-    });
-
+    $("guideSearch").addEventListener("input", (e) => { state.guideQuery = e.target.value; renderGuide(); });
+    $("refreshSportsBtn").addEventListener("click", () => { showToast("Refreshing live scores…"); loadSports(); });
     $("openMultiViewBtn").addEventListener("click", () => {
       if (state.channels.length < 2) { showToast("Need at least 2 channels for Multi-View"); return; }
       const first = state.pipChannel || state.channels[0];
@@ -1304,11 +1432,14 @@ if (typeof document !== "undefined") {
       openPlayer(first, second);
     });
 
-    // Player controls
+    // Player OSD & iOS AirPlay / PiP
     $("playerStage").addEventListener("mousemove", showOsd);
     $("paneA").addEventListener("click", () => {
       if (state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
-      else showOsd();
+      else {
+        const hidden = $("playerOsd").classList.contains("osd-hidden");
+        if (hidden) showOsd(); else $("playerOsd").classList.add("osd-hidden");
+      }
     });
     $("paneB").addEventListener("click", () => {
       if (!state.multiView) return;
@@ -1318,6 +1449,21 @@ if (typeof document !== "undefined") {
     $("osdBackBtn").addEventListener("click", closePlayer);
     $("osdPrevChBtn").addEventListener("click", () => surfChannel(-1));
     $("osdNextChBtn").addEventListener("click", () => surfChannel(1));
+    $("osdSleepBtn").addEventListener("click", cycleSleepTimer);
+    $("osdAirPlayBtn").addEventListener("click", () => {
+      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+      v.webkitShowPlaybackTargetPicker?.();
+    });
+    $("osdPipBtn").addEventListener("click", () => {
+      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+      if (typeof v.webkitSetPresentationMode === "function") {
+        v.webkitSetPresentationMode(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+      } else if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+      } else {
+        v.requestPictureInPicture?.().catch(() => showToast("PiP not supported on this browser"));
+      }
+    });
     $("osdPlayPauseBtn").addEventListener("click", () => {
       const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
       if (v.paused) v.play().catch(() => {}); else v.pause();
@@ -1325,42 +1471,33 @@ if (typeof document !== "undefined") {
     });
     $("osdMuteBtn").addEventListener("click", () => {
       const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
-      v.muted = !v.muted;
-      updateOsdMeta();
+      v.muted = !v.muted; updateOsdMeta();
     });
-    $("osdFavBtn").addEventListener("click", () => {
-      if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key);
-    });
+    $("osdFavBtn").addEventListener("click", () => { if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key); });
     $("osdGuideBtn").addEventListener("click", () => openQuickDrawer("guide"));
     $("osdSwapPaneBBtn").addEventListener("click", () => openQuickDrawer("paneB"));
     $("closeDrawerBtn").addEventListener("click", closeQuickDrawer);
     $("osdMultiViewBtn").addEventListener("click", () => {
       if (state.multiView) {
         if (state.hlsB) { try { state.hlsB.destroy(); } catch {} state.hlsB = null; }
-        state.multiView = false;
-        state.paneBChannel = null;
-        state.focusedPane = "A";
-        applyMultiViewLayout();
-      } else {
-        openQuickDrawer("paneB");
-      }
+        state.multiView = false; state.paneBChannel = null; state.focusedPane = "A"; applyMultiViewLayout();
+      } else openQuickDrawer("paneB");
     });
     $("osdTickerToggleBtn").addEventListener("click", () => {
       state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
-      saveLocalPrefs();
-      restartTicker();
+      saveLocalPrefs(); restartTicker();
       showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
     });
     $("osdFullscreenBtn").addEventListener("click", () => {
+      const v = $("playerVideoA");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      else $("playerOverlay").requestFullscreen?.().catch(() => {});
+      else if ($("playerOverlay").requestFullscreen) $("playerOverlay").requestFullscreen().catch(() => {});
+      else if (typeof v.webkitEnterFullscreen === "function") v.webkitEnterFullscreen();
     });
     $("osdCaptionSelect").addEventListener("change", (e) => {
       const val = e.target.value;
       if (state.hlsA) state.hlsA.subtitleTrack = val.startsWith("hls:") ? Number(val.slice(4)) : -1;
-      Array.from($("playerVideoA").textTracks || []).forEach((t, i) => {
-        t.mode = val === `native:${i}` ? "showing" : "disabled";
-      });
+      Array.from($("playerVideoA").textTracks || []).forEach((t, i) => { t.mode = val === `native:${i}` ? "showing" : "disabled"; });
     });
 
     // Radio Dock
@@ -1368,24 +1505,15 @@ if (typeof document !== "undefined") {
       const audio = $("radioAudio");
       if (state.radioPlaying) { audio.pause(); state.radioPlaying = false; }
       else { audio.play().catch(() => {}); state.radioPlaying = true; }
-      updateRadioDock();
-      renderRadio();
+      updateRadioDock(); renderRadio();
     });
     $("radioDockStop").addEventListener("click", () => {
-      const audio = $("radioAudio");
-      audio.pause();
-      audio.removeAttribute("src");
-      state.radioStation = null;
-      state.radioPlaying = false;
-      updateRadioDock();
-      renderRadio();
+      const audio = $("radioAudio"); audio.pause(); audio.removeAttribute("src");
+      state.radioStation = null; state.radioPlaying = false; updateRadioDock(); renderRadio();
     });
 
     // Settings Modal
-    $("openSettingsBtn").addEventListener("click", () => {
-      syncSettingsModal();
-      $("settingsModal").classList.remove("hidden");
-    });
+    $("openSettingsBtn").addEventListener("click", () => { syncSettingsModal(); $("settingsModal").classList.remove("hidden"); });
     $("closeSettingsBtn").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
     $("setHolidayBtn").addEventListener("click", () => { state.prefs.holidayTheme = !state.prefs.holidayTheme; syncSettingsModal(); });
     $("setTickerBtn").addEventListener("click", () => { state.prefs.tickerEnabled = !state.prefs.tickerEnabled; syncSettingsModal(); });
@@ -1393,43 +1521,36 @@ if (typeof document !== "undefined") {
     $("setShowTimeBtn").addEventListener("click", () => { state.prefs.showTime = !state.prefs.showTime; syncSettingsModal(); });
     $("setShowLocationBtn").addEventListener("click", () => { state.prefs.showLocation = !state.prefs.showLocation; syncSettingsModal(); });
     $("setShowWeatherBtn").addEventListener("click", () => { state.prefs.showWeather = !state.prefs.showWeather; syncSettingsModal(); });
+    $("setShowTrafficBtn").addEventListener("click", () => { state.prefs.showTraffic = !state.prefs.showTraffic; syncSettingsModal(); });
+    $("previewNyeBtn").addEventListener("click", () => { state.nyePreview = !state.nyePreview; syncSettingsModal(); updateClockAndNye(); });
+    $("runSpeedTestBtn").addEventListener("click", runConnectionSpeedTest);
     $("saveSettingsBtn").addEventListener("click", () => {
       if (!state.hubWeatherLocation) {
         const entered = $("setLocationInput").value.trim();
         if (entered) state.prefs.localLocation = entered;
       }
-      saveLocalPrefs();
-      applyHolidayTheme();
-      restartTicker();
-      loadWeather();
+      saveLocalPrefs(); applyHolidayTheme(); restartTicker(); loadWeatherAndTraffic();
       $("settingsModal").classList.add("hidden");
       showToast("Settings saved");
     });
-    $("tvSignOutBtn").addEventListener("click", () => {
-      localStorage.removeItem("glzhub_session");
-      state.session = null;
+    $("tvSignOutBtn").addEventListener("click", async () => {
+      await fetch("/api/v1/web/auth/logout", { method: "POST", headers: { authorization: `Bearer ${state.sessionToken}` } }).catch(() => {});
       $("settingsModal").classList.add("hidden");
-      showAuth();
+      clearSessionAndShowAuth();
     });
 
-    // Auth Form
+    // Username + PIN Login Form
     $("tvAuthForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("tvAuthError").textContent = "";
       try {
-        if (!state.config) state.config = await api("/api/v1/public-config");
-        const res = await fetch(`${state.config.supabaseUrl}/auth/v1/token?grant_type=password`, {
-          method: "POST",
-          headers: { "content-type": "application/json", apikey: state.config.publishableKey },
-          body: JSON.stringify({ email: $("tvAuthEmail").value.trim(), password: $("tvAuthPassword").value })
+        await loginWithPayload({
+          username: $("tvAuthUsername").value.trim(),
+          pin: $("tvAuthPin").value.trim()
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error_description || data.msg || "Sign-in failed.");
-        state.session = data;
-        localStorage.setItem("glzhub_session", JSON.stringify(data));
         await bootSignedIn();
       } catch (err) {
-        $("tvAuthError").textContent = err.message || "Sign-in failed.";
+        $("tvAuthError").textContent = err.message || "Invalid username or PIN.";
       }
     });
 
@@ -1449,36 +1570,55 @@ if (typeof document !== "undefined") {
         else if (e.key.toLowerCase() === "t") { $("osdTickerToggleBtn").click(); }
       } else if (e.key.toLowerCase() === "t") {
         state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
-        saveLocalPrefs();
-        restartTicker();
+        saveLocalPrefs(); restartTicker();
         showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");
       }
     });
   }
 
   async function bootSignedIn() {
-    showApp();
     applyHolidayTheme();
-    updateClock();
-    setInterval(updateClock, 15_000);
-    await Promise.allSettled([loadHubData(), loadSports()]);
-    await loadWeather();
+    updateClockAndNye();
+    setInterval(updateClockAndNye, 1000);
+    await Promise.allSettled([loadViewerBootstrap(), loadSports()]);
+    await loadWeatherAndTraffic();
     restartTicker();
+
+    clearInterval(state.heartbeatId);
+    state.heartbeatId = setInterval(() => {
+      webApi("/api/v1/web/heartbeat", {
+        method: "POST",
+        body: JSON.stringify({ activity: state.currentActivity })
+      }).catch(() => {});
+    }, 60_000);
     setInterval(loadSports, 60_000);
-    setInterval(loadWeather, 15 * 60_000);
+    setInterval(loadWeatherAndTraffic, 15 * 60_000);
   }
 
   async function init() {
     loadLocalPrefs();
     bindEvents();
+
+    // Support 1-tap magic login link: https://tv.glztech.com/#login=<invite_token>
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const magicToken = hashParams.get("login");
+    if (magicToken) {
+      history.replaceState(null, "", location.pathname);
+      try {
+        await loginWithPayload({ inviteToken: magicToken });
+        await bootSignedIn();
+        return;
+      } catch (err) {
+        clearSessionAndShowAuth(err.message || "Magic login link is invalid or expired.");
+        return;
+      }
+    }
+
     restoreSession();
-    try {
-      state.config = await fetch("/api/v1/public-config").then((r) => r.json());
-    } catch {}
-    if (state.session) {
+    if (state.sessionToken) {
       await bootSignedIn();
     } else {
-      showAuth();
+      clearSessionAndShowAuth();
     }
   }
 

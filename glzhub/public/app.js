@@ -114,17 +114,19 @@ function showView(name) {
   $("#appsView").classList.toggle("hidden", name !== "apps");
   $("#experienceView").classList.toggle("hidden", name !== "experience");
   $("#radioView").classList.toggle("hidden", name !== "radio");
+  $("#webViewersView")?.classList.toggle("hidden", name !== "web-viewers");
   $("#eventsView")?.classList.toggle("hidden", name !== "events");
   $("#moviesView")?.classList.toggle("hidden", name !== "movies");
   $("#studioView").classList.toggle("hidden", name !== "studio");
   $("#epgView").classList.toggle("hidden", name !== "epg");
   $("#pairView").classList.toggle("hidden", name !== "pair");
   $("#settingsView")?.classList.toggle("hidden", name !== "settings");
-  $("#pairButton").classList.toggle("hidden", name === "pair" || name === "device-editor" || name === "settings");
+  $("#pairButton").classList.toggle("hidden", name === "pair" || name === "device-editor" || name === "settings" || name === "web-viewers");
 
   const pageTitles = {
     live: "Live TV",
     pair: "Pair a television",
+    "web-viewers": "Web & iOS Viewers",
     apps: "App management",
     groups: "Box Groups",
     sites: "Properties",
@@ -145,6 +147,7 @@ function showView(name) {
     groups: { section: "Fleet Management", current: "Box Groups" },
     sites: { section: "Fleet Management", current: "Properties" },
     pair: { section: "Fleet Management", current: "Pair a TV" },
+    "web-viewers": { section: "Fleet Management", current: "Web Viewers" },
     studio: { section: "Broadcast & Channels", current: "TV Playlists" },
     events: { section: "Broadcast & Channels", current: "Live Events" },
     movies: { section: "Broadcast & Channels", current: "Movies" },
@@ -162,6 +165,7 @@ function showView(name) {
 
   $$(".nav").forEach((button) => button.classList.toggle("active", button.dataset.view === (name === "device-editor" ? "devices" : name)));
   if (name === "pair") loadPairingRequests();
+  if (name === "web-viewers") loadWebViewers();
   if (name === "radio") loadRadioStations();
   if (name === "events") loadEventChannels();
   if (name === "movies") loadMovies();
@@ -4638,6 +4642,201 @@ $("#useGlzAmbientVideoBtn")?.addEventListener("click", () => {
   updateBrandingPreview();
   showToast("GlzTV Ambient Wallpaper Video selected — click Save to apply to devices.", "info");
 });
+
+// ── Web Viewers (tv.glztech.com managed logins) ──────────────────────────────
+state.webViewers = [];
+
+async function loadWebViewers() {
+  try {
+    const [wvRes, plRes] = await Promise.all([
+      api("/api/v1/admin/web-viewers"),
+      state.playlists.length ? Promise.resolve({ playlists: state.playlists }) : api("/api/v1/admin/playlists")
+    ]);
+    state.webViewers = wvRes.viewers || [];
+    if (plRes.playlists && !state.playlists.length) state.playlists = plRes.playlists;
+    const badge = $("#navCountWebViewers");
+    if (badge) badge.textContent = String(state.webViewers.length);
+    renderWebViewers();
+  } catch (err) {
+    showToast(`Failed to load web viewers: ${err.message}`, "error");
+  }
+}
+
+function populateWebViewerSelects() {
+  const siteSel = $("#wvSiteId");
+  const plSel = $("#wvPlaylistId");
+  if (siteSel) {
+    siteSel.innerHTML = `<option value="">Default Property</option>` +
+      (state.sites || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name || s.guest_name || s.id)}</option>`).join("");
+  }
+  if (plSel) {
+    plSel.innerHTML = `<option value="">All Published Playlists</option>` +
+      (state.playlists || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title || p.id)}</option>`).join("");
+  }
+}
+
+function openWebViewerModal(viewer = null) {
+  populateWebViewerSelects();
+  $("#webViewerModalTitle").textContent = viewer ? `Edit ${viewer.display_name}` : "Add Web Viewer";
+  $("#wvId").value = viewer?.id || "";
+  $("#wvDisplayName").value = viewer?.display_name || "";
+  $("#wvUsername").value = viewer?.username || "";
+  $("#wvPin").value = "";
+  $("#wvPin").required = !viewer;
+  $("#wvSiteId").value = viewer?.site_id || "";
+  $("#wvPlaylistId").value = viewer?.playlist_id || "";
+  $("#wvMaxStreams").value = String(viewer?.max_streams || 1);
+  $("#wvStatus").value = viewer?.status || "active";
+  $("#wvAllowLive").checked = viewer ? viewer.allow_live_tv !== false : true;
+  $("#wvAllowMovies").checked = viewer ? viewer.allow_movies !== false : true;
+  $("#wvAllowRadio").checked = viewer ? viewer.allow_radio !== false : true;
+  $("#wvAllowMultiView").checked = viewer ? viewer.allow_multiview !== false : true;
+  $("#wvFormError").textContent = "";
+  $("#webViewerModal")?.classList.remove("hidden");
+}
+
+function closeWebViewerModal() {
+  $("#webViewerModal")?.classList.add("hidden");
+}
+
+function renderWebViewers() {
+  const list = $("#webViewersList");
+  const empty = $("#webViewersEmpty");
+  if (!list || !empty) return;
+  if (!state.webViewers.length) {
+    list.innerHTML = "";
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+  const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
+  const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "All Published";
+
+  list.innerHTML = `
+    <div class="panel" style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="text-align:left;border-bottom:1px solid var(--border);">
+            <th style="padding:10px;">Viewer</th>
+            <th style="padding:10px;">Username</th>
+            <th style="padding:10px;">Property / Playlist</th>
+            <th style="padding:10px;">Streams</th>
+            <th style="padding:10px;">Status &amp; Activity</th>
+            <th style="padding:10px;text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${state.webViewers.map((v) => {
+            const magicUrl = `https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`;
+            const statusColor = v.status === "active" ? "#22c55e" : v.status === "paused" ? "#f59e0b" : "#ef4444";
+            const seen = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "Never";
+            return `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:10px;font-weight:600;">${escapeHtml(v.display_name)}</td>
+                <td style="padding:10px;font-family:var(--font-mono);">${escapeHtml(v.username)}</td>
+                <td style="padding:10px;">
+                  <div>${escapeHtml(siteName(v.site_id))}</div>
+                  <small style="opacity:0.7;">${escapeHtml(playlistName(v.playlist_id))}</small>
+                </td>
+                <td style="padding:10px;">${v.max_streams} max</td>
+                <td style="padding:10px;">
+                  <span style="color:${statusColor};font-weight:700;text-transform:uppercase;font-size:11px;">● ${escapeHtml(v.status)}</span>
+                  <div style="font-size:11.5px;opacity:0.75;">${escapeHtml(v.current_activity || "Idle")} · ${escapeHtml(seen)}</div>
+                </td>
+                <td style="padding:10px;text-align:right;white-space:nowrap;">
+                  <button type="button" class="secondary small-btn wv-copy-link" data-url="${escapeHtml(magicUrl)}" title="Copy 1-tap iOS/Web Magic Login Link">Copy Link</button>
+                  <button type="button" class="secondary small-btn wv-edit" data-id="${escapeHtml(v.id)}">Edit</button>
+                  <button type="button" class="secondary small-btn wv-revoke" data-id="${escapeHtml(v.id)}">Sign Out</button>
+                  <button type="button" class="secondary small-btn wv-delete" data-id="${escapeHtml(v.id)}" style="color:#ef4444;">Delete</button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  list.querySelectorAll(".wv-copy-link").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.url);
+        showToast("1-tap tv.glztech.com magic login link copied!", "success");
+      } catch {
+        prompt("Copy magic login link:", btn.dataset.url);
+      }
+    });
+  });
+  list.querySelectorAll(".wv-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const v = state.webViewers.find((x) => x.id === btn.dataset.id);
+      if (v) openWebViewerModal(v);
+    });
+  });
+  list.querySelectorAll(".wv-revoke").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api(`/api/v1/admin/web-viewers/${btn.dataset.id}/revoke`, { method: "POST" });
+        showToast("All active web sessions signed out.", "info");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+  list.querySelectorAll(".wv-delete").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Delete this web viewer and revoke all sessions?")) return;
+      try {
+        await api(`/api/v1/admin/web-viewers/${btn.dataset.id}`, { method: "DELETE" });
+        await loadWebViewers();
+        showToast("Web viewer deleted.", "info");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+}
+
+$("#addWebViewerButton")?.addEventListener("click", () => openWebViewerModal(null));
+$("#closeWebViewerModal")?.addEventListener("click", closeWebViewerModal);
+$("#cancelWebViewerModal")?.addEventListener("click", closeWebViewerModal);
+$("#webViewerForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#wvFormError").textContent = "";
+  const id = $("#wvId").value.trim();
+  const payload = {
+    displayName: $("#wvDisplayName").value.trim(),
+    username: $("#wvUsername").value.trim(),
+    pin: $("#wvPin").value.trim(),
+    siteId: $("#wvSiteId").value || null,
+    playlistId: $("#wvPlaylistId").value || null,
+    maxStreams: Number($("#wvMaxStreams").value || 1),
+    status: $("#wvStatus").value || "active",
+    allowLiveTv: $("#wvAllowLive").checked,
+    allowMovies: $("#wvAllowMovies").checked,
+    allowRadio: $("#wvAllowRadio").checked,
+    allowMultiview: $("#wvAllowMultiView").checked
+  };
+  if (!id && payload.pin.length < 4) {
+    $("#wvFormError").textContent = "PIN must be at least 4 characters.";
+    return;
+  }
+  try {
+    if (id) {
+      if (!payload.pin) delete payload.pin;
+      await api(`/api/v1/admin/web-viewers/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+      showToast("Web viewer updated.", "success");
+    } else {
+      await api("/api/v1/admin/web-viewers", { method: "POST", body: JSON.stringify(payload) });
+      showToast("Web viewer created! Share Username + PIN or copy the Magic Link.", "success");
+    }
+    closeWebViewerModal();
+    await loadWebViewers();
+  } catch (err) {
+    $("#wvFormError").textContent = err.message || "Failed to save viewer.";
+  }
+});
+
 
 
 

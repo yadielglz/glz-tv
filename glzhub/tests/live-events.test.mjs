@@ -9,8 +9,10 @@ const transpile = (s) => ts.transpileModule(s, {
 }).outputText;
 const uri = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
 const guideUri = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
+const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')));
 const workerSource = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
-  .replace('"./roku-guide"', JSON.stringify(guideUri));
+  .replace('"./roku-guide"', JSON.stringify(guideUri))
+  .replace('"./web-tv"', JSON.stringify(webTvUri));
 const mod = await import(uri(workerSource));
 const worker = mod.default;
 const {

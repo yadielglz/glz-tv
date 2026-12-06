@@ -2,53 +2,63 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#06090f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GLZ TV">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/assets/glztv_logo_emblem.png">
   <title>GLZ TV | Live Broadcast, Guide, Sports &amp; Radio</title>
-  <meta name="description" content="GLZ TV Web Experience — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather connected to GLZ Hub.">
+  <meta name="description" content="GLZ TV Web & iOS PWA — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather managed by GLZ Hub.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.49.4.04">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.49.6.01">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
-  <!-- Auth Overlay (skipped automatically when already signed into GLZ Hub) -->
+  <!-- Strictly Username + PIN Viewer Login (managed in GLZ Hub -> Web Viewers) -->
   <div id="tvAuthOverlay" class="auth-overlay hidden">
     <form id="tvAuthForm" class="auth-card">
       <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="auth-logo">
       <h1 class="auth-title">Sign in to GLZ TV</h1>
-      <p class="auth-sub">Use your GLZ Hub account to stream Live TV, Guide, Sports, Movies, and Radio directly in your browser.</p>
+      <p class="auth-sub">Enter your GLZ Hub viewer username and PIN, or open your 1-tap magic link from GLZ Hub.</p>
       <div class="auth-field">
-        <label for="tvAuthEmail">Email</label>
-        <input id="tvAuthEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+        <label for="tvAuthUsername">Username</label>
+        <input id="tvAuthUsername" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" required placeholder="e.g. frankie">
       </div>
       <div class="auth-field">
-        <label for="tvAuthPassword">Password</label>
-        <input id="tvAuthPassword" type="password" autocomplete="current-password" required placeholder="••••••••">
+        <label for="tvAuthPin">PIN</label>
+        <input id="tvAuthPin" type="password" inputmode="numeric" autocomplete="current-password" required placeholder="••••">
       </div>
       <div id="tvAuthError" class="auth-error"></div>
-      <button id="tvAuthSubmit" type="submit" class="btn-primary">Launch GLZ TV</button>
-      <a href="/" class="auth-back-link">← Return to GLZ Hub Control Center</a>
+      <button id="tvAuthSubmit" type="submit" class="btn-primary">Watch GLZ TV</button>
     </form>
   </div>
 
   <!-- Optional Holiday Theme Snowfall Overlay -->
   <canvas id="snowCanvas" class="snow-canvas hidden"></canvas>
 
+  <!-- Pill-Free NYE Broadcast Countdown Corner Bug -->
+  <div id="nyeCornerBug" class="nye-bug hidden">
+    <span id="nyeBugLabel" class="nye-bug-label">NEW YEAR COUNTDOWN</span>
+    <span id="nyeBugTime" class="nye-bug-time">14:59</span>
+  </div>
+
   <!-- Main GLZ TV App Shell -->
   <div id="tvApp" class="tv-app hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <a href="/tv" class="brand-link" id="tvBrandBtn" title="GLZ TV Home">
+        <a href="/" class="brand-link" id="tvBrandBtn" title="GLZ TV Home">
           <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="brand-logo">
         </a>
         <nav class="nav-tabs" aria-label="Primary Navigation">
           <button class="nav-tab active" data-tab="home">Home</button>
           <button class="nav-tab" data-tab="guide">Guide</button>
           <button class="nav-tab" data-tab="sports">Sports</button>
-          <button class="nav-tab" data-tab="movies">Movies</button>
-          <button class="nav-tab" data-tab="radio">Radio</button>
+          <button class="nav-tab" data-tab="movies" id="tabMovies">Movies</button>
+          <button class="nav-tab" data-tab="radio" id="tabRadio">Radio</button>
           <button class="nav-tab" data-tab="weather">Weather</button>
         </nav>
       </div>
@@ -59,7 +69,6 @@
         </div>
         <button id="openMultiViewBtn" class="icon-btn" title="2-Screen Multi-View">Multi-View</button>
         <button id="openSettingsBtn" class="icon-btn" title="Settings &amp; Ticker">Settings</button>
-        <a href="/" class="icon-btn accent" title="Back to GLZ Hub Control Center">GLZ Hub</a>
       </div>
     </header>
 
@@ -68,7 +77,7 @@
       <section id="view-home" class="view-section">
         <div class="home-hero">
           <div id="homePipCard" class="pip-card" title="Click to watch fullscreen">
-            <video id="homePipVideo" muted playsinline autoplay></video>
+            <video id="homePipVideo" muted playsinline autoplay x-webkit-airplay="allow"></video>
             <div class="pip-overlay">
               <div class="pip-top">
                 <div class="pip-live-tag">
@@ -239,20 +248,30 @@
 
     <!-- ESPN BottomLine Live Ticker -->
     <div id="mainTickerBar" class="ticker-bar hidden"></div>
+
+    <!-- Adaptive Portrait iPhone Bottom Tab Bar -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button class="mobile-tab-btn active" data-tab="home">Home</button>
+      <button class="mobile-tab-btn" data-tab="guide">Guide</button>
+      <button class="mobile-tab-btn" data-tab="sports">Sports</button>
+      <button class="mobile-tab-btn" data-tab="radio" id="mobTabRadio">Radio</button>
+      <button class="mobile-tab-btn" data-tab="movies" id="mobTabMovies">Movies</button>
+      <button class="mobile-tab-btn" data-tab="weather">Weather</button>
+    </nav>
   </div>
 
   <!-- Fullscreen Player & 2-Screen Multi-View Overlay -->
   <div id="playerOverlay" class="player-overlay hidden">
     <div id="playerStage" class="player-stage">
       <div id="paneA" class="video-pane audio-focused">
-        <video id="playerVideoA" playsinline autoplay></video>
+        <video id="playerVideoA" playsinline autoplay x-webkit-airplay="allow"></video>
         <div id="paneBadgeA" class="pane-badge hidden">
           <div class="eq-bars" id="paneEqA"><span></span><span></span><span></span></div>
           <span id="paneLabelA">CH --</span>
         </div>
       </div>
       <div id="paneB" class="video-pane hidden">
-        <video id="playerVideoB" playsinline autoplay muted></video>
+        <video id="playerVideoB" playsinline autoplay muted x-webkit-airplay="allow"></video>
         <div id="paneBadgeB" class="pane-badge">
           <div class="eq-bars hidden" id="paneEqB"><span></span><span></span><span></span></div>
           <span id="paneLabelB">Select 2nd Channel</span>
@@ -266,11 +285,14 @@
             <button id="osdBackBtn" class="btn-secondary" type="button">← Back</button>
             <button id="osdMultiViewBtn" class="btn-secondary" type="button">Multi-View</button>
             <button id="osdSwapPaneBBtn" class="btn-secondary hidden" type="button">Change Pane B</button>
+            <button id="osdSleepBtn" class="btn-secondary" type="button">Sleep: Off</button>
           </div>
           <div class="osd-btn-group">
-            <button id="osdGuideBtn" class="btn-secondary" type="button">Guide (G)</button>
-            <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker (T)</button>
-            <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen (F)</button>
+            <button id="osdAirPlayBtn" class="btn-secondary hidden" type="button">AirPlay</button>
+            <button id="osdPipBtn" class="btn-secondary" type="button">PiP</button>
+            <button id="osdGuideBtn" class="btn-secondary" type="button">Guide</button>
+            <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker</button>
+            <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen</button>
           </div>
         </div>
 
@@ -359,20 +381,35 @@
             <span class="setting-row-name">Show Weather</span>
             <button id="setShowWeatherBtn" class="setting-toggle on" type="button">ON</button>
           </div>
+          <div class="setting-row">
+            <span class="setting-row-name">Show Traffic</span>
+            <button id="setShowTrafficBtn" class="setting-toggle on" type="button">ON</button>
+          </div>
           <div class="setting-input-wrap">
-            <label class="setting-row-name" for="setLocationInput">Ticker Location (Weather)</label>
+            <label class="setting-row-name" for="setLocationInput">Ticker Location (Weather &amp; Traffic)</label>
             <input id="setLocationInput" type="text" placeholder="e.g. San Juan, Miami, New York">
-            <span id="setLocationHelp" class="setting-help">City or municipality (GlzHub always overrides when configured)</span>
+            <span id="setLocationHelp" class="setting-help">City or municipality (GLZ Hub always overrides when configured)</span>
           </div>
         </div>
 
-        <div class="settings-group-label">Account &amp; Shortcuts</div>
+        <div class="settings-group-label">Diagnostics &amp; Extras</div>
+        <div class="setting-row">
+          <span class="setting-row-name">Connection Speed Test</span>
+          <button id="runSpeedTestBtn" class="btn-secondary" type="button">Run Test</button>
+        </div>
+        <div id="speedTestResult" class="speed-result-box hidden"></div>
+        <div class="setting-row">
+          <span class="setting-row-name">Preview NYE Countdown</span>
+          <button id="previewNyeBtn" class="setting-toggle" type="button">OFF</button>
+        </div>
+
+        <div class="settings-group-label">Viewer Account</div>
         <div class="setting-row">
           <span id="setAccountEmail" class="setting-row-name">Signed in</span>
           <button id="tvSignOutBtn" class="btn-secondary" type="button">Sign Out</button>
         </div>
         <div class="setting-help">
-          Keyboard: <strong>↑ / ↓</strong> Channel Surf · <strong>G</strong> Quick Guide · <strong>T</strong> Live Ticker · <strong>M</strong> Mute · <strong>F</strong> Fullscreen · <strong>Esc</strong> Back
+          iPhone/iPad: Tap <strong>Share → Add to Home Screen</strong> for the full-screen GLZ TV app experience.
         </div>
       </div>
       <div class="modal-foot">
@@ -387,6 +424,6 @@
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
 
-  <script type="module" src="/tv/tv.js?v=1.49.4.04"></script>
+  <script type="module" src="/tv/tv.js?v=1.49.6.01"></script>
 </body>
 </html>

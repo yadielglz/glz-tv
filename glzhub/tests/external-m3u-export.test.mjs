@@ -8,8 +8,10 @@ const transpile = (s) => ts.transpileModule(s, {
 }).outputText;
 const uri = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
 const guide = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
+const webTv = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')));
 const source = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
-  .replace('"./roku-guide"', JSON.stringify(guide));
+  .replace('"./roku-guide"', JSON.stringify(guide))
+  .replace('"./web-tv"', JSON.stringify(webTv));
 const mod = await import(uri(source));
 const worker = mod.default;
 const { signExportM3uToken, verifyExportM3uToken } = mod;

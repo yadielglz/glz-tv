@@ -1,0 +1,19 @@
+{
+  "name": "GLZ TV",
+  "short_name": "GLZ TV",
+  "description": "GLZ TV Live Broadcast, Guide, Sports, Movies, Radio & Weather",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#06090f",
+  "theme_color": "#06090f",
+  "icons": [
+    {
+      "src": "/assets/glztv_logo_emblem.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,4 +1,21 @@
 import { lineupChannels, projectGuide } from "./roku-guide";
+import {
+  createWebViewer,
+  deleteWebViewer,
+  isTvHostname,
+  listWebViewers,
+  resolveWebSession,
+  revokeWebViewerSessions,
+  rewriteTvAssetUrl,
+  updateWebViewer,
+  webAuthLogin,
+  webAuthLogout,
+  webBootstrap,
+  webHeartbeat,
+  webStreamProxy,
+  webTrafficFeed,
+  type WebTvDeps
+} from "./web-tv";
 
 interface Env {
   ASSETS: Fetcher;
@@ -3969,8 +3986,44 @@ async function getDeviceRadioStreams(request: Request, env: Env): Promise<Respon
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+  const tvHost = isTvHostname(url.hostname);
+  const webTvDeps: WebTvDeps = {
+    supabaseJson,
+    sha256,
+    randomText,
+    json: (data, status = 200, extraHeaders = {}) => json(data as JsonValue, status, extraHeaders),
+    readBody: body
+  };
 
-  if (path === "/api/health") return json({ ok: true, service: "glzhub" });
+  // Viewer domain tv.glztech.com can never access GLZ Hub admin endpoints
+  if (tvHost && path.startsWith("/api/v1/admin/")) {
+    return json({ error: "Admin API is disabled on tv.glztech.com." }, 403);
+  }
+
+  if (path === "/api/health") return json({ ok: true, service: "glzhub", host: tvHost ? "tv" : "hub" });
+
+  // Dedicated Viewer API for tv.glztech.com (Username + PIN / Magic Link sessions)
+  if (path === "/api/v1/web/auth/login" && request.method === "POST") return webAuthLogin(request, env, webTvDeps);
+  if (path === "/api/v1/web/auth/logout" && request.method === "POST") return webAuthLogout(request, env, webTvDeps);
+  if (path === "/api/v1/web/bootstrap" && request.method === "GET") return webBootstrap(request, env, webTvDeps);
+  if (path === "/api/v1/web/heartbeat" && request.method === "POST") return webHeartbeat(request, env, webTvDeps);
+  if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
+  if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
+    return webStreamProxy(request, env, webTvDeps);
+  }
+  if (path === "/api/v1/web/guide.xml" && request.method === "GET") {
+    const { viewer } = await resolveWebSession(request, env, webTvDeps, true);
+    let playlistId = viewer.playlist_id ? String(viewer.playlist_id) : "";
+    if (!playlistId) {
+      const pub = (await supabaseJson(
+        env,
+        `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(String(viewer.owner_id))}&is_published=eq.true&order=created_at.asc&limit=1&select=id`
+      )) as Record<string, unknown>[];
+      playlistId = pub[0]?.id ? String(pub[0].id) : "";
+    }
+    if (!playlistId) return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv></tv>", { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } });
+    return exportManagedGuide(request, env, ctx, playlistId, false, false);
+  }
   if (path === "/api/v1/radio/stations" && request.method === "GET") return publicRadioCatalog(request, env);
   const publicGuide = path.match(/^\/api\/v1\/guides\/([0-9a-f-]+)\.xml(\.gz)?$/i);
   if (publicGuide && request.method === "GET") return exportManagedGuide(request, env, ctx, publicGuide[1], Boolean(publicGuide[2]));
@@ -4074,7 +4127,34 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (playlistItemDelete && request.method === "PATCH") return updatePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
   if (playlistItemDelete && request.method === "DELETE") return deletePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
 
+  if (path === "/api/v1/admin/web-viewers" && request.method === "GET") {
+    const user = await adminUser(request, env);
+    return listWebViewers(user.id, env, webTvDeps);
+  }
+  if (path === "/api/v1/admin/web-viewers" && request.method === "POST") {
+    const user = await adminUser(request, env);
+    return createWebViewer(user.id, request, env, webTvDeps);
+  }
+  const adminWebViewer = path.match(/^\/api\/v1\/admin\/web-viewers\/([0-9a-f-]+)$/i);
+  if (adminWebViewer && request.method === "PATCH") {
+    const user = await adminUser(request, env);
+    return updateWebViewer(user.id, adminWebViewer[1], request, env, webTvDeps);
+  }
+  if (adminWebViewer && request.method === "DELETE") {
+    const user = await adminUser(request, env);
+    return deleteWebViewer(user.id, adminWebViewer[1], env, webTvDeps);
+  }
+  const adminWebViewerRevoke = path.match(/^\/api\/v1\/admin\/web-viewers\/([0-9a-f-]+)\/revoke$/i);
+  if (adminWebViewerRevoke && request.method === "POST") {
+    const user = await adminUser(request, env);
+    return revokeWebViewerSessions(user.id, adminWebViewerRevoke[1], env, webTvDeps);
+  }
+
   if (path.startsWith("/api/")) return json({ error: "Not found." }, 404);
+  if (tvHost) {
+    const rewritten = rewriteTvAssetUrl(url);
+    return env.ASSETS.fetch(new Request(rewritten.toString(), request));
+  }
   return env.ASSETS.fetch(request);
 }
 

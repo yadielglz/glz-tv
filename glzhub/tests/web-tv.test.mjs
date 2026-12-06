@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolveEffectiveLocation, filterGuideChannels, buildTickerSlides } from "../public/tv/tv.js";
+import {
+  resolveEffectiveLocation,
+  filterGuideChannels,
+  buildTickerSlides,
+  findDirectChannelForGame,
+  buildStreamPlaybackUrl
+} from "../public/tv/tv.js";
 
 test("resolveEffectiveLocation lets GlzHub always override local location", () => {
   assert.equal(resolveEffectiveLocation("San Juan", "Miami"), "San Juan");
@@ -23,34 +29,78 @@ test("filterGuideChannels filters by category, favorites, and search query", () 
   assert.equal(filterGuideChannels(channels, { query: "202" })[0].key, "p1:2");
 });
 
-test("buildTickerSlides respects showSports, showWeather, and showLocation toggles", () => {
+test("findDirectChannelForGame matches Live Event teams first and broadcast network second", () => {
+  const channels = [
+    { key: "ev:1", title: "NBA: Celtics vs Heat", isLiveEvent: true },
+    { key: "p1:2", title: "ESPN HD", isLiveEvent: false }
+  ];
+  const gameWithEvent = {
+    away: { name: "Celtics", abbr: "BOS" },
+    home: { name: "Heat", abbr: "MIA" },
+    broadcast: "ESPN"
+  };
+  const gameNetworkOnly = {
+    away: { name: "Lakers", abbr: "LAL" },
+    home: { name: "Nuggets", abbr: "DEN" },
+    broadcast: "ESPN"
+  };
+
+  assert.equal(findDirectChannelForGame(gameWithEvent, channels)?.key, "ev:1");
+  assert.equal(findDirectChannelForGame(gameNetworkOnly, channels)?.key, "p1:2");
+});
+
+test("buildStreamPlaybackUrl auto-proxies http:// streams and preserves direct https:// unless forced", () => {
+  const httpProxied = buildStreamPlaybackUrl("http://iptv.example.com/live/123.m3u8", "tok_abc");
+  assert.ok(httpProxied.startsWith("/api/v1/web/stream?token=tok_abc&u="));
+
+  const httpsDirect = buildStreamPlaybackUrl("https://cdn.example.com/live/123.m3u8", "tok_abc");
+  assert.equal(httpsDirect, "https://cdn.example.com/live/123.m3u8");
+
+  const httpsForced = buildStreamPlaybackUrl("https://cdn.example.com/live/123.m3u8", "tok_abc", true);
+  assert.ok(httpsForced.startsWith("/api/v1/web/stream?token=tok_abc&u="));
+});
+
+test("buildTickerSlides respects showSports, showWeather, showTraffic, and showLocation toggles", () => {
   const games = [
     { league: "NBA", away: { abbr: "BOS", score: "102" }, home: { abbr: "MIA", score: "98" }, isLive: true, statusText: "Q4 2:10" }
   ];
   const weather = { location: "San Juan", temp: 84, feelsLike: 89, humidity: 70, windMph: 10, code: 1, forecast: [{ day: "THU", code: 1, high: 86, low: 76 }] };
+  const trafficIncidents = [{ road: "PR-22", summary: "Heavy congestion (+6 min)", severity: "MAJOR" }];
 
-  const allOn = buildTickerSlides({ games, weather, options: { showSports: true, showWeather: true, showLocation: true } });
-  assert.equal(allOn.length, 3);
+  const allOn = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: true, showWeather: true, showTraffic: true, showLocation: true } });
+  assert.equal(allOn.length, 4);
   assert.equal(allOn[0].type, "game");
   assert.equal(allOn[1].type, "weather_current");
-  assert.equal(allOn[1].showLocation, true);
+  assert.equal(allOn[3].type, "traffic");
 
-  const noSportsHiddenLoc = buildTickerSlides({ games, weather, options: { showSports: false, showWeather: true, showLocation: false } });
-  assert.equal(noSportsHiddenLoc.length, 2);
-  assert.equal(noSportsHiddenLoc[0].type, "weather_current");
-  assert.equal(noSportsHiddenLoc[0].showLocation, false);
+  const noSportsOrTraffic = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: true, showTraffic: false, showLocation: false } });
+  assert.equal(noSportsOrTraffic.length, 2);
+  assert.equal(noSportsOrTraffic[0].type, "weather_current");
+  assert.equal(noSportsOrTraffic[0].showLocation, false);
 
-  const allOff = buildTickerSlides({ games, weather, options: { showSports: false, showWeather: false } });
+  const allOff = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: false, showTraffic: false } });
   assert.equal(allOff.length, 1);
   assert.equal(allOff[0].type, "brand");
 });
 
-test("GLZ Hub links to /tv/ and web app assets are present", () => {
+test("tv.glztech.com domain routing, PWA manifest, migration, and GLZ Hub Web Viewers UI are wired", () => {
+  const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  assert.ok(wrangler.includes('"tv.glztech.com"'), "wrangler.jsonc should bind tv.glztech.com");
+  assert.ok(wrangler.includes('"run_worker_first": true'), "wrangler.jsonc should enable run_worker_first for hostname routing");
+
+  const migration = readFileSync(new URL("../supabase/migrations/033_web_viewers.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("create table if not exists public.web_viewers"));
+  assert.ok(migration.includes("create table if not exists public.web_sessions"));
+
   const hubHtml = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  assert.ok(hubHtml.includes('href="/tv/"'), "GLZ Hub sidebar should link to /tv/");
+  assert.ok(hubHtml.includes('href="https://tv.glztech.com"'), "GLZ Hub sidebar should link to tv.glztech.com");
+  assert.ok(hubHtml.includes('id="webViewersView"'), "GLZ Hub should include Web Viewers management section");
 
   const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
-  assert.ok(tvHtml.includes("/tv/tv.css"), "TV shell should load /tv/tv.css");
-  assert.ok(tvHtml.includes("/tv/tv.js"), "TV shell should load /tv/tv.js");
-  assert.ok(tvHtml.includes("hls.min.js"), "TV shell should include HLS.js");
+  assert.ok(tvHtml.includes('id="tvAuthUsername"'), "tv.glztech.com should use Username + PIN login");
+  assert.ok(tvHtml.includes('apple-mobile-web-app-capable'), "tv.glztech.com should include iOS PWA meta tags");
+  assert.ok(tvHtml.includes('mobile-bottom-nav'), "tv.glztech.com should include portrait iPhone bottom tab bar");
+
+  const manifest = JSON.parse(readFileSync(new URL("../public/tv/manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.display, "standalone");
 });
