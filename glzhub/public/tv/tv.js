@@ -1581,10 +1581,16 @@ if (typeof document !== "undefined") {
     $("drawerTitle").textContent = mode === "paneB" ? "Select 2nd Channel" : "Channels";
     $("quickDrawer").classList.remove("hidden");
     renderDrawerChannels(mode);
-    // Focus active channel for immediate D-pad / Xbox scrolling
+    // Focus active channel for immediate D-pad / Xbox scrolling (without triggering Xbox Edge cursor exit)
     setTimeout(() => {
       const activeBtn = $("drawerList").querySelector(".channel-tile.active") || $("drawerList").querySelector(".channel-tile");
-      activeBtn?.focus();
+      if (activeBtn) {
+        document.querySelectorAll(".tv-focused").forEach((n) => n.classList.remove("tv-focused"));
+        activeBtn.classList.add("tv-focused");
+        state.tvFocusEl = activeBtn;
+        activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (!/Xbox/i.test(navigator.userAgent || "")) activeBtn.focus();
+      }
     }, 30);
     showOsd();
   }
@@ -2044,28 +2050,45 @@ if (typeof document !== "undefined") {
       });
     }
 
+    function setTvFocus(el) {
+      if (!el) return;
+      document.querySelectorAll(".tv-focused").forEach((n) => n.classList.remove("tv-focused"));
+      el.classList.add("tv-focused");
+      state.tvFocusEl = el;
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      // Update EPG Info Banner when virtual focus lands on an EPG cell
+      if (el.dataset?.epgCh) {
+        el.dispatchEvent(new Event("mouseenter"));
+      }
+      // On Xbox Edge, NEVER call native DOM .focus() during navigation — doing so forces Edge out of "Use game controls" back into Cursor Mode!
+      if (!isXboxBrowser && typeof el.focus === "function") {
+        el.focus();
+      }
+    }
+
     function moveSpatialFocus(direction) {
       document.body.classList.add("dpad-mode");
       const root = getActiveFocusRoot();
       const focusables = getFocusableElements(root);
       if (!focusables.length) return;
 
-      const active = document.activeElement;
-      if (!active || !root.contains(active) || !focusables.includes(active)) {
-        focusables[0].focus();
-        focusables[0].scrollIntoView({ block: "nearest", inline: "nearest" });
+      const current = (state.tvFocusEl && root.contains(state.tvFocusEl) && focusables.includes(state.tvFocusEl))
+        ? state.tvFocusEl
+        : (document.activeElement && root.contains(document.activeElement) && focusables.includes(document.activeElement) ? document.activeElement : null);
+
+      if (!current) {
+        setTvFocus(focusables[0]);
         return;
       }
 
-      const originRect = active.getBoundingClientRect();
+      const originRect = current.getBoundingClientRect();
       const candidates = focusables
-        .filter((el) => el !== active)
+        .filter((el) => el !== current)
         .map((el) => ({ el, rect: el.getBoundingClientRect() }));
 
       const best = findBestSpatialCandidate(originRect, candidates, direction);
       if (best?.el) {
-        best.el.focus();
-        best.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        setTvFocus(best.el);
       }
     }
 
@@ -2097,7 +2120,7 @@ if (typeof document !== "undefined") {
           if (direction === "down") { openOrStepSurfer(-1); return; }
           if (direction === "left") { openQuickDrawer("guide"); return; }
           showOsd();
-          setTimeout(() => $("osdPlayPauseBtn")?.focus(), 20);
+          setTimeout(() => setTvFocus($("osdPlayPauseBtn")), 20);
           return;
         }
         showOsd();
@@ -2121,15 +2144,19 @@ if (typeof document !== "undefined") {
         }
         if ($("playerOsd").classList.contains("osd-hidden")) {
           showOsd();
-          setTimeout(() => $("osdPlayPauseBtn")?.focus(), 20);
+          setTimeout(() => setTvFocus($("osdPlayPauseBtn")), 20);
           return;
         }
       }
       const root = getActiveFocusRoot();
-      let active = document.activeElement;
-      if (!active || active === document.body || !root.contains(active)) {
-        const first = getFocusableElements(root)[0];
-        if (first) { first.focus(); active = first; }
+      const focusables = getFocusableElements(root);
+      let active = (state.tvFocusEl && root.contains(state.tvFocusEl) && focusables.includes(state.tvFocusEl))
+        ? state.tvFocusEl
+        : (document.activeElement && root.contains(document.activeElement) && focusables.includes(document.activeElement) ? document.activeElement : null);
+
+      if (!active && focusables.length) {
+        setTvFocus(focusables[0]);
+        active = focusables[0];
       }
       if (active && active !== document.body) {
         if (active.matches("input, textarea, select")) {

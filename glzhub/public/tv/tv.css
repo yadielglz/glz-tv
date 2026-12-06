@@ -2282,13 +2282,21 @@ img {
 }
 
 /* ── D-Pad / Xbox Controller Focus Ring (DirecTV Electric Blue) ────────────── */
+.tv-focused,
 body.dpad-mode :focus,
 :focus-visible {
   outline: 2.5px solid var(--dtv-blue-bright) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px rgba(0, 168, 232, 0.25) !important;
+  box-shadow: 0 0 0 4px rgba(0, 168, 232, 0.28) !important;
 }
 
+.tv-focused.dtv-epg-ch-cell,
+.tv-focused.dtv-epg-prog,
+.tv-focused.channel-tile,
+.tv-focused.score-card,
+.tv-focused.movie-card,
+.tv-focused.radio-card,
+.tv-focused.mini-score-row,
 .dtv-epg-ch-cell:focus,
 .dtv-epg-prog:focus,
 .channel-tile:focus,
@@ -2297,7 +2305,7 @@ body.dpad-mode :focus,
 .radio-card:focus,
 .mini-score-row:focus {
   border-color: var(--dtv-blue-bright) !important;
-  background: rgba(0, 168, 232, 0.2) !important;
+  background: rgba(0, 168, 232, 0.22) !important;
 }
 
 /* ── DirecTV HD 9-Second Channel Surfer Banner ─────────────────────────────── */
