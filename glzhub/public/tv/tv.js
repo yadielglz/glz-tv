@@ -464,6 +464,14 @@ if (typeof document !== "undefined") {
     state.hubWeatherLocation = String(data.site?.weatherLocation || "").trim();
     state.guestName = data.site?.guestName || data.viewer?.display_name || "";
 
+    // Respect GLZ Hub defaultTickerEnabled when user hasn't saved a local override yet
+    try {
+      const rawPrefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+      if (rawPrefs.tickerEnabled === undefined && typeof data.defaultTickerEnabled === "boolean") {
+        state.prefs.tickerEnabled = data.defaultTickerEnabled;
+      }
+    } catch {}
+
     showApp();
     state.channels = liveChannels(state.playlists, "", state.events).map((ch, idx) => ({
       ...ch,
@@ -472,8 +480,12 @@ if (typeof document !== "undefined") {
 
     updateGreeting();
     if (!state.pipChannel && state.channels.length) {
+      const hubPreviewId = String(data.homePreviewChannelId || "").trim();
+      const hubMatch = hubPreviewId
+        ? state.channels.find((c) => c.key === hubPreviewId || String(c.id) === hubPreviewId)
+        : null;
       const recentMatch = state.recents.map((k) => state.channels.find((c) => c.key === k)).find(Boolean);
-      setPipChannel(recentMatch || state.channels[0], state.activeTab === "home");
+      setPipChannel(hubMatch || recentMatch || state.channels[0], state.activeTab === "home");
     }
 
     renderCurrentView();
@@ -1261,7 +1273,8 @@ if (typeof document !== "undefined") {
       trafficIncidents: state.trafficIncidents,
       options: state.prefs
     });
-    const slide = slides[state.tickerIndex % slides.length];
+    const idx = state.tickerIndex % slides.length;
+    const slide = slides[idx];
     const hasLive = state.games.some((g) => g.isLive);
 
     const locText = state.prefs.showLocation && state.weather?.location ? state.weather.location.toUpperCase() : "";
@@ -1274,20 +1287,38 @@ if (typeof document !== "undefined") {
     ].filter(Boolean);
 
     const accent = LEAGUE_ACCENTS[slide.category] || "#00a8e8";
+    let sectionBadgeHtml = "";
     let bodyHtml = "";
+    let clickAction = null;
+
     if (slide.type === "game") {
       const g = slide.game;
       const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
       const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
       const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
+      const directCh = findDirectChannelForGame(g, state.channels);
+
+      if (g.isLive) {
+        sectionBadgeHtml = `<div class="ticker-section-badge live"><span class="live-dot" style="background:#fff;width:5px;height:5px;"></span>LIVE NOW</div>`;
+      } else if (g.isFinal) {
+        sectionBadgeHtml = `<div class="ticker-section-badge final">FINAL</div>`;
+      } else {
+        sectionBadgeHtml = `<div class="ticker-section-badge upcoming">UPCOMING</div>`;
+      }
+
       bodyHtml = `
-        <span>${escapeHtml(g.away.abbr)}</span>
-        <span class="${aLead ? "ticker-lead" : ""}">${hasScores ? escapeHtml(g.away.score) : ""}</span>
-        <span class="ticker-muted">@</span>
-        <span>${escapeHtml(g.home.abbr)}</span>
-        <span class="${hLead ? "ticker-lead" : ""}">${hasScores ? escapeHtml(g.home.score) : ""}</span>
+        ${g.away.logo ? `<img class="ticker-team-logo" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
+        <span>${escapeHtml(g.away.name || g.away.abbr)}</span>
+        ${hasScores ? `<span class="${aLead ? "ticker-lead" : ""}">${escapeHtml(g.away.score)}</span><span class="ticker-muted">—</span><span class="${hLead ? "ticker-lead" : ""}">${escapeHtml(g.home.score)}</span>` : `<span class="ticker-muted">@</span>`}
+        <span>${escapeHtml(g.home.name || g.home.abbr)}</span>
+        ${g.home.logo ? `<img class="ticker-team-logo" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
         <span class="ticker-muted">· ${escapeHtml(g.statusText)}</span>
+        ${directCh ? `<span class="ticker-info-loc">· ▶ CH ${escapeHtml(directCh.channelNum)}</span>` : (g.broadcast ? `<span class="ticker-muted">· ${escapeHtml(g.broadcast)}</span>` : "")}
       `;
+      clickAction = () => {
+        if (directCh) openPlayer(directCh);
+        else { state.sportsLeague = g.league; if (state.playerOpen) closePlayer(); switchTab("sports"); }
+      };
     } else if (slide.type === "weather_current") {
       const w = slide.weather;
       const label = slide.showLocation ? w.location.toUpperCase() : "LOCAL";
@@ -1296,17 +1327,29 @@ if (typeof document !== "undefined") {
         <span>${weatherGlyph(w.code)} ${w.temp}° ${escapeHtml(weatherCondition(w.code))}</span>
         <span class="ticker-muted">· Feels ${w.feelsLike}° · Humidity ${w.humidity}% · Wind ${w.windMph} mph</span>
       `;
+      clickAction = () => { if (state.playerOpen) closePlayer(); switchTab("weather"); };
     } else if (slide.type === "weather_forecast") {
       bodyHtml = `<span class="ticker-info-loc">5-DAY</span>` + slide.days.map((d) =>
-        `<span>${escapeHtml(d.day)} ${weatherGlyph(d.code)} ${d.high}°/${d.low}°</span>`
+        `<span>${escapeHtml(d.day)} ${weatherGlyph(d.code)} ${d.high}°<span class="ticker-muted">/${d.low}°</span></span>`
       ).join(`<span class="ticker-muted">·</span>`);
+      clickAction = () => { if (state.playerOpen) closePlayer(); switchTab("weather"); };
     } else if (slide.type === "traffic") {
       const inc = slide.incident;
+      const sevClass = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : "moderate";
       const roadLabel = slide.showLocation ? inc.road : "LOCAL TRAFFIC";
-      bodyHtml = `<span class="ticker-lead">${escapeHtml(roadLabel)}</span><span class="ticker-muted">·</span><span>${escapeHtml(inc.summary)}</span>`;
+      bodyHtml = `
+        <span class="ticker-sev-dot ${sevClass}"></span>
+        <span class="ticker-lead">${escapeHtml(roadLabel)}</span>
+        <span class="ticker-muted">·</span>
+        <span>${escapeHtml(inc.summary)}</span>
+      `;
     } else {
-      bodyHtml = `<span class="ticker-muted">GLZ TV LIVE BROADCAST · MANAGED BY GLZ HUB</span>`;
+      bodyHtml = `<div class="ticker-brand-pulse"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span>LIVE BROADCAST · CONNECTED TO GLZ HUB</span></div>`;
     }
+
+    const catTotal = slides.filter((s) => s.category === slide.category).length;
+    const catPos = slides.slice(0, idx + 1).filter((s) => s.category === slide.category).length;
+    const counterHtml = catTotal > 1 ? `<span class="ticker-counter">${catPos}/${catTotal}</span>` : "";
 
     container.innerHTML = `
       <div class="ticker-brand">
@@ -1315,8 +1358,13 @@ if (typeof document !== "undefined") {
       </div>
       ${infoParts.length ? `<div class="ticker-info">${infoParts.join(`<span class="ticker-info-sep"></span>`)}</div>` : ""}
       <div class="ticker-cat" style="border-left-color:${accent}">${escapeHtml(slide.category)}</div>
-      <div class="ticker-content">${bodyHtml}</div>
+      ${sectionBadgeHtml}
+      <div class="ticker-content"><div class="ticker-slide-inner">${bodyHtml}${counterHtml}</div></div>
     `;
+
+    if (clickAction) {
+      container.querySelector(".ticker-slide-inner")?.addEventListener("click", clickAction);
+    }
   }
 
   function restartTicker() {

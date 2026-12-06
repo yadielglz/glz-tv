@@ -4650,10 +4650,10 @@ async function loadWebViewers() {
   try {
     const [wvRes, plRes] = await Promise.all([
       api("/api/v1/admin/web-viewers"),
-      state.playlists.length ? Promise.resolve({ playlists: state.playlists }) : api("/api/v1/admin/playlists")
+      api("/api/v1/admin/playlists")
     ]);
     state.webViewers = wvRes.viewers || [];
-    if (plRes.playlists && !state.playlists.length) state.playlists = plRes.playlists;
+    if (plRes.playlists) state.playlists = plRes.playlists;
     const badge = $("#navCountWebViewers");
     if (badge) badge.textContent = String(state.webViewers.length);
     renderWebViewers();
@@ -4662,7 +4662,36 @@ async function loadWebViewers() {
   }
 }
 
-function populateWebViewerSelects() {
+function populateWebViewerPreviewChannels(playlistId = "", selectedChannelId = "") {
+  const chSel = $("#wvPreviewChannelId");
+  if (!chSel) return;
+  const sourcePlaylists = (state.playlists || []).filter((p) =>
+    playlistId ? p.id === playlistId : p.is_published !== false
+  );
+  const items = sourcePlaylists.flatMap((p) =>
+    [...(p.playlist_items || [])]
+      .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+      .filter((it) => it.metadata?.hidden !== true && it.metadata?.hidden !== "true" && it.metadata?.radio !== true && it.metadata?.radio !== "true")
+      .map((it) => ({
+        key: `${p.id}:${it.id}`,
+        id: String(it.id),
+        num: it.metadata?.tvg_chno || "",
+        title: it.title || "Channel",
+        group: it.metadata?.group || p.title || ""
+      }))
+  );
+  chSel.innerHTML = `<option value="">Auto (Last Watched / First Channel)</option>` +
+    items.map((it) => {
+      const label = `${it.num ? `CH ${it.num} · ` : ""}${it.title}${it.group ? ` (${it.group})` : ""}`;
+      return `<option value="${escapeHtml(it.key)}">${escapeHtml(label)}</option>`;
+    }).join("");
+  if (selectedChannelId) {
+    const match = items.find((i) => i.key === selectedChannelId || i.id === selectedChannelId);
+    chSel.value = match ? match.key : "";
+  }
+}
+
+function populateWebViewerSelects(viewer = null) {
   const siteSel = $("#wvSiteId");
   const plSel = $("#wvPlaylistId");
   if (siteSel) {
@@ -4673,25 +4702,45 @@ function populateWebViewerSelects() {
     plSel.innerHTML = `<option value="">All Published Playlists</option>` +
       (state.playlists || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title || p.id)}</option>`).join("");
   }
+  populateWebViewerPreviewChannels(viewer?.playlist_id || "", viewer?.home_preview_channel_id || "");
 }
 
 function openWebViewerModal(viewer = null) {
-  populateWebViewerSelects();
+  populateWebViewerSelects(viewer);
   $("#webViewerModalTitle").textContent = viewer ? `Edit ${viewer.display_name}` : "Add Web Viewer";
   $("#wvId").value = viewer?.id || "";
   $("#wvDisplayName").value = viewer?.display_name || "";
   $("#wvUsername").value = viewer?.username || "";
   $("#wvPin").value = "";
   $("#wvPin").required = !viewer;
+  $("#wvPin").placeholder = viewer ? "Leave blank to keep current PIN" : "e.g. 1234";
   $("#wvSiteId").value = viewer?.site_id || "";
   $("#wvPlaylistId").value = viewer?.playlist_id || "";
+  populateWebViewerPreviewChannels(viewer?.playlist_id || "", viewer?.home_preview_channel_id || "");
+  $("#wvWeatherLocation").value = viewer?.weather_location || "";
+  $("#wvLanguage").value = viewer?.app_language || "en";
+  $("#wvDefaultTicker").value = viewer && viewer.default_ticker_enabled === false ? "false" : "true";
   $("#wvMaxStreams").value = String(viewer?.max_streams || 1);
   $("#wvStatus").value = viewer?.status || "active";
+  $("#wvExpiresAt").value = viewer?.expires_at ? String(viewer.expires_at).slice(0, 10) : "";
+  $("#wvNotes").value = viewer?.notes || "";
   $("#wvAllowLive").checked = viewer ? viewer.allow_live_tv !== false : true;
   $("#wvAllowMovies").checked = viewer ? viewer.allow_movies !== false : true;
   $("#wvAllowRadio").checked = viewer ? viewer.allow_radio !== false : true;
   $("#wvAllowMultiView").checked = viewer ? viewer.allow_multiview !== false : true;
   $("#wvFormError").textContent = "";
+
+  const magicBox = $("#wvMagicLinkBox");
+  if (viewer?.invite_token) {
+    const url = `https://tv.glztech.com/#login=${encodeURIComponent(viewer.invite_token)}`;
+    $("#wvMagicLinkText").textContent = url;
+    $("#wvCopyMagicBtn").dataset.url = url;
+    $("#wvRotateMagicBtn").dataset.id = viewer.id;
+    magicBox?.classList.remove("hidden");
+  } else {
+    magicBox?.classList.add("hidden");
+  }
+
   $("#webViewerModal")?.classList.remove("hidden");
 }
 
@@ -4711,6 +4760,17 @@ function renderWebViewers() {
   empty.classList.add("hidden");
   const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
   const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "All Published";
+  const channelLabel = (key) => {
+    if (!key) return "Auto Preview";
+    for (const p of state.playlists || []) {
+      for (const it of p.playlist_items || []) {
+        if (`${p.id}:${it.id}` === key || String(it.id) === key) {
+          return it.metadata?.tvg_chno ? `CH ${it.metadata.tvg_chno} · ${it.title}` : it.title;
+        }
+      }
+    }
+    return "Custom Preview";
+  };
 
   list.innerHTML = `
     <div class="panel" style="overflow-x:auto;">
@@ -4719,7 +4779,7 @@ function renderWebViewers() {
           <tr style="text-align:left;border-bottom:1px solid var(--border);">
             <th style="padding:10px;">Viewer</th>
             <th style="padding:10px;">Username</th>
-            <th style="padding:10px;">Property / Playlist</th>
+            <th style="padding:10px;">Property · Location · Preview</th>
             <th style="padding:10px;">Streams</th>
             <th style="padding:10px;">Status &amp; Activity</th>
             <th style="padding:10px;text-align:right;">Actions</th>
@@ -4732,11 +4792,14 @@ function renderWebViewers() {
             const seen = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "Never";
             return `
               <tr style="border-bottom:1px solid var(--border);">
-                <td style="padding:10px;font-weight:600;">${escapeHtml(v.display_name)}</td>
+                <td style="padding:10px;">
+                  <div style="font-weight:600;">${escapeHtml(v.display_name)}</div>
+                  ${v.notes ? `<small style="opacity:0.65;">${escapeHtml(v.notes)}</small>` : ""}
+                </td>
                 <td style="padding:10px;font-family:var(--font-mono);">${escapeHtml(v.username)}</td>
                 <td style="padding:10px;">
-                  <div>${escapeHtml(siteName(v.site_id))}</div>
-                  <small style="opacity:0.7;">${escapeHtml(playlistName(v.playlist_id))}</small>
+                  <div>${escapeHtml(siteName(v.site_id))} · ${escapeHtml(playlistName(v.playlist_id))}</div>
+                  <small style="opacity:0.75;">📍 ${escapeHtml(v.weather_location || "Property Default")} · 📺 ${escapeHtml(channelLabel(v.home_preview_channel_id))}</small>
                 </td>
                 <td style="padding:10px;">${v.max_streams} max</td>
                 <td style="padding:10px;">
@@ -4800,18 +4863,60 @@ function renderWebViewers() {
 $("#addWebViewerButton")?.addEventListener("click", () => openWebViewerModal(null));
 $("#closeWebViewerModal")?.addEventListener("click", closeWebViewerModal);
 $("#cancelWebViewerModal")?.addEventListener("click", closeWebViewerModal);
+$("#webViewerModal")?.addEventListener("click", (e) => {
+  if (e.target === $("#webViewerModal")) closeWebViewerModal();
+});
+$("#wvPlaylistId")?.addEventListener("change", (e) => {
+  populateWebViewerPreviewChannels(e.target.value || "", "");
+});
+$("#wvGenPinBtn")?.addEventListener("click", () => {
+  $("#wvPin").value = String(Math.floor(100000 + Math.random() * 900000));
+});
+$("#wvCopyMagicBtn")?.addEventListener("click", async () => {
+  const url = $("#wvCopyMagicBtn").dataset.url;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Magic login link copied!", "success");
+  } catch {
+    prompt("Copy magic login link:", url);
+  }
+});
+$("#wvRotateMagicBtn")?.addEventListener("click", async () => {
+  const id = $("#wvRotateMagicBtn").dataset.id;
+  if (!id || !confirm("Generate a new magic link? The old link will stop working.")) return;
+  try {
+    const res = await api(`/api/v1/admin/web-viewers/${id}`, { method: "PATCH", body: JSON.stringify({ rotateInvite: true }) });
+    if (res.viewer?.invite_token) {
+      const url = `https://tv.glztech.com/#login=${encodeURIComponent(res.viewer.invite_token)}`;
+      $("#wvMagicLinkText").textContent = url;
+      $("#wvCopyMagicBtn").dataset.url = url;
+      await loadWebViewers();
+      showToast("Magic login link rotated.", "success");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 $("#webViewerForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#wvFormError").textContent = "";
   const id = $("#wvId").value.trim();
+  const expiresDate = $("#wvExpiresAt").value.trim();
   const payload = {
     displayName: $("#wvDisplayName").value.trim(),
     username: $("#wvUsername").value.trim(),
     pin: $("#wvPin").value.trim(),
     siteId: $("#wvSiteId").value || null,
     playlistId: $("#wvPlaylistId").value || null,
+    homePreviewChannelId: $("#wvPreviewChannelId").value || null,
+    weatherLocation: $("#wvWeatherLocation").value.trim() || null,
+    appLanguage: $("#wvLanguage").value || "en",
+    defaultTickerEnabled: $("#wvDefaultTicker").value !== "false",
+    notes: $("#wvNotes").value.trim() || null,
     maxStreams: Number($("#wvMaxStreams").value || 1),
     status: $("#wvStatus").value || "active",
+    expiresAt: expiresDate ? `${expiresDate}T23:59:59Z` : null,
     allowLiveTv: $("#wvAllowLive").checked,
     allowMovies: $("#wvAllowMovies").checked,
     allowRadio: $("#wvAllowRadio").checked,
@@ -4836,6 +4941,7 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
     $("#wvFormError").textContent = err.message || "Failed to save viewer.";
   }
 });
+
 
 
 

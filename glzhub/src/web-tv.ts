@@ -115,6 +115,11 @@ function sanitizeViewer(row: Record<string, unknown>): Record<string, unknown> {
     site_id: row.site_id ?? null,
     playlist_id: row.playlist_id ?? null,
     box_group_id: row.box_group_id ?? null,
+    weather_location: row.weather_location ?? null,
+    home_preview_channel_id: row.home_preview_channel_id ?? null,
+    default_ticker_enabled: row.default_ticker_enabled !== false,
+    app_language: row.app_language || "en",
+    notes: row.notes ?? null,
     allow_live_tv: row.allow_live_tv !== false,
     allow_movies: row.allow_movies !== false,
     allow_radio: row.allow_radio !== false,
@@ -160,6 +165,10 @@ export async function createWebViewer(
   const pinHash = await hashViewerPin(pin, pinSalt, deps.sha256);
   const inviteToken = `tv_${deps.randomText(28, TOKEN_ALPHABET)}`;
   const maxStreams = Math.min(4, Math.max(1, Number(input.maxStreams ?? input.max_streams ?? 1) || 1));
+  const weatherLoc = String(input.weatherLocation ?? input.weather_location ?? "").trim().slice(0, 100) || null;
+  const previewCh = String(input.homePreviewChannelId ?? input.home_preview_channel_id ?? "").trim().slice(0, 120) || null;
+  const appLang = String(input.appLanguage ?? input.app_language ?? "en").toLowerCase().startsWith("es") ? "es" : "en";
+  const notes = String(input.notes ?? "").trim().slice(0, 240) || null;
 
   const payload: Record<string, unknown> = {
     owner_id: ownerId,
@@ -171,6 +180,11 @@ export async function createWebViewer(
     site_id: input.siteId || input.site_id || null,
     playlist_id: input.playlistId || input.playlist_id || null,
     box_group_id: input.boxGroupId || input.box_group_id || null,
+    weather_location: weatherLoc,
+    home_preview_channel_id: previewCh,
+    default_ticker_enabled: input.defaultTickerEnabled !== false && input.default_ticker_enabled !== false,
+    app_language: appLang,
+    notes,
     allow_live_tv: input.allowLiveTv !== false && input.allow_live_tv !== false,
     allow_movies: input.allowMovies !== false && input.allow_movies !== false,
     allow_radio: input.allowRadio !== false && input.allow_radio !== false,
@@ -225,6 +239,21 @@ export async function updateWebViewer(
   if (input.siteId !== undefined || input.site_id !== undefined) patch.site_id = input.siteId || input.site_id || null;
   if (input.playlistId !== undefined || input.playlist_id !== undefined) patch.playlist_id = input.playlistId || input.playlist_id || null;
   if (input.boxGroupId !== undefined || input.box_group_id !== undefined) patch.box_group_id = input.boxGroupId || input.box_group_id || null;
+  if (input.weatherLocation !== undefined || input.weather_location !== undefined) {
+    patch.weather_location = String(input.weatherLocation ?? input.weather_location ?? "").trim().slice(0, 100) || null;
+  }
+  if (input.homePreviewChannelId !== undefined || input.home_preview_channel_id !== undefined) {
+    patch.home_preview_channel_id = String(input.homePreviewChannelId ?? input.home_preview_channel_id ?? "").trim().slice(0, 120) || null;
+  }
+  if (input.defaultTickerEnabled !== undefined || input.default_ticker_enabled !== undefined) {
+    patch.default_ticker_enabled = Boolean(input.defaultTickerEnabled ?? input.default_ticker_enabled);
+  }
+  if (input.appLanguage !== undefined || input.app_language !== undefined) {
+    patch.app_language = String(input.appLanguage ?? input.app_language ?? "en").toLowerCase().startsWith("es") ? "es" : "en";
+  }
+  if (input.notes !== undefined) {
+    patch.notes = String(input.notes ?? "").trim().slice(0, 240) || null;
+  }
   if (input.allowLiveTv !== undefined || input.allow_live_tv !== undefined) patch.allow_live_tv = Boolean(input.allowLiveTv ?? input.allow_live_tv);
   if (input.allowMovies !== undefined || input.allow_movies !== undefined) patch.allow_movies = Boolean(input.allowMovies ?? input.allow_movies);
   if (input.allowRadio !== undefined || input.allow_radio !== undefined) patch.allow_radio = Boolean(input.allowRadio ?? input.allow_radio);
@@ -526,22 +555,27 @@ export async function webBootstrap(
   const site = (sites[0] || null) as Record<string, unknown> | null;
 
   const primaryPlaylistId = (playlists[0] as Record<string, unknown> | undefined)?.id || null;
+  const viewerWeatherLoc = String(viewer.weather_location || "").trim();
+  const siteWeatherLoc = String(site?.weather_location || "").trim();
+  const effectiveWeatherLocation = viewerWeatherLoc || siteWeatherLoc;
 
   return deps.json({
     viewer: sanitizeViewer(viewer),
+    homePreviewChannelId: viewer.home_preview_channel_id || null,
+    defaultTickerEnabled: viewer.default_ticker_enabled !== false,
     site: site
       ? {
           id: site.id,
           name: site.name || "",
           guestName: site.guest_name || viewer.display_name || "",
-          weatherLocation: site.weather_location || "",
+          weatherLocation: effectiveWeatherLocation,
           heroImageUrl: site.hero_image_url || ""
         }
       : {
           id: null,
           name: "",
           guestName: viewer.display_name || "",
-          weatherLocation: "",
+          weatherLocation: effectiveWeatherLocation,
           heroImageUrl: ""
         },
     primaryPlaylistId,
