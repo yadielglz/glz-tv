@@ -2019,6 +2019,10 @@ if (typeof document !== "undefined") {
 
     // ── Universal Spatial D-Pad & Xbox Controller Navigation Engine ──────────
     const FOCUS_SELECTOR = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex='0']";
+    const isXboxBrowser = /Xbox/i.test(navigator.userAgent || "");
+    let lastNavEventAt = 0;
+    let lastGamepadSelectAt = 0;
+    let lastMousePos = { x: -1, y: -1 };
 
     function getActiveFocusRoot() {
       if (!$("tvAuthOverlay").classList.contains("hidden")) return $("tvAuthOverlay");
@@ -2073,7 +2077,12 @@ if (typeof document !== "undefined") {
       if (next?.dataset.tab) switchTab(next.dataset.tab);
     }
 
-    function handleDirectionalInput(direction) {
+    function handleDirectionalInput(direction, source = "key") {
+      // Cross-dedupe Keyboard + Gamepad API (Edge on Xbox emits both for a single D-pad press!)
+      const now = performance.now();
+      if (now - lastNavEventAt < 170) return;
+      lastNavEventAt = now;
+
       document.body.classList.add("dpad-mode");
       if (state.playerOpen && !state.drawerMode) {
         const surferOpen = !$("channelSurferBanner").classList.contains("hidden");
@@ -2088,6 +2097,7 @@ if (typeof document !== "undefined") {
           if (direction === "down") { openOrStepSurfer(-1); return; }
           if (direction === "left") { openQuickDrawer("guide"); return; }
           showOsd();
+          setTimeout(() => $("osdPlayPauseBtn")?.focus(), 20);
           return;
         }
         showOsd();
@@ -2095,7 +2105,14 @@ if (typeof document !== "undefined") {
       moveSpatialFocus(direction);
     }
 
-    function handleSelectInput() {
+    function handleSelectInput(source = "key") {
+      const now = performance.now();
+      if (source === "gamepad") {
+        lastGamepadSelectAt = now;
+      } else if (now - lastGamepadSelectAt < 200) {
+        return; // Prevent double-activation from Xbox Edge cursor click + Gamepad A
+      }
+
       document.body.classList.add("dpad-mode");
       if (state.playerOpen && !state.drawerMode) {
         if (!$("channelSurferBanner").classList.contains("hidden")) {
@@ -2108,13 +2125,27 @@ if (typeof document !== "undefined") {
           return;
         }
       }
-      const active = document.activeElement;
-      if (active && active !== document.body && typeof active.click === "function") {
-        active.click();
+      const root = getActiveFocusRoot();
+      let active = document.activeElement;
+      if (!active || active === document.body || !root.contains(active)) {
+        const first = getFocusableElements(root)[0];
+        if (first) { first.focus(); active = first; }
+      }
+      if (active && active !== document.body) {
+        if (active.matches("input, textarea, select")) {
+          active.focus();
+          if (typeof active.click === "function") active.click();
+        } else if (typeof active.click === "function") {
+          active.click();
+        }
       }
     }
 
     function handleBackInput() {
+      const now = performance.now();
+      if (now - lastNavEventAt < 170) return;
+      lastNavEventAt = now;
+
       if (!$("settingsModal").classList.contains("hidden")) {
         $("settingsModal").classList.add("hidden");
       } else if (state.drawerMode) {
@@ -2130,7 +2161,24 @@ if (typeof document !== "undefined") {
       }
     }
 
-    document.addEventListener("mousemove", () => document.body.classList.remove("dpad-mode"));
+    // Only leave dpad-mode on deliberate mouse movement (prevents Xbox virtual cursor jitter from killing focus)
+    document.addEventListener("mousemove", (e) => {
+      if (lastMousePos.x >= 0) {
+        const dist = Math.hypot(e.clientX - lastMousePos.x, e.clientY - lastMousePos.y);
+        if (dist > 24 && !isXboxBrowser) {
+          document.body.classList.remove("dpad-mode");
+        }
+      }
+      lastMousePos = { x: e.clientX, y: e.clientY };
+    });
+
+    // Block stray Xbox Edge cursor clicks that fire right after Gamepad A activates the focused element
+    document.addEventListener("click", (e) => {
+      if (e.isTrusted && performance.now() - lastGamepadSelectAt < 220) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
 
     // Keyboard & Remote D-Pad Shortcuts
     document.addEventListener("keydown", (e) => {
@@ -2143,23 +2191,23 @@ if (typeof document !== "undefined") {
         handleBackInput();
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        handleDirectionalInput("up");
+        handleDirectionalInput("up", "key");
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        handleDirectionalInput("down");
+        handleDirectionalInput("down", "key");
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        handleDirectionalInput("left");
+        handleDirectionalInput("left", "key");
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        handleDirectionalInput("right");
+        handleDirectionalInput("right", "key");
       } else if (e.key === "Enter" || e.key === " ") {
         if (state.playerOpen && (!$("channelSurferBanner").classList.contains("hidden") || $("playerOsd").classList.contains("osd-hidden"))) {
           e.preventDefault();
-          handleSelectInput();
+          handleSelectInput("key");
         } else if (document.activeElement && document.activeElement.getAttribute("tabindex") === "0") {
           e.preventDefault();
-          handleSelectInput();
+          handleSelectInput("key");
         }
       } else if (state.playerOpen) {
         if (e.key.toLowerCase() === "g" || e.key.toLowerCase() === "c") {
@@ -2183,30 +2231,36 @@ if (typeof document !== "undefined") {
     // Xbox / Standard HTML5 Gamepad API Poller (Edge on Xbox, Fire TV, Retroid, PC)
     let prevPadButtons = [];
     let lastDirAt = 0;
+    let xboxTipShown = false;
     function pollGamepad() {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const pad = Array.from(pads || []).find((p) => p && p.connected);
       if (pad) {
+        if (isXboxBrowser && !xboxTipShown) {
+          xboxTipShown = true;
+          document.body.classList.add("dpad-mode");
+          showToast("Xbox Tip: Press Menu (☰) → Use game controls to hide Edge cursor");
+        }
         const now = performance.now();
         const pressed = (idx) => Boolean(pad.buttons?.[idx]?.pressed);
         const justPressed = (idx) => pressed(idx) && !prevPadButtons[idx];
 
-        // D-pad (12=Up, 13=Down, 14=Left, 15=Right) + Left Stick
+        // D-pad (12=Up, 13=Down, 14=Left, 15=Right) + Left Stick (deadzone 0.6)
         const axX = pad.axes?.[0] || 0;
         const axY = pad.axes?.[1] || 0;
         let dir = null;
-        if (pressed(12) || axY < -0.55) dir = "up";
-        else if (pressed(13) || axY > 0.55) dir = "down";
-        else if (pressed(14) || axX < -0.55) dir = "left";
-        else if (pressed(15) || axX > 0.55) dir = "right";
+        if (pressed(12) || axY < -0.6) dir = "up";
+        else if (pressed(13) || axY > 0.6) dir = "down";
+        else if (pressed(14) || axX < -0.6) dir = "left";
+        else if (pressed(15) || axX > 0.6) dir = "right";
 
-        if (dir && now - lastDirAt > 200) {
+        if (dir && now - lastDirAt > 240) {
           lastDirAt = now;
-          handleDirectionalInput(dir);
+          handleDirectionalInput(dir, "gamepad");
         }
 
-        if (justPressed(0)) handleSelectInput(); // A
-        if (justPressed(1)) handleBackInput();   // B
+        if (justPressed(0)) handleSelectInput("gamepad"); // A
+        if (justPressed(1)) handleBackInput();            // B
         if (justPressed(4)) { // LB
           if (state.playerOpen && state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
           else if (state.playerOpen) openOrStepSurfer(-1);
