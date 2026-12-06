@@ -1793,6 +1793,75 @@ input::placeholder, textarea::placeholder {
 /* ==========================================================================
    Playlist Studio & EPG Guides
    ========================================================================== */
+.studio-playlist-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: stretch;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel-header);
+}
+
+.studio-playlist-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 190px;
+  max-width: 280px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel-card);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.studio-playlist-tab:hover {
+  border-color: var(--accent);
+  background: var(--panel-hover, var(--panel-card));
+}
+.studio-playlist-tab.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: rgba(56, 189, 248, 0.08);
+}
+.studio-playlist-tab-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.studio-playlist-tab-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-playlist-tab-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.studio-playlist-tab-all {
+  min-width: auto;
+  justify-content: center;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 10px 14px;
+}
+
 .studio-playlist-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);

@@ -1698,6 +1698,86 @@ async function createPlaylist(request: Request, env: Env): Promise<Response> {
   return json({ playlist: playlists[0] }, 201);
 }
 
+async function duplicatePlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request).catch(() => ({} as Record<string, unknown>));
+
+  const sources = await supabaseJson(
+    env,
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*,playlist_items(*)`
+  ) as Record<string, unknown>[];
+  const source = sources[0];
+  if (!source) return json({ error: "Playlist not found." }, 404);
+
+  const sourceTitle = String(source.title || "Playlist").trim() || "Playlist";
+  const defaultTitle = `${sourceTitle.slice(0, 113)} (Copy)`;
+  const title = optionalString(input.title, "title", 120) ?? defaultTitle;
+  const description = input.description !== undefined
+    ? optionalString(input.description, "description", 500)
+    : (typeof source.description === "string" ? source.description : null);
+  const category = input.category !== undefined
+    ? (optionalString(input.category, "category", 50) ?? "general")
+    : (typeof source.category === "string" && source.category.trim() ? source.category : "general");
+  const isPublished = typeof input.is_published === "boolean" ? input.is_published : false;
+
+  const createdList = await supabaseJson(env, "/rest/v1/playlists?select=*", {
+    method: "POST",
+    headers: { prefer: "return=representation" },
+    body: JSON.stringify({
+      owner_id: user.id,
+      title,
+      description,
+      artwork_url: typeof source.artwork_url === "string" ? source.artwork_url : null,
+      epg_url: typeof source.epg_url === "string" ? source.epg_url : null,
+      category,
+      target_app: typeof source.target_app === "string" && source.target_app ? source.target_app : "tv",
+      is_published: isPublished
+    })
+  }) as Record<string, unknown>[];
+  const created = createdList[0];
+  if (!created?.id) return json({ error: "Failed to duplicate playlist." }, 500);
+
+  const sourceItems = Array.isArray(source.playlist_items)
+    ? [...(source.playlist_items as Record<string, unknown>[])].sort(
+      (a, b) => Number(a?.position ?? 0) - Number(b?.position ?? 0)
+    )
+    : [];
+
+  const clonedPayload = sourceItems
+    .filter((item) => typeof item?.media_url === "string" && item.media_url.trim().length > 0)
+    .map((item, idx) => ({
+      playlist_id: created.id,
+      title: String(item.title || `Channel ${idx + 1}`).slice(0, 120),
+      artist: typeof item.artist === "string" ? item.artist : null,
+      media_url: String(item.media_url),
+      duration_seconds: typeof item.duration_seconds === "number" ? item.duration_seconds : -1,
+      position: typeof item.position === "number" ? item.position : idx + 1,
+      metadata: (item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata))
+        ? item.metadata
+        : {}
+    }));
+
+  const insertedItems: Record<string, unknown>[] = [];
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < clonedPayload.length; i += CHUNK_SIZE) {
+    const chunk = clonedPayload.slice(i, i + CHUNK_SIZE);
+    const createdChunk = await supabaseJson(env, "/rest/v1/playlist_items?select=*", {
+      method: "POST",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify(chunk)
+    }) as Record<string, unknown>[];
+    insertedItems.push(...createdChunk);
+  }
+
+  return json(
+    {
+      playlist: { ...created, playlist_items: insertedItems },
+      copiedItems: insertedItems.length
+    },
+    201
+  );
+}
+
 async function updatePlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -4110,6 +4190,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (adminPlaylist && request.method === "GET") return getPlaylist(request, env, adminPlaylist[1]);
   if (adminPlaylist && request.method === "PATCH") return updatePlaylist(request, env, adminPlaylist[1]);
   if (adminPlaylist && request.method === "DELETE") return deletePlaylist(request, env, adminPlaylist[1]);
+  const playlistDuplicate = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/duplicate$/i);
+  if (playlistDuplicate && request.method === "POST") return duplicatePlaylist(request, env, playlistDuplicate[1]);
   const playlistItems = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items$/i);
   if (playlistItems && request.method === "POST") return addPlaylistItem(request, env, playlistItems[1]);
   const playlistImport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/import$/i);

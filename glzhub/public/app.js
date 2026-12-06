@@ -2554,8 +2554,20 @@ async function sortAndPersistPlaylistByChannelNumber(playlistId, { silent = fals
   return true;
 }
 
+function getPlaylistUsageSummary(playlistId) {
+  const parts = [];
+  const tvCount = (state.devices || []).filter((d) => d.assigned_playlist_id === playlistId).length;
+  const groupCount = (state.boxGroups || []).filter((g) => g.playlist_id === playlistId).length;
+  const viewerCount = (state.webViewers || []).filter((v) => v.playlist_id === playlistId).length;
+  if (tvCount > 0) parts.push(`${tvCount} TV${tvCount === 1 ? "" : "s"}`);
+  if (groupCount > 0) parts.push(`${groupCount} group${groupCount === 1 ? "" : "s"}`);
+  if (viewerCount > 0) parts.push(`${viewerCount} web`);
+  return parts.join(" • ");
+}
+
 function renderPlaylists() {
   const container = $("#playlistList");
+  const selector = $("#studioPlaylistSelector");
   const empty = $("#studioEmpty");
   const pageScroll = { x: window.scrollX, y: window.scrollY };
   const tableScroll = new Map($$(".studio-playlist-card[data-playlist-id]").map((card) => {
@@ -2569,25 +2581,80 @@ function renderPlaylists() {
   container.innerHTML = "";
   empty.classList.toggle("hidden", state.playlists.length > 0);
 
-  state.playlists.forEach((pl) => {
+  if (!state.playlists.length) {
+    if (selector) {
+      selector.innerHTML = "";
+      selector.classList.add("hidden");
+    }
+    updateNavBadges();
+    return;
+  }
+
+  if (
+    state.selectedStudioPlaylistId !== "__all__" &&
+    !state.playlists.some((pl) => pl.id === state.selectedStudioPlaylistId)
+  ) {
+    state.selectedStudioPlaylistId = state.playlists[0].id;
+  }
+
+  if (selector) {
+    selector.classList.remove("hidden");
+    selector.innerHTML = state.playlists.map((pl) => {
+      const count = Array.isArray(pl.playlist_items) ? pl.playlist_items.length : 0;
+      const isActive = state.selectedStudioPlaylistId === pl.id;
+      const usage = getPlaylistUsageSummary(pl.id);
+      return `
+        <button type="button" class="studio-playlist-tab${isActive ? " is-active" : ""}" data-select-playlist="${escapeHtml(pl.id)}">
+          <div class="studio-playlist-tab-top">
+            <span class="studio-playlist-tab-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>
+            <span class="studio-badge ${pl.is_published ? "published" : ""}">${pl.is_published ? "Default" : "Assigned"}</span>
+          </div>
+          <div class="studio-playlist-tab-meta">
+            <span><strong>${count}</strong> ch</span>
+            ${usage ? `<span>• ${escapeHtml(usage)}</span>` : ""}
+          </div>
+        </button>
+      `;
+    }).join("") + (state.playlists.length > 1 ? `
+      <button type="button" class="studio-playlist-tab studio-playlist-tab-all${state.selectedStudioPlaylistId === "__all__" ? " is-active" : ""}" data-select-playlist="__all__">
+        Show All (${state.playlists.length})
+      </button>
+    ` : "");
+
+    selector.querySelectorAll("[data-select-playlist]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedStudioPlaylistId = btn.dataset.selectPlaylist;
+        renderPlaylists();
+      });
+    });
+  }
+
+  const visiblePlaylists = state.selectedStudioPlaylistId === "__all__"
+    ? state.playlists
+    : state.playlists.filter((pl) => pl.id === state.selectedStudioPlaylistId);
+
+  visiblePlaylists.forEach((pl) => {
     const card = document.createElement("article");
     card.className = "studio-playlist-card";
     card.dataset.playlistId = pl.id;
     const items = sortPlaylistItemsByChannelNumber(pl.playlist_items);
+    const usage = getPlaylistUsageSummary(pl.id);
     card.innerHTML = `
       <div class="studio-card-head">
         <div style="display: flex; align-items: center; gap: 14px;">
           <div class="card-glyph-badge"><svg class="icon"><use href="#icon-studio"/></svg></div>
           <div>
-            <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
               <h4 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text-main);">${escapeHtml(pl.title)}</h4>
-              <span class="status-pill ${pl.is_published ? "online" : "offline"}">${pl.is_published ? "Published" : "Draft"}</span>
+              <span class="status-pill ${pl.is_published ? "online" : "offline"}">${pl.is_published ? "Published (Default)" : "Assigned Only"}</span>
               <span class="meta-pill font-mono">${escapeHtml(pl.category).toUpperCase()}</span>
+              ${usage ? `<span class="meta-pill">${escapeHtml(usage)}</span>` : ""}
             </div>
             <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description provided")} • <strong>${items.length} channels</strong>${pl.epg_url ? " • EPG connected" : ""}</small>
           </div>
         </div>
         <div class="studio-card-actions">
+          <button type="button" class="secondary duplicate-playlist" data-id="${pl.id}" title="Clone this playlist and all its channels into a new editable lineup">Copy Playlist</button>
           <button type="button" class="secondary sort-playlist-chno" data-id="${pl.id}" title="Sort and save channel order by CH #">Sort by CH #</button>
           <button type="button" class="secondary import-playlist" data-id="${pl.id}">Import M3U</button>
           <button type="button" class="secondary live-export-playlist" data-id="${pl.id}">Live URL</button>
@@ -2665,6 +2732,7 @@ function renderPlaylists() {
     previewStream(btn.dataset.url, btn.dataset.title, false);
   }));
   $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => openPlaylistDialog(btn.dataset.id)));
+  $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => openDuplicatePlaylistDialog(btn.dataset.id)));
   $$(".add-channel-item").forEach((btn) => btn.addEventListener("click", () => {
     $("#playlistId").value = btn.dataset.id;
     openPlaylistItemDialog();
@@ -3183,13 +3251,75 @@ $("#playlistForm")?.addEventListener("submit", async (event) => {
     if (id) {
       await api(`/api/v1/admin/playlists/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
     } else {
-      await api("/api/v1/admin/playlists", { method: "POST", body: JSON.stringify(payload) });
+      const created = await api("/api/v1/admin/playlists", { method: "POST", body: JSON.stringify(payload) });
+      if (created?.playlist?.id) state.selectedStudioPlaylistId = created.playlist.id;
     }
     $("#playlistDialog").close();
     toast("TV playlist saved.");
     await loadPlaylists();
   } catch (error) {
     $("#playlistError").textContent = error.message;
+  }
+});
+
+function openDuplicatePlaylistDialog(sourceId) {
+  const source = state.playlists.find((pl) => pl.id === sourceId);
+  if (!source) return;
+  const count = Array.isArray(source.playlist_items) ? source.playlist_items.length : 0;
+  $("#duplicatePlaylistSourceId").value = source.id;
+  $("#duplicatePlaylistSourceNote").textContent = `Cloning "${source.title}" (${count} channel${count === 1 ? "" : "s"}) with all channel numbers, EPG IDs, callsigns, and logos.`;
+  $("#duplicatePlaylistTitle").value = `${source.title} (Copy)`.slice(0, 120);
+  $("#duplicatePlaylistCategory").value = source.category || "Live TV";
+  $("#duplicatePlaylistDescription").value = source.description || "";
+  $("#duplicatePlaylistPublished").checked = false;
+  $("#duplicatePlaylistError").textContent = "";
+  $("#duplicatePlaylistDialog").showModal();
+  const titleInput = $("#duplicatePlaylistTitle");
+  if (titleInput) {
+    titleInput.focus();
+    titleInput.select();
+  }
+}
+
+$$("[data-close-duplicate-playlist]").forEach((btn) =>
+  btn.addEventListener("click", () => $("#duplicatePlaylistDialog")?.close())
+);
+
+$("#duplicatePlaylistForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const sourceId = $("#duplicatePlaylistSourceId").value;
+  if (!sourceId) return;
+  const submitBtn = $("#duplicatePlaylistSubmitBtn");
+  const errorEl = $("#duplicatePlaylistError");
+  errorEl.textContent = "";
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Copying…";
+  }
+  try {
+    const result = await api(`/api/v1/admin/playlists/${sourceId}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: $("#duplicatePlaylistTitle").value.trim(),
+        category: $("#duplicatePlaylistCategory").value.trim() || "general",
+        description: $("#duplicatePlaylistDescription").value.trim() || null,
+        is_published: $("#duplicatePlaylistPublished").checked
+      })
+    });
+    if (result?.playlist?.id) {
+      state.selectedStudioPlaylistId = result.playlist.id;
+    }
+    $("#duplicatePlaylistDialog").close();
+    const copiedCount = Number(result?.copiedItems ?? result?.playlist?.playlist_items?.length ?? 0);
+    showToast(`Copied ${copiedCount} channel${copiedCount === 1 ? "" : "s"} into "${result?.playlist?.title || "new playlist"}".`, "success");
+    await loadPlaylists();
+  } catch (error) {
+    errorEl.textContent = error.message;
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Create Copy";
+    }
   }
 });
 

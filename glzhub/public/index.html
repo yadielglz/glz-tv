@@ -1071,6 +1071,7 @@
             </div>
           </div>
           <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
+          <div id="studioPlaylistSelector" class="studio-playlist-selector hidden"></div>
           <div id="playlistList"></div>
           <div id="studioEmpty" class="empty hidden">
             <div class="empty-icon">
@@ -2228,7 +2229,7 @@
         <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Primary M3U channel stream lineup for television screens."></textarea></label>
         <label class="wide">Artwork / Group Logo URL<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
         <label class="wide">XMLTV EPG URL<input id="playlistEpgUrl" type="url" placeholder="https://play.glztech.com/epg.xml.gz"></label>
-        <label class="check-card wide"><input id="playlistPublished" type="checkbox" checked> <div><strong>Publish Lineup</strong><small>Make channels available to assigned televisions</small></div></label>
+        <label class="check-card wide"><input id="playlistPublished" type="checkbox" checked> <div><strong>Include in Default Fleet Lineup (Published)</strong><small>Served to unassigned TVs using the default lineup. Uncheck to serve only to specifically assigned TVs, groups, or web viewers.</small></div></label>
       </div>
 
       <div id="playlistItemsSection" style="margin-top:12px;">
@@ -2246,6 +2247,40 @@
       <div class="form-actions">
         <button type="button" class="secondary" data-close-playlist>Close</button>
         <button class="primary" type="submit">Save playlist</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Duplicate Playlist Dialog -->
+  <dialog id="duplicatePlaylistDialog" style="max-width: 560px; width: 92vw;">
+    <form id="duplicatePlaylistForm">
+      <div class="dialog-head">
+        <div>
+          <div class="eyebrow">CLONE LINEUP</div>
+          <h3>Copy Playlist</h3>
+          <p id="duplicatePlaylistSourceNote" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;"></p>
+        </div>
+        <button class="icon-button" type="button" data-close-duplicate-playlist>
+          <svg class="icon"><use href="#icon-close"/></svg>
+        </button>
+      </div>
+      <input id="duplicatePlaylistSourceId" type="hidden">
+      <div class="form-grid">
+        <label class="wide">New Playlist Title<input id="duplicatePlaylistTitle" required maxlength="120" placeholder="Lobby TVs Lineup"></label>
+        <label class="wide">Category<input id="duplicatePlaylistCategory" maxlength="50" placeholder="Live TV"></label>
+        <label class="wide">Description<textarea id="duplicatePlaylistDescription" rows="2" maxlength="500" placeholder="Customized lineup cloned from source playlist."></textarea></label>
+        <label class="check-card wide">
+          <input id="duplicatePlaylistPublished" type="checkbox">
+          <div>
+            <strong>Include in Default Fleet Lineup (Published)</strong>
+            <small>Leave unchecked for device/group-specific playlists so you don't duplicate channels on unassigned default TVs. You can assign it to any TV, Box Group, or Web Viewer immediately.</small>
+          </div>
+        </label>
+      </div>
+      <p id="duplicatePlaylistError" class="error"></p>
+      <div class="form-actions">
+        <button type="button" class="secondary" data-close-duplicate-playlist>Cancel</button>
+        <button id="duplicatePlaylistSubmitBtn" class="primary" type="submit">Create Copy</button>
       </div>
     </form>
   </dialog>
