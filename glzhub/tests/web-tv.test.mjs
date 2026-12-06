@@ -69,15 +69,23 @@ test("buildTickerSlides respects showSports, showWeather, showTraffic, and showL
   const trafficIncidents = [{ road: "PR-22", summary: "Heavy congestion (+6 min)", severity: "MAJOR" }];
 
   const allOn = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: true, showWeather: true, showTraffic: true, showLocation: true } });
-  assert.equal(allOn.length, 4);
-  assert.equal(allOn[0].type, "game");
-  assert.equal(allOn[1].type, "weather_current");
-  assert.equal(allOn[3].type, "traffic");
+  // brand + NBA intro + NBA game + Weather intro + current + forecast + Traffic intro + traffic = 8
+  assert.equal(allOn.length, 8);
+  assert.equal(allOn[0].type, "brand");
+  assert.equal(allOn[1].type, "category_intro");
+  assert.equal(allOn[1].category, "NBA");
+  assert.equal(allOn[2].type, "game");
+  assert.equal(allOn[3].type, "category_intro");
+  assert.equal(allOn[3].category, "WEATHER");
+  assert.equal(allOn[6].type, "category_intro");
+  assert.equal(allOn[6].category, "TRAFFIC");
+  assert.equal(allOn[7].type, "traffic");
 
   const noSportsOrTraffic = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: true, showTraffic: false, showLocation: false } });
-  assert.equal(noSportsOrTraffic.length, 2);
-  assert.equal(noSportsOrTraffic[0].type, "weather_current");
-  assert.equal(noSportsOrTraffic[0].showLocation, false);
+  // brand + Weather intro + current + forecast = 4
+  assert.equal(noSportsOrTraffic.length, 4);
+  assert.equal(noSportsOrTraffic[2].type, "weather_current");
+  assert.equal(noSportsOrTraffic[2].showLocation, false);
 
   const allOff = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: false, showTraffic: false } });
   assert.equal(allOff.length, 1);

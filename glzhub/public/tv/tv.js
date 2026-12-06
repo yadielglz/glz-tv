@@ -89,6 +89,16 @@ export function buildStreamPlaybackUrl(rawUrl, sessionToken, forceProxy = false)
   return trimmed;
 }
 
+const LEAGUE_FULL_TITLES = {
+  NCAAF: "COLLEGE FOOTBALL",
+  NCAAB: "COLLEGE BASKETBALL",
+  NHL: "NHL HOCKEY",
+  NBA: "NBA BASKETBALL",
+  NFL: "NFL FOOTBALL",
+  MLB: "MLB BASEBALL",
+  F1: "FORMULA 1"
+};
+
 export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], options = {} } = {}) {
   const opts = {
     showSports: options.showSports !== false,
@@ -96,28 +106,49 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     showTraffic: options.showTraffic !== false,
     showLocation: options.showLocation !== false
   };
-  const slides = [];
+  const slides = [
+    { type: "brand", category: "GLZ TV", durationMs: 5500 }
+  ];
   if (opts.showSports) {
     for (const league of LEAGUE_ENDPOINTS) {
       const leagueGames = games.filter((g) => g.league === league.key);
+      if (!leagueGames.length) continue;
+      slides.push({
+        type: "category_intro",
+        category: league.key,
+        title: LEAGUE_FULL_TITLES[league.key] || league.key,
+        subtitle: "SCORES & SCHEDULE",
+        durationMs: 2200
+      });
       for (const g of leagueGames) {
         slides.push({ type: "game", category: league.key, durationMs: 4500, game: g });
       }
     }
   }
   if (opts.showWeather && weather) {
+    slides.push({
+      type: "category_intro",
+      category: "WEATHER",
+      title: "WEATHER",
+      subtitle: Array.isArray(weather.forecast) && weather.forecast.length ? "CURRENT & 5-DAY FORECAST" : "CURRENT CONDITIONS",
+      durationMs: 2000
+    });
     slides.push({ type: "weather_current", category: "WEATHER", durationMs: 6500, weather, showLocation: opts.showLocation });
     if (Array.isArray(weather.forecast) && weather.forecast.length) {
       slides.push({ type: "weather_forecast", category: "WEATHER", durationMs: 8000, days: weather.forecast.slice(0, 5) });
     }
   }
   if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
+    slides.push({
+      type: "category_intro",
+      category: "TRAFFIC",
+      title: "TRAFFIC",
+      subtitle: opts.showLocation && weather?.location ? `NEAR ${weather.location.toUpperCase()}` : "LOCAL ROADS",
+      durationMs: 2000
+    });
     for (const incident of trafficIncidents) {
       slides.push({ type: "traffic", category: "TRAFFIC", durationMs: 6500, incident, showLocation: opts.showLocation });
     }
-  }
-  if (!slides.length) {
-    slides.push({ type: "brand", category: "GLZ TV", durationMs: 6000 });
   }
   return slides;
 }
@@ -502,8 +533,11 @@ if (typeof document !== "undefined") {
     }));
 
     updateGreeting();
-    if (!state.pipChannel && state.channels.length) {
-      const hubPreviewId = String(data.homePreviewChannelId || "").trim();
+    const hubPreviewId = String(data.homePreviewChannelId || "").trim();
+    state.ambientHeroOnly = hubPreviewId === "__none__";
+    if (state.ambientHeroOnly) {
+      setAmbientHeroLoop();
+    } else if (!state.pipChannel && state.channels.length) {
       const hubMatch = hubPreviewId
         ? state.channels.find((c) => c.key === hubPreviewId || String(c.id) === hubPreviewId)
         : null;
@@ -689,15 +723,44 @@ if (typeof document !== "undefined") {
     return `<div class="${cls} fallback">${escapeHtml(initials)}</div>`;
   }
 
+  function setAmbientHeroLoop() {
+    stopPipVideo();
+    state.pipChannel = null;
+    const v = $("homePipVideo");
+    if (v && !state.playerOpen && state.activeTab === "home") {
+      v.loop = true;
+      v.muted = true;
+      v.src = "/assets/glztv-ambient-wallpaper.mp4";
+      v.play().catch(() => {});
+    }
+    $("pipLiveBadge").textContent = "GLZ TV";
+    $("pipChNum").textContent = "LIVE BROADCAST";
+    $("pipChName").textContent = state.guestName ? `Welcome, ${state.guestName}` : "GLZ TV Live";
+    $("pipChProg").textContent = `${state.channels.length} HD Channels Ready · Click Watch Live`;
+    $("pipChLogo").classList.add("hidden");
+    $("pipPrevBtn").classList.add("hidden");
+    $("pipNextBtn").classList.add("hidden");
+    $("pipMuteBtn").classList.add("hidden");
+    $("pipFullBtn").textContent = "▶ Watch Live";
+  }
+
   function setPipChannel(ch, autoplay = true) {
     state.pipChannel = ch;
+    const v = $("homePipVideo");
+    if (v) v.loop = false;
+    $("pipLiveBadge").textContent = "LIVE TV PREVIEW";
+    $("pipPrevBtn").classList.remove("hidden");
+    $("pipNextBtn").classList.remove("hidden");
+    $("pipMuteBtn").classList.remove("hidden");
+    $("pipFullBtn").textContent = "Fullscreen";
     updatePipHeader();
     if (autoplay && !state.playerOpen && state.activeTab === "home" && ch?.media_url) {
-      state.pipHls = attachStream($("homePipVideo"), ch.media_url, state.pipHls);
+      state.pipHls = attachStream(v, ch.media_url, state.pipHls);
     }
   }
 
   function updatePipHeader() {
+    if (state.ambientHeroOnly) return;
     const ch = state.pipChannel;
     if (!ch) return;
     $("pipChNum").textContent = `CH ${ch.channelNum}`;
@@ -1165,8 +1228,12 @@ if (typeof document !== "undefined") {
     state.currentActivity = `Browsing ${tab.toUpperCase()}`;
     document.querySelectorAll(".nav-tab, .mobile-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view-section").forEach((s) => s.classList.toggle("hidden", s.id !== `view-${tab}`));
-    if (tab === "home" && !state.playerOpen && state.pipChannel) setPipChannel(state.pipChannel, true);
-    else if (tab !== "home") stopPipVideo();
+    if (tab === "home" && !state.playerOpen) {
+      if (state.ambientHeroOnly) setAmbientHeroLoop();
+      else if (state.pipChannel) setPipChannel(state.pipChannel, true);
+    } else if (tab !== "home") {
+      stopPipVideo();
+    }
     renderCurrentView();
   }
 
@@ -1223,8 +1290,9 @@ if (typeof document !== "undefined") {
     $("quickDrawer").classList.add("hidden");
     $("playerOverlay").classList.add("hidden");
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    if (state.activeTab === "home" && state.paneAChannel && !state.paneAChannel.isMovie) {
-      setPipChannel(state.paneAChannel, true);
+    if (state.activeTab === "home") {
+      if (state.ambientHeroOnly) setAmbientHeroLoop();
+      else if (state.paneAChannel && !state.paneAChannel.isMovie) setPipChannel(state.paneAChannel, true);
     }
     renderCurrentView();
   }
@@ -1419,7 +1487,16 @@ if (typeof document !== "undefined") {
     let bodyHtml = "";
     let clickAction = null;
 
-    if (slide.type === "game") {
+    if (slide.type === "category_intro") {
+      bodyHtml = `
+        <div class="ticker-bumper">
+          <span class="ticker-bumper-bar" style="background:${accent}"></span>
+          <span class="ticker-bumper-title">${escapeHtml(slide.title || slide.category)}</span>
+          <span class="ticker-muted">·</span>
+          <span class="ticker-bumper-sub">${escapeHtml(slide.subtitle || "")}</span>
+        </div>
+      `;
+    } else if (slide.type === "game") {
       const g = slide.game;
       const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
       const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
@@ -1475,8 +1552,9 @@ if (typeof document !== "undefined") {
       bodyHtml = `<div class="ticker-brand-pulse"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span>LIVE BROADCAST · CONNECTED TO GLZ HUB</span></div>`;
     }
 
-    const catTotal = slides.filter((s) => s.category === slide.category).length;
-    const catPos = slides.slice(0, idx + 1).filter((s) => s.category === slide.category).length;
+    const isBumper = slide.type === "brand" || slide.type === "category_intro";
+    const catTotal = isBumper ? 0 : slides.filter((s) => s.category === slide.category && s.type !== "category_intro").length;
+    const catPos = isBumper ? 0 : slides.slice(0, idx + 1).filter((s) => s.category === slide.category && s.type !== "category_intro").length;
     const counterHtml = catTotal > 1 ? `<span class="ticker-counter">${catPos}/${catTotal}</span>` : "";
 
     container.innerHTML = `
@@ -1591,8 +1669,14 @@ if (typeof document !== "undefined") {
     $("tvBrandBtn").addEventListener("click", (e) => { e.preventDefault(); switchTab("home"); });
     $("homeWeatherCard").addEventListener("click", () => switchTab("weather"));
 
-    $("homePipCard").addEventListener("click", (e) => { if (!e.target.closest(".pip-btn") && state.pipChannel) openPlayer(state.pipChannel); });
-    $("pipFullBtn").addEventListener("click", () => { if (state.pipChannel) openPlayer(state.pipChannel); });
+    const launchQuickLive = () => {
+      const ch = state.pipChannel ||
+        state.recents.map((k) => state.channels.find((c) => c.key === k)).find(Boolean) ||
+        state.channels[0];
+      if (ch) openPlayer(ch);
+    };
+    $("homePipCard").addEventListener("click", (e) => { if (!e.target.closest(".pip-btn")) launchQuickLive(); });
+    $("pipFullBtn").addEventListener("click", launchQuickLive);
     $("pipPrevBtn").addEventListener("click", () => surfChannel(-1));
     $("pipNextBtn").addEventListener("click", () => surfChannel(1));
     $("pipMuteBtn").addEventListener("click", () => {

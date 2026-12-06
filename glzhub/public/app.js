@@ -4680,14 +4680,18 @@ function populateWebViewerPreviewChannels(playlistId = "", selectedChannelId = "
         group: it.metadata?.group || p.title || ""
       }))
   );
-  chSel.innerHTML = `<option value="">Auto (Last Watched / First Channel)</option>` +
+  chSel.innerHTML = `<option value="__none__">No Preview Channel (GLZ TV Ambient Loop)</option><option value="">Auto (Last Watched / First Channel)</option>` +
     items.map((it) => {
       const label = `${it.num ? `CH ${it.num} · ` : ""}${it.title}${it.group ? ` (${it.group})` : ""}`;
       return `<option value="${escapeHtml(it.key)}">${escapeHtml(label)}</option>`;
     }).join("");
-  if (selectedChannelId) {
+  if (selectedChannelId === "__none__") {
+    chSel.value = "__none__";
+  } else if (selectedChannelId) {
     const match = items.find((i) => i.key === selectedChannelId || i.id === selectedChannelId);
     chSel.value = match ? match.key : "";
+  } else {
+    chSel.value = "";
   }
 }
 
@@ -4761,6 +4765,7 @@ function renderWebViewers() {
   const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
   const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "All Published";
   const channelLabel = (key) => {
+    if (key === "__none__") return "GLZ TV Ambient Loop";
     if (!key) return "Auto Preview";
     for (const p of state.playlists || []) {
       for (const it of p.playlist_items || []) {
