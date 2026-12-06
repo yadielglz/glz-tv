@@ -5217,6 +5217,14 @@ function openWebViewerModal(viewer = null) {
   $("#wvAllowMovies").checked = viewer ? viewer.allow_movies !== false : true;
   $("#wvAllowRadio").checked = viewer ? viewer.allow_radio !== false : true;
   $("#wvAllowMultiView").checked = viewer ? viewer.allow_multiview !== false : true;
+  const vs = viewer?.viewer_settings || {};
+  $("#wvForceSettings").checked = Boolean(vs.forceSettings);
+  $("#wvHolidayTheme").checked = Boolean(vs.holidayTheme);
+  $("#wvShowSports").checked = vs.showSports !== false;
+  $("#wvShowTime").checked = vs.showTime !== false;
+  $("#wvShowLocation").checked = vs.showLocation !== false;
+  $("#wvShowWeather").checked = vs.showWeather !== false;
+  $("#wvShowTraffic").checked = vs.showTraffic !== false;
   $("#wvFormError").textContent = "";
 
   const magicBox = $("#wvMagicLinkBox");
@@ -5403,6 +5411,16 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
     weatherLocation: $("#wvWeatherLocation").value.trim() || null,
     appLanguage: $("#wvLanguage").value || "en",
     defaultTickerEnabled: $("#wvDefaultTicker").value !== "false",
+    viewerSettings: {
+      forceSettings: $("#wvForceSettings").checked,
+      holidayTheme: $("#wvHolidayTheme").checked,
+      tickerEnabled: $("#wvDefaultTicker").value !== "false",
+      showSports: $("#wvShowSports").checked,
+      showTime: $("#wvShowTime").checked,
+      showLocation: $("#wvShowLocation").checked,
+      showWeather: $("#wvShowWeather").checked,
+      showTraffic: $("#wvShowTraffic").checked
+    },
     notes: $("#wvNotes").value.trim() || null,
     maxStreams: Number($("#wvMaxStreams").value || 1),
     status: $("#wvStatus").value || "active",

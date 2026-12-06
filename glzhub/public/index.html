@@ -992,6 +992,26 @@
                       <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvAllowMultiView" checked> Multi-View</label>
                     </div>
                   </div>
+                </div>
+
+                <!-- 4. Appearance & Ticker Controls (Modify or Force) -->
+                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
+                  <div class="eyebrow">4. Appearance &amp; Live Ticker Controls</div>
+                  <label class="check-card wide" style="margin:0;">
+                    <input type="checkbox" id="wvForceSettings">
+                    <div>
+                      <strong>Force &amp; Lock Settings from GLZ Hub</strong>
+                      <small>When enabled, these Appearance &amp; Ticker settings override and lock local controls on tv.glztech.com. When off, saving pushes these values while still allowing the viewer to adjust them.</small>
+                    </div>
+                  </label>
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 0;">
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvHolidayTheme"> Holiday Theme</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowSports" checked> Ticker: Sports</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTime" checked> Ticker: Time</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowLocation" checked> Ticker: Location</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowWeather" checked> Ticker: Weather</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTraffic" checked> Ticker: Traffic</label>
+                  </div>
                   <label>Admin Notes (Optional)
                     <input id="wvNotes" type="text" placeholder="e.g. Living room iPad or Guest Room 204">
                   </label>

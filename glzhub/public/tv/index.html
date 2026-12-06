@@ -405,7 +405,16 @@
         <button id="closeSettingsBtn" class="btn-secondary" type="button">Close</button>
       </div>
       <div class="modal-body">
+        <div class="settings-group-label">Sync &amp; Data</div>
+        <div class="setting-row">
+          <span class="setting-row-name">Playlist, EPG &amp; Hub Settings</span>
+          <button id="refreshLineupBtn" class="btn-primary" style="width:auto;padding:7px 14px;" type="button">Refresh Playlist &amp; EPG</button>
+        </div>
+
         <div class="settings-group-label">Appearance</div>
+        <div id="hubSettingsLockBanner" class="setting-help hidden" style="color:#38bdf8;font-weight:600;">
+          Managed &amp; locked by GLZ Hub — contact your administrator to change Appearance &amp; Ticker settings.
+        </div>
         <div class="setting-row">
           <span class="setting-row-name">Holiday Theme</span>
           <button id="setHolidayBtn" class="setting-toggle" type="button">OFF</button>

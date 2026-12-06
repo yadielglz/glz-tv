@@ -106,7 +106,31 @@ export function normalizeUsername(raw: unknown): string {
     .slice(0, 40);
 }
 
+function normalizeViewerSettings(
+  raw: unknown,
+  defaultTickerEnabled = true,
+  stampVersion = false
+): Record<string, unknown> {
+  const s = (raw && typeof raw === "object" && !Array.isArray(raw))
+    ? (raw as Record<string, unknown>)
+    : {};
+  return {
+    forceSettings: Boolean(s.forceSettings ?? s.force_settings),
+    holidayTheme: Boolean(s.holidayTheme ?? s.holiday_theme),
+    tickerEnabled: typeof s.tickerEnabled === "boolean"
+      ? s.tickerEnabled
+      : (typeof s.ticker_enabled === "boolean" ? s.ticker_enabled : defaultTickerEnabled),
+    showSports: s.showSports !== false && s.show_sports !== false,
+    showTime: s.showTime !== false && s.show_time !== false,
+    showLocation: s.showLocation !== false && s.show_location !== false,
+    showWeather: s.showWeather !== false && s.show_weather !== false,
+    showTraffic: s.showTraffic !== false && s.show_traffic !== false,
+    settingsVersion: stampVersion ? Date.now() : Number(s.settingsVersion ?? s.settings_version ?? 0)
+  };
+}
+
 function sanitizeViewer(row: Record<string, unknown>): Record<string, unknown> {
+  const defaultTicker = row.default_ticker_enabled !== false;
   return {
     id: row.id,
     display_name: row.display_name,
@@ -117,7 +141,8 @@ function sanitizeViewer(row: Record<string, unknown>): Record<string, unknown> {
     box_group_id: row.box_group_id ?? null,
     weather_location: row.weather_location ?? null,
     home_preview_channel_id: row.home_preview_channel_id ?? null,
-    default_ticker_enabled: row.default_ticker_enabled !== false,
+    default_ticker_enabled: defaultTicker,
+    viewer_settings: normalizeViewerSettings(row.viewer_settings, defaultTicker, false),
     app_language: row.app_language || "en",
     notes: row.notes ?? null,
     allow_live_tv: row.allow_live_tv !== false,
@@ -183,6 +208,11 @@ export async function createWebViewer(
     weather_location: weatherLoc,
     home_preview_channel_id: previewCh,
     default_ticker_enabled: input.defaultTickerEnabled !== false && input.default_ticker_enabled !== false,
+    viewer_settings: normalizeViewerSettings(
+      input.viewerSettings ?? input.viewer_settings,
+      input.defaultTickerEnabled !== false && input.default_ticker_enabled !== false,
+      true
+    ),
     app_language: appLang,
     notes,
     allow_live_tv: input.allowLiveTv !== false && input.allow_live_tv !== false,
@@ -195,11 +225,27 @@ export async function createWebViewer(
   };
 
   try {
-    const created = (await deps.supabaseJson(env, "/rest/v1/web_viewers", {
-      method: "POST",
-      headers: { prefer: "return=representation" },
-      body: JSON.stringify(payload)
-    })) as Record<string, unknown>[];
+    let created: Record<string, unknown>[];
+    try {
+      created = (await deps.supabaseJson(env, "/rest/v1/web_viewers", {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(payload)
+      })) as Record<string, unknown>[];
+    } catch (insertErr) {
+      const insertMsg = insertErr instanceof Error ? insertErr.message : String(insertErr);
+      if (insertMsg.includes("viewer_settings")) {
+        const fallbackPayload = { ...payload };
+        delete fallbackPayload.viewer_settings;
+        created = (await deps.supabaseJson(env, "/rest/v1/web_viewers", {
+          method: "POST",
+          headers: { prefer: "return=representation" },
+          body: JSON.stringify(fallbackPayload)
+        })) as Record<string, unknown>[];
+      } else {
+        throw insertErr;
+      }
+    }
     return deps.json({ viewer: sanitizeViewer(created[0]) }, 201);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -248,6 +294,14 @@ export async function updateWebViewer(
   if (input.defaultTickerEnabled !== undefined || input.default_ticker_enabled !== undefined) {
     patch.default_ticker_enabled = Boolean(input.defaultTickerEnabled ?? input.default_ticker_enabled);
   }
+  if (input.viewerSettings !== undefined || input.viewer_settings !== undefined) {
+    const fallbackTicker = typeof patch.default_ticker_enabled === "boolean" ? patch.default_ticker_enabled : true;
+    patch.viewer_settings = normalizeViewerSettings(
+      input.viewerSettings ?? input.viewer_settings,
+      fallbackTicker,
+      true
+    );
+  }
   if (input.appLanguage !== undefined || input.app_language !== undefined) {
     patch.app_language = String(input.appLanguage ?? input.app_language ?? "en").toLowerCase().startsWith("es") ? "es" : "en";
   }
@@ -271,15 +325,35 @@ export async function updateWebViewer(
     patch.invite_token = `tv_${deps.randomText(28, TOKEN_ALPHABET)}`;
   }
 
-  const updated = (await deps.supabaseJson(
-    env,
-    `/rest/v1/web_viewers?id=eq.${encodeURIComponent(viewerId)}&owner_id=eq.${encodeURIComponent(ownerId)}`,
-    {
-      method: "PATCH",
-      headers: { prefer: "return=representation" },
-      body: JSON.stringify(patch)
+  let updated: Record<string, unknown>[];
+  try {
+    updated = (await deps.supabaseJson(
+      env,
+      `/rest/v1/web_viewers?id=eq.${encodeURIComponent(viewerId)}&owner_id=eq.${encodeURIComponent(ownerId)}`,
+      {
+        method: "PATCH",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(patch)
+      }
+    )) as Record<string, unknown>[];
+  } catch (patchErr) {
+    const patchMsg = patchErr instanceof Error ? patchErr.message : String(patchErr);
+    if (patchMsg.includes("viewer_settings")) {
+      const fallbackPatch = { ...patch };
+      delete fallbackPatch.viewer_settings;
+      updated = (await deps.supabaseJson(
+        env,
+        `/rest/v1/web_viewers?id=eq.${encodeURIComponent(viewerId)}&owner_id=eq.${encodeURIComponent(ownerId)}`,
+        {
+          method: "PATCH",
+          headers: { prefer: "return=representation" },
+          body: JSON.stringify(fallbackPatch)
+        }
+      )) as Record<string, unknown>[];
+    } else {
+      throw patchErr;
     }
-  )) as Record<string, unknown>[];
+  }
 
   if (!updated[0]) return deps.json({ error: "Web viewer not found." }, 404);
   if (patch.status === "paused" || patch.status === "revoked") {
@@ -559,10 +633,12 @@ export async function webBootstrap(
   const siteWeatherLoc = String(site?.weather_location || "").trim();
   const effectiveWeatherLocation = viewerWeatherLoc || siteWeatherLoc;
 
+  const sanitized = sanitizeViewer(viewer);
   return deps.json({
-    viewer: sanitizeViewer(viewer),
+    viewer: sanitized,
     homePreviewChannelId: viewer.home_preview_channel_id || null,
     defaultTickerEnabled: viewer.default_ticker_enabled !== false,
+    viewerSettings: sanitized.viewer_settings,
     site: site
       ? {
           id: site.id,

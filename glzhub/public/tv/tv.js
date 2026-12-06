@@ -525,14 +525,23 @@ if (typeof document !== "undefined") {
     return { ...prog, pct };
   }
 
-  async function loadEpgGuide() {
+  async function loadEpgGuide(force = false) {
     try {
-      const res = await fetch("/api/v1/web/guide.xml", {
+      const url = force ? `/api/v1/web/guide.xml?t=${Date.now()}` : "/api/v1/web/guide.xml";
+      const res = await fetch(url, {
+        cache: "no-store",
         headers: { authorization: `Bearer ${state.sessionToken}` }
       });
       if (!res.ok) return;
       const xml = await res.text();
-      if (!xml || !xml.includes("<programme")) return;
+      if (!xml || !xml.includes("<programme")) {
+        if (force) {
+          state.epgByTvgId = new Map();
+          renderCurrentView();
+          updatePipHeader();
+        }
+        return;
+      }
       const doc = new DOMParser().parseFromString(xml, "application/xml");
       const map = new Map();
       const now = Date.now();
@@ -560,8 +569,10 @@ if (typeof document !== "undefined") {
   }
 
   // ── Bootstrap Data Loaders ─────────────────────────────────────────────────
-  async function loadViewerBootstrap() {
-    const data = await webApi("/api/v1/web/bootstrap");
+  async function loadViewerBootstrap(force = false) {
+    const data = await webApi(force ? `/api/v1/web/bootstrap?t=${Date.now()}` : "/api/v1/web/bootstrap", {
+      cache: "no-store"
+    });
     state.viewer = data.viewer;
     state.playlists = data.playlists || [];
     state.events = data.events || [];
@@ -570,10 +581,31 @@ if (typeof document !== "undefined") {
     state.hubWeatherLocation = String(data.site?.weatherLocation || "").trim();
     state.guestName = data.site?.guestName || data.viewer?.display_name || "";
 
-    // Respect GLZ Hub defaultTickerEnabled when user hasn't saved a local override yet
+    // Apply GLZ Hub viewer settings: always override when forced, or push when Hub settingsVersion advances
+    const vs = data.viewerSettings || data.viewer?.viewer_settings || null;
+    state.hubSettingsForced = Boolean(vs?.forceSettings);
     try {
       const rawPrefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-      if (rawPrefs.tickerEnabled === undefined && typeof data.defaultTickerEnabled === "boolean") {
+      const hubVersion = Number(vs?.settingsVersion || 0);
+      const localHubVersion = Number(rawPrefs._hubSettingsVersion || 0);
+      const shouldApplyHub = Boolean(vs) && (
+        state.hubSettingsForced ||
+        (hubVersion > 0 && hubVersion > localHubVersion) ||
+        rawPrefs.tickerEnabled === undefined
+      );
+      if (shouldApplyHub && vs) {
+        state.prefs.holidayTheme = Boolean(vs.holidayTheme);
+        state.prefs.tickerEnabled = typeof vs.tickerEnabled === "boolean"
+          ? vs.tickerEnabled
+          : (typeof data.defaultTickerEnabled === "boolean" ? data.defaultTickerEnabled : state.prefs.tickerEnabled);
+        state.prefs.showSports = vs.showSports !== false;
+        state.prefs.showTime = vs.showTime !== false;
+        state.prefs.showLocation = vs.showLocation !== false;
+        state.prefs.showWeather = vs.showWeather !== false;
+        state.prefs.showTraffic = vs.showTraffic !== false;
+        if (hubVersion > 0) state.prefs._hubSettingsVersion = hubVersion;
+        saveLocalPrefs();
+      } else if (rawPrefs.tickerEnabled === undefined && typeof data.defaultTickerEnabled === "boolean") {
         state.prefs.tickerEnabled = data.defaultTickerEnabled;
       }
     } catch {}
@@ -589,20 +621,25 @@ if (typeof document !== "undefined") {
     }));
 
     updateGreeting();
+    applyHolidayTheme();
+    restartTicker();
+
     const hubPreviewId = String(data.homePreviewChannelId || "").trim();
     state.ambientHeroOnly = hubPreviewId === "__none__";
     if (state.ambientHeroOnly) {
       setAmbientHeroLoop();
-    } else if (!state.pipChannel && state.channels.length) {
+    } else if (state.channels.length && (force || !state.pipChannel || !state.channels.some((c) => c.key === state.pipChannel.key))) {
       const hubMatch = hubPreviewId
         ? state.channels.find((c) => c.key === hubPreviewId || String(c.id) === hubPreviewId)
         : null;
       const recentMatch = state.recents.map((k) => state.channels.find((c) => c.key === k)).find(Boolean);
       setPipChannel(hubMatch || recentMatch || state.channels[0], state.activeTab === "home");
+    } else if (!state.channels.length) {
+      setAmbientHeroLoop();
     }
 
     renderCurrentView();
-    loadEpgGuide();
+    if (!force) loadEpgGuide(false);
   }
 
   async function loadSports() {
@@ -1806,24 +1843,38 @@ if (typeof document !== "undefined") {
   }
 
   function syncSettingsModal() {
-    const setToggle = (id, on) => { const b = $(id); b.textContent = on ? "ON" : "OFF"; b.classList.toggle("on", on); };
-    setToggle("setHolidayBtn", state.prefs.holidayTheme);
-    setToggle("setTickerBtn", state.prefs.tickerEnabled);
-    setToggle("setShowSportsBtn", state.prefs.showSports);
-    setToggle("setShowTimeBtn", state.prefs.showTime);
-    setToggle("setShowLocationBtn", state.prefs.showLocation);
-    setToggle("setShowWeatherBtn", state.prefs.showWeather);
-    setToggle("setShowTrafficBtn", state.prefs.showTraffic);
-    setToggle("previewNyeBtn", state.nyePreview);
+    const locked = Boolean(state.hubSettingsForced);
+    const setToggle = (id, on, isLockable = false) => {
+      const b = $(id);
+      if (!b) return;
+      b.textContent = on ? "ON" : "OFF";
+      b.classList.toggle("on", on);
+      if (isLockable) {
+        b.disabled = locked;
+        b.style.opacity = locked ? "0.55" : "";
+        b.style.cursor = locked ? "not-allowed" : "";
+      }
+    };
+    $("hubSettingsLockBanner")?.classList.toggle("hidden", !locked);
+    setToggle("setHolidayBtn", state.prefs.holidayTheme, true);
+    setToggle("setTickerBtn", state.prefs.tickerEnabled, true);
+    setToggle("setShowSportsBtn", state.prefs.showSports, true);
+    setToggle("setShowTimeBtn", state.prefs.showTime, true);
+    setToggle("setShowLocationBtn", state.prefs.showLocation, true);
+    setToggle("setShowWeatherBtn", state.prefs.showWeather, true);
+    setToggle("setShowTrafficBtn", state.prefs.showTraffic, true);
+    setToggle("previewNyeBtn", state.nyePreview, false);
     $("tickerSubSettings").classList.toggle("hidden", !state.prefs.tickerEnabled);
 
-    const hubLocked = Boolean(state.hubWeatherLocation);
+    const hubLocked = Boolean(state.hubWeatherLocation) || locked;
     const locInput = $("setLocationInput");
     locInput.value = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
     locInput.disabled = hubLocked;
-    $("setLocationHelp").textContent = hubLocked
+    $("setLocationHelp").textContent = state.hubWeatherLocation
       ? "Managed by GLZ Hub — Hub always overrides local location"
-      : "City or municipality (GLZ Hub always overrides when configured)";
+      : locked
+        ? "Managed & locked by GLZ Hub"
+        : "City or municipality (GLZ Hub always overrides when configured)";
   }
 
   async function loginWithPayload(payload) {
@@ -1988,17 +2039,44 @@ if (typeof document !== "undefined") {
     // Settings Modal
     $("openSettingsBtn").addEventListener("click", () => { syncSettingsModal(); $("settingsModal").classList.remove("hidden"); });
     $("closeSettingsBtn").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
-    $("setHolidayBtn").addEventListener("click", () => { state.prefs.holidayTheme = !state.prefs.holidayTheme; syncSettingsModal(); });
-    $("setTickerBtn").addEventListener("click", () => { state.prefs.tickerEnabled = !state.prefs.tickerEnabled; syncSettingsModal(); });
-    $("setShowSportsBtn").addEventListener("click", () => { state.prefs.showSports = !state.prefs.showSports; syncSettingsModal(); });
-    $("setShowTimeBtn").addEventListener("click", () => { state.prefs.showTime = !state.prefs.showTime; syncSettingsModal(); });
-    $("setShowLocationBtn").addEventListener("click", () => { state.prefs.showLocation = !state.prefs.showLocation; syncSettingsModal(); });
-    $("setShowWeatherBtn").addEventListener("click", () => { state.prefs.showWeather = !state.prefs.showWeather; syncSettingsModal(); });
-    $("setShowTrafficBtn").addEventListener("click", () => { state.prefs.showTraffic = !state.prefs.showTraffic; syncSettingsModal(); });
+    $("refreshLineupBtn")?.addEventListener("click", async () => {
+      const btn = $("refreshLineupBtn");
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      const prevLabel = btn.textContent;
+      btn.textContent = "Refreshing…";
+      try {
+        await loadViewerBootstrap(true);
+        await Promise.allSettled([
+          loadEpgGuide(true),
+          loadSports(),
+          loadWeatherAndTraffic()
+        ]);
+        syncSettingsModal();
+        showToast(`Playlist & EPG refreshed — ${state.channels.length} channel${state.channels.length === 1 ? "" : "s"} loaded.`);
+      } catch (err) {
+        showToast(err?.message || "Refresh failed — please try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    });
+    const togglePref = (key) => {
+      if (state.hubSettingsForced) { showToast("Managed & locked by GLZ Hub"); return; }
+      state.prefs[key] = !state.prefs[key];
+      syncSettingsModal();
+    };
+    $("setHolidayBtn").addEventListener("click", () => togglePref("holidayTheme"));
+    $("setTickerBtn").addEventListener("click", () => togglePref("tickerEnabled"));
+    $("setShowSportsBtn").addEventListener("click", () => togglePref("showSports"));
+    $("setShowTimeBtn").addEventListener("click", () => togglePref("showTime"));
+    $("setShowLocationBtn").addEventListener("click", () => togglePref("showLocation"));
+    $("setShowWeatherBtn").addEventListener("click", () => togglePref("showWeather"));
+    $("setShowTrafficBtn").addEventListener("click", () => togglePref("showTraffic"));
     $("previewNyeBtn").addEventListener("click", () => { state.nyePreview = !state.nyePreview; syncSettingsModal(); updateClockAndNye(); });
     $("runSpeedTestBtn").addEventListener("click", runConnectionSpeedTest);
     $("saveSettingsBtn").addEventListener("click", () => {
-      if (!state.hubWeatherLocation) {
+      if (!state.hubWeatherLocation && !state.hubSettingsForced) {
         const entered = $("setLocationInput").value.trim();
         if (entered) state.prefs.localLocation = entered;
       }
