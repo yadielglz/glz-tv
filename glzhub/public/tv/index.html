@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.49.6.01">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.49.6.02">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -155,13 +155,39 @@
         </div>
       </section>
 
-      <!-- GUIDE VIEW -->
+      <!-- GUIDE VIEW (DirecTV HD Multi-Slot Timeline EPG) -->
       <section id="view-guide" class="view-section hidden">
+        <div id="epgInfoBanner" class="dtv-epg-banner">
+          <div class="dtv-epg-banner-left">
+            <img id="epgBannerLogo" class="dtv-epg-banner-logo hidden" alt="">
+            <div style="min-width:0;flex:1;">
+              <div class="dtv-epg-banner-meta">
+                <span id="epgBannerCh">CH --</span>
+                <span id="epgBannerTime" style="color:var(--text-secondary);"></span>
+                <span id="epgBannerCat" style="color:var(--lead-yellow);"></span>
+              </div>
+              <div id="epgBannerTitle" class="dtv-epg-banner-title">Select a channel or program</div>
+              <div id="epgBannerDesc" class="dtv-epg-banner-desc">Hover or click any program in the DirecTV HD Guide below to view details, or click a channel to watch live.</div>
+            </div>
+          </div>
+          <div class="dtv-epg-banner-actions">
+            <div class="osd-btn-group">
+              <button id="epgWatchBtn" class="btn-primary" style="width:auto;padding:7px 16px;" type="button">▶ Watch Live</button>
+              <button id="epgBannerFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
+              <button id="epgBannerMvBtn" class="btn-secondary" type="button">2-Up</button>
+            </div>
+            <div class="dtv-epg-time-nav">
+              <button id="epgPrevSlotBtn" class="btn-secondary" type="button" title="Shift guide 30 min earlier">◀ −30m</button>
+              <button id="epgNowSlotBtn" class="btn-secondary" type="button" title="Jump to current time">Now</button>
+              <button id="epgNextSlotBtn" class="btn-secondary" type="button" title="Shift guide 30 min later">+30m ▶</button>
+            </div>
+          </div>
+        </div>
         <div class="guide-toolbar">
           <div id="guideCategories" class="cat-strip"></div>
           <input id="guideSearch" class="guide-search" type="search" placeholder="Search channels or programs…">
         </div>
-        <div id="guideList" class="guide-list"></div>
+        <div id="guideList" class="dtv-epg-grid"></div>
       </section>
 
       <!-- SPORTS VIEW -->
@@ -424,6 +450,6 @@
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
 
-  <script type="module" src="/tv/tv.js?v=1.49.6.01"></script>
+  <script type="module" src="/tv/tv.js?v=1.49.6.02"></script>
 </body>
 </html>

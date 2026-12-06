@@ -6,7 +6,8 @@ import {
   filterGuideChannels,
   buildTickerSlides,
   findDirectChannelForGame,
-  buildStreamPlaybackUrl
+  buildStreamPlaybackUrl,
+  projectProgramsToTimeline
 } from "../public/tv/tv.js";
 
 test("resolveEffectiveLocation lets GlzHub always override local location", () => {
@@ -104,3 +105,25 @@ test("tv.glztech.com domain routing, PWA manifest, migration, and GLZ Hub Web Vi
   const manifest = JSON.parse(readFileSync(new URL("../public/tv/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.display, "standalone");
 });
+
+test("projectProgramsToTimeline clips programmes to the 2.5h DirecTV window with exact percentages", () => {
+  const start = 1_700_000_000_000;
+  const min = 60_000;
+  const end = start + 150 * min; // 2.5 hours
+  const progs = [
+    { title: "Already Ended", start: start - 60 * min, stop: start },
+    { title: "Ongoing Show", start: start - 15 * min, stop: start + 30 * min },
+    { title: "Next Show", start: start + 30 * min, stop: start + 90 * min },
+    { title: "Late Show", start: start + 90 * min, stop: start + 210 * min }
+  ];
+  const projected = projectProgramsToTimeline(progs, start, end);
+  assert.equal(projected.length, 3);
+  assert.equal(projected[0].title, "Ongoing Show");
+  assert.equal(projected[0].leftPct, 0);
+  assert.equal(projected[0].widthPct, 20); // 30 / 150
+  assert.equal(projected[1].leftPct, 20);
+  assert.equal(projected[1].widthPct, 40); // 60 / 150
+  assert.equal(projected[2].leftPct, 60);
+  assert.equal(projected[2].widthPct, 40); // clipped 60 / 150
+});
+

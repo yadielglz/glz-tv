@@ -122,6 +122,20 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   return slides;
 }
 
+export function projectProgramsToTimeline(programs = [], windowStartMs, windowEndMs) {
+  const span = Math.max(1, windowEndMs - windowStartMs);
+  return programs
+    .filter((p) => p.stop > windowStartMs && p.start < windowEndMs)
+    .sort((a, b) => a.start - b.start)
+    .map((p) => {
+      const clampedStart = Math.max(p.start, windowStartMs);
+      const clampedStop = Math.min(p.stop, windowEndMs);
+      const leftPct = ((clampedStart - windowStartMs) / span) * 100;
+      const widthPct = Math.max(2, ((clampedStop - clampedStart) / span) * 100);
+      return { ...p, leftPct, widthPct };
+    });
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -412,11 +426,15 @@ if (typeof document !== "undefined") {
   }
 
   // ── EPG Lookup ─────────────────────────────────────────────────────────────
-  function getCurrentProgram(channel) {
+  function getChannelPrograms(channel) {
     const tvgId = channel?.metadata?.tvg_id || channel?.tvg_id || "";
-    if (!tvgId) return null;
-    const list = state.epgByTvgId.get(tvgId.toLowerCase());
-    if (!list || !list.length) return null;
+    if (!tvgId) return [];
+    return state.epgByTvgId.get(tvgId.toLowerCase()) || [];
+  }
+
+  function getCurrentProgram(channel) {
+    const list = getChannelPrograms(channel);
+    if (!list.length) return null;
     const now = Date.now();
     const prog = list.find((p) => p.start <= now && p.stop > now);
     if (!prog) return null;
@@ -435,17 +453,22 @@ if (typeof document !== "undefined") {
       const doc = new DOMParser().parseFromString(xml, "application/xml");
       const map = new Map();
       const now = Date.now();
-      const windowEnd = now + 12 * 3600_000;
+      const windowEnd = now + 18 * 3600_000;
       for (const el of doc.querySelectorAll("programme")) {
         const chId = (el.getAttribute("channel") || "").trim().toLowerCase();
         if (!chId) continue;
         const start = parseXmltvDate(el.getAttribute("start"));
         const stop = parseXmltvDate(el.getAttribute("stop"));
-        if (!start || !stop || stop < now - 3600_000 || start > windowEnd) continue;
+        if (!start || !stop || stop < now - 2 * 3600_000 || start > windowEnd) continue;
         const title = el.querySelector("title")?.textContent?.trim() || "";
         if (!title) continue;
+        const desc = el.querySelector("desc")?.textContent?.trim() || "";
+        const category = el.querySelector("category")?.textContent?.trim() || "";
         if (!map.has(chId)) map.set(chId, []);
-        map.get(chId).push({ title, start, stop });
+        map.get(chId).push({ title, desc, category, start, stop });
+      }
+      for (const list of map.values()) {
+        list.sort((a, b) => a.start - b.start);
       }
       state.epgByTvgId = map;
       renderCurrentView();
@@ -787,6 +810,31 @@ if (typeof document !== "undefined") {
     });
   }
 
+  function formatSlotTime(ms) {
+    return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  function updateEpgInfoBanner(ch, prog) {
+    if (!ch) return;
+    state.selectedGuideChannelKey = ch.key;
+    state.selectedGuideProg = prog || null;
+
+    const logo = $("epgBannerLogo");
+    if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
+    else logo.classList.add("hidden");
+
+    $("epgBannerCh").textContent = `CH ${ch.channelNum} · ${ch.title}`;
+    $("epgBannerTime").textContent = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "LIVE NOW";
+    $("epgBannerCat").textContent = prog?.category || ch.group || "HD";
+    $("epgBannerTitle").textContent = prog ? prog.title : `${ch.title} — Live Broadcast`;
+    $("epgBannerDesc").textContent = prog?.desc || (ch.group ? `${ch.group} live broadcast stream on CH ${ch.channelNum}.` : "Live HD broadcast stream.");
+
+    const isFav = state.favorites.has(ch.key);
+    $("epgBannerFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
+    const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
+    $("epgBannerMvBtn").classList.toggle("hidden", !allowMv);
+  }
+
   function renderGuide() {
     const groups = [...new Set(state.channels.map((c) => c.group || "TV"))];
     const cats = [
@@ -805,52 +853,132 @@ if (typeof document !== "undefined") {
 
     const enriched = state.channels.map((ch) => ({ ...ch, nowPlaying: getCurrentProgram(ch) }));
     const filtered = filterGuideChannels(enriched, { category: state.guideCategory, query: state.guideQuery, favorites: state.favorites });
-    const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
 
     if (!filtered.length) {
       $("guideList").innerHTML = `<div class="broadcast-panel welcome-sub">No channels match your filter.</div>`;
       return;
     }
 
-    $("guideList").innerHTML = filtered.map((ch) => {
-      const prog = ch.nowPlaying;
+    // Build DirecTV HD 5 × 30-minute timeline window (2.5 hours, snapped to :00 or :30)
+    const now = Date.now();
+    const halfHourMs = 30 * 60_000;
+    const baseSlot = Math.floor(now / halfHourMs) * halfHourMs;
+    const offsetMs = (state.epgOffsetMinutes || 0) * 60_000;
+    const windowStart = baseSlot + offsetMs;
+    const slotCount = 5;
+    const windowEnd = windowStart + slotCount * halfHourMs;
+    const nowPct = ((now - windowStart) / (windowEnd - windowStart)) * 100;
+    const showNowLine = nowPct >= 0 && nowPct <= 100;
+
+    const dateLabel = new Date(windowStart).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }).toUpperCase();
+    const slotHeaders = Array.from({ length: slotCount }, (_, i) => {
+      const slotMs = windowStart + i * halfHourMs;
+      return `<div class="dtv-epg-slot-label">${escapeHtml(formatSlotTime(slotMs))}</div>`;
+    }).join("");
+
+    // Default banner selection to currently playing channel or first filtered channel
+    const defaultCh = filtered.find((c) => c.key === state.selectedGuideChannelKey) ||
+      filtered.find((c) => c.key === state.paneAChannel?.key) ||
+      filtered[0];
+    if (defaultCh && (!state.selectedGuideChannelKey || !filtered.some((c) => c.key === state.selectedGuideChannelKey))) {
+      updateEpgInfoBanner(defaultCh, defaultCh.nowPlaying);
+    }
+
+    const rowsHtml = filtered.map((ch) => {
       const isFav = state.favorites.has(ch.key);
+      const isSelectedCh = state.selectedGuideChannelKey === ch.key;
+      const programs = projectProgramsToTimeline(getChannelPrograms(ch), windowStart, windowEnd);
+
+      const cellsHtml = programs.length
+        ? programs.map((p, idx) => {
+            const isAiring = p.start <= now && p.stop > now;
+            const pct = isAiring ? Math.max(0, Math.min(100, Math.round(((now - p.start) / Math.max(1, p.stop - p.start)) * 100))) : 0;
+            const isSel = isSelectedCh && state.selectedGuideProg?.start === p.start && state.selectedGuideProg?.title === p.title;
+            return `
+              <div class="dtv-epg-prog ${isAiring ? "is-airing" : ""} ${isSel ? "is-selected" : ""}"
+                   style="left:${p.leftPct.toFixed(2)}%;width:calc(${p.widthPct.toFixed(2)}% - 2px);"
+                   data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="${idx}" data-epg-airing="${isAiring ? "1" : "0"}">
+                <div class="dtv-epg-prog-title">${escapeHtml(p.title)}</div>
+                <div class="dtv-epg-prog-sub">${escapeHtml(formatSlotTime(p.start))}${p.category ? ` · ${escapeHtml(p.category)}` : ""}</div>
+                ${isAiring ? `<div class="dtv-epg-prog-bar"><div class="dtv-epg-prog-bar-fill" style="width:${pct}%"></div></div>` : ""}
+              </div>
+            `;
+          }).join("")
+        : `
+          <div class="dtv-epg-prog is-airing ${isSelectedCh ? "is-selected" : ""}"
+               style="left:0;width:calc(100% - 2px);"
+               data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="-1" data-epg-airing="1">
+            <div class="dtv-epg-prog-title">${escapeHtml(ch.title)} · Live Broadcast</div>
+            <div class="dtv-epg-prog-sub">${escapeHtml(ch.group || "HD Live")}</div>
+          </div>
+        `;
+
       return `
-        <div class="guide-row ${state.paneAChannel?.key === ch.key ? "active" : ""}" data-row-key="${escapeHtml(ch.key)}">
-          <div class="guide-ch-num">${escapeHtml(ch.channelNum)}</div>
-          ${channelLogoHtml(ch, "channel-tile-logo")}
-          <div style="min-width:0;">
-            <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
-            <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
+        <div class="dtv-epg-row ${isSelectedCh ? "selected-ch" : ""}">
+          <div class="dtv-epg-ch-cell" data-tune-ch="${escapeHtml(ch.key)}" title="Click to watch CH ${escapeHtml(ch.channelNum)} ${escapeHtml(ch.title)}">
+            <span class="dtv-epg-ch-num">${escapeHtml(ch.channelNum)}</span>
+            ${channelLogoHtml(ch, "dtv-epg-ch-logo")}
+            <span class="dtv-epg-ch-name">${escapeHtml(ch.title)}</span>
+            <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" data-fav-key="${escapeHtml(ch.key)}" title="Toggle Favorite">${isFav ? "★" : "☆"}</button>
           </div>
-          <div class="guide-prog-col" style="min-width:0;">
-            <div class="guide-prog-title">${escapeHtml(prog ? prog.title : "Live Broadcast")}</div>
-            ${prog ? `<div class="prog-hairline"><div class="prog-hairline-fill" style="width:${prog.pct}%"></div></div>` : `<div class="guide-prog-sub">HD Stream</div>`}
-          </div>
-          <div class="guide-actions">
-            <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" data-fav-key="${escapeHtml(ch.key)}">${isFav ? "★" : "☆"}</button>
-            ${allowMv ? `<button type="button" class="btn-secondary" data-mv-key="${escapeHtml(ch.key)}">2-Up</button>` : ""}
+          <div class="dtv-epg-track">
+            ${cellsHtml}
+            ${showNowLine ? `<div class="dtv-epg-now-line" style="left:${nowPct.toFixed(2)}%;"></div>` : ""}
           </div>
         </div>
       `;
     }).join("");
 
-    $("guideList").querySelectorAll("[data-row-key]").forEach((row) => {
-      row.addEventListener("click", (e) => {
-        if (e.target.closest("[data-fav-key]") || e.target.closest("[data-mv-key]")) return;
-        const ch = state.channels.find((c) => c.key === row.dataset.rowKey);
+    $("guideList").innerHTML = `
+      <div class="dtv-epg-header">
+        <div class="dtv-epg-date-cell">
+          <span>${escapeHtml(dateLabel)}</span>
+          <span style="color:var(--text-muted);">${filtered.length} CH</span>
+        </div>
+        <div class="dtv-epg-slots">
+          ${slotHeaders}
+          ${showNowLine ? `<div class="dtv-epg-now-line" style="left:${nowPct.toFixed(2)}%;"></div>` : ""}
+        </div>
+      </div>
+      <div class="dtv-epg-body">${rowsHtml}</div>
+    `;
+
+    // Click left channel cell -> watch live immediately
+    $("guideList").querySelectorAll("[data-tune-ch]").forEach((cell) => {
+      cell.addEventListener("click", (e) => {
+        if (e.target.closest("[data-fav-key]")) return;
+        const ch = state.channels.find((c) => c.key === cell.dataset.tuneCh);
         if (ch) openPlayer(ch);
       });
     });
-    $("guideList").querySelectorAll("[data-fav-key]").forEach((btn) => {
-      btn.addEventListener("click", (e) => { e.stopPropagation(); toggleFavorite(btn.dataset.favKey); renderGuide(); });
+
+    // Hover/click programme cells -> update DirecTV Info Banner (click live cell -> tune!)
+    const progCache = new Map();
+    filtered.forEach((ch) => progCache.set(ch.key, projectProgramsToTimeline(getChannelPrograms(ch), windowStart, windowEnd)));
+
+    $("guideList").querySelectorAll("[data-epg-ch]").forEach((cell) => {
+      const ch = state.channels.find((c) => c.key === cell.dataset.epgCh);
+      if (!ch) return;
+      const idx = Number(cell.dataset.epgIdx);
+      const prog = idx >= 0 ? (progCache.get(ch.key) || [])[idx] : null;
+      cell.addEventListener("mouseenter", () => updateEpgInfoBanner(ch, prog));
+      cell.addEventListener("click", () => {
+        const alreadySelected = state.selectedGuideChannelKey === ch.key &&
+          ((!prog && !state.selectedGuideProg) || (prog && state.selectedGuideProg?.start === prog.start));
+        updateEpgInfoBanner(ch, prog);
+        if (cell.dataset.epgAiring === "1" || alreadySelected) {
+          openPlayer(ch);
+        } else {
+          renderGuide();
+        }
+      });
     });
-    $("guideList").querySelectorAll("[data-mv-key]").forEach((btn) => {
+
+    $("guideList").querySelectorAll("[data-fav-key]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const ch = state.channels.find((c) => c.key === btn.dataset.mvKey);
-        if (!ch) return;
-        openPlayer(state.paneAChannel || state.pipChannel || state.channels[0], ch);
+        toggleFavorite(btn.dataset.favKey);
+        renderGuide();
       });
     });
   }
@@ -1472,6 +1600,34 @@ if (typeof document !== "undefined") {
     });
 
     $("guideSearch").addEventListener("input", (e) => { state.guideQuery = e.target.value; renderGuide(); });
+    $("epgWatchBtn")?.addEventListener("click", () => {
+      const ch = state.channels.find((c) => c.key === state.selectedGuideChannelKey) || state.channels[0];
+      if (ch) openPlayer(ch);
+    });
+    $("epgBannerFavBtn")?.addEventListener("click", () => {
+      if (!state.selectedGuideChannelKey) return;
+      toggleFavorite(state.selectedGuideChannelKey);
+      const ch = state.channels.find((c) => c.key === state.selectedGuideChannelKey);
+      if (ch) updateEpgInfoBanner(ch, state.selectedGuideProg);
+      renderGuide();
+    });
+    $("epgBannerMvBtn")?.addEventListener("click", () => {
+      const ch = state.channels.find((c) => c.key === state.selectedGuideChannelKey);
+      if (!ch) return;
+      openPlayer(state.paneAChannel || state.pipChannel || state.channels[0], ch);
+    });
+    $("epgPrevSlotBtn")?.addEventListener("click", () => {
+      state.epgOffsetMinutes = Math.max(-60, (state.epgOffsetMinutes || 0) - 30);
+      renderGuide();
+    });
+    $("epgNowSlotBtn")?.addEventListener("click", () => {
+      state.epgOffsetMinutes = 0;
+      renderGuide();
+    });
+    $("epgNextSlotBtn")?.addEventListener("click", () => {
+      state.epgOffsetMinutes = Math.min(720, (state.epgOffsetMinutes || 0) + 30);
+      renderGuide();
+    });
     $("refreshSportsBtn").addEventListener("click", () => { showToast("Refreshing live scores…"); loadSports(); });
     $("openMultiViewBtn").addEventListener("click", () => {
       if (state.channels.length < 2) { showToast("Need at least 2 channels for Multi-View"); return; }
