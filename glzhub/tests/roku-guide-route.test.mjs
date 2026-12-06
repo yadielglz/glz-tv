@@ -81,10 +81,10 @@ test('Roku and Android share the group playlist EPG source, ahead of device over
  await run(req('a'));
  assert.equal(config.epgUrl,playlistEpgUrl);assert.deepEqual(seenSourceUrls,[config.epgUrl]);
 });
-test('Roku follows Android device EPG override without a managed playlist assignment',async()=>{
+test('unassigned device without a managed playlist ships blank and skips EPG fetch',async()=>{
  device.assigned_playlist_id=null;device.epg_url='https://override.example/current.xml';
  const config=await androidConfig();await run(req('a'));
- assert.equal(config.epgUrl,device.epg_url);assert.deepEqual(seenSourceUrls,[config.epgUrl]);
+ assert.equal(config.epgUrl,device.epg_url);assert.deepEqual(seenSourceUrls,[]);
 });
 test('blank assigned playlist EPG uses the same built-in fallback as Android',async()=>{
  playlistEpgUrl=null;

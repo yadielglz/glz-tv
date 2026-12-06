@@ -781,14 +781,14 @@ async function openDevice(id) {
     `<option value="${site.id}">${escapeHtml(site.name)}</option>`
   ).join("");
   $("#deviceSite").value = device.site_id || "";
-  $("#deviceAssignedPlaylist").innerHTML = `<option value="">Default (All Published TV Playlists)</option>` + (state.playlists || []).map((pl) =>
+  $("#deviceAssignedPlaylist").innerHTML = `<option value="">None (No Playlist — Ships Blank)</option>` + (state.playlists || []).map((pl) =>
     `<option value="${pl.id}">${escapeHtml(pl.title)} (${(pl.playlist_items || []).length} channels)</option>`
   ).join("");
   $("#deviceAssignedPlaylist").value = device.assigned_playlist_id || "";
   const assignedPlaylistId = device.assigned_playlist_id || state.groups.find((group) => group.id === device.box_group_id)?.playlist_id;
   const previewPlaylists = assignedPlaylistId
     ? state.playlists.filter((playlist) => playlist.id === assignedPlaylistId)
-    : state.playlists;
+    : [];
   const previewChannels = previewPlaylists.flatMap((playlist) => (playlist.playlist_items || []).map((item) => {
     const metadata = item.metadata || {};
     const channelId = metadata.tvg_id || item.title;
@@ -2612,7 +2612,7 @@ function renderPlaylists() {
         <button type="button" class="studio-playlist-tab${isActive ? " is-active" : ""}" data-select-playlist="${escapeHtml(pl.id)}">
           <div class="studio-playlist-tab-top">
             <span class="studio-playlist-tab-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>
-            <span class="studio-badge ${pl.is_published ? "published" : ""}">${pl.is_published ? "Default" : "Assigned"}</span>
+            <span class="studio-badge ${usage ? "published" : ""}">${usage ? "In Use" : "Unassigned"}</span>
           </div>
           <div class="studio-playlist-tab-meta">
             <span><strong>${count}</strong> ch</span>
@@ -2645,8 +2645,7 @@ function renderPlaylists() {
         <div style="min-width: 0;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <h4 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text-main);">${escapeHtml(pl.title)}</h4>
-            <span class="status-pill ${pl.is_published ? "online" : "offline"}">${pl.is_published ? "Published (Default)" : "Assigned Only"}</span>
-            ${usage ? `<span class="meta-pill">${escapeHtml(usage)}</span>` : ""}
+            <span class="status-pill ${usage ? "online" : "offline"}">${usage ? escapeHtml(usage) : "Unassigned"}</span>
           </div>
           <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description")} • <strong>${items.length} channels</strong>${pl.epg_url ? " • EPG connected" : ""}</small>
         </div>
@@ -2666,7 +2665,6 @@ function renderPlaylists() {
             <button type="button" class="live-export-playlist" data-id="${pl.id}">Live M3U URL</button>
             <button type="button" class="export-playlist" data-id="${pl.id}">Download M3U</button>
             <div class="studio-menu-divider"></div>
-            <button type="button" class="toggle-playlist" data-id="${pl.id}">${pl.is_published ? "Set Assigned Only (Unpublish)" : "Include in Default Fleet (Publish)"}</button>
             <button type="button" class="edit-playlist" data-id="${pl.id}">Playlist Settings</button>
             <div class="studio-menu-divider"></div>
             <button type="button" class="studio-menu-danger delete-playlist" data-id="${pl.id}">Delete Playlist</button>
@@ -3295,7 +3293,7 @@ $("#playlistForm")?.addEventListener("submit", async (event) => {
     description: $("#playlistDescription").value || null,
     artworkUrl: $("#playlistArtworkUrl").value || null,
     epgUrl: $("#playlistEpgUrl").value || null,
-    is_published: $("#playlistPublished").checked
+    is_published: true
   };
   try {
     if (id) {
@@ -3466,7 +3464,6 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
   $("#createPlaylistError").textContent = "";
   $("#createPlaylistModeTabs")?.classList.toggle("hidden", isAddingToExisting);
   $("#createPlaylistMetaGrid")?.classList.toggle("hidden", isAddingToExisting);
-  $("#createPlaylistPublishWrap")?.classList.toggle("hidden", isAddingToExisting);
   $("#createPlaylistTitle").required = !isAddingToExisting;
 
   if (isAddingToExisting && targetPl) {
@@ -3512,7 +3509,6 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
   $("#createPlaylistTitle").value = (initialMode === "duplicate" && srcPl) ? `${srcPl.title} (Copy)`.slice(0, 120) : "";
   $("#createPlaylistCategory").value = srcPl?.category || "Live TV";
   $("#createPlaylistDescription").value = (initialMode === "duplicate" && srcPl?.description) ? srcPl.description : "";
-  $("#createPlaylistPublished").checked = !hasExisting;
 
   setCreatePlaylistMode(initialMode);
   dialog.showModal();
@@ -3600,7 +3596,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     if (!title) throw new Error("Please enter a playlist title.");
     const category = $("#createPlaylistCategory").value.trim() || "Live TV";
     const description = $("#createPlaylistDescription").value.trim() || null;
-    const isPublished = $("#createPlaylistPublished").checked;
+    const isPublished = true;
 
     if (mode === "duplicate") {
       const sourceId = $("#createPlaylistSourceSelect").value;
@@ -5154,9 +5150,9 @@ async function loadWebViewers() {
 function populateWebViewerPreviewChannels(playlistId = "", selectedChannelId = "") {
   const chSel = $("#wvPreviewChannelId");
   if (!chSel) return;
-  const sourcePlaylists = (state.playlists || []).filter((p) =>
-    playlistId ? p.id === playlistId : p.is_published !== false
-  );
+  const sourcePlaylists = playlistId
+    ? (state.playlists || []).filter((p) => p.id === playlistId)
+    : [];
   const items = sourcePlaylists.flatMap((p) =>
     [...(p.playlist_items || [])]
       .sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
@@ -5192,7 +5188,7 @@ function populateWebViewerSelects(viewer = null) {
       (state.sites || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name || s.guest_name || s.id)}</option>`).join("");
   }
   if (plSel) {
-    plSel.innerHTML = `<option value="">All Published Playlists</option>` +
+    plSel.innerHTML = `<option value="">None (No Playlist — Ships Blank)</option>` +
       (state.playlists || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title || p.id)}</option>`).join("");
   }
   populateWebViewerPreviewChannels(viewer?.playlist_id || "", viewer?.home_preview_channel_id || "");
@@ -5252,7 +5248,7 @@ function renderWebViewers() {
   }
   empty.classList.add("hidden");
   const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
-  const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "All Published";
+  const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "Unassigned (Blank)";
   const channelLabel = (key) => {
     if (key === "__none__") return "GLZ TV Ambient Loop";
     if (!key) return "Auto Preview";

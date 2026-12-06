@@ -108,7 +108,7 @@ test('POST /api/v1/admin/playlists/:id/duplicate clones playlist metadata and or
   assert.equal(data.copiedItems, 2);
   assert.equal(data.playlist.id, COPIED_ID);
   assert.equal(createdPlaylistPayload.title, 'Lobby TVs Lineup');
-  assert.equal(createdPlaylistPayload.is_published, false);
+  assert.equal(createdPlaylistPayload.is_published, true);
   assert.equal(createdPlaylistPayload.epg_url, 'https://play.glztech.com/epg.xml.gz');
   assert.equal(createdPlaylistPayload.category, 'Live TV');
   assert.equal(createdItemsPayload.length, 2);

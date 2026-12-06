@@ -946,7 +946,7 @@
                       <select id="wvSiteId"><option value="">Default Property</option></select>
                     </label>
                     <label>Assigned Playlist
-                      <select id="wvPlaylistId"><option value="">All Published Playlists</option></select>
+                      <select id="wvPlaylistId"><option value="">None (No Playlist — Ships Blank)</option></select>
                     </label>
                   </div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -2238,7 +2238,7 @@
         <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Primary M3U channel stream lineup for television screens."></textarea></label>
         <label class="wide">Artwork / Group Logo URL<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
         <label class="wide">XMLTV EPG URL<input id="playlistEpgUrl" type="url" placeholder="https://play.glztech.com/epg.xml.gz"></label>
-        <label class="check-card wide"><input id="playlistPublished" type="checkbox" checked> <div><strong>Include in Default Fleet Lineup (Published)</strong><small>Served to unassigned TVs using the default lineup. Uncheck to serve only to specifically assigned TVs, groups, or web viewers.</small></div></label>
+        <input id="playlistPublished" type="hidden" value="true">
       </div>
 
       <div id="playlistItemsSection" style="margin-top:12px;">
@@ -2321,16 +2321,6 @@
           <span id="poolTotalCount" style="color:var(--text-muted);"></span>
         </div>
         <div id="poolChannelList" class="studio-pool-list"></div>
-      </div>
-
-      <div id="createPlaylistPublishWrap" style="margin-top:14px;">
-        <label class="check-card wide">
-          <input id="createPlaylistPublished" type="checkbox">
-          <div>
-            <strong>Include in Default Fleet Lineup (Published)</strong>
-            <small>Leave unchecked for device, group, or web-viewer playlists so unassigned default TVs don't get duplicate channels.</small>
-          </div>
-        </label>
       </div>
 
       <p id="createPlaylistError" class="error"></p>

@@ -745,10 +745,8 @@ async function deviceSources(request: Request, env: Env, device: Record<string, 
   const effectivePlaylistId = device.assigned_playlist_id || groupPlaylistId || null;
   const hasManagedAssignment = Boolean(effectivePlaylistId);
   const playlistUrl = hasManagedAssignment ? managedPlaylistUrl : (device.playlist_url || managedPlaylistUrl);
-  if (hasManagedAssignment || !device.epg_url || playlistUrl === managedPlaylistUrl) {
-    const playlistFilter = effectivePlaylistId
-      ? `owner_id=eq.${device.owner_id}&id=eq.${encodeURIComponent(String(effectivePlaylistId))}`
-      : `owner_id=eq.${device.owner_id}&target_app=in.(tv,both)&is_published=eq.true&order=created_at.asc`;
+  if (hasManagedAssignment) {
+    const playlistFilter = `owner_id=eq.${device.owner_id}&id=eq.${encodeURIComponent(String(effectivePlaylistId))}`;
     const assigned = await supabaseJson(env, `/rest/v1/playlists?${playlistFilter}&select=id,epg_url,updated_at`) as Record<string, unknown>[];
     for (const pl of assigned) {
       if (typeof pl.epg_url === "string" && pl.epg_url.trim() && !managedEpgUrl) {
@@ -1718,7 +1716,7 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
   const category = input.category !== undefined
     ? (optionalString(input.category, "category", 50) ?? "general")
     : (typeof source.category === "string" && source.category.trim() ? source.category : "general");
-  const isPublished = typeof input.is_published === "boolean" ? input.is_published : false;
+  const isPublished = typeof input.is_published === "boolean" ? input.is_published : true;
 
   const createdList = await supabaseJson(env, "/rest/v1/playlists?select=*", {
     method: "POST",
@@ -3841,22 +3839,23 @@ function buildM3uDocument(options: {
 async function getDeviceM3UPlaylist(request: Request, env: Env): Promise<Response> {
   const device = await deviceForToken(request, env);
 
-  let playlistQuery = `/rest/v1/playlists?owner_id=eq.${device.owner_id}&target_app=in.(tv,both)&is_published=eq.true&select=*,playlist_items(*)&order=created_at.asc`;
   let group: Record<string, unknown> | null = null;
   if (device.box_group_id) {
     const groups = await supabaseJson(env, `/rest/v1/box_groups?id=eq.${encodeURIComponent(String(device.box_group_id))}&owner_id=eq.${device.owner_id}&select=id,playlist_id,default_channel_policy`) as Record<string, unknown>[];
     group = groups[0] ?? null;
   }
-  const effectivePlaylistId = device.assigned_playlist_id || group?.playlist_id;
+  const effectivePlaylistId = device.assigned_playlist_id || group?.playlist_id || null;
   const useGroupPolicy = Boolean(group && (!device.assigned_playlist_id || String(device.assigned_playlist_id) === String(group.playlist_id)));
-  if (effectivePlaylistId) {
-    playlistQuery = `/rest/v1/playlists?id=eq.${encodeURIComponent(String(effectivePlaylistId))}&owner_id=eq.${device.owner_id}&select=*,playlist_items(*)`;
-  }
+  const playlistQuery = effectivePlaylistId
+    ? `/rest/v1/playlists?id=eq.${encodeURIComponent(String(effectivePlaylistId))}&owner_id=eq.${device.owner_id}&select=*,playlist_items(*)`
+    : null;
 
   const targetFilters = [`and(target_type.eq.device,target_id.eq.${device.id})`];
   if (group?.id) targetFilters.push(`and(target_type.eq.group,target_id.eq.${group.id})`);
   const [playlists, rules, eventChannels] = await Promise.all([
-    supabaseJson(env, playlistQuery) as Promise<Record<string, unknown>[]>,
+    playlistQuery
+      ? (supabaseJson(env, playlistQuery) as Promise<Record<string, unknown>[]>)
+      : Promise.resolve([] as Record<string, unknown>[]),
     supabaseJson(env,
       `/rest/v1/channel_policy_rules?owner_id=eq.${device.owner_id}&or=(${targetFilters.join(',')})&select=target_type,playlist_item_id,decision`
     ) as Promise<Record<string, unknown>[]>,
@@ -4094,18 +4093,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/guide.xml" && request.method === "GET") {
     const { viewer } = await resolveWebSession(request, env, webTvDeps, true);
     const ownerId = String(viewer.owner_id);
-    let playlistId = viewer.playlist_id ? String(viewer.playlist_id) : "";
+    const playlistId = viewer.playlist_id ? String(viewer.playlist_id) : "";
     if (!playlistId) {
-      const pub = (await supabaseJson(
-        env,
-        `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(ownerId)}&is_published=eq.true&order=created_at.asc&limit=1&select=id`
-      )) as Record<string, unknown>[];
-      playlistId = pub[0]?.id ? String(pub[0].id) : "";
+      return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv></tv>", { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } });
     }
-    if (playlistId) {
-      const directGuide = await exportManagedGuide(request, env, ctx, playlistId, false, false, ownerId);
-      if (directGuide.status !== 404) return directGuide;
-    }
+    const directGuide = await exportManagedGuide(request, env, ctx, playlistId, false, false, ownerId);
+    if (directGuide.status !== 404) return directGuide;
     const ownerGuides = (await supabaseJson(
       env,
       `/rest/v1/epg_guides?owner_id=eq.${encodeURIComponent(ownerId)}&order=updated_at.desc&limit=1&select=playlist_id`

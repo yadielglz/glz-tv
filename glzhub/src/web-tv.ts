@@ -529,10 +529,10 @@ export async function webBootstrap(
 
   const playlistQuery = playlistId
     ? `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&select=*,playlist_items(*)`
-    : `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(ownerId)}&is_published=eq.true&order=created_at.asc&select=*,playlist_items(*)`;
+    : null;
 
   const [playlistsRes, eventsRes, moviesRes, radioRes, sitesRes] = await Promise.allSettled([
-    viewer.allow_live_tv !== false ? deps.supabaseJson(env, playlistQuery) : Promise.resolve([]),
+    viewer.allow_live_tv !== false && playlistQuery ? deps.supabaseJson(env, playlistQuery) : Promise.resolve([]),
     viewer.allow_live_tv !== false
       ? deps.supabaseJson(env, `/rest/v1/event_channels?owner_id=eq.${encodeURIComponent(ownerId)}&order=start_time.asc&select=*`)
       : Promise.resolve([]),

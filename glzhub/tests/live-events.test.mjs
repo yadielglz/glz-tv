@@ -131,7 +131,7 @@ test('multi-playlist M3U does not overwrite earlier playlists when a 2nd playlis
   const device = {
     id: 'dev-multi',
     owner_id: 'owner-1',
-    assigned_playlist_id: null,
+    assigned_playlist_id: 'pl-1',
     box_group_id: null,
     channel_policy_mode: 'inherit'
   };
