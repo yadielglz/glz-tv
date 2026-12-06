@@ -889,16 +889,16 @@
           </div>
 
           <!-- Web Viewer Create/Edit Modal -->
-          <div id="webViewerModal" class="modal hidden" style="position:fixed;inset:0;z-index:1000;background:rgba(4,8,16,0.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px;">
-            <div class="panel" style="width:100%;max-width:640px;max-height:90vh;overflow-y:auto;padding:0;border:1px solid var(--border);border-radius:12px;box-shadow:0 24px 64px rgba(0,0,0,0.45);">
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--border);">
+          <div id="webViewerModal" class="modal hidden" style="position:fixed;inset:0;z-index:1000;background:rgba(4,8,16,0.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;">
+            <div class="web-viewer-modal-card" style="width:100%;max-width:640px;max-height:90vh;overflow-y:auto;padding:0;background:var(--panel-bg-solid);color:var(--text-main);border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 24px 64px rgba(0,0,0,0.55);">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:var(--panel-header);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2;">
                 <div>
                   <div class="eyebrow" style="margin-bottom:2px;">TV.GLZTECH.COM VIEWER</div>
-                  <h3 id="webViewerModalTitle" style="margin:0;">Add Web Viewer</h3>
+                  <h3 id="webViewerModalTitle" style="margin:0;color:var(--text-main);">Add Web Viewer</h3>
                 </div>
                 <button type="button" id="closeWebViewerModal" class="secondary small-btn">✕ Close</button>
               </div>
-              <form id="webViewerForm" style="display:flex;flex-direction:column;gap:18px;padding:20px 22px;">
+              <form id="webViewerForm" style="display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:var(--panel-bg-solid);">
                 <input type="hidden" id="wvId">
 
                 <!-- 1. Identity & Credentials -->
@@ -926,10 +926,10 @@
                       <input id="wvExpiresAt" type="date">
                     </label>
                   </div>
-                  <div id="wvMagicLinkBox" class="hidden" style="background:var(--surface-2,rgba(0,0,0,0.08));border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                  <div id="wvMagicLinkBox" class="hidden" style="background:var(--panel-header);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
                     <div style="min-width:0;flex:1;">
-                      <div style="font-size:11px;font-weight:700;opacity:0.7;text-transform:uppercase;">1-Tap Magic Login Link</div>
-                      <div id="wvMagicLinkText" style="font-family:var(--font-mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+                      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">1-Tap Magic Login Link</div>
+                      <div id="wvMagicLinkText" style="font-family:var(--font-mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-main);"></div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0;">
                       <button type="button" id="wvCopyMagicBtn" class="secondary small-btn">Copy</button>
@@ -939,7 +939,7 @@
                 </div>
 
                 <!-- 2. Lineup, Preview Channel & Location -->
-                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
                   <div class="eyebrow">2. Lineup, Preview Channel &amp; Location</div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                     <label>Property / Site
@@ -974,7 +974,7 @@
                 </div>
 
                 <!-- 3. Permissions & Stream Limits -->
-                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
                   <div class="eyebrow">3. Permissions &amp; Stream Limits</div>
                   <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px;align-items:center;">
                     <label>Max Concurrent Streams
@@ -998,7 +998,7 @@
                 </div>
 
                 <div id="wvFormError" style="color:#ef4444;font-size:12.5px;min-height:16px;"></div>
-                <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+                <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
                   <button type="button" id="cancelWebViewerModal" class="secondary">Cancel</button>
                   <button type="submit" class="primary">Save Viewer</button>
                 </div>
@@ -1057,28 +1057,37 @@
             <div>
               <div class="eyebrow">M3U &amp; XMLTV WORKSPACE</div>
               <h3>Playlist Studio</h3>
-              <p>Import, organize, edit and publish channel lineups served to GLZ TV devices.</p>
+              <p>Create, clone, and organize channel lineups for TVs, Box Groups, and Web Viewers.</p>
             </div>
             <div class="header-actions">
               <button id="openLiveM3uExportBtn" type="button" class="secondary">
                 <svg class="icon"><use href="#icon-studio"/></svg>
                 <span>Live M3U URL</span>
               </button>
-              <button id="addPlaylistButton" class="primary">
+              <button id="addPlaylistButton" type="button" class="primary">
                 <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>Add TV playlist</span>
+                <span>+ New Playlist</span>
               </button>
             </div>
           </div>
           <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
-          <div id="studioPlaylistSelector" class="studio-playlist-selector hidden"></div>
-          <div id="playlistList"></div>
+          <div id="studioWorkspace" class="studio-workspace">
+            <aside id="studioSidebar" class="studio-sidebar hidden">
+              <div class="studio-sidebar-head">
+                <span>LINEUPS (<span id="studioPlaylistCount">0</span>)</span>
+                <button type="button" id="studioSidebarAddBtn" class="secondary small-btn" title="Create or copy a playlist">+ New</button>
+              </div>
+              <div id="studioPlaylistSelector" class="studio-sidebar-list"></div>
+            </aside>
+            <div id="playlistList" class="studio-main"></div>
+          </div>
           <div id="studioEmpty" class="empty hidden">
             <div class="empty-icon">
               <svg class="icon-lg"><use href="#icon-studio"/></svg>
             </div>
             <h3>No TV playlists yet</h3>
-            <p>Create a channel lineup, then assign it to a television.</p>
+            <p>Create a channel lineup, then assign it to a television, box group, or web viewer.</p>
+            <button type="button" class="primary" data-trigger-click="#addPlaylistButton">+ New Playlist</button>
           </div>
         </section>
 
@@ -2251,36 +2260,83 @@
     </form>
   </dialog>
 
-  <!-- Duplicate Playlist Dialog -->
-  <dialog id="duplicatePlaylistDialog" style="max-width: 560px; width: 92vw;">
-    <form id="duplicatePlaylistForm">
+  <!-- Unified Create / Copy / Channel Pool Playlist Dialog -->
+  <dialog id="createPlaylistDialog" style="max-width: 720px; width: 94vw;">
+    <form id="createPlaylistForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">CLONE LINEUP</div>
-          <h3>Copy Playlist</h3>
-          <p id="duplicatePlaylistSourceNote" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;"></p>
+          <div class="eyebrow" id="createPlaylistEyebrow">NEW TV PLAYLIST</div>
+          <h3 id="createPlaylistHeading">Create Playlist</h3>
+          <p id="createPlaylistSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Duplicate an existing lineup, cherry-pick channels from your channel pool, or start blank.</p>
         </div>
-        <button class="icon-button" type="button" data-close-duplicate-playlist>
+        <button class="icon-button" type="button" data-close-create-playlist>
           <svg class="icon"><use href="#icon-close"/></svg>
         </button>
       </div>
-      <input id="duplicatePlaylistSourceId" type="hidden">
-      <div class="form-grid">
-        <label class="wide">New Playlist Title<input id="duplicatePlaylistTitle" required maxlength="120" placeholder="Lobby TVs Lineup"></label>
-        <label class="wide">Category<input id="duplicatePlaylistCategory" maxlength="50" placeholder="Live TV"></label>
-        <label class="wide">Description<textarea id="duplicatePlaylistDescription" rows="2" maxlength="500" placeholder="Customized lineup cloned from source playlist."></textarea></label>
+
+      <input id="createPlaylistMode" type="hidden" value="duplicate">
+      <input id="createPlaylistTargetId" type="hidden" value="">
+
+      <div id="createPlaylistModeTabs" class="studio-mode-tabs" role="tablist">
+        <button type="button" class="studio-mode-tab is-active" data-create-mode="duplicate" role="tab">
+          <strong>Duplicate Existing</strong>
+          <small>Clone an entire lineup</small>
+        </button>
+        <button type="button" class="studio-mode-tab" data-create-mode="pool" role="tab">
+          <strong>Pick from Channel Pool</strong>
+          <small>Choose specific channels</small>
+        </button>
+        <button type="button" class="studio-mode-tab" data-create-mode="empty" role="tab">
+          <strong>Start Empty</strong>
+          <small>Blank or import M3U later</small>
+        </button>
+      </div>
+
+      <div id="createPlaylistMetaGrid" class="form-grid" style="margin-top:14px;">
+        <label>Playlist Title<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Lobby TVs, Sports Bar, VIP Suites"></label>
+        <label>Category<input id="createPlaylistCategory" maxlength="50" placeholder="Live TV"></label>
+        <label class="wide">Description<input id="createPlaylistDescription" maxlength="500" placeholder="Optional note about which TVs or viewers use this lineup"></label>
+      </div>
+
+      <!-- Mode: Duplicate Existing -->
+      <div id="createPlaylistDuplicateSection" style="margin-top:12px;">
+        <label style="display:block;">Source Playlist to Duplicate
+          <select id="createPlaylistSourceSelect" style="margin-top:6px; width:100%;"></select>
+        </label>
+        <p id="createPlaylistDuplicateNote" style="font-size:12px; color:var(--text-muted); margin:6px 0 0;"></p>
+      </div>
+
+      <!-- Mode: Pick from Channel Pool -->
+      <div id="createPlaylistPoolSection" class="hidden" style="margin-top:12px;">
+        <div class="studio-pool-toolbar">
+          <input id="poolSearchInput" type="search" placeholder="Search channel pool by name, CH #, group, or EPG ID…" autocomplete="off">
+          <select id="poolGroupFilter">
+            <option value="">All Groups</option>
+          </select>
+          <button type="button" id="poolSelectVisibleBtn" class="secondary small-btn">Select Visible</button>
+          <button type="button" id="poolClearBtn" class="secondary small-btn">Clear</button>
+        </div>
+        <div class="studio-pool-meta">
+          <span id="poolSelectedCount"><strong>0</strong> channels selected</span>
+          <span id="poolTotalCount" style="color:var(--text-muted);"></span>
+        </div>
+        <div id="poolChannelList" class="studio-pool-list"></div>
+      </div>
+
+      <div id="createPlaylistPublishWrap" style="margin-top:14px;">
         <label class="check-card wide">
-          <input id="duplicatePlaylistPublished" type="checkbox">
+          <input id="createPlaylistPublished" type="checkbox">
           <div>
             <strong>Include in Default Fleet Lineup (Published)</strong>
-            <small>Leave unchecked for device/group-specific playlists so you don't duplicate channels on unassigned default TVs. You can assign it to any TV, Box Group, or Web Viewer immediately.</small>
+            <small>Leave unchecked for device, group, or web-viewer playlists so unassigned default TVs don't get duplicate channels.</small>
           </div>
         </label>
       </div>
-      <p id="duplicatePlaylistError" class="error"></p>
+
+      <p id="createPlaylistError" class="error"></p>
       <div class="form-actions">
-        <button type="button" class="secondary" data-close-duplicate-playlist>Cancel</button>
-        <button id="duplicatePlaylistSubmitBtn" class="primary" type="submit">Create Copy</button>
+        <button type="button" class="secondary" data-close-create-playlist>Cancel</button>
+        <button id="createPlaylistSubmitBtn" class="primary" type="submit">Create Playlist</button>
       </div>
     </form>
   </dialog>
