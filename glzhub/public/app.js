@@ -3595,7 +3595,7 @@ function getCopyPlaylistCandidates() {
 
   const list = [];
   for (const pl of sourcePlaylists) {
-    const items = Array.isArray(pl.playlist_items) ? pl.playlist_items : [];
+    const items = sortPlaylistItemsByChannelNumber(pl.playlist_items);
     for (const item of items) {
       list.push({
         key: `${pl.id}::${item.id}`,
@@ -5296,8 +5296,7 @@ function renderEpgTimeline() {
   const guideChannels = [...epgState.doc.querySelectorAll("channel")];
   const matchGuideChannel = buildEpgChannelMatcher(guideChannels);
   const playlist = state.playlists.find((item) => item.id === epgState.playlistId);
-  const channelRows = playlist ? [...(playlist.playlist_items || [])]
-    .sort((a, b) => String(a.metadata?.tvg_chno || a.position || "").localeCompare(String(b.metadata?.tvg_chno || b.position || ""), undefined, { numeric: true }))
+  const channelRows = playlist ? sortPlaylistItemsByChannelNumber(playlist.playlist_items)
     .map((item) => {
       const channel = matchGuideChannel(item);
       const matchedId = channel?.getAttribute("id") || item.metadata?.tvg_id || "";

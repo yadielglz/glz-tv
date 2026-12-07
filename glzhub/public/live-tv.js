@@ -57,11 +57,37 @@ export function liveEventChannels(events = [], now = Date.now()) {
     });
 }
 
+function parseChannelNumberSortKey(raw) {
+  const str = String(raw ?? "").trim();
+  if (!str) return null;
+  const match = str.match(/^(\d+)(?:\s*[-._:]\s*(\d+))?/);
+  if (!match) return null;
+  return [parseInt(match[1], 10), match[2] !== undefined ? parseInt(match[2], 10) : -1];
+}
+
+function compareLivePlaylistItems(a, b) {
+  const metaA = a?.metadata && typeof a.metadata === "object" ? a.metadata : {};
+  const metaB = b?.metadata && typeof b.metadata === "object" ? b.metadata : {};
+  const keyA = parseChannelNumberSortKey(metaA.tvg_chno ?? metaA.tvgChno);
+  const keyB = parseChannelNumberSortKey(metaB.tvg_chno ?? metaB.tvgChno);
+  if (keyA && keyB) {
+    if (keyA[0] !== keyB[0]) return keyA[0] - keyB[0];
+    if (keyA[1] !== keyB[1]) return keyA[1] - keyB[1];
+  } else if (keyA) {
+    return -1;
+  } else if (keyB) {
+    return 1;
+  }
+  const posDiff = Number(a?.position || 0) - Number(b?.position || 0);
+  if (posDiff !== 0) return posDiff;
+  return String(a?.title || "").localeCompare(String(b?.title || ""), undefined, { numeric: true, sensitivity: "base" });
+}
+
 export function liveChannels(playlists, playlistId = "", events = [], now = Date.now()) {
   const activeEvents = !playlistId || playlistId === "__live_events__" ? liveEventChannels(events, now) : [];
   if (playlistId === "__live_events__") return activeEvents;
   const playlistItems = (playlists || []).filter(p => playlistId ? p.id === playlistId : p.is_published !== false)
-    .flatMap(p => [...(p.playlist_items || [])].sort((a, b) => Number(a.position || 0) - Number(b.position || 0))
+    .flatMap(p => [...(p.playlist_items || [])].sort(compareLivePlaylistItems)
       .filter(item => item.metadata?.hidden !== true && item.metadata?.hidden !== "true" && item.metadata?.radio !== true && item.metadata?.radio !== "true")
       .map(item => ({ ...item, key: `${p.id}:${item.id}`, group: item.metadata?.group || p.title || "TV", logo: item.metadata?.tvg_logo || item.metadata?.tvgLogo || p.artwork_url || "" })));
   return [...activeEvents, ...playlistItems];

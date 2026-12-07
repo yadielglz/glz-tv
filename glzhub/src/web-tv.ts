@@ -621,7 +621,31 @@ export async function webBootstrap(
       : deps.supabaseJson(env, `/rest/v1/sites?owner_id=eq.${encodeURIComponent(ownerId)}&order=created_at.asc&limit=1&select=*`)
   ]);
 
-  const playlists = playlistsRes.status === "fulfilled" && Array.isArray(playlistsRes.value) ? playlistsRes.value : [];
+  const parseWebChno = (raw: unknown): [number, number] | null => {
+    const str = String(raw ?? "").trim();
+    if (!str) return null;
+    const m = str.match(/^(\d+)(?:\s*[-._:]\s*(\d+))?/);
+    return m ? [parseInt(m[1], 10), m[2] !== undefined ? parseInt(m[2], 10) : -1] : null;
+  };
+  const rawPlaylists = playlistsRes.status === "fulfilled" && Array.isArray(playlistsRes.value) ? playlistsRes.value : [];
+  const playlists = rawPlaylists.map((pl: Record<string, unknown>) => {
+    if (!Array.isArray(pl.playlist_items)) return pl;
+    const sortedItems = [...(pl.playlist_items as Record<string, unknown>[])].sort((a, b) => {
+      const mA = a?.metadata && typeof a.metadata === "object" ? (a.metadata as Record<string, unknown>) : {};
+      const mB = b?.metadata && typeof b.metadata === "object" ? (b.metadata as Record<string, unknown>) : {};
+      const kA = parseWebChno(mA.tvg_chno ?? mA.tvgChno);
+      const kB = parseWebChno(mB.tvg_chno ?? mB.tvgChno);
+      if (kA && kB) {
+        if (kA[0] !== kB[0]) return kA[0] - kB[0];
+        if (kA[1] !== kB[1]) return kA[1] - kB[1];
+      } else if (kA) return -1;
+      else if (kB) return 1;
+      const posDiff = Number(a?.position || 0) - Number(b?.position || 0);
+      if (posDiff !== 0) return posDiff;
+      return String(a?.title || "").localeCompare(String(b?.title || ""), undefined, { numeric: true, sensitivity: "base" });
+    });
+    return { ...pl, playlist_items: sortedItems };
+  });
   const events = eventsRes.status === "fulfilled" && Array.isArray(eventsRes.value) ? eventsRes.value : [];
   const movies = moviesRes.status === "fulfilled" && Array.isArray(moviesRes.value) ? moviesRes.value : [];
   const stations = radioRes.status === "fulfilled" && Array.isArray(radioRes.value) ? radioRes.value : [];

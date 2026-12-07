@@ -1653,13 +1653,47 @@ async function searchMovieMetadata(request: Request, env: Env): Promise<Response
   return json({ provider: "TMDB", results });
 }
 
+function parsePlaylistChannelNumberKey(raw: unknown): [number, number] | null {
+  const str = String(raw ?? "").trim();
+  if (!str) return null;
+  const match = str.match(/^(\d+)(?:\s*[-._:]\s*(\d+))?/);
+  if (!match) return null;
+  return [parseInt(match[1], 10), match[2] !== undefined ? parseInt(match[2], 10) : -1];
+}
+
+function comparePlaylistItemsByChannelNumberGlobal(a: Record<string, unknown>, b: Record<string, unknown>): number {
+  const metaA = (a?.metadata && typeof a.metadata === "object") ? (a.metadata as Record<string, unknown>) : {};
+  const metaB = (b?.metadata && typeof b.metadata === "object") ? (b.metadata as Record<string, unknown>) : {};
+  const keyA = parsePlaylistChannelNumberKey(metaA.tvg_chno ?? metaA.tvgChno);
+  const keyB = parsePlaylistChannelNumberKey(metaB.tvg_chno ?? metaB.tvgChno);
+  if (keyA && keyB) {
+    if (keyA[0] !== keyB[0]) return keyA[0] - keyB[0];
+    if (keyA[1] !== keyB[1]) return keyA[1] - keyB[1];
+  } else if (keyA) {
+    return -1;
+  } else if (keyB) {
+    return 1;
+  }
+  const posDiff = Number(a?.position || 0) - Number(b?.position || 0);
+  if (posDiff !== 0) return posDiff;
+  return String(a?.title || "").localeCompare(String(b?.title || ""), undefined, { numeric: true, sensitivity: "base" });
+}
+
+function sortPlaylistItemsInRecord(pl: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(pl.playlist_items)) return pl;
+  return {
+    ...pl,
+    playlist_items: [...(pl.playlist_items as Record<string, unknown>[])].sort(comparePlaylistItemsByChannelNumberGlobal)
+  };
+}
+
 async function listPlaylists(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
-  const playlists = await supabaseJson(
+  const raw = await supabaseJson(
     env,
     `/rest/v1/playlists?owner_id=eq.${user.id}&target_app=in.(tv,both)&select=*,playlist_items(*)&order=created_at.desc`
   ) as Record<string, unknown>[];
-  return json({ playlists });
+  return json({ playlists: raw.map(sortPlaylistItemsInRecord) });
 }
 
 async function getPlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -1669,7 +1703,7 @@ async function getPlaylist(request: Request, env: Env, playlistId: string): Prom
     `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
-  return json({ playlist: playlists[0] });
+  return json({ playlist: sortPlaylistItemsInRecord(playlists[0]) });
 }
 
 async function createPlaylist(request: Request, env: Env): Promise<Response> {
@@ -1736,9 +1770,7 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
   if (!created?.id) return json({ error: "Failed to duplicate playlist." }, 500);
 
   const sourceItems = Array.isArray(source.playlist_items)
-    ? [...(source.playlist_items as Record<string, unknown>[])].sort(
-      (a, b) => Number(a?.position ?? 0) - Number(b?.position ?? 0)
-    )
+    ? [...(source.playlist_items as Record<string, unknown>[])].sort(comparePlaylistItemsByChannelNumberGlobal)
     : [];
 
   const clonedPayload = sourceItems
@@ -1749,7 +1781,7 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
       artist: typeof item.artist === "string" ? item.artist : null,
       media_url: String(item.media_url),
       duration_seconds: typeof item.duration_seconds === "number" ? item.duration_seconds : -1,
-      position: typeof item.position === "number" ? item.position : idx + 1,
+      position: idx + 1,
       metadata: (item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata))
         ? item.metadata
         : {}
@@ -3348,16 +3380,35 @@ async function addPoolChannelsToPlaylistsHandler(
       });
     }
 
+    if (toInsert.length > 1) {
+      const basePos = existing.reduce((acc, it) => Math.max(acc, Number(it.position || 0)), 0);
+      toInsert.sort(comparePlaylistItemsByChannelNumberGlobal);
+      toInsert.forEach((row, idx) => { row.position = basePos + idx + 1; });
+    }
+
+    const insertedRows: Record<string, unknown>[] = [];
     const CHUNK = 200;
     for (let i = 0; i < toInsert.length; i += CHUNK) {
-      await supabaseJson(env, "/rest/v1/playlist_items?select=id", {
+      const created = await supabaseJson(env, "/rest/v1/playlist_items?select=id,title,position,metadata", {
         method: "POST",
         headers: { prefer: "return=representation" },
         body: JSON.stringify(toInsert.slice(i, i + CHUNK))
-      });
+      }) as Record<string, unknown>[];
+      if (Array.isArray(created)) insertedRows.push(...created);
     }
 
     if (toInsert.length > 0) {
+      if (existing.length > 0 && insertedRows.length > 0) {
+        const combinedSorted = [...existing, ...insertedRows].sort(comparePlaylistItemsByChannelNumberGlobal);
+        const orderedIds = combinedSorted.map((it) => String(it.id || "")).filter(Boolean);
+        if (orderedIds.length === existing.length + insertedRows.length) {
+          await supabaseJson(env, "/rest/v1/rpc/reorder_playlist_items", {
+            method: "POST",
+            body: JSON.stringify({ p_playlist_id: playlistId, p_item_ids: orderedIds })
+          }).catch(() => undefined);
+        }
+      }
+
       await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}`, {
         method: "PATCH",
         body: JSON.stringify({ updated_at: new Date().toISOString() })

@@ -7,7 +7,7 @@ import { createLiveTV, liveChannels, mediaType } from '../public/live-tv.js';
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const item = (id, title, metadata = {}, media_url = 'https://media.example/live.m3u8') => ({ id, title, metadata, media_url, position: Number(id) || 0 });
 const playlists = [
-  { id: 'main', title: 'Main', is_published: true, playlist_items: [item('2', 'News', { group: 'News', tvg_chno: '2' }), item('1', 'Sports', { group: 'Sports' }), item('3', 'Hidden', { hidden: 'true' }), item('4', 'Radio', { radio: true })] },
+  { id: 'main', title: 'Main', is_published: true, playlist_items: [item('2', 'News', { group: 'News', tvg_chno: '2' }), item('1', 'Sports', { group: 'Sports', tvg_chno: '1' }), item('3', 'Hidden', { hidden: 'true' }), item('4', 'Radio', { radio: true })] },
   { id: 'draft', title: 'Draft', is_published: false, playlist_items: [item('5', 'Draft channel')] },
   { id: 'extra', title: 'Extra', is_published: true, playlist_items: [item('6', '<img src=x onerror=alert(1)>')] }
 ];
@@ -55,9 +55,22 @@ function makePlayer(api = async () => ({ playlists })) {
   return player;
 }
 
-test('published catalog excludes hidden/radio entries, preserves order, and filters playlist', () => {
+test('published catalog excludes hidden/radio entries, sorts numerically by tvg_chno, and filters playlist', () => {
   assert.deepEqual(liveChannels(playlists).map(c => c.title), ['Sports', 'News', '<img src=x onerror=alert(1)>']);
   assert.equal(liveChannels(playlists, 'extra').length, 1);
+  const scrambled = [{
+    id: 'va',
+    title: 'VA',
+    is_published: true,
+    playlist_items: [
+      { id: 'a', title: 'Tru TV', position: 1, media_url: 'https://m.test/58.m3u8', metadata: { tvg_chno: '58' } },
+      { id: 'b', title: 'CBS', position: 2, media_url: 'https://m.test/6.m3u8', metadata: { tvg_chno: '6' } },
+      { id: 'c', title: 'TBS', position: 3, media_url: 'https://m.test/42.m3u8', metadata: { tvg_chno: '42' } },
+      { id: 'd', title: 'FXX', position: 4, media_url: 'https://m.test/53.m3u8', metadata: { tvg_chno: '53' } },
+      { id: 'e', title: 'ABC', position: 5, media_url: 'https://m.test/8.m3u8', metadata: { tvg_chno: '8' } }
+    ]
+  }];
+  assert.deepEqual(liveChannels(scrambled, 'va').map(c => c.metadata.tvg_chno), ['6', '8', '42', '53', '58']);
   assert.equal(mediaType('https://media.example/STREAM.M3U8?token=abc'), 'application/x-mpegURL');
   assert.equal(mediaType('https://media.example/live.mpd'), 'application/dash+xml');
   assert.equal(mediaType('https://media.example/video.mp4'), 'video/mp4');
