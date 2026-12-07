@@ -125,9 +125,11 @@ function ParseCatalog(data as String, defaultHeaders as Dynamic) as Object
 end function
 
 function StreamFormat(url as String) as String
-    path = LCase(url.Split("?")[0])
+    lower = LCase(url)
+    path = lower.Split("?")[0]
     if Right(path, 4) = ".mpd" then return "dash"
     if Right(path, 4) = ".mp4" or Right(path, 4) = ".m4v" or Right(path, 4) = ".mkv" then return "mp4"
+    if Instr(1, lower, "?dl=1") > 0 or Instr(1, lower, "&dl=1") > 0 or Instr(1, lower, "://dl.glztech.com/") > 0 then return "mp4"
     if Right(path, 5) = ".ismc" then return "ism"
     return "hls"
 end function

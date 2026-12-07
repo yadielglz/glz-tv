@@ -427,8 +427,8 @@ if (typeof document !== "undefined") {
     $("osdMultiViewBtn")?.classList.toggle("hidden", !allowMv);
   }
 
-  // ── Media Playback Helper (Native iOS Safari HLS + Desktop HLS.js + Proxy Fallback) ─
-  function attachStream(videoEl, rawUrl, existingHls, onTracks, forceProxy = false) {
+  // ── Media Playback Helper (Native iOS Safari HLS + Desktop HLS.js + Direct MP4 + Proxy Fallback) ─
+  function attachStream(videoEl, rawUrl, existingHls, onTracks, forceProxy = false, forceNative = false) {
     if (existingHls) {
       try { existingHls.destroy(); } catch {}
     }
@@ -438,16 +438,19 @@ if (typeof document !== "undefined") {
     if (!rawUrl) return null;
 
     const url = buildStreamPlaybackUrl(rawUrl, state.sessionToken, forceProxy);
-    const isHls = /\.m3u8(\?|$)/i.test(rawUrl) || (!/\.(mp4|m4v|webm)(\?|$)/i.test(rawUrl));
+    const looksDirectVideo = /\.(mp4|m4v|webm|mov)(\?|$)/i.test(rawUrl) ||
+      /[?&]dl=1\b/i.test(rawUrl) ||
+      /:\/\/dl\.glztech\.com\//i.test(rawUrl);
+    const isHls = !forceNative && !looksDirectVideo && (/\.m3u8(\?|$)/i.test(rawUrl) || !looksDirectVideo);
     const supportsNativeHls = Boolean(videoEl.canPlayType("application/vnd.apple.mpegurl"));
     const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
 
-    // iOS Safari plays HLS natively (and supports AirPlay + native PiP!)
-    if (isHls && (isIos || (supportsNativeHls && !window.Hls?.isSupported()))) {
+    // Direct MP4/WebM or native Safari HLS
+    if (!isHls || isIos || (supportsNativeHls && !window.Hls?.isSupported())) {
       videoEl.src = url;
       videoEl.onerror = () => {
         if (!forceProxy) {
-          attachStream(videoEl, rawUrl, null, onTracks, true);
+          attachStream(videoEl, rawUrl, null, onTracks, true, forceNative || !isHls);
         }
       };
       videoEl.play().catch(() => {});
@@ -468,9 +471,18 @@ if (typeof document !== "undefined") {
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (data.fatal) {
-          if (!forceProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+          if (
+            data.details === window.Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
+            data.details === window.Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR
+          ) {
+            // Extensionless direct MP4/video URL — fall back to native HTML5 video
+            attachStream(videoEl, rawUrl, hls, onTracks, forceProxy, true);
+            if (videoEl.id === "playerVideoA") state.hlsA = null;
+            else if (videoEl.id === "playerVideoB") state.hlsB = null;
+            else if (videoEl.id === "homePipVideo") state.pipHls = null;
+          } else if (!forceProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
             // Automatic HTTPS/CORS proxy failover when direct stream fails CORS
-            const nextHls = attachStream(videoEl, rawUrl, hls, onTracks, true);
+            const nextHls = attachStream(videoEl, rawUrl, hls, onTracks, true, false);
             if (videoEl.id === "playerVideoA") state.hlsA = nextHls;
             else if (videoEl.id === "playerVideoB") state.hlsB = nextHls;
             else if (videoEl.id === "homePipVideo") state.pipHls = nextHls;

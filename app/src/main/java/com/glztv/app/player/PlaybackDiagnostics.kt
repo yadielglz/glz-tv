@@ -62,14 +62,34 @@ data class PlaybackDiagnostics(
 object PlaybackErrorCategorizer {
     fun mediaMimeType(streamUrl: String, forceHls: Boolean = false): String? {
         val decodedUrl = runCatching { Uri.decode(streamUrl) }.getOrDefault(streamUrl)
-        val path = decodedUrl.substringBefore('?').substringBefore('#').lowercase()
+        val lowerUrl = decodedUrl.lowercase()
+        val path = lowerUrl.substringBefore('?').substringBefore('#')
         val isProgressiveVideo = path.endsWith(".mp4") || path.endsWith(".m4v") ||
-            path.endsWith(".mkv") || path.endsWith(".webm") || path.endsWith(".mov")
+            path.endsWith(".mkv") || path.endsWith(".webm") || path.endsWith(".mov") ||
+            lowerUrl.contains("?dl=1") || lowerUrl.contains("&dl=1") ||
+            lowerUrl.contains("://dl.glztech.com/")
         return when {
             isProgressiveVideo -> null
             path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
-            decodedUrl.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+            lowerUrl.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
             forceHls -> MimeTypes.APPLICATION_M3U8
+            else -> null
+        }
+    }
+
+    fun hasExplicitExtension(streamUrl: String): Boolean {
+        val decodedUrl = runCatching { Uri.decode(streamUrl) }.getOrDefault(streamUrl).lowercase()
+        val path = decodedUrl.substringBefore('?').substringBefore('#')
+        return path.endsWith(".m3u8") || path.endsWith(".mp4") || path.endsWith(".m4v") ||
+            path.endsWith(".mkv") || path.endsWith(".webm") || path.endsWith(".mov") ||
+            path.endsWith(".mpd") || decodedUrl.contains(".m3u8")
+    }
+
+    fun mimeTypeFromContentType(contentType: String?): String? {
+        val ct = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return when {
+            ct.contains("mpegurl") -> MimeTypes.APPLICATION_M3U8
+            ct.contains("dash+xml") -> MimeTypes.APPLICATION_MPD
             else -> null
         }
     }
@@ -100,10 +120,11 @@ object PlaybackErrorCategorizer {
 
     fun protocol(streamUrl: String): String? {
         val uri = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: return null
-        val path = streamUrl.substringBefore('?').substringBefore('#').lowercase()
+        val lower = streamUrl.lowercase()
+        val path = lower.substringBefore('?').substringBefore('#')
         return when {
             mediaMimeType(streamUrl) == MimeTypes.APPLICATION_M3U8 -> "HLS"
-            path.endsWith(".mp4") || path.endsWith(".m4v") -> "MP4"
+            path.endsWith(".mp4") || path.endsWith(".m4v") || lower.contains("://dl.glztech.com/") -> "MP4"
             uri.scheme.equals("http", true) || uri.scheme.equals("https", true) -> "HTTP"
             else -> uri.scheme?.uppercase()
         }

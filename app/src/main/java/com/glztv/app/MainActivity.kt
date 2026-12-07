@@ -7252,6 +7252,53 @@ private fun VideoPlayer(
             .setSelectUndeterminedTextLanguage(true)
             .build()
 
+        val resolvedMimeType = if (
+            channel.id.startsWith("movie:") &&
+            !PlaybackErrorCategorizer.hasExplicitExtension(activeUrl)
+        ) {
+            val guessed = PlaybackErrorCategorizer.mediaMimeType(activeUrl, forceHls = false)
+            guessed ?: withContext(Dispatchers.IO) {
+                runCatching {
+                    val probeReq = okhttp3.Request.Builder()
+                        .url(activeUrl)
+                        .head()
+                        .apply {
+                            channel.headers.forEach { (k, v) -> header(k, v) }
+                            if (!channel.headers.keys.any { it.equals("User-Agent", ignoreCase = true) }) {
+                                header("User-Agent", "GLZ-TV/2.0")
+                            }
+                        }
+                        .build()
+                    createPermissiveOkHttpClient().newCall(probeReq).execute().use { resp ->
+                        val ct = resp.header("Content-Type")
+                        val cd = resp.header("Content-Disposition")
+                        when {
+                            !ct.isNullOrBlank() && ct.contains("mpegurl", ignoreCase = true) ->
+                                PlaybackErrorCategorizer.mimeTypeFromContentType(ct)
+                            !ct.isNullOrBlank() && (
+                                ct.startsWith("video/", ignoreCase = true) ||
+                                ct.contains("octet-stream", ignoreCase = true)
+                            ) -> null
+                            !cd.isNullOrBlank() && (
+                                cd.contains(".mp4", ignoreCase = true) ||
+                                cd.contains(".mkv", ignoreCase = true) ||
+                                cd.contains(".webm", ignoreCase = true) ||
+                                cd.contains(".m4v", ignoreCase = true)
+                            ) -> null
+                            else -> PlaybackErrorCategorizer.mediaMimeType(activeUrl, forceHls = true)
+                        }
+                    }
+                }.getOrElse {
+                    PlaybackErrorCategorizer.mediaMimeType(activeUrl, forceHls = false)
+                }
+            }
+        } else {
+            PlaybackErrorCategorizer.mediaMimeType(
+                activeUrl,
+                forceHls = channel.id.startsWith("movie:")
+            )
+        }
+
         val mediaItem = MediaItem.Builder()
                 .setUri(activeUrl)
                 .setMediaId(channel.id)
@@ -7263,10 +7310,7 @@ private fun VideoPlayer(
                         .build()
                 )
                 .apply {
-                    PlaybackErrorCategorizer.mediaMimeType(
-                        activeUrl,
-                        forceHls = channel.id.startsWith("movie:")
-                    )?.let(::setMimeType)
+                    resolvedMimeType?.let(::setMimeType)
                 }
                 .build()
         val isSameSource = player.currentMediaItem?.mediaId == channel.id
