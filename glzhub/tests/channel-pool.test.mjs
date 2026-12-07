@@ -511,5 +511,63 @@ test('POST /api/v1/admin/channel-pool/add-to-playlists preserves full channel me
   assert.equal(inserted[1].metadata.tvg_chno, undefined);
 });
 
+test('EPG filter blocks foreign-country feeds (.de/.es/lang=de) from hijacking US channels like Disney and picks US feed', async () => {
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: makeR2Bucket()
+  };
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00 +0000`;
+  const startStr = fmt(new Date(now.getTime() - 10 * 60_000));
+  const stopStr = fmt(new Date(now.getTime() + 50 * 60_000));
+
+  // German Disney.de & Spanish Disney.es appear BEFORE US Disney.Channel.HD.us2
+  const xmlFeed = `<?xml version="1.0" encoding="UTF-8"?><tv>
+    <channel id="Disney.de"><display-name lang="de">Disney</display-name></channel>
+    <channel id="Disney.es"><display-name lang="es">Disney</display-name></channel>
+    <channel id="Disney.Channel.HD.us2"><display-name lang="en">Disney Channel HD</display-name></channel>
+    <programme start="${startStr}" stop="${stopStr}" channel="Disney.de"><title>Micky Maus Wunderhaus+</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="Disney.es"><title>La Casa de Mickey Mouse</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="Disney.Channel.HD.us2"><title>Bluey</title></programme>
+  </tv>`;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/playlists')) {
+      return jsonResp([{
+        id: PLAYLIST_A,
+        playlist_items: [
+          { id: 'kids-disney', title: 'Disney', media_url: 'https://s.test/disney.m3u8', metadata: { tvg_chno: '44', group: 'Kids' } }
+        ]
+      }]);
+    }
+    if (u === 'https://epg.starlite.best/utc.xml.gz') {
+      return new Response(gzipSync(Buffer.from(xmlFeed, 'utf8')), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+
+  const res = await worker.fetch(
+    new Request(`https://glzhub.glztech.com/api/v1/admin/epg/fetch?url=${encodeURIComponent('https://epg.starlite.best/utc.xml.gz')}&playlistId=${PLAYLIST_A}`, {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+
+  assert.equal(res.status, 200);
+  const xml = await res.text();
+  assert.ok(xml.includes('Disney.Channel.HD.us2'));
+  assert.ok(xml.includes('<title>Bluey</title>'));
+  assert.ok(!xml.includes('Micky Maus Wunderhaus+'));
+  assert.ok(!xml.includes('La Casa de Mickey Mouse'));
+});
+
+
 
 

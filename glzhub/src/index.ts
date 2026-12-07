@@ -2533,12 +2533,118 @@ function canonicalShortEpgKeys(raw: string): { strict: string; relaxed: string }
   return { strict, relaxed };
 }
 
-function scoreEpgFeedPreference(epgId: string, displayNames: string[], prefersWest: boolean): number {
+const EPG_FOREIGN_COUNTRY_CODES = new Set([
+  "de", "fr", "it", "nl", "pl", "pt", "br", "tr", "ru", "se", "no", "dk", "fi",
+  "at", "ch", "be", "gr", "cz", "hu", "ro", "bg", "hr", "rs", "sk", "si", "ua",
+  "il", "ae", "sa", "eg", "jp", "kr", "cn", "in", "za", "au", "nz", "uk", "gb", "ie"
+]);
+
+const EPG_AMERICAS_SPANISH_CODES = new Set([
+  "mx", "es", "ar", "cl", "co", "pe", "ve", "do", "gt", "hn", "sv", "ni", "cr", "pa", "ec", "bo", "py", "uy", "latam"
+]);
+
+const EPG_FOREIGN_LANGS = new Set([
+  "de", "fr", "it", "nl", "pl", "pt", "tr", "ru", "sv", "no", "da", "fi",
+  "el", "cs", "hu", "ro", "bg", "hr", "sr", "sk", "sl", "uk", "he", "ar", "ja", "ko", "zh"
+]);
+
+const EPG_TRAILING_COUNTRY_RE = /\.([a-z]{2}|usa|latam)(?:_?[a-z0-9]+)?$/i;
+const EPG_LEADING_COUNTRY_RE = /^([a-z]{2}|usa|latam)\s*[:|\-]/i;
+
+function normalizeCountryCode(raw: string): string {
+  const c = String(raw || "").trim().toLowerCase();
+  if (c === "usa") return "us";
+  if (c === "gb") return "uk";
+  if (c === "sv") return "se";
+  if (c === "da") return "dk";
+  if (c === "el") return "gr";
+  if (c === "cs") return "cz";
+  if (c === "sr") return "rs";
+  if (c === "sl") return "si";
+  if (c === "he") return "il";
+  if (c === "ja") return "jp";
+  if (c === "ko") return "kr";
+  if (c === "zh") return "cn";
+  return c;
+}
+
+function extractEpgCountryCode(epgId: string, block = ""): string {
+  const trimmed = String(epgId || "").trim();
+  if (trimmed) {
+    const tail = trimmed.match(EPG_TRAILING_COUNTRY_RE);
+    if (tail) {
+      const code = normalizeCountryCode(tail[1]);
+      if (code === "us" || code === "pr" || code === "ca" || EPG_FOREIGN_COUNTRY_CODES.has(code) || EPG_AMERICAS_SPANISH_CODES.has(code)) {
+        return code;
+      }
+    }
+    const lead = trimmed.match(EPG_LEADING_COUNTRY_RE);
+    if (lead) {
+      const code = normalizeCountryCode(lead[1]);
+      if (code === "us" || code === "pr" || code === "ca" || EPG_FOREIGN_COUNTRY_CODES.has(code) || EPG_AMERICAS_SPANISH_CODES.has(code)) {
+        return code;
+      }
+    }
+  }
+  if (block) {
+    const dnPos = block.indexOf("<display-name");
+    if (dnPos !== -1) {
+      const dnEnd = block.indexOf(">", dnPos + 13);
+      if (dnEnd !== -1) {
+        const lang = fastExtractAttr(block, dnPos + 13, dnEnd, "lang").toLowerCase().slice(0, 2);
+        if (lang && EPG_FOREIGN_LANGS.has(lang)) {
+          return normalizeCountryCode(lang);
+        }
+      }
+    }
+  }
+  return "";
+}
+
+function isEpgCountryAllowedForTarget(
+  epgCountry: string,
+  target: PlaylistMatchTarget,
+  tier: number
+): boolean {
+  if (tier >= 5 || !epgCountry) return true;
+  if (target.explicitCountry) {
+    if (epgCountry === target.explicitCountry) return true;
+    if ((target.explicitCountry === "us" || target.explicitCountry === "pr") && (epgCountry === "us" || epgCountry === "pr")) {
+      return true;
+    }
+    if (EPG_FOREIGN_COUNTRY_CODES.has(epgCountry)) return false;
+    if (EPG_AMERICAS_SPANISH_CODES.has(epgCountry) && !target.allowLatino && !target.allowInternational) return false;
+    return true;
+  }
+  if (EPG_FOREIGN_COUNTRY_CODES.has(epgCountry)) {
+    return target.allowInternational;
+  }
+  if (EPG_AMERICAS_SPANISH_CODES.has(epgCountry)) {
+    return target.allowLatino || target.allowInternational;
+  }
+  return true;
+}
+
+function scoreEpgFeedPreference(
+  epgId: string,
+  displayNames: string[],
+  target: PlaylistMatchTarget,
+  epgCountry: string
+): number {
   const combined = `${epgId} ${displayNames.join(" ")}`.toLowerCase();
   let score = 0;
+  if (target.explicitCountry && epgCountry === target.explicitCountry) {
+    score += 300;
+  } else if (epgCountry === "us" || epgCountry === "pr") {
+    score += 250;
+  } else if (EPG_FOREIGN_COUNTRY_CODES.has(epgCountry)) {
+    score -= 250;
+  } else if (EPG_AMERICAS_SPANISH_CODES.has(epgCountry) && !target.allowLatino) {
+    score -= 180;
+  }
   const isWest = /\b(west|western|pacific)\b/.test(combined);
   const isEast = /\b(east|eastern)\b/.test(combined);
-  if (prefersWest) {
+  if (target.prefersWest) {
     if (isWest) score += 16;
     if (isEast) score -= 10;
   } else {
@@ -2547,7 +2653,6 @@ function scoreEpgFeedPreference(epgId: string, displayNames: string[], prefersWe
   }
   if (/\b(alternate|alt|backup|overflow)\b/.test(combined)) score -= 12;
   if (/\b(hd|fhd)\b/.test(combined)) score += 4;
-  if (/\.(?:us|us2|us_locals\d*|pr)\b/.test(combined)) score += 2;
   return score;
 }
 
@@ -2574,6 +2679,9 @@ interface PlaylistMatchTarget {
   item: Record<string, unknown>;
   existingTvgId: string;
   prefersWest: boolean;
+  explicitCountry: string;
+  allowLatino: boolean;
+  allowInternational: boolean;
 }
 
 interface PlaylistMatchIndex {
@@ -2614,11 +2722,27 @@ function buildPlaylistMatchIndex(items: Record<string, unknown>[]): PlaylistMatc
     const existingTvgId = String(meta.tvg_id || meta.tvgId || "").trim();
     const callsignMeta = String(meta.callsign || "").trim();
     const title = String(item.title || "").trim();
+    const group = String(meta.group || "").trim();
     const urlHintId = !existingTvgId ? extractStarliteUrlTvgId(String(item.media_url || "")) : "";
     const effectiveId = existingTvgId || urlHintId;
+    const combinedHint = `${effectiveId} ${title} ${group}`;
     const prefersWest = /\b(west|western|pacific)\b/i.test(`${effectiveId} ${title}`);
+    const explicitCountry = extractEpgCountryCode(effectiveId) || extractEpgCountryCode(title);
+    const allowLatino = EPG_AMERICAS_SPANISH_CODES.has(explicitCountry) ||
+      explicitCountry === "pr" ||
+      /\b(latino|spanish|espanol|español|mexico|puerto\s*rico|deportes|univision|telemundo|unimas|galavision|caracol|rcn|azteca|televisa|pasiones|estrella|wapa|teleonce)\b/i.test(combinedHint);
+    const allowInternational = EPG_FOREIGN_COUNTRY_CODES.has(explicitCountry) ||
+      /\b(international|internacional|europe|uk|british|bbc|rai|tve|france|germany|deutsch|italia|arabic|asian|india|korea|japan)\b/i.test(combinedHint);
 
-    const target: PlaylistMatchTarget = { itemId, item, existingTvgId, prefersWest };
+    const target: PlaylistMatchTarget = {
+      itemId,
+      item,
+      existingTvgId,
+      prefersWest,
+      explicitCountry,
+      allowLatino,
+      allowInternational
+    };
     targets.push(target);
     targetByItemId.set(itemId, target);
 
@@ -2826,9 +2950,11 @@ async function streamFilterXmlTvFromUrl(
 
     if (!candidates.size) return;
 
+    const epgCountry = extractEpgCountryCode(epgRawId, block);
     const trimmedBlock = block.trim();
     for (const [target, tier] of candidates.entries()) {
-      const score = tier * 100 + scoreEpgFeedPreference(epgRawId, displayNames, target.prefersWest);
+      if (!isEpgCountryAllowedForTarget(epgCountry, target, tier)) continue;
+      const score = tier * 100 + scoreEpgFeedPreference(epgRawId, displayNames, target, epgCountry);
       const existing = bestByItem.get(target.itemId);
       if (existing) {
         if (existing.epgKey === epgKey) continue; // Duplicate <channel> tag for same EPG ID in this file
