@@ -442,4 +442,74 @@ test('GET /api/v1/admin/epg/proxy streams raw gzipped EPG bytes zero-copy and re
   assert.equal(bytes.length, gzPayload.length);
 });
 
+test('POST /api/v1/admin/channel-pool/add-to-playlists preserves full channel metadata when batch copying between playlists', async () => {
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: makeR2Bucket()
+  };
+
+  const inserted = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method || 'GET').toUpperCase();
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/playlists') && method === 'GET') {
+      return jsonResp([{ id: PLAYLIST_B, title: 'VA Lineup', playlist_items: [] }]);
+    }
+    if (u.includes('/rest/v1/playlist_items') && method === 'POST') {
+      const rows = JSON.parse(init.body);
+      inserted.push(...rows);
+      return jsonResp(rows.map((r, i) => ({ id: `cp-${i}`, ...r })), 201);
+    }
+    return jsonResp([]);
+  };
+
+  const res = await worker.fetch(
+    new Request('https://glzhub.glztech.com/api/v1/admin/channel-pool/add-to-playlists', {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        playlistIds: [PLAYLIST_B],
+        autoSyncEpg: false,
+        skipDuplicates: true,
+        channels: [
+          {
+            title: 'CH 8 ABC',
+            mediaUrl: 'https://stream.example/abc.m3u8',
+            tvgId: 'abc.wric.richmond.va.us',
+            tvgChno: '8',
+            group: 'Locals',
+            metadata: { callsign: 'WRIC', user_agent: 'CustomUA/1.0', tvg_logo: 'https://logo.example/abc.png' }
+          },
+          {
+            title: 'CH 12 NBC',
+            mediaUrl: 'https://stream.example/nbc.m3u8',
+            tvgId: 'nbc.wwbt.richmond.va.us',
+            tvgChno: '', // explicitly stripped
+            group: 'Locals',
+            metadata: { callsign: 'WWBT', tvg_chno: '12' }
+          }
+        ]
+      })
+    }),
+    env,
+    { waitUntil() {} }
+  );
+
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.totalAdded, 2);
+  assert.equal(data.epgQueued, false);
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[0].metadata.callsign, 'WRIC');
+  assert.equal(inserted[0].metadata.user_agent, 'CustomUA/1.0');
+  assert.equal(inserted[0].metadata.tvg_chno, '8');
+  assert.equal(inserted[0].metadata.tvg_logo, 'https://logo.example/abc.png');
+  assert.equal(inserted[1].metadata.callsign, 'WWBT');
+  assert.equal(inserted[1].metadata.tvg_chno, undefined);
+});
+
+
 

@@ -2453,6 +2453,68 @@
     </form>
   </dialog>
 
+  <!-- Batch Add Channels from Another Playlist Dialog -->
+  <dialog id="copyFromPlaylistDialog" style="max-width: 820px; width: 95vw;">
+    <form id="copyFromPlaylistForm">
+      <div class="dialog-head">
+        <div>
+          <div class="eyebrow">BATCH COPY CHANNELS</div>
+          <h3>Add Channels from Another Playlist</h3>
+          <p id="copyPlSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Select channels from one or more existing playlists and batch-add them into one or multiple target playlists.</p>
+        </div>
+        <button class="icon-button" type="button" data-close-copy-playlist>
+          <svg class="icon"><use href="#icon-close"/></svg>
+        </button>
+      </div>
+
+      <div class="studio-pool-toolbar" style="margin-top:10px; flex-wrap:wrap; gap:8px;">
+        <select id="copyPlSourceSelect" aria-label="Source Playlist" style="min-width:210px; flex:1 1 210px;"></select>
+        <input id="copyPlSearchInput" type="search" placeholder="Search name, CH #, callsign, group, EPG ID, or URL…" autocomplete="off" style="flex:2 1 220px;">
+        <select id="copyPlGroupFilter" aria-label="Filter by group" style="min-width:140px;">
+          <option value="">All Groups</option>
+        </select>
+      </div>
+
+      <div class="studio-pool-meta" style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span id="copyPlSelectedCount"><strong>0</strong> channels selected</span>
+          <span id="copyPlVisibleCount" style="color:var(--text-muted); font-size:12px;"></span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" id="copyPlSelectVisibleBtn" class="secondary small-btn">Select Visible</button>
+          <button type="button" id="copyPlDeselectVisibleBtn" class="secondary small-btn">Deselect Visible</button>
+          <button type="button" id="copyPlClearBtn" class="secondary small-btn">Clear All</button>
+        </div>
+      </div>
+
+      <div id="copyPlChannelList" class="studio-pool-list" style="max-height: 330px; margin-top:8px;"></div>
+
+      <div style="margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,0.02);">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+          <strong style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Target Playlist(s)</strong>
+          <span id="copyPlTargetSummary" style="font-size:12px; color:var(--text-muted);"></span>
+        </div>
+        <div id="copyPlTargetList" style="display:flex; flex-wrap:wrap; gap:8px; max-height:110px; overflow-y:auto;"></div>
+        <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin:0; cursor:pointer;">
+            <input type="checkbox" id="copyPlSkipDuplicates" checked>
+            Skip duplicates already in target
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin:0; cursor:pointer;">
+            <input type="checkbox" id="copyPlKeepChno" checked>
+            Keep original channel numbers (CH #)
+          </label>
+        </div>
+      </div>
+
+      <p id="copyPlError" class="error"></p>
+      <div class="form-actions">
+        <button type="button" class="secondary" data-close-copy-playlist>Cancel</button>
+        <button id="copyPlSubmitBtn" class="primary" type="submit" disabled>Add 0 Channels</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Manage Channel Pool Sources Dialog -->
   <dialog id="poolSourcesDialog" style="max-width: 720px; width: 94vw;">
     <form id="poolSourcesForm">

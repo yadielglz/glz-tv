@@ -3267,6 +3267,7 @@ async function addPoolChannelsToPlaylistsHandler(
     : [];
   const channels = Array.isArray(input.channels) ? input.channels : [];
   const autoSyncEpg = input.autoSyncEpg !== false;
+  const skipDuplicates = input.skipDuplicates !== false;
 
   if (!playlistIds.length) return json({ error: "Select at least one target playlist." }, 400);
   if (!channels.length || channels.length > 500) return json({ error: "Select between 1 and 500 channels to add." }, 400);
@@ -3301,10 +3302,11 @@ async function addPoolChannelsToPlaylistsHandler(
       const title = String(ch.title ?? "").trim().slice(0, 120);
       if (!title || !/^https?:\/\//i.test(mediaUrl)) continue;
 
-      const tvgId = String(ch.tvgId ?? ch.tvg_id ?? "").trim().slice(0, 120);
+      const rawMeta = (ch.metadata && typeof ch.metadata === "object") ? (ch.metadata as Record<string, unknown>) : {};
+      const tvgId = String(ch.tvgId ?? ch.tvg_id ?? rawMeta.tvg_id ?? "").trim().slice(0, 120);
       const urlKey = mediaUrl.toLowerCase();
       const ttKey = tvgId ? `${tvgId.toLowerCase()}|${title.toLowerCase()}` : "";
-      if (existingUrls.has(urlKey) || (ttKey && existingTvgTitle.has(ttKey))) {
+      if (skipDuplicates && (existingUrls.has(urlKey) || (ttKey && existingTvgTitle.has(ttKey)))) {
         skippedDuplicates++;
         continue;
       }
@@ -3313,20 +3315,34 @@ async function addPoolChannelsToPlaylistsHandler(
 
       maxPos++;
       const metadata: Record<string, unknown> = {};
+      // Preserve safe extra metadata fields when copying channels from another playlist
+      for (const [k, v] of Object.entries(rawMeta)) {
+        if (v === undefined || v === null || v === "") continue;
+        if (["callsign", "group", "tvg_id", "tvg_logo", "tvg_chno", "user_agent", "referer", "origin", "hidden", "proxy", "force_hls", "network", "market", "pool_source_id"].includes(k)) {
+          metadata[k] = typeof v === "string" ? v.slice(0, 1024) : v;
+        }
+      }
       if (tvgId) metadata.tvg_id = tvgId;
-      const group = String(ch.group ?? "").trim().slice(0, 100);
+      const group = String(ch.group ?? metadata.group ?? "").trim().slice(0, 100);
       if (group) metadata.group = group;
-      const tvgLogo = String(ch.tvgLogo ?? ch.tvg_logo ?? "").trim();
-      if (isHttpsUrl(tvgLogo)) metadata.tvg_logo = tvgLogo.slice(0, 1024);
-      const tvgChno = String(ch.tvgChno ?? ch.tvg_chno ?? "").trim().slice(0, 20);
+      const tvgLogo = String(ch.tvgLogo ?? ch.tvg_logo ?? metadata.tvg_logo ?? "").trim();
+      if (/^https?:\/\//i.test(tvgLogo)) metadata.tvg_logo = tvgLogo.slice(0, 1024);
+      else delete metadata.tvg_logo;
+      const hasExplicitChno = "tvgChno" in ch || "tvg_chno" in ch;
+      const tvgChno = String(hasExplicitChno ? (ch.tvgChno ?? ch.tvg_chno ?? "") : (metadata.tvg_chno ?? "")).trim().slice(0, 20);
       if (tvgChno) metadata.tvg_chno = tvgChno;
+      else delete metadata.tvg_chno;
       if (ch.sourceId) metadata.pool_source_id = String(ch.sourceId).slice(0, 64);
+
+      const durationSeconds = Number.isFinite(Number(ch.durationSeconds ?? ch.duration_seconds))
+        ? Number(ch.durationSeconds ?? ch.duration_seconds)
+        : -1;
 
       toInsert.push({
         playlist_id: playlistId,
         title,
         media_url: mediaUrl,
-        duration_seconds: -1,
+        duration_seconds: durationSeconds,
         position: maxPos,
         metadata
       });

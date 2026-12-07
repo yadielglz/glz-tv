@@ -2654,10 +2654,12 @@ function renderPlaylists() {
       </div>
       <div class="studio-card-actions">
         <button type="button" class="primary add-channel-item" data-id="${pl.id}">+ Add Channel</button>
+        <button type="button" class="secondary add-from-playlist" data-id="${pl.id}">+ From Playlist</button>
         <button type="button" class="secondary push-playlist" data-id="${pl.id}">Push to Fleet</button>
         <details class="studio-actions-menu">
           <summary>Actions ▾</summary>
           <div class="studio-actions-dropdown">
+            <button type="button" class="add-from-playlist" data-id="${pl.id}">Add from Another Playlist…</button>
             <button type="button" class="add-from-pool" data-id="${pl.id}">Add from Channel Pool…</button>
             <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG from Big Sources</button>
             <button type="button" class="duplicate-playlist" data-id="${pl.id}">Copy / Duplicate Playlist</button>
@@ -2781,6 +2783,7 @@ function renderPlaylists() {
   }));
   $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
+  $$(".add-from-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCopyFromPlaylistDialog(btn.dataset.id); }));
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
   $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
@@ -3575,6 +3578,327 @@ function syncDuplicateSourcePreview() {
   }
   const count = Array.isArray(source.playlist_items) ? source.playlist_items.length : 0;
   if (noteEl) noteEl.textContent = `Clones all ${count} channel${count === 1 ? "" : "s"}, EPG URL, channel numbers, callsigns, and logos from "${source.title}".`;
+}
+
+const copyFromPlaylistState = {
+  primaryTargetId: "",
+  selectedItems: new Map(), // key: `${sourcePlaylistId}::${itemId}` -> { sourcePlaylistId, sourcePlaylistTitle, item }
+  targetIds: new Set()
+};
+
+function getCopyPlaylistCandidates() {
+  const sourceVal = $("#copyPlSourceSelect")?.value || "__all_others__";
+  const playlists = state.playlists || [];
+  const sourcePlaylists = sourceVal === "__all_others__"
+    ? playlists.filter((p) => p.id !== copyFromPlaylistState.primaryTargetId)
+    : playlists.filter((p) => p.id === sourceVal);
+
+  const list = [];
+  for (const pl of sourcePlaylists) {
+    const items = Array.isArray(pl.playlist_items) ? pl.playlist_items : [];
+    for (const item of items) {
+      list.push({
+        key: `${pl.id}::${item.id}`,
+        sourcePlaylistId: pl.id,
+        sourcePlaylistTitle: pl.title || "Untitled",
+        item
+      });
+    }
+  }
+  return list;
+}
+
+function getVisibleCopyPlaylistCandidates() {
+  const query = ($("#copyPlSearchInput")?.value || "").trim().toLowerCase();
+  const groupFilter = ($("#copyPlGroupFilter")?.value || "").trim().toLowerCase();
+  return getCopyPlaylistCandidates().filter(({ item, sourcePlaylistTitle }) => {
+    const meta = item.metadata && typeof item.metadata === "object" ? item.metadata : {};
+    const group = String(meta.group || "").trim();
+    if (groupFilter && group.toLowerCase() !== groupFilter) return false;
+    if (!query) return true;
+    const hay = `${item.title || ""} ${meta.tvg_chno || ""} ${meta.callsign || ""} ${group} ${meta.tvg_id || ""} ${item.media_url || ""} ${sourcePlaylistTitle}`.toLowerCase();
+    return hay.includes(query);
+  });
+}
+
+function refreshCopyPlaylistGroupOptions() {
+  const select = $("#copyPlGroupFilter");
+  if (!select) return;
+  const prev = select.value;
+  const groups = new Set();
+  for (const { item } of getCopyPlaylistCandidates()) {
+    const g = String(item.metadata?.group || "").trim();
+    if (g) groups.add(g);
+  }
+  const sorted = [...groups].sort((a, b) => a.localeCompare(b));
+  select.innerHTML = `<option value="">All Groups (${sorted.length})</option>` +
+    sorted.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("");
+  if (prev && sorted.some((g) => g.toLowerCase() === prev)) select.value = prev;
+}
+
+function updateCopyPlaylistSummary() {
+  const selCount = copyFromPlaylistState.selectedItems.size;
+  const targetCount = copyFromPlaylistState.targetIds.size;
+  const countEl = $("#copyPlSelectedCount");
+  if (countEl) countEl.innerHTML = `<strong>${selCount}</strong> channel${selCount === 1 ? "" : "s"} selected`;
+  const targetSummaryEl = $("#copyPlTargetSummary");
+  if (targetSummaryEl) {
+    targetSummaryEl.textContent = targetCount === 0
+      ? "Select at least 1 target playlist"
+      : `${targetCount} target playlist${targetCount === 1 ? "" : "s"} selected`;
+  }
+  const submitBtn = $("#copyPlSubmitBtn");
+  if (submitBtn) {
+    submitBtn.disabled = selCount === 0 || targetCount === 0;
+    submitBtn.textContent = targetCount > 1
+      ? `Add ${selCount} Channel${selCount === 1 ? "" : "s"} to ${targetCount} Playlists`
+      : `Add ${selCount} Channel${selCount === 1 ? "" : "s"}`;
+  }
+}
+
+function renderCopyPlaylistChannels() {
+  const listEl = $("#copyPlChannelList");
+  const visibleCountEl = $("#copyPlVisibleCount");
+  if (!listEl) return;
+
+  const sourceVal = $("#copyPlSourceSelect")?.value || "__all_others__";
+  const showSourceBadge = sourceVal === "__all_others__";
+  const allCandidates = getCopyPlaylistCandidates();
+  const visible = getVisibleCopyPlaylistCandidates();
+
+  if (visibleCountEl) {
+    visibleCountEl.textContent = allCandidates.length
+      ? `Showing ${visible.length} of ${allCandidates.length}`
+      : "No channels in source";
+  }
+
+  // Build existing stream URL set for the primary target playlist so user can spot duplicates at a glance
+  const primaryTarget = (state.playlists || []).find((p) => p.id === copyFromPlaylistState.primaryTargetId);
+  const targetUrls = new Set(
+    (primaryTarget?.playlist_items || [])
+      .map((it) => String(it.media_url || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (!visible.length) {
+    listEl.innerHTML = `<div style="padding:28px 16px;text-align:center;color:var(--text-muted);font-size:13px;">${allCandidates.length ? "No channels match your filter." : "No channels available in the selected source playlist."}</div>`;
+    updateCopyPlaylistSummary();
+    return;
+  }
+
+  listEl.innerHTML = visible.map(({ key, sourcePlaylistTitle, item }) => {
+    const meta = item.metadata && typeof item.metadata === "object" ? item.metadata : {};
+    const checked = copyFromPlaylistState.selectedItems.has(key);
+    const chno = String(meta.tvg_chno || "").trim();
+    const tvgId = String(meta.tvg_id || "").trim();
+    const callsign = String(meta.callsign || "").trim();
+    const group = String(meta.group || "").trim();
+    const logo = String(meta.tvg_logo || "").trim();
+    const inTarget = targetUrls.has(String(item.media_url || "").trim().toLowerCase());
+    const initials = escapeHtml((item.title || "CH").replace(/[^a-z0-9]/gi, "").slice(0, 3).toUpperCase() || "CH");
+    return `
+      <label class="studio-pool-row ${checked ? "is-selected" : ""}" data-copy-key="${escapeHtml(key)}" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;margin:0;">
+        <input type="checkbox" class="copy-pl-check" data-copy-key="${escapeHtml(key)}" ${checked ? "checked" : ""} style="flex:0 0 auto;margin:0;">
+        ${logo
+          ? `<img src="${escapeHtml(logo)}" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:6px;background:rgba(255,255,255,0.06);flex:0 0 auto;" onerror="this.style.display='none'">`
+          : `<span style="width:28px;height:28px;border-radius:6px;background:rgba(255,255,255,0.08);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--text-muted);flex:0 0 auto;">${initials}</span>`}
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${chno ? `<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:rgba(59,130,246,0.18);color:#93c5fd;">CH ${escapeHtml(chno)}</span>` : ""}
+            <strong style="font-size:13px;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.title || "Untitled")}</strong>
+            ${inTarget ? `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.15);color:#fbbf24;">Already in target</span>` : ""}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);margin-top:2px;">
+            ${group ? `<span>${escapeHtml(group)}</span>` : ""}
+            ${callsign ? `<span>· ${escapeHtml(callsign)}</span>` : ""}
+            ${tvgId ? `<span style="font-family:monospace;">· ${escapeHtml(tvgId)}</span>` : ""}
+            ${showSourceBadge ? `<span style="color:#a5b4fc;">· from ${escapeHtml(sourcePlaylistTitle)}</span>` : ""}
+          </div>
+        </div>
+      </label>
+    `;
+  }).join("");
+
+  const candidateByKey = new Map(visible.map((c) => [c.key, c]));
+  listEl.querySelectorAll(".copy-pl-check").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const k = cb.dataset.copyKey;
+      const entry = candidateByKey.get(k);
+      if (!entry) return;
+      if (cb.checked) {
+        copyFromPlaylistState.selectedItems.set(k, entry);
+      } else {
+        copyFromPlaylistState.selectedItems.delete(k);
+      }
+      cb.closest(".studio-pool-row")?.classList.toggle("is-selected", cb.checked);
+      updateCopyPlaylistSummary();
+    });
+  });
+
+  updateCopyPlaylistSummary();
+}
+
+function renderCopyPlaylistTargets() {
+  const targetListEl = $("#copyPlTargetList");
+  if (!targetListEl) return;
+  const playlists = state.playlists || [];
+  targetListEl.innerHTML = playlists.map((pl) => {
+    const checked = copyFromPlaylistState.targetIds.has(pl.id);
+    const count = Array.isArray(pl.playlist_items) ? pl.playlist_items.length : 0;
+    return `
+      <label style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1px solid ${checked ? "var(--accent, #3b82f6)" : "var(--border)"};background:${checked ? "rgba(59,130,246,0.14)" : "rgba(255,255,255,0.03)"};font-size:12px;cursor:pointer;margin:0;">
+        <input type="checkbox" class="copy-pl-target-check" value="${escapeHtml(pl.id)}" ${checked ? "checked" : ""} style="margin:0;">
+        <span>${escapeHtml(pl.title)}</span>
+        <small style="color:var(--text-muted);">(${count})</small>
+      </label>
+    `;
+  }).join("");
+
+  targetListEl.querySelectorAll(".copy-pl-target-check").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      if (cb.checked) copyFromPlaylistState.targetIds.add(cb.value);
+      else copyFromPlaylistState.targetIds.delete(cb.value);
+      renderCopyPlaylistTargets();
+      updateCopyPlaylistSummary();
+    });
+  });
+}
+
+function openCopyFromPlaylistDialog(targetPlaylistId) {
+  const dialog = $("#copyFromPlaylistDialog");
+  if (!dialog) return;
+
+  const playlists = state.playlists || [];
+  if (playlists.length < 2) {
+    showToast("Create at least one other playlist first, or use Channel Pool to add channels.", "info");
+    return;
+  }
+
+  copyFromPlaylistState.primaryTargetId = targetPlaylistId || playlists[0]?.id || "";
+  copyFromPlaylistState.selectedItems.clear();
+  copyFromPlaylistState.targetIds = new Set(copyFromPlaylistState.primaryTargetId ? [copyFromPlaylistState.primaryTargetId] : []);
+
+  const targetPl = playlists.find((p) => p.id === copyFromPlaylistState.primaryTargetId);
+  const subtitleEl = $("#copyPlSubtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = targetPl
+      ? `Cherry-pick channels from any playlist (or switch sources to combine multiple) and batch-add into "${targetPl.title}" or multiple playlists at once.`
+      : "Select channels from one or more existing playlists and batch-add them into target playlists.";
+  }
+
+  const sourceSelect = $("#copyPlSourceSelect");
+  const otherPlaylists = playlists.filter((p) => p.id !== copyFromPlaylistState.primaryTargetId);
+  const totalOtherChannels = otherPlaylists.reduce((acc, p) => acc + (Array.isArray(p.playlist_items) ? p.playlist_items.length : 0), 0);
+  sourceSelect.innerHTML =
+    `<option value="__all_others__">All Other Playlists (${totalOtherChannels} channels)</option>` +
+    playlists.map((p) => {
+      const cnt = Array.isArray(p.playlist_items) ? p.playlist_items.length : 0;
+      const suffix = p.id === copyFromPlaylistState.primaryTargetId ? " (current)" : "";
+      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}${suffix} (${cnt})</option>`;
+    }).join("");
+
+  // Default to the first other playlist that actually has channels, otherwise "All Other Playlists"
+  const firstPopulatedOther = otherPlaylists.find((p) => (p.playlist_items?.length || 0) > 0);
+  sourceSelect.value = firstPopulatedOther ? firstPopulatedOther.id : "__all_others__";
+
+  $("#copyPlSearchInput").value = "";
+  $("#copyPlError").textContent = "";
+  $("#copyPlSkipDuplicates").checked = true;
+  $("#copyPlKeepChno").checked = true;
+
+  refreshCopyPlaylistGroupOptions();
+  renderCopyPlaylistTargets();
+  renderCopyPlaylistChannels();
+  dialog.showModal();
+}
+
+if ($("#copyFromPlaylistDialog")) {
+  $$("[data-close-copy-playlist]").forEach((btn) => btn.addEventListener("click", () => $("#copyFromPlaylistDialog").close()));
+  $("#copyPlSourceSelect")?.addEventListener("change", () => {
+    refreshCopyPlaylistGroupOptions();
+    renderCopyPlaylistChannels();
+  });
+  $("#copyPlSearchInput")?.addEventListener("input", () => renderCopyPlaylistChannels());
+  $("#copyPlGroupFilter")?.addEventListener("change", () => renderCopyPlaylistChannels());
+  $("#copyPlSelectVisibleBtn")?.addEventListener("click", () => {
+    for (const entry of getVisibleCopyPlaylistCandidates()) {
+      copyFromPlaylistState.selectedItems.set(entry.key, entry);
+    }
+    renderCopyPlaylistChannels();
+  });
+  $("#copyPlDeselectVisibleBtn")?.addEventListener("click", () => {
+    for (const entry of getVisibleCopyPlaylistCandidates()) {
+      copyFromPlaylistState.selectedItems.delete(entry.key);
+    }
+    renderCopyPlaylistChannels();
+  });
+  $("#copyPlClearBtn")?.addEventListener("click", () => {
+    copyFromPlaylistState.selectedItems.clear();
+    renderCopyPlaylistChannels();
+  });
+
+  $("#copyFromPlaylistForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorEl = $("#copyPlError");
+    errorEl.textContent = "";
+    const selectedEntries = [...copyFromPlaylistState.selectedItems.values()];
+    const targetIds = [...copyFromPlaylistState.targetIds];
+    if (!selectedEntries.length) {
+      errorEl.textContent = "Select at least one channel to add.";
+      return;
+    }
+    if (!targetIds.length) {
+      errorEl.textContent = "Select at least one target playlist.";
+      return;
+    }
+
+    const skipDuplicates = Boolean($("#copyPlSkipDuplicates")?.checked);
+    const keepChno = Boolean($("#copyPlKeepChno")?.checked);
+    const submitBtn = $("#copyPlSubmitBtn");
+    const prevText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Adding channels…";
+
+    try {
+      const channelsPayload = selectedEntries.map(({ item }) => {
+        const meta = item.metadata && typeof item.metadata === "object" ? { ...item.metadata } : {};
+        if (!keepChno) delete meta.tvg_chno;
+        return {
+          title: item.title,
+          mediaUrl: item.media_url,
+          durationSeconds: item.duration_seconds ?? -1,
+          group: meta.group || "",
+          tvgId: meta.tvg_id || "",
+          tvgLogo: meta.tvg_logo || "",
+          tvgChno: keepChno ? (meta.tvg_chno || "") : "",
+          metadata: meta
+        };
+      });
+
+      const res = await api("/api/v1/admin/channel-pool/add-to-playlists", {
+        method: "POST",
+        body: JSON.stringify({
+          playlistIds: targetIds,
+          channels: channelsPayload,
+          skipDuplicates,
+          autoSyncEpg: false
+        })
+      });
+
+      $("#copyFromPlaylistDialog").close();
+      const skipNote = res.totalSkipped > 0 ? ` (${res.totalSkipped} duplicate${res.totalSkipped === 1 ? "" : "s"} skipped)` : "";
+      showToast(
+        `Added ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"} to ${targetIds.length} playlist${targetIds.length === 1 ? "" : "s"}${skipNote}.`,
+        res.totalAdded > 0 ? "success" : "info"
+      );
+      await loadPlaylists();
+    } catch (error) {
+      errorEl.textContent = error.message || "Could not copy channels.";
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevText;
+    }
+  });
 }
 
 function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylistId = null, preselectedChannels = null } = {}) {
