@@ -2785,8 +2785,64 @@ function renderPlaylists() {
   $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
     const playlistId = btn.dataset.id;
-    showToast("Streaming & filtering Big EPG sources for this playlist…", "info");
+    const playlist = state.playlists.find((p) => p.id === playlistId);
+    const items = playlist?.playlist_items || [];
+    if (!items.length) {
+      showToast("Add channels to this playlist first before syncing EPG.", "error");
+      return;
+    }
+    showToast("Streaming & matching Big EPG sources for this playlist…", "info");
     try {
+      if (typeof DecompressionStream !== "undefined") {
+        const [poolRes, guideRes] = await Promise.all([
+          api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] })),
+          api(`/api/v1/admin/playlists/${playlistId}/guide`).catch(() => ({ guide: null }))
+        ]);
+        const urlSet = new Set();
+        const addUrls = (list) => {
+          for (const u of list || []) {
+            const t = String(u || "").trim();
+            if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
+          }
+        };
+        if (guideRes?.guide?.source_url) addUrls(String(guideRes.guide.source_url).split(/[\r\n]+/));
+        for (const src of poolRes?.sources || []) {
+          if (src.enabled !== false) addUrls(src.epgUrls);
+        }
+        if (!urlSet.size) addUrls(DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/));
+        const epgUrls = [...urlSet].slice(0, 6);
+
+        const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
+        // Persist any newly auto-matched tvg_ids for items that had none
+        if (filtered.autoMatchedItems.size > 0) {
+          const entries = [...filtered.autoMatchedItems.entries()];
+          for (let i = 0; i < entries.length; i += 10) {
+            await Promise.all(entries.slice(i, i + 10).map(([itemId, matchedId]) => {
+              const item = items.find((x) => x.id === itemId);
+              if (!item) return Promise.resolve();
+              return api(`/api/v1/admin/playlists/${playlistId}/items/${itemId}`, {
+                method: "PATCH",
+                body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
+              }).catch(() => {});
+            }));
+          }
+        }
+        await api(`/api/v1/admin/playlists/${playlistId}/guide`, {
+          method: "PUT",
+          body: JSON.stringify({
+            name: `${playlist.title || "GLZ TV"} Guide`,
+            sourceUrl: epgUrls.join("\n"),
+            xml: filtered.xml
+          })
+        });
+        await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" }).catch(() => {});
+        const autoNote = filtered.autoMatchedItems.size > 0 ? ` · auto-matched ${filtered.autoMatchedItems.size} tvg-id${filtered.autoMatchedItems.size === 1 ? "" : "s"}` : "";
+        const normNote = filtered.rewrittenCount > 0 ? ` · ${filtered.rewrittenCount} normalized` : "";
+        showToast(`EPG synced: ${filtered.matchedItemCount}/${filtered.totalItems} channels · ${filtered.programmeCount} programmes${normNote}${autoNote}.`, "success");
+        await loadPlaylists();
+        return;
+      }
+
       const res = await api(`/api/v1/admin/playlists/${playlistId}/sync-pool-epg`, { method: "POST", body: JSON.stringify({}) });
       const autoNote = res.autoMatchedTvgIds > 0 ? ` · auto-matched ${res.autoMatchedTvgIds} tvg-id${res.autoMatchedTvgIds === 1 ? "" : "s"}` : "";
       showToast(`EPG synced: ${res.channelCount} channels · ${res.programmeCount} programmes${autoNote}.`, "success");
@@ -5015,6 +5071,438 @@ $("#epgScheduleDate")?.addEventListener("change", renderEpgTimeline);
 $("#epgChannelFilter")?.addEventListener("input", renderEpgTimeline);
 $("#epgOpenButton")?.addEventListener("click", () => $("#epgOpenInput").click());
 $("#epgOpenInput")?.addEventListener("change", async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; try { epgState.sourceUrl = ""; setEpgDocument(parseXmlTv(await readGuideFile(file)), `Loaded ${file.name} · review and publish when ready.`); } catch (error) { epgNotice(error.message, true); } });
+function clientEscapeXml(value = "") {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function clientFastExtractAttr(str, from, to, attrName) {
+  const dq = `${attrName}="`;
+  const sq = `${attrName}='`;
+  let searchFrom = from;
+  while (searchFrom < to) {
+    let idx = str.indexOf(dq, searchFrom);
+    let quote = '"';
+    if (idx === -1 || idx >= to) {
+      idx = str.indexOf(sq, searchFrom);
+      quote = "'";
+    }
+    if (idx === -1 || idx >= to) return "";
+    if (idx > from && str.charCodeAt(idx - 1) > 32) {
+      searchFrom = idx + attrName.length + 2;
+      continue;
+    }
+    const valStart = idx + attrName.length + 2;
+    const valEnd = str.indexOf(quote, valStart);
+    if (valEnd === -1 || valEnd > to) return "";
+    return str.slice(valStart, valEnd).trim();
+  }
+  return "";
+}
+
+function clientFastExtractDisplayNames(block) {
+  const out = [];
+  let pos = 0;
+  const len = block.length;
+  while (pos < len) {
+    const start = block.indexOf("<display-name", pos);
+    if (start === -1) break;
+    const openEnd = block.indexOf(">", start + 13);
+    if (openEnd === -1) break;
+    const close = block.indexOf("</display-name>", openEnd + 1);
+    if (close === -1) break;
+    const txt = block.slice(openEnd + 1, close).trim();
+    if (txt) out.push(txt);
+    pos = close + 15;
+  }
+  return out;
+}
+
+function clientRewriteXmlTagAttr(block, attrName, newValue) {
+  const openEnd = block.indexOf(">");
+  if (openEnd === -1) return block;
+  const openTag = block.slice(0, openEnd + 1);
+  const rest = block.slice(openEnd + 1);
+  const safeVal = clientEscapeXml(newValue);
+  const re = new RegExp(`(\\b${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
+  const updatedOpen = re.test(openTag)
+    ? openTag.replace(re, `$1"${safeVal}"`)
+    : openTag.replace(/(\s*\/?>)$/, ` ${attrName}="${safeVal}"$1`);
+  return updatedOpen + rest;
+}
+
+function clientParseXmltvStampMs(raw) {
+  const m = String(raw || "").trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2})(\d{2}))?/);
+  if (!m) return 0;
+  const baseUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  if (!m[7]) return baseUtc;
+  const sign = m[7] === "-" ? -1 : 1;
+  return baseUtc - sign * (Number(m[8]) * 60 + Number(m[9])) * 60_000;
+}
+
+function clientScoreFeedPreference(epgId, displayNames, prefersWest) {
+  const combined = `${epgId} ${displayNames.join(" ")}`.toLowerCase();
+  let score = 0;
+  const isWest = /\b(west|western|pacific)\b/.test(combined);
+  const isEast = /\b(east|eastern)\b/.test(combined);
+  if (prefersWest) {
+    if (isWest) score += 16;
+    if (isEast) score -= 10;
+  } else {
+    if (isEast) score += 10;
+    if (isWest) score -= 16;
+  }
+  if (/\b(alternate|alt|backup|overflow)\b/.test(combined)) score -= 12;
+  if (/\b(hd|fhd)\b/.test(combined)) score += 4;
+  if (/\.(?:us|us2|us_locals\d*|pr)\b/.test(combined)) score += 2;
+  return score;
+}
+
+function clientExtractStarliteUrlTvgId(mediaUrl) {
+  const m = String(mediaUrl || "").match(/\/livetv\.epg\/([^/?#]+?)\.(?:m3u8|ts)(?:[?#]|$)/i);
+  return m ? decodeURIComponent(m[1]).trim() : "";
+}
+
+function clientBuildPlaylistMatchIndex(items) {
+  const targets = [];
+  const byExactId = new Map();
+  const byStrictId = new Map();
+  const byCallsign = new Map();
+  const byRelaxedId = new Map();
+  const byTitleStrict = new Map();
+  const byTitleRelaxed = new Map();
+
+  const add = (map, key, target) => {
+    if (!key || key.length < 2) return;
+    const list = map.get(key);
+    if (!list) map.set(key, [target]);
+    else if (!list.includes(target)) list.push(target);
+  };
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const itemId = String(item.id || `item-${i}`);
+    const meta = (item.metadata && typeof item.metadata === "object") ? item.metadata : {};
+    const existingTvgId = String(meta.tvg_id || meta.tvgId || "").trim();
+    const callsignMeta = String(meta.callsign || "").trim();
+    const title = String(item.title || "").trim();
+    const urlHintId = !existingTvgId ? clientExtractStarliteUrlTvgId(item.media_url) : "";
+    const effectiveId = existingTvgId || urlHintId;
+    const prefersWest = /\b(west|western|pacific)\b/i.test(`${effectiveId} ${title}`);
+    const target = { itemId, item, existingTvgId, prefersWest };
+    targets.push(target);
+
+    if (effectiveId) {
+      add(byExactId, effectiveId.toLowerCase(), target);
+      add(byStrictId, stripEpgCountryAndFeed(effectiveId), target);
+      add(byRelaxedId, stripEpgRelaxed(effectiveId), target);
+      for (const cs of extractClientBroadcastCallsigns(effectiveId)) add(byCallsign, cs, target);
+    }
+    if (callsignMeta) {
+      for (const cs of extractClientBroadcastCallsigns(callsignMeta)) add(byCallsign, cs, target);
+    }
+    if (title) {
+      add(byTitleStrict, stripEpgCountryAndFeed(title), target);
+      add(byTitleRelaxed, stripEpgRelaxed(title), target);
+      for (const cs of extractClientBroadcastCallsigns(title)) add(byCallsign, cs, target);
+    }
+  }
+  return { targets, byExactId, byStrictId, byCallsign, byRelaxedId, byTitleStrict, byTitleRelaxed };
+}
+
+async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, nowMs) {
+  const response = await fetch(`/api/v1/admin/epg/proxy?url=${encodeURIComponent(epgUrl)}`, {
+    headers: { authorization: `Bearer ${state.session.access_token}` }
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody.error || `HTTP ${response.status}`);
+  }
+  if (!response.body) throw new Error("Empty response stream");
+
+  const rawReader = response.body.getReader();
+  const first = await rawReader.read();
+  if (first.done || !first.value) {
+    rawReader.releaseLock();
+    throw new Error("Empty EPG stream");
+  }
+  const firstChunk = first.value;
+  const isGzipMagic = firstChunk.length >= 2 && firstChunk[0] === 0x1f && firstChunk[1] === 0x8b;
+
+  const byteStream = new ReadableStream({
+    start(ctrl) { ctrl.enqueue(firstChunk); },
+    async pull(ctrl) {
+      const next = await rawReader.read();
+      if (next.done) ctrl.close();
+      else if (next.value) ctrl.enqueue(next.value);
+    },
+    cancel(reason) { return rawReader.cancel(reason); }
+  });
+
+  const plainBytes = isGzipMagic
+    ? byteStream.pipeThrough(new DecompressionStream("gzip"))
+    : byteStream;
+  const textReader = plainBytes.pipeThrough(new TextDecoderStream("utf-8")).getReader();
+
+  const bestByItem = new Map();
+  const epgKeyToItems = new Map();
+  const hasCallsigns = index.byCallsign.size > 0;
+  const windowStart = nowMs - 3 * 3600_000;
+  const windowEnd = nowMs + 48 * 3600_000;
+
+  let buffer = "";
+
+  const processChannelBlock = (block) => {
+    const openEnd = block.indexOf(">");
+    const epgRawId = clientFastExtractAttr(block, 0, openEnd === -1 ? block.length : openEnd, "id");
+    const epgKey = epgRawId.toLowerCase();
+    if (!epgKey) return;
+
+    const displayNames = clientFastExtractDisplayNames(block);
+    const candidates = new Map();
+    const offer = (list, tier) => {
+      if (!list) return;
+      for (const target of list) {
+        if (completedItemIds.has(target.itemId)) continue;
+        const prev = candidates.get(target) ?? 0;
+        if (tier > prev) candidates.set(target, tier);
+      }
+    };
+
+    offer(index.byExactId.get(epgKey), 5);
+    const strictKey = stripEpgCountryAndFeed(epgRawId);
+    const relaxedKey = stripEpgRelaxed(epgRawId);
+    if (strictKey) {
+      offer(index.byStrictId.get(strictKey), 4);
+      offer(index.byTitleStrict.get(strictKey), 1);
+    }
+    if (hasCallsigns) {
+      const callsigns = new Set(extractClientBroadcastCallsigns(epgRawId));
+      for (const dn of displayNames) {
+        for (const cs of extractClientBroadcastCallsigns(dn)) callsigns.add(cs);
+      }
+      for (const cs of callsigns) offer(index.byCallsign.get(cs), 3);
+    }
+    if (relaxedKey) {
+      offer(index.byRelaxedId.get(relaxedKey), 2);
+      offer(index.byTitleRelaxed.get(relaxedKey), 1);
+    }
+    for (const dn of displayNames) {
+      const dnStrict = stripEpgCountryAndFeed(dn);
+      const dnRelaxed = stripEpgRelaxed(dn);
+      if (dnStrict) {
+        offer(index.byStrictId.get(dnStrict), 2);
+        offer(index.byTitleStrict.get(dnStrict), 1);
+      }
+      if (dnRelaxed) {
+        offer(index.byRelaxedId.get(dnRelaxed), 1);
+        offer(index.byTitleRelaxed.get(dnRelaxed), 1);
+      }
+    }
+    if (!candidates.size) return;
+
+    const trimmedBlock = block.trim();
+    for (const [target, tier] of candidates.entries()) {
+      const score = tier * 100 + clientScoreFeedPreference(epgRawId, displayNames, target.prefersWest);
+      const existing = bestByItem.get(target.itemId);
+      if (existing) {
+        if (existing.epgKey === epgKey) continue;
+        if (score <= existing.score) continue;
+        epgKeyToItems.get(existing.epgKey)?.delete(target.itemId);
+      }
+      const targetCanonicalId = target.existingTvgId || epgRawId;
+      const rewritten = epgRawId !== targetCanonicalId;
+      const channelBlock = rewritten
+        ? clientRewriteXmlTagAttr(trimmedBlock, "id", targetCanonicalId)
+        : trimmedBlock;
+      bestByItem.set(target.itemId, {
+        itemId: target.itemId,
+        tier,
+        score,
+        epgKey,
+        epgRawId,
+        targetCanonicalId,
+        rewritten,
+        channelBlock,
+        programmes: []
+      });
+      let set = epgKeyToItems.get(epgKey);
+      if (!set) {
+        set = new Set();
+        epgKeyToItems.set(epgKey, set);
+      }
+      set.add(target.itemId);
+    }
+  };
+
+  const processProgrammeBlock = (block, epgKey, progRawCh) => {
+    const itemIds = epgKeyToItems.get(epgKey);
+    if (!itemIds || !itemIds.size) return;
+    const openEnd = block.indexOf(">");
+    const limit = openEnd === -1 ? block.length : openEnd;
+    const startMs = clientParseXmltvStampMs(clientFastExtractAttr(block, 0, limit, "start"));
+    const stopMs = clientParseXmltvStampMs(clientFastExtractAttr(block, 0, limit, "stop"));
+    if (stopMs > 0 && stopMs < windowStart) return;
+    if (startMs > 0 && startMs > windowEnd) return;
+    const trimmed = block.trim();
+    for (const itemId of itemIds) {
+      const entry = bestByItem.get(itemId);
+      if (!entry) continue;
+      const outBlock = progRawCh !== entry.targetCanonicalId
+        ? clientRewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
+        : trimmed;
+      entry.programmes.push(outBlock);
+    }
+  };
+
+  const drainBuffer = (isFinal) => {
+    let pos = 0;
+    const len = buffer.length;
+    let nextChIdx = buffer.indexOf("<channel", 0);
+    let nextPrIdx = buffer.indexOf("<programme", 0);
+    while (pos < len) {
+      if (nextChIdx !== -1 && nextChIdx < pos) nextChIdx = buffer.indexOf("<channel", pos);
+      if (nextPrIdx !== -1 && nextPrIdx < pos) nextPrIdx = buffer.indexOf("<programme", pos);
+
+      let startIdx = -1;
+      let kind = null;
+      if (nextChIdx !== -1 && (nextPrIdx === -1 || nextChIdx < nextPrIdx)) {
+        startIdx = nextChIdx;
+        kind = "channel";
+      } else if (nextPrIdx !== -1) {
+        startIdx = nextPrIdx;
+        kind = "programme";
+      }
+      if (startIdx === -1) {
+        if (!isFinal && len - pos > 32) pos = len - 32;
+        else if (isFinal) pos = len;
+        break;
+      }
+      pos = startIdx;
+      if (kind === "channel") {
+        const tagEnd = buffer.indexOf(">", pos);
+        if (tagEnd === -1) break;
+        if (buffer[tagEnd - 1] === "/") {
+          processChannelBlock(buffer.slice(pos, tagEnd + 1));
+          pos = tagEnd + 1;
+          continue;
+        }
+        const closeIdx = buffer.indexOf("</channel>", tagEnd);
+        if (closeIdx === -1) break;
+        processChannelBlock(buffer.slice(pos, closeIdx + 10));
+        pos = closeIdx + 10;
+      } else {
+        const tagEnd = buffer.indexOf(">", pos);
+        if (tagEnd === -1) break;
+        const closeIdx = buffer.indexOf("</programme>", tagEnd);
+        if (closeIdx === -1) break;
+        if (epgKeyToItems.size > 0) {
+          const progRawCh = clientFastExtractAttr(buffer, pos + 10, tagEnd, "channel");
+          if (progRawCh) {
+            const progKey = progRawCh.toLowerCase();
+            if (epgKeyToItems.has(progKey)) {
+              processProgrammeBlock(buffer.slice(pos, closeIdx + 12), progKey, progRawCh);
+            }
+          }
+        }
+        pos = closeIdx + 12;
+      }
+    }
+    if (pos > 0) buffer = pos >= len ? "" : buffer.slice(pos);
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await textReader.read();
+      if (done) break;
+      if (value) {
+        buffer += value;
+        drainBuffer(false);
+      }
+    }
+    drainBuffer(true);
+  } finally {
+    textReader.releaseLock();
+  }
+  return bestByItem;
+}
+
+async function clientStreamFilterEpgUrls(items, urls, onProgress) {
+  const index = clientBuildPlaylistMatchIndex(items);
+  const finalByItem = new Map();
+  const completedItemIds = new Set();
+  const sourcesUsed = [];
+  const failedSources = [];
+  const nowMs = Date.now();
+
+  for (let i = 0; i < urls.length; i++) {
+    if (completedItemIds.size >= index.targets.length && index.targets.length > 0) break;
+    const url = urls[i];
+    let host = url;
+    try { host = new URL(url).hostname; } catch { /* ignore */ }
+    onProgress?.(`Streaming ${i + 1}/${urls.length}: ${host} (${finalByItem.size}/${index.targets.length} matched so far)…`);
+    try {
+      const sourceMatches = await clientStreamFilterSingleEpgUrl(url, index, completedItemIds, nowMs);
+      sourcesUsed.push(host);
+      for (const [itemId, entry] of sourceMatches.entries()) {
+        const prev = finalByItem.get(itemId);
+        const shouldReplace =
+          !prev ||
+          (prev.programmes.length === 0 && entry.programmes.length > 0) ||
+          (entry.programmes.length > 0 && entry.tier > prev.tier);
+        if (shouldReplace) finalByItem.set(itemId, entry);
+        const active = finalByItem.get(itemId);
+        if (active && active.programmes.length > 0 && active.tier >= 3) {
+          completedItemIds.add(itemId);
+        }
+      }
+    } catch (err) {
+      failedSources.push(`${host} (${err?.message || "unreachable"})`);
+    }
+  }
+
+  if (!sourcesUsed.length) {
+    throw new Error(`Could not fetch any EPG source (${failedSources.join("; ")})`);
+  }
+
+  const emittedChannels = new Map();
+  const emittedProgrammes = [];
+  const autoMatchedItems = new Map();
+  let rewrittenCount = 0;
+
+  for (const target of index.targets) {
+    const entry = finalByItem.get(target.itemId);
+    if (!entry) continue;
+    if (entry.rewritten) rewrittenCount++;
+    if (!target.existingTvgId && entry.epgRawId) {
+      autoMatchedItems.set(target.itemId, entry.epgRawId);
+    }
+    const canonKey = entry.targetCanonicalId.toLowerCase();
+    if (!emittedChannels.has(canonKey)) {
+      emittedChannels.set(canonKey, entry.channelBlock);
+      for (const prog of entry.programmes) emittedProgrammes.push(prog);
+    }
+  }
+
+  const allChannelBlocks = [...emittedChannels.values()];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ Hub Smart Filtered EPG">\n${allChannelBlocks.join("\n")}\n${emittedProgrammes.join("\n")}\n</tv>\n`;
+  return {
+    xml,
+    channelCount: allChannelBlocks.length,
+    programmeCount: emittedProgrammes.length,
+    matchedItemCount: finalByItem.size,
+    totalItems: index.targets.length,
+    rewrittenCount,
+    autoMatchedItems,
+    sourcesUsed,
+    failedSources
+  };
+}
+
 $("#epgFetchButton")?.addEventListener("click", async () => {
   const raw = $("#epgFetchUrl").value.trim();
   const urls = raw.split(/[\r\n]+/).map((u) => u.trim()).filter(Boolean);
@@ -5022,9 +5510,26 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
   const btn = $("#epgFetchButton");
   const prevLabel = btn?.textContent || "Fetch & Merge";
   if (btn) { btn.disabled = true; btn.textContent = "Filtering…"; }
-  epgNotice(urls.length > 1 ? `Streaming, filtering & matching ${urls.length} EPG sources…` : "Streaming, filtering & validating guide…");
   const normalizedMulti = urls.join("\n");
   try {
+    const playlist = state.playlists.find((p) => p.id === epgState.playlistId);
+    const items = playlist?.playlist_items || [];
+    if (items.length > 0 && typeof DecompressionStream !== "undefined") {
+      // Stream raw bytes through zero-CPU Worker proxy and gunzip/filter/rewrite in browser
+      const filtered = await clientStreamFilterEpgUrls(items, urls, (statusText) => epgNotice(statusText));
+      epgState.sourceUrl = normalizedMulti;
+      $("#epgFetchUrl").value = normalizedMulti;
+      const hosts = filtered.sourcesUsed.join(" + ");
+      const failedNote = filtered.failedSources.length ? ` · skipped ${filtered.failedSources.join("; ")}` : "";
+      const rewriteNote = filtered.rewrittenCount > 0 ? ` (${filtered.rewrittenCount} ID${filtered.rewrittenCount === 1 ? "" : "s"} normalized)` : "";
+      setEpgDocument(
+        parseXmlTv(filtered.xml),
+        `Matched ${filtered.matchedItemCount}/${filtered.totalItems} channels${rewriteNote} · ${filtered.programmeCount} programmes from ${hosts}${failedNote} · review and click Publish EPG.`
+      );
+      return;
+    }
+
+    epgNotice(urls.length > 1 ? `Fetching & merging ${urls.length} EPG sources…` : "Fetching and validating guide…");
     const query = new URLSearchParams({ url: normalizedMulti });
     if (epgState.playlistId) query.set("playlistId", epgState.playlistId);
     const response = await fetch(`/api/v1/admin/epg/fetch?${query.toString()}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
@@ -5034,18 +5539,9 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
     }
     epgState.sourceUrl = normalizedMulti;
     $("#epgFetchUrl").value = normalizedMulti;
-    const isFiltered = response.headers.get("x-epg-filtered") === "true";
-    const matched = response.headers.get("x-epg-matched-items");
-    const total = response.headers.get("x-epg-total-items");
-    const rewritten = Number(response.headers.get("x-epg-rewritten-count") || 0);
-    const usedHosts = response.headers.get("x-epg-sources-used");
-    const failedInfo = response.headers.get("x-epg-failed-sources");
     const xmlText = await response.text();
-    const hosts = usedHosts || [...new Set(urls.map((u) => { try { return new URL(u).hostname; } catch { return u; } }))].join(" + ");
-    const summary = isFiltered
-      ? `Matched ${matched}/${total} channels${rewritten > 0 ? ` (${rewritten} ID${rewritten === 1 ? "" : "s"} normalized)` : ""} from ${hosts}${failedInfo ? ` · skipped ${failedInfo}` : ""} · review, click Auto-Match tvg-id (if any missing), and Publish EPG.`
-      : `Merged ${urls.length} source${urls.length === 1 ? "" : "s"} (${hosts}) · review, click Auto-Match tvg-id, and Publish EPG. GLZ Hub will auto-refresh all sources every 6 hours.`;
-    setEpgDocument(parseXmlTv(xmlText), summary);
+    const hosts = [...new Set(urls.map((u) => { try { return new URL(u).hostname; } catch { return u; } }))].join(" + ");
+    setEpgDocument(parseXmlTv(xmlText), `Merged ${urls.length} source${urls.length === 1 ? "" : "s"} (${hosts}) · review, click Auto-Match tvg-id, and Publish EPG.`);
   } catch (error) { epgNotice(error.message, true); } finally {
     if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
   }

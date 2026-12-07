@@ -400,3 +400,46 @@ test('GET /api/v1/admin/epg/fetch?playlistId=... matches bidirectional long-ID <
   assert.ok(!xml.includes('ESPN2 Show'));
 });
 
+test('GET /api/v1/admin/epg/proxy streams raw gzipped EPG bytes zero-copy and rejects invalid URLs', async () => {
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: makeR2Bucket()
+  };
+  const gzPayload = gzipSync(Buffer.from('<tv><channel id="WTVR.us"/></tv>', 'utf8'));
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u === 'https://vcicio.github.io/US-EPG/merged_epg.xml.gz') {
+      return new Response(gzPayload, { status: 200, headers: { 'content-type': 'application/gzip' } });
+    }
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+
+  const bad = await worker.fetch(
+    new Request('https://glzhub.glztech.com/api/v1/admin/epg/proxy?url=http://127.0.0.1/bad.xml', {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+  assert.equal(bad.status, 400);
+
+  const ok = await worker.fetch(
+    new Request('https://glzhub.glztech.com/api/v1/admin/epg/proxy?url=' + encodeURIComponent('https://vcicio.github.io/US-EPG/merged_epg.xml.gz'), {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('x-epg-proxied'), 'true');
+  const bytes = new Uint8Array(await ok.arrayBuffer());
+  assert.equal(bytes[0], 0x1f);
+  assert.equal(bytes[1], 0x8b);
+  assert.equal(bytes.length, gzPayload.length);
+});
+
+
