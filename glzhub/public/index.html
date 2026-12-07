@@ -1073,13 +1073,16 @@
 
         <!-- Playlist Studio View -->
         <section id="studioView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
+          <div class="editor-header" style="margin-bottom:14px;">
             <div>
               <div class="eyebrow">M3U &amp; XMLTV WORKSPACE</div>
               <h3>Playlist Studio</h3>
               <p>Create, clone, and organize channel lineups for TVs, Box Groups, and Web Viewers.</p>
             </div>
             <div class="header-actions">
+              <button id="openPoolSourcesBtn" type="button" class="secondary">
+                <span>Pool Sources</span>
+              </button>
               <button id="openLiveM3uExportBtn" type="button" class="secondary">
                 <svg class="icon"><use href="#icon-studio"/></svg>
                 <span>Live M3U URL</span>
@@ -1090,24 +1093,115 @@
               </button>
             </div>
           </div>
-          <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
-          <div id="studioWorkspace" class="studio-workspace">
-            <aside id="studioSidebar" class="studio-sidebar hidden">
-              <div class="studio-sidebar-head">
-                <span>LINEUPS (<span id="studioPlaylistCount">0</span>)</span>
-                <button type="button" id="studioSidebarAddBtn" class="secondary small-btn" title="Create or copy a playlist">+ New</button>
-              </div>
-              <div id="studioPlaylistSelector" class="studio-sidebar-list"></div>
-            </aside>
-            <div id="playlistList" class="studio-main"></div>
+
+          <div class="studio-subtabs" role="tablist">
+            <button type="button" id="studioTabLineups" class="studio-subtab is-active" data-studio-tab="lineups" role="tab">
+              My Playlists <span id="studioTabLineupsCount" class="studio-badge">0</span>
+            </button>
+            <button type="button" id="studioTabPool" class="studio-subtab" data-studio-tab="pool" role="tab">
+              Channel Pool (Big Source) <span id="studioTabPoolCount" class="studio-badge">Big Source</span>
+            </button>
           </div>
-          <div id="studioEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-studio"/></svg>
+
+          <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
+
+          <!-- Tab 1: My Playlists (Master-Detail) -->
+          <div id="studioLineupsPanel">
+            <div id="studioWorkspace" class="studio-workspace">
+              <aside id="studioSidebar" class="studio-sidebar hidden">
+                <div class="studio-sidebar-head">
+                  <span>LINEUPS (<span id="studioPlaylistCount">0</span>)</span>
+                  <button type="button" id="studioSidebarAddBtn" class="secondary small-btn" title="Create or copy a playlist">+ New</button>
+                </div>
+                <div id="studioPlaylistSelector" class="studio-sidebar-list"></div>
+              </aside>
+              <div id="playlistList" class="studio-main"></div>
             </div>
-            <h3>No TV playlists yet</h3>
-            <p>Create a channel lineup, then assign it to a television, box group, or web viewer.</p>
-            <button type="button" class="primary" data-trigger-click="#addPlaylistButton">+ New Playlist</button>
+            <div id="studioEmpty" class="empty hidden">
+              <div class="empty-icon">
+                <svg class="icon-lg"><use href="#icon-studio"/></svg>
+              </div>
+              <h3>No TV playlists yet</h3>
+              <p>Create a channel lineup, then assign it to a television, box group, or web viewer.</p>
+              <button type="button" class="primary" data-trigger-click="#addPlaylistButton">+ New Playlist</button>
+            </div>
+          </div>
+
+          <!-- Tab 2: Big Source Channel Pool Browser -->
+          <div id="studioBigPoolPanel" class="hidden">
+            <article class="studio-playlist-card">
+              <div class="studio-card-head">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h4 style="margin:0;font-size:16px;font-weight:700;color:var(--text-main);">Big Source Channel Pool</h4>
+                    <span id="bigPoolTotalBadge" class="meta-pill">Loading…</span>
+                    <span id="bigPoolSyncedMeta" style="font-size:12px;color:var(--text-muted);"></span>
+                  </div>
+                  <small style="color:var(--text-muted);margin-top:4px;display:block;">Browse all channels from your external M3U source(s), test streams, and add selected channels to one or more playlists with automatic EPG matching.</small>
+                </div>
+                <div class="studio-card-actions">
+                  <button type="button" id="bigPoolRefreshBtn" class="secondary">Refresh Source</button>
+                  <button type="button" id="bigPoolManageSourcesBtn" class="secondary">Manage Sources</button>
+                </div>
+              </div>
+
+              <div class="studio-toolbar">
+                <select id="bigPoolSourceSelect" aria-label="Pool Source" style="min-width:170px;">
+                  <option value="">All Pool Sources</option>
+                </select>
+                <input id="bigPoolSearchInput" class="playlist-filter" type="search" placeholder="Search 6,700+ channels by name, group, or tvg-id…" autocomplete="off">
+                <select id="bigPoolGroupSelect" aria-label="Filter by group" style="min-width:170px;">
+                  <option value="">All Groups</option>
+                </select>
+                <button type="button" id="bigPoolSelectPageBtn" class="secondary small-btn">Select Page</button>
+                <button type="button" id="bigPoolClearSelectionBtn" class="secondary small-btn">Clear</button>
+              </div>
+
+              <!-- Bulk Add Bar -->
+              <div id="bigPoolBulkBar" class="studio-bulk-bar hidden">
+                <div class="studio-bulk-left">
+                  <strong id="bigPoolSelectedLabel">0 channels selected</strong>
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--text-muted);">
+                    <input type="checkbox" id="bigPoolAutoSyncEpg" checked>
+                    Auto-match &amp; rebuild EPG
+                  </label>
+                </div>
+                <div class="studio-bulk-right">
+                  <div id="bigPoolTargetPlaylists" class="studio-target-chips"></div>
+                  <button type="button" id="bigPoolAddToPlaylistsBtn" class="primary">Add to Selected Playlists</button>
+                  <button type="button" id="bigPoolCreateFromSelBtn" class="secondary">+ New Playlist from Selection</button>
+                </div>
+              </div>
+
+              <div id="bigPoolErrors" class="hidden" style="padding:10px 20px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;border-bottom:1px solid var(--line);"></div>
+
+              <div id="bigPoolTableWrap" class="studio-table-wrap" style="max-height:540px;">
+                <table class="studio-table">
+                  <thead>
+                    <tr>
+                      <th style="width:40px;"><input type="checkbox" id="bigPoolCheckAllPage" aria-label="Select all on page"></th>
+                      <th>Channel</th>
+                      <th style="width:150px;">Group</th>
+                      <th style="width:210px;">EPG ID (tvg-id)</th>
+                      <th style="width:160px;">In Playlists</th>
+                      <th style="width:90px;">Preview</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bigPoolTableBody">
+                    <tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">Open this tab to load channels from your Big Source…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="studio-pager">
+                <span id="bigPoolPagerInfo" style="font-size:12px;color:var(--text-muted);">Showing 0 channels</span>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button type="button" id="bigPoolPrevBtn" class="secondary small-btn" disabled>← Previous</button>
+                  <span id="bigPoolPageLabel" style="font-size:12px;font-weight:600;">Page 1 of 1</span>
+                  <button type="button" id="bigPoolNextBtn" class="secondary small-btn" disabled>Next →</button>
+                </div>
+              </div>
+            </article>
           </div>
         </section>
 
@@ -2329,6 +2423,10 @@
       <!-- Mode: Pick from Channel Pool -->
       <div id="createPlaylistPoolSection" class="hidden" style="margin-top:12px;">
         <div class="studio-pool-toolbar">
+          <select id="poolOriginSelect" aria-label="Channel Pool Origin">
+            <option value="big">Big Source Pool (External M3U)</option>
+            <option value="playlists">My Existing Playlists</option>
+          </select>
           <input id="poolSearchInput" type="search" placeholder="Search channel pool by name, CH #, group, or EPG ID…" autocomplete="off">
           <select id="poolGroupFilter">
             <option value="">All Groups</option>
@@ -2341,12 +2439,44 @@
           <span id="poolTotalCount" style="color:var(--text-muted);"></span>
         </div>
         <div id="poolChannelList" class="studio-pool-list"></div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--text-muted);">
+          <input type="checkbox" id="poolAutoSyncEpg" checked>
+          Auto-match &amp; build filtered EPG from Big EPG sources
+        </label>
       </div>
 
       <p id="createPlaylistError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-create-playlist>Cancel</button>
         <button id="createPlaylistSubmitBtn" class="primary" type="submit">Create Playlist</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Manage Channel Pool Sources Dialog -->
+  <dialog id="poolSourcesDialog" style="max-width: 720px; width: 94vw;">
+    <form id="poolSourcesForm">
+      <div class="dialog-head">
+        <div>
+          <div class="eyebrow">CHANNEL POOL &amp; BIG EPG SOURCES</div>
+          <h3>Manage Pool Sources</h3>
+          <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Configure external M3U catalog URLs and prioritized Big EPG XMLTV feeds. GLZ Hub streams &amp; filters EPG down to only the channels in each playlist.</p>
+        </div>
+        <button class="icon-button" type="button" data-close-pool-sources>
+          <svg class="icon"><use href="#icon-close"/></svg>
+        </button>
+      </div>
+
+      <div id="poolSourcesEditorList" style="display:flex;flex-direction:column;gap:12px;max-height:52vh;overflow-y:auto;padding-right:4px;"></div>
+
+      <div style="margin-top:12px;">
+        <button type="button" id="addPoolSourceRowBtn" class="secondary">+ Add External Source</button>
+      </div>
+
+      <p id="poolSourcesError" class="error"></p>
+      <div class="form-actions">
+        <button type="button" class="secondary" data-close-pool-sources>Cancel</button>
+        <button id="savePoolSourcesBtn" class="primary" type="submit">Save Sources</button>
       </div>
     </form>
   </dialog>

@@ -2588,6 +2588,8 @@ function renderPlaylists() {
   container.innerHTML = "";
   empty.classList.toggle("hidden", state.playlists.length > 0);
   if (countBadge) countBadge.textContent = String(state.playlists.length);
+  if ($("#studioTabLineupsCount")) $("#studioTabLineupsCount").textContent = String(state.playlists.length);
+  if (typeof renderBigPoolTargetChips === "function") renderBigPoolTargetChips();
 
   if (!state.playlists.length) {
     if (sidebar) sidebar.classList.add("hidden");
@@ -2656,8 +2658,9 @@ function renderPlaylists() {
         <details class="studio-actions-menu">
           <summary>Actions ▾</summary>
           <div class="studio-actions-dropdown">
-            <button type="button" class="duplicate-playlist" data-id="${pl.id}">Copy / Duplicate Playlist</button>
             <button type="button" class="add-from-pool" data-id="${pl.id}">Add from Channel Pool…</button>
+            <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG from Big Sources</button>
+            <button type="button" class="duplicate-playlist" data-id="${pl.id}">Copy / Duplicate Playlist</button>
             <button type="button" class="import-playlist" data-id="${pl.id}">Import M3U File</button>
             <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
             <div class="studio-menu-divider"></div>
@@ -2779,6 +2782,19 @@ function renderPlaylists() {
   $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
+  $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
+    closeMenus();
+    const playlistId = btn.dataset.id;
+    showToast("Streaming & filtering Big EPG sources for this playlist…", "info");
+    try {
+      const res = await api(`/api/v1/admin/playlists/${playlistId}/sync-pool-epg`, { method: "POST", body: JSON.stringify({}) });
+      const autoNote = res.autoMatchedTvgIds > 0 ? ` · auto-matched ${res.autoMatchedTvgIds} tvg-id${res.autoMatchedTvgIds === 1 ? "" : "s"}` : "";
+      showToast(`EPG synced: ${res.channelCount} channels · ${res.programmeCount} programmes${autoNote}.`, "success");
+      await loadPlaylists();
+    } catch (error) {
+      showToast(error.message || "Failed to sync EPG from Big Sources.", "error");
+    }
+  }));
   $$(".add-channel-item").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
     $("#playlistId").value = btn.dataset.id;
@@ -3311,9 +3327,11 @@ $("#playlistForm")?.addEventListener("submit", async (event) => {
 });
 
 let studioChannelPool = [];
-let studioPoolSelectedKeys = new Set();
+let studioPoolSelectedMap = new Map(); // key -> channel payload object
+let studioModalPoolFetchTimer = null;
+let studioModalPoolReqId = 0;
 
-function buildStudioChannelPool(excludePlaylistId = null) {
+function buildStudioLocalChannelPool(excludePlaylistId = null) {
   const existingUrls = new Set();
   if (excludePlaylistId) {
     const targetPl = state.playlists.find((p) => p.id === excludePlaylistId);
@@ -3328,94 +3346,142 @@ function buildStudioChannelPool(excludePlaylistId = null) {
       const url = String(item.media_url || "").trim();
       if (!url) return;
       if (existingUrls.has(url.toLowerCase())) return;
-      const key = `${url.toLowerCase()}|${String(item.title || "").trim().toLowerCase()}`;
+      const key = url.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
+      const meta = item.metadata && typeof item.metadata === "object" ? { ...item.metadata } : {};
       pool.push({
         key,
         title: item.title || "Untitled Channel",
-        media_url: url,
-        duration_seconds: typeof item.duration_seconds === "number" ? item.duration_seconds : -1,
-        metadata: item.metadata && typeof item.metadata === "object" ? { ...item.metadata } : {},
-        sourcePlaylistTitle: pl.title || "Playlist"
+        mediaUrl: url,
+        group: String(meta.group || "").trim(),
+        tvgId: String(meta.tvg_id || meta.tvgId || "").trim(),
+        tvgLogo: String(meta.tvg_logo || meta.tvgLogo || "").trim(),
+        tvgChno: String(meta.tvg_chno || meta.tvgChno || "").trim(),
+        sourceName: pl.title || "Playlist",
+        metadata: meta
       });
     });
   });
-  return sortPlaylistItemsByChannelNumber(pool);
+  return pool.sort((a, b) => a.title.localeCompare(b.title));
 }
 
 function updatePoolSelectionCount() {
   const el = $("#poolSelectedCount");
-  if (el) el.innerHTML = `<strong>${studioPoolSelectedKeys.size}</strong> channel${studioPoolSelectedKeys.size === 1 ? "" : "s"} selected`;
+  if (el) el.innerHTML = `<strong>${studioPoolSelectedMap.size}</strong> channel${studioPoolSelectedMap.size === 1 ? "" : "s"} selected`;
 }
 
-function renderStudioChannelPool() {
+function renderPoolModalRows(items, totalLabel) {
   const listEl = $("#poolChannelList");
   const totalEl = $("#poolTotalCount");
   if (!listEl) return;
-  const query = ($("#poolSearchInput")?.value || "").trim().toLowerCase();
-  const grp = $("#poolGroupFilter")?.value || "";
+  if (totalEl) totalEl.textContent = totalLabel;
 
-  const filtered = studioChannelPool.filter((ch) => {
-    const meta = ch.metadata || {};
-    const chGroup = String(meta.group || "").trim().toLowerCase();
-    if (grp && chGroup !== grp) return false;
-    if (!query) return true;
-    const hay = [ch.title, meta.tvg_chno, meta.callsign, meta.group, meta.tvg_id, ch.sourcePlaylistTitle].filter(Boolean).join(" ").toLowerCase();
-    return hay.includes(query);
-  });
-
-  if (totalEl) totalEl.textContent = `Showing ${filtered.length} of ${studioChannelPool.length} available`;
-
-  if (!studioChannelPool.length) {
-    listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12.5px;">No channels available in the pool yet. Import an M3U or add channels to a playlist first.</div>`;
-    updatePoolSelectionCount();
-    return;
-  }
-  if (!filtered.length) {
+  if (!items.length) {
     listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12.5px;">No channels match your filter.</div>`;
     updatePoolSelectionCount();
     return;
   }
 
-  listEl.innerHTML = filtered.map((ch) => {
-    const meta = ch.metadata || {};
-    const checked = studioPoolSelectedKeys.has(ch.key);
-    const chNo = meta.tvg_chno ? `<span class="meta-pill font-mono" style="padding:1px 6px;">${escapeHtml(meta.tvg_chno)}</span>` : "";
-    const grpLabel = meta.group ? escapeHtml(meta.group) : "Ungrouped";
+  listEl.innerHTML = items.map((ch) => {
+    const checked = studioPoolSelectedMap.has(ch.key);
+    const chNo = ch.tvgChno ? `<span class="meta-pill font-mono" style="padding:1px 6px;">${escapeHtml(ch.tvgChno)}</span>` : "";
+    const grpLabel = ch.group ? escapeHtml(ch.group) : "General";
+    const epgTag = ch.tvgId ? `<span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">${escapeHtml(ch.tvgId)}</span>` : "";
     return `
       <label class="studio-pool-row" data-pool-key="${escapeHtml(ch.key)}">
         <input type="checkbox" class="studio-pool-cb" data-pool-key="${escapeHtml(ch.key)}" ${checked ? "checked" : ""}>
         <div class="studio-pool-row-info">
-          ${meta.tvg_logo ? `<img class="channel-logo-thumb" src="${escapeHtml(meta.tvg_logo)}" alt="">` : ""}
+          ${ch.tvgLogo ? `<img class="channel-logo-thumb" src="${escapeHtml(ch.tvgLogo)}" alt="" loading="lazy">` : ""}
           ${chNo}
           <span class="studio-pool-row-title">${escapeHtml(ch.title)}</span>
+          ${epgTag}
           <span class="studio-pool-row-sub">${grpLabel}</span>
         </div>
       </label>
     `;
   }).join("");
 
+  const byKey = new Map(items.map((c) => [c.key, c]));
   listEl.querySelectorAll(".studio-pool-cb").forEach((cb) => {
     cb.addEventListener("change", () => {
       const key = cb.dataset.poolKey;
-      if (cb.checked) studioPoolSelectedKeys.add(key);
-      else studioPoolSelectedKeys.delete(key);
+      const item = byKey.get(key);
+      if (cb.checked && item) studioPoolSelectedMap.set(key, item);
+      else studioPoolSelectedMap.delete(key);
       updatePoolSelectionCount();
     });
   });
   updatePoolSelectionCount();
 }
 
+async function renderStudioChannelPool() {
+  const listEl = $("#poolChannelList");
+  if (!listEl) return;
+  const origin = $("#poolOriginSelect")?.value || "big";
+  const query = ($("#poolSearchInput")?.value || "").trim();
+  const grp = $("#poolGroupFilter")?.value || "";
+
+  if (origin === "playlists") {
+    const qLower = query.toLowerCase();
+    const filtered = studioChannelPool.filter((ch) => {
+      if (grp && (ch.group || "").toLowerCase() !== grp) return false;
+      if (!qLower) return true;
+      const hay = [ch.title, ch.tvgChno, ch.group, ch.tvgId, ch.sourceName].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(qLower);
+    });
+    renderPoolModalRows(filtered, `Showing ${filtered.length} of ${studioChannelPool.length} channels`);
+    return;
+  }
+
+  // Server-backed Big Source Pool (fast search & group filter across 6,700+ channels)
+  const reqId = ++studioModalPoolReqId;
+  listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12.5px;">Searching Big Source channel pool…</div>`;
+  try {
+    const params = new URLSearchParams({ limit: "120", page: "1" });
+    if (query) params.set("q", query);
+    if (grp) params.set("group", grp);
+    const data = await api(`/api/v1/admin/channel-pool/channels?${params.toString()}`);
+    if (reqId !== studioModalPoolReqId) return;
+
+    const groupSel = $("#poolGroupFilter");
+    if (groupSel && Array.isArray(data.groups)) {
+      const prev = groupSel.value;
+      groupSel.innerHTML = `<option value="">All Groups (${data.groups.length})</option>` +
+        data.groups.map((g) => `<option value="${escapeHtml(g.name.toLowerCase())}">${escapeHtml(g.name)} (${g.count})</option>`).join("");
+      groupSel.value = prev;
+    }
+
+    const mapped = (data.channels || []).map((ch) => ({
+      key: String(ch.mediaUrl || "").toLowerCase(),
+      title: ch.title,
+      mediaUrl: ch.mediaUrl,
+      group: ch.group || "General",
+      tvgId: ch.tvgId || "",
+      tvgLogo: ch.tvgLogo || "",
+      tvgChno: ch.tvgChno || "",
+      sourceId: ch.sourceId || "",
+      sourceName: ch.sourceName || "Big Source"
+    }));
+    const shownText = data.filtered > mapped.length
+      ? `Showing top ${mapped.length} of ${data.filtered.toLocaleString()} matches (${data.total.toLocaleString()} total — narrow with search/group)`
+      : `Showing ${mapped.length} of ${data.total.toLocaleString()} Big Source channels`;
+    renderPoolModalRows(mapped, shownText);
+  } catch (err) {
+    if (reqId !== studioModalPoolReqId) return;
+    listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--danger);font-size:12.5px;">${escapeHtml(err.message || "Could not load Big Source pool.")}</div>`;
+  }
+}
+
 function setCreatePlaylistMode(mode) {
   const hasExisting = (state.playlists || []).length > 0;
-  const effectiveMode = (!hasExisting && mode !== "empty") ? "empty" : mode;
+  const effectiveMode = (!hasExisting && mode === "duplicate") ? "pool" : mode;
   $("#createPlaylistMode").value = effectiveMode;
 
   $$("#createPlaylistModeTabs .studio-mode-tab").forEach((btn) => {
     const m = btn.dataset.createMode;
     btn.classList.toggle("is-active", m === effectiveMode);
-    if (!hasExisting && m !== "empty") {
+    if (!hasExisting && m === "duplicate") {
       btn.disabled = true;
       btn.style.opacity = "0.45";
     } else {
@@ -3438,6 +3504,9 @@ function setCreatePlaylistMode(mode) {
           ? "Create with Selected Channels"
           : "Create Empty Playlist";
   }
+  if (effectiveMode === "pool") {
+    renderStudioChannelPool();
+  }
 }
 
 function syncDuplicateSourcePreview() {
@@ -3452,7 +3521,7 @@ function syncDuplicateSourcePreview() {
   if (noteEl) noteEl.textContent = `Clones all ${count} channel${count === 1 ? "" : "s"}, EPG URL, channel numbers, callsigns, and logos from "${source.title}".`;
 }
 
-function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylistId = null } = {}) {
+function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylistId = null, preselectedChannels = null } = {}) {
   const dialog = $("#createPlaylistDialog");
   if (!dialog) return;
 
@@ -3469,14 +3538,13 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
   if (isAddingToExisting && targetPl) {
     $("#createPlaylistEyebrow").textContent = "CHANNEL POOL";
     $("#createPlaylistHeading").textContent = `Add Channels to "${targetPl.title}"`;
-    $("#createPlaylistSubtitle").textContent = "Select channels from your other playlists to add into this lineup.";
+    $("#createPlaylistSubtitle").textContent = "Search your Big Source M3U or existing playlists and add channels with automatic EPG matching.";
   } else {
     $("#createPlaylistEyebrow").textContent = "NEW TV PLAYLIST";
     $("#createPlaylistHeading").textContent = "Create Playlist";
-    $("#createPlaylistSubtitle").textContent = "Duplicate an existing lineup, cherry-pick channels from your channel pool, or start blank.";
+    $("#createPlaylistSubtitle").textContent = "Duplicate an existing lineup, cherry-pick channels from your Big Source pool, or start blank.";
   }
 
-  // Populate duplicate source dropdown
   const sourceSelect = $("#createPlaylistSourceSelect");
   if (sourceSelect) {
     sourceSelect.innerHTML = (state.playlists || []).map((pl) => {
@@ -3488,22 +3556,22 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
     syncDuplicateSourcePreview();
   }
 
-  // Build channel pool & group filter
-  studioChannelPool = buildStudioChannelPool(targetPlaylistId);
-  studioPoolSelectedKeys = new Set();
-  const poolGroups = [...new Set(studioChannelPool.map((c) => String(c.metadata?.group || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const poolGroupFilter = $("#poolGroupFilter");
-  if (poolGroupFilter) {
-    poolGroupFilter.innerHTML = `<option value="">All Groups (${poolGroups.length})</option>` +
-      poolGroups.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("");
-    poolGroupFilter.value = "";
+  studioChannelPool = buildStudioLocalChannelPool(targetPlaylistId);
+  studioPoolSelectedMap = new Map();
+  if (Array.isArray(preselectedChannels)) {
+    preselectedChannels.forEach((ch) => {
+      const key = String(ch.mediaUrl || ch.media_url || "").toLowerCase();
+      if (key) studioPoolSelectedMap.set(key, ch);
+    });
   }
+  if ($("#poolOriginSelect")) $("#poolOriginSelect").value = "big";
+  if ($("#poolGroupFilter")) $("#poolGroupFilter").value = "";
   if ($("#poolSearchInput")) $("#poolSearchInput").value = "";
-  renderStudioChannelPool();
+  if ($("#poolAutoSyncEpg")) $("#poolAutoSyncEpg").checked = true;
 
   const initialMode = isAddingToExisting
     ? "pool"
-    : (mode || (hasExisting ? "duplicate" : "empty"));
+    : (mode || (hasExisting ? "duplicate" : "pool"));
 
   const srcPl = state.playlists.find((p) => p.id === (sourceSelect?.value || sourceId));
   $("#createPlaylistTitle").value = (initialMode === "duplicate" && srcPl) ? `${srcPl.title} (Copy)`.slice(0, 120) : "";
@@ -3539,17 +3607,34 @@ $$("#createPlaylistModeTabs .studio-mode-tab").forEach((btn) => {
 });
 
 $("#createPlaylistSourceSelect")?.addEventListener("change", syncDuplicateSourcePreview);
-$("#poolSearchInput")?.addEventListener("input", renderStudioChannelPool);
-$("#poolGroupFilter")?.addEventListener("change", renderStudioChannelPool);
+$("#poolOriginSelect")?.addEventListener("change", () => {
+  const origin = $("#poolOriginSelect").value;
+  if ($("#poolGroupFilter")) {
+    if (origin === "playlists") {
+      const poolGroups = [...new Set(studioChannelPool.map((c) => c.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      $("#poolGroupFilter").innerHTML = `<option value="">All Groups (${poolGroups.length})</option>` +
+        poolGroups.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("");
+    }
+    $("#poolGroupFilter").value = "";
+  }
+  renderStudioChannelPool();
+});
+$("#poolSearchInput")?.addEventListener("input", () => {
+  clearTimeout(studioModalPoolFetchTimer);
+  const delay = ($("#poolOriginSelect")?.value || "big") === "big" ? 260 : 0;
+  studioModalPoolFetchTimer = setTimeout(() => renderStudioChannelPool(), delay);
+});
+$("#poolGroupFilter")?.addEventListener("change", () => renderStudioChannelPool());
 $("#poolSelectVisibleBtn")?.addEventListener("click", () => {
   $$("#poolChannelList .studio-pool-cb").forEach((cb) => {
-    cb.checked = true;
-    studioPoolSelectedKeys.add(cb.dataset.poolKey);
+    if (!cb.checked) {
+      cb.checked = true;
+      cb.dispatchEvent(new Event("change"));
+    }
   });
-  updatePoolSelectionCount();
 });
 $("#poolClearBtn")?.addEventListener("click", () => {
-  studioPoolSelectedKeys.clear();
+  studioPoolSelectedMap.clear();
   $$("#poolChannelList .studio-pool-cb").forEach((cb) => { cb.checked = false; });
   updatePoolSelectionCount();
 });
@@ -3572,22 +3657,32 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
   }
 
   try {
+    const autoSyncEpg = $("#poolAutoSyncEpg")?.checked !== false;
+    const selectedChannels = [...studioPoolSelectedMap.values()].map((ch) => ({
+      title: ch.title,
+      mediaUrl: ch.mediaUrl || ch.media_url,
+      group: ch.group || ch.metadata?.group || "",
+      tvgId: ch.tvgId || ch.metadata?.tvg_id || "",
+      tvgLogo: ch.tvgLogo || ch.metadata?.tvg_logo || "",
+      tvgChno: ch.tvgChno || ch.metadata?.tvg_chno || "",
+      sourceId: ch.sourceId || ""
+    }));
+
     // Case 1: Adding selected pool channels into an existing playlist
     if (targetPlaylistId) {
-      const selected = studioChannelPool.filter((ch) => studioPoolSelectedKeys.has(ch.key));
-      if (!selected.length) throw new Error("Select at least one channel from the pool.");
-      const itemsPayload = selected.map((ch) => ({
-        title: ch.title,
-        media_url: ch.media_url,
-        duration_seconds: ch.duration_seconds,
-        metadata: ch.metadata
-      }));
-      await api(`/api/v1/admin/playlists/${targetPlaylistId}/import`, {
+      if (!selectedChannels.length) throw new Error("Select at least one channel from the pool.");
+      const res = await api("/api/v1/admin/channel-pool/add-to-playlists", {
         method: "POST",
-        body: JSON.stringify({ items: itemsPayload, replace: false })
+        body: JSON.stringify({
+          playlistIds: [targetPlaylistId],
+          channels: selectedChannels,
+          autoSyncEpg
+        })
       });
       $("#createPlaylistDialog").close();
-      showToast(`Added ${selected.length} channel${selected.length === 1 ? "" : "s"} from the pool.`, "success");
+      const skipMsg = res.totalSkipped > 0 ? ` (${res.totalSkipped} duplicate${res.totalSkipped === 1 ? "" : "s"} skipped)` : "";
+      const epgMsg = res.epgQueued ? " · EPG matching & rebuild started" : "";
+      showToast(`Added ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"}${skipMsg}${epgMsg}.`, "success");
       await loadPlaylists();
       return;
     }
@@ -3596,14 +3691,13 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     if (!title) throw new Error("Please enter a playlist title.");
     const category = $("#createPlaylistCategory").value.trim() || "Live TV";
     const description = $("#createPlaylistDescription").value.trim() || null;
-    const isPublished = true;
 
     if (mode === "duplicate") {
       const sourceId = $("#createPlaylistSourceSelect").value;
       if (!sourceId) throw new Error("Select a source playlist to duplicate.");
       const result = await api(`/api/v1/admin/playlists/${sourceId}/duplicate`, {
         method: "POST",
-        body: JSON.stringify({ title, category, description, is_published: isPublished })
+        body: JSON.stringify({ title, category, description, is_published: true })
       });
       if (result?.playlist?.id) state.selectedStudioPlaylistId = result.playlist.id;
       $("#createPlaylistDialog").close();
@@ -3614,35 +3708,32 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     }
 
     if (mode === "pool") {
-      const selected = studioChannelPool.filter((ch) => studioPoolSelectedKeys.has(ch.key));
-      if (!selected.length) throw new Error("Select at least one channel from the channel pool.");
-      const fallbackEpg = (state.playlists || []).find((p) => p.epg_url)?.epg_url || null;
+      if (!selectedChannels.length) throw new Error("Select at least one channel from the channel pool.");
       const created = await api("/api/v1/admin/playlists", {
         method: "POST",
         body: JSON.stringify({
           title,
           category,
           description,
-          epgUrl: fallbackEpg,
           targetApp: "tv",
-          is_published: isPublished
+          is_published: true
         })
       });
       const newId = created?.playlist?.id;
       if (!newId) throw new Error("Failed to create playlist.");
-      const itemsPayload = selected.map((ch) => ({
-        title: ch.title,
-        media_url: ch.media_url,
-        duration_seconds: ch.duration_seconds,
-        metadata: ch.metadata
-      }));
-      await api(`/api/v1/admin/playlists/${newId}/import`, {
+      const res = await api("/api/v1/admin/channel-pool/add-to-playlists", {
         method: "POST",
-        body: JSON.stringify({ items: itemsPayload, replace: false })
+        body: JSON.stringify({
+          playlistIds: [newId],
+          channels: selectedChannels,
+          autoSyncEpg
+        })
       });
       state.selectedStudioPlaylistId = newId;
+      switchStudioTab("lineups");
       $("#createPlaylistDialog").close();
-      showToast(`Created "${title}" with ${selected.length} channel${selected.length === 1 ? "" : "s"} from the pool.`, "success");
+      const epgMsg = res.epgQueued ? " · EPG auto-matching & building in background" : "";
+      showToast(`Created "${title}" with ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"}${epgMsg}.`, "success");
       await loadPlaylists();
       return;
     }
@@ -3655,10 +3746,11 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
         category,
         description,
         targetApp: "tv",
-        is_published: isPublished
+        is_published: true
       })
     });
     if (created?.playlist?.id) state.selectedStudioPlaylistId = created.playlist.id;
+    switchStudioTab("lineups");
     $("#createPlaylistDialog").close();
     showToast(`Created empty playlist "${title}".`, "success");
     await loadPlaylists();
@@ -3669,6 +3761,391 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
       submitBtn.disabled = false;
       submitBtn.textContent = prevText;
     }
+  }
+});
+
+// ── Dedicated Big Source Channel Pool Tab & Manage Sources Modal ─────────────
+const bigPoolState = {
+  loadedOnce: false,
+  page: 1,
+  totalPages: 1,
+  total: 0,
+  filtered: 0,
+  channels: [],
+  sources: [],
+  selectedMap: new Map(), // mediaUrl.toLowerCase() -> channel obj
+  searchTimer: null,
+  reqId: 0
+};
+
+function switchStudioTab(tab) {
+  const isPool = tab === "pool";
+  $("#studioTabLineups")?.classList.toggle("is-active", !isPool);
+  $("#studioTabPool")?.classList.toggle("is-active", isPool);
+  $("#studioLineupsPanel")?.classList.toggle("hidden", isPool);
+  $("#studioBigPoolPanel")?.classList.toggle("hidden", !isPool);
+  if (isPool) {
+    renderBigPoolTargetChips();
+    if (!bigPoolState.loadedOnce) {
+      loadBigPoolChannels({ page: 1 });
+    }
+  }
+}
+
+$$("[data-studio-tab]").forEach((btn) =>
+  btn.addEventListener("click", () => switchStudioTab(btn.dataset.studioTab))
+);
+
+function getPlaylistMembershipMap() {
+  const byUrl = new Map();
+  (state.playlists || []).forEach((pl) => {
+    (pl.playlist_items || []).forEach((it) => {
+      const key = String(it.media_url || "").trim().toLowerCase();
+      if (!key) return;
+      const list = byUrl.get(key) || [];
+      if (!list.includes(pl.title)) list.push(pl.title);
+      byUrl.set(key, list);
+    });
+  });
+  return byUrl;
+}
+
+function renderBigPoolTargetChips() {
+  const host = $("#bigPoolTargetPlaylists");
+  if (!host) return;
+  const previouslyChecked = new Set($$("#bigPoolTargetPlaylists input:checked").map((el) => el.value));
+  const pls = state.playlists || [];
+  if (!pls.length) {
+    host.innerHTML = `<span style="font-size:12px;color:var(--text-muted);">No playlists yet — use "+ New Playlist from Selection"</span>`;
+    return;
+  }
+  host.innerHTML = pls.map((pl) => {
+    const checked = previouslyChecked.size > 0
+      ? previouslyChecked.has(pl.id)
+      : pl.id === state.selectedStudioPlaylistId;
+    return `
+      <label class="studio-target-chip">
+        <input type="checkbox" value="${escapeHtml(pl.id)}" ${checked ? "checked" : ""}>
+        <span>${escapeHtml(pl.title)}</span>
+      </label>
+    `;
+  }).join("");
+}
+
+function updateBigPoolBulkBar() {
+  const count = bigPoolState.selectedMap.size;
+  const bar = $("#bigPoolBulkBar");
+  if (bar) bar.classList.toggle("hidden", count === 0);
+  if ($("#bigPoolSelectedLabel")) {
+    $("#bigPoolSelectedLabel").textContent = `${count} channel${count === 1 ? "" : "s"} selected`;
+  }
+  const addBtn = $("#bigPoolAddToPlaylistsBtn");
+  if (addBtn) addBtn.disabled = count === 0 || (state.playlists || []).length === 0;
+}
+
+async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
+  const tbody = $("#bigPoolTableBody");
+  if (!tbody) return;
+  const reqId = ++bigPoolState.reqId;
+  bigPoolState.page = page;
+  tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">${refresh ? "Refreshing Big Source M3U from upstream…" : "Loading Big Source channels…"}</td></tr>`;
+  $("#bigPoolErrors")?.classList.add("hidden");
+
+  try {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: "100"
+    });
+    const sourceId = $("#bigPoolSourceSelect")?.value || "";
+    const q = ($("#bigPoolSearchInput")?.value || "").trim();
+    const group = $("#bigPoolGroupSelect")?.value || "";
+    if (sourceId) params.set("sourceId", sourceId);
+    if (q) params.set("q", q);
+    if (group) params.set("group", group);
+    if (refresh) params.set("refresh", "1");
+
+    const data = await api(`/api/v1/admin/channel-pool/channels?${params.toString()}`);
+    if (reqId !== bigPoolState.reqId) return;
+
+    bigPoolState.loadedOnce = true;
+    bigPoolState.channels = data.channels || [];
+    bigPoolState.sources = data.sources || [];
+    bigPoolState.total = Number(data.total || 0);
+    bigPoolState.filtered = Number(data.filtered || 0);
+    bigPoolState.page = Number(data.page || 1);
+    bigPoolState.totalPages = Number(data.totalPages || 1);
+
+    if ($("#bigPoolTotalBadge")) $("#bigPoolTotalBadge").textContent = `${bigPoolState.total.toLocaleString()} channels`;
+    if ($("#studioTabPoolCount")) $("#studioTabPoolCount").textContent = bigPoolState.total.toLocaleString();
+    if ($("#bigPoolSyncedMeta")) {
+      $("#bigPoolSyncedMeta").textContent = data.lastSyncedAt
+        ? `Cached ${new Date(data.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+        : "";
+    }
+
+    // Update source dropdown
+    const srcSel = $("#bigPoolSourceSelect");
+    if (srcSel && Array.isArray(data.sources)) {
+      const prev = srcSel.value;
+      srcSel.innerHTML = `<option value="">All Pool Sources (${data.sources.filter((s) => s.enabled).length})</option>` +
+        data.sources.filter((s) => s.enabled).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");
+      srcSel.value = prev;
+    }
+
+    // Update group dropdown
+    const grpSel = $("#bigPoolGroupSelect");
+    if (grpSel && Array.isArray(data.groups)) {
+      const prev = grpSel.value;
+      grpSel.innerHTML = `<option value="">All Groups (${data.groups.length})</option>` +
+        data.groups.map((g) => `<option value="${escapeHtml(g.name.toLowerCase())}">${escapeHtml(g.name)} (${g.count.toLocaleString()})</option>`).join("");
+      grpSel.value = prev;
+    }
+
+    // Errors banner if any source failed
+    const errEl = $("#bigPoolErrors");
+    if (errEl && Array.isArray(data.errors) && data.errors.length) {
+      errEl.textContent = `Source warning: ${data.errors.join(" · ")}`;
+      errEl.classList.remove("hidden");
+    }
+
+    renderBigPoolTable();
+  } catch (err) {
+    if (reqId !== bigPoolState.reqId) return;
+    tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--danger);">${escapeHtml(err.message || "Failed to load Big Source channel pool.")}</td></tr>`;
+  }
+}
+
+function renderBigPoolTable() {
+  const tbody = $("#bigPoolTableBody");
+  if (!tbody) return;
+  const items = bigPoolState.channels || [];
+  const membership = getPlaylistMembershipMap();
+
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">No channels match your search or group filter.</td></tr>`;
+  } else {
+    tbody.innerHTML = items.map((ch) => {
+      const key = String(ch.mediaUrl || "").toLowerCase();
+      const checked = bigPoolState.selectedMap.has(key);
+      const inPlaylists = membership.get(key) || [];
+      return `
+        <tr>
+          <td><input type="checkbox" class="big-pool-cb" data-key="${escapeHtml(key)}" ${checked ? "checked" : ""}></td>
+          <td>
+            <div class="studio-channel-title">
+              ${ch.tvgLogo ? `<img class="channel-logo-thumb" src="${escapeHtml(ch.tvgLogo)}" alt="" loading="lazy">` : `<span class="channel-logo-thumb" style="display:inline-grid;place-items:center;"><svg class="icon" style="width:14px;height:14px;color:var(--text-muted);"><use href="#icon-screens"/></svg></span>`}
+              <span style="font-weight:600;color:var(--text-main);">${escapeHtml(ch.title)}</span>
+            </div>
+          </td>
+          <td><span class="meta-pill">${escapeHtml(ch.group || "General")}</span></td>
+          <td style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">${escapeHtml(ch.tvgId || "—")}</td>
+          <td>${inPlaylists.length ? inPlaylists.map((name) => `<span class="studio-badge published" style="margin-right:4px;">${escapeHtml(name)}</span>`).join("") : `<span style="color:var(--text-dim);font-size:11.5px;">Not added</span>`}</td>
+          <td><button type="button" class="secondary small-btn big-pool-test" data-url="${escapeHtml(ch.mediaUrl)}" data-title="${escapeHtml(ch.title)}">Test</button></td>
+        </tr>
+      `;
+    }).join("");
+
+    const byKey = new Map(items.map((c) => [String(c.mediaUrl || "").toLowerCase(), c]));
+    tbody.querySelectorAll(".big-pool-cb").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const key = cb.dataset.key;
+        const ch = byKey.get(key);
+        if (cb.checked && ch) bigPoolState.selectedMap.set(key, ch);
+        else bigPoolState.selectedMap.delete(key);
+        updateBigPoolBulkBar();
+      });
+    });
+    tbody.querySelectorAll(".big-pool-test").forEach((btn) => {
+      btn.addEventListener("click", () => previewStream(btn.dataset.url, btn.dataset.title, false));
+    });
+  }
+
+  const checkAll = $("#bigPoolCheckAllPage");
+  if (checkAll) {
+    checkAll.checked = items.length > 0 && items.every((c) => bigPoolState.selectedMap.has(String(c.mediaUrl || "").toLowerCase()));
+  }
+
+  const startNum = bigPoolState.filtered === 0 ? 0 : ((bigPoolState.page - 1) * 100 + 1);
+  const endNum = Math.min(bigPoolState.filtered, bigPoolState.page * 100);
+  if ($("#bigPoolPagerInfo")) {
+    $("#bigPoolPagerInfo").textContent = `Showing ${startNum.toLocaleString()}–${endNum.toLocaleString()} of ${bigPoolState.filtered.toLocaleString()} matching channels (${bigPoolState.total.toLocaleString()} total)`;
+  }
+  if ($("#bigPoolPageLabel")) {
+    $("#bigPoolPageLabel").textContent = `Page ${bigPoolState.page} of ${bigPoolState.totalPages}`;
+  }
+  if ($("#bigPoolPrevBtn")) $("#bigPoolPrevBtn").disabled = bigPoolState.page <= 1;
+  if ($("#bigPoolNextBtn")) $("#bigPoolNextBtn").disabled = bigPoolState.page >= bigPoolState.totalPages;
+  updateBigPoolBulkBar();
+}
+
+$("#bigPoolSearchInput")?.addEventListener("input", () => {
+  clearTimeout(bigPoolState.searchTimer);
+  bigPoolState.searchTimer = setTimeout(() => loadBigPoolChannels({ page: 1 }), 250);
+});
+$("#bigPoolGroupSelect")?.addEventListener("change", () => loadBigPoolChannels({ page: 1 }));
+$("#bigPoolSourceSelect")?.addEventListener("change", () => loadBigPoolChannels({ page: 1 }));
+$("#bigPoolRefreshBtn")?.addEventListener("click", () => loadBigPoolChannels({ page: 1, refresh: true }));
+$("#bigPoolPrevBtn")?.addEventListener("click", () => loadBigPoolChannels({ page: Math.max(1, bigPoolState.page - 1) }));
+$("#bigPoolNextBtn")?.addEventListener("click", () => loadBigPoolChannels({ page: Math.min(bigPoolState.totalPages, bigPoolState.page + 1) }));
+$("#bigPoolSelectPageBtn")?.addEventListener("click", () => {
+  (bigPoolState.channels || []).forEach((ch) => bigPoolState.selectedMap.set(String(ch.mediaUrl || "").toLowerCase(), ch));
+  renderBigPoolTable();
+});
+$("#bigPoolCheckAllPage")?.addEventListener("change", (e) => {
+  const on = e.target.checked;
+  (bigPoolState.channels || []).forEach((ch) => {
+    const key = String(ch.mediaUrl || "").toLowerCase();
+    if (on) bigPoolState.selectedMap.set(key, ch);
+    else bigPoolState.selectedMap.delete(key);
+  });
+  renderBigPoolTable();
+});
+$("#bigPoolClearSelectionBtn")?.addEventListener("click", () => {
+  bigPoolState.selectedMap.clear();
+  renderBigPoolTable();
+});
+
+$("#bigPoolAddToPlaylistsBtn")?.addEventListener("click", async () => {
+  const targetIds = $$("#bigPoolTargetPlaylists input:checked").map((el) => el.value);
+  const selected = [...bigPoolState.selectedMap.values()];
+  if (!selected.length) return showToast("Select at least one channel first.", "warning");
+  if (!targetIds.length) return showToast("Check at least one target playlist.", "warning");
+
+  const btn = $("#bigPoolAddToPlaylistsBtn");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Adding…";
+  try {
+    const autoSyncEpg = $("#bigPoolAutoSyncEpg")?.checked !== false;
+    const res = await api("/api/v1/admin/channel-pool/add-to-playlists", {
+      method: "POST",
+      body: JSON.stringify({
+        playlistIds: targetIds,
+        channels: selected,
+        autoSyncEpg
+      })
+    });
+    const skipNote = res.totalSkipped > 0 ? ` (${res.totalSkipped} duplicate${res.totalSkipped === 1 ? "" : "s"} skipped)` : "";
+    const epgNote = res.epgQueued ? " · Smart EPG matching & rebuild running" : "";
+    showToast(`Added ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"} across ${targetIds.length} playlist${targetIds.length === 1 ? "" : "s"}${skipNote}${epgNote}.`, "success");
+    bigPoolState.selectedMap.clear();
+    await loadPlaylists();
+    renderBigPoolTable();
+  } catch (err) {
+    showToast(err.message || "Failed to add channels.", "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+});
+
+$("#bigPoolCreateFromSelBtn")?.addEventListener("click", () => {
+  const selected = [...bigPoolState.selectedMap.values()];
+  if (!selected.length) return showToast("Select at least one channel first.", "warning");
+  openCreatePlaylistDialog({ mode: "pool", preselectedChannels: selected });
+});
+
+// ── Manage Pool Sources Modal ────────────────────────────────────────────────
+let poolSourcesDraft = [];
+
+function renderPoolSourcesEditor() {
+  const list = $("#poolSourcesEditorList");
+  if (!list) return;
+  if (!poolSourcesDraft.length) {
+    list.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">No external pool sources configured. Click "+ Add External Source" below.</div>`;
+    return;
+  }
+  list.innerHTML = poolSourcesDraft.map((src, idx) => `
+    <div class="pool-source-card" data-source-idx="${idx}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;flex:1;">
+          <input type="text" class="ps-name" value="${escapeHtml(src.name || "")}" placeholder="Source Name (e.g. Starlite Big Source)" required style="flex:1;">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px;">
+            <input type="checkbox" class="ps-enabled" ${src.enabled !== false ? "checked" : ""}> Enabled
+          </label>
+        </div>
+        <button type="button" class="danger-button small-btn ps-remove" data-idx="${idx}" style="margin:0;">Remove</button>
+      </div>
+      <label style="margin:0;">M3U Source URL (HTTPS)
+        <input type="url" class="ps-m3u" value="${escapeHtml(src.m3uUrl || "")}" placeholder="https://example.com/list.m3u8" required>
+      </label>
+      <label style="margin:0;">Big EPG XMLTV URLs (one per line, priority order — up to 6)
+        <textarea class="ps-epg" rows="3" placeholder="https://epg.starlite.best/utc.xml.gz&#10;https://storage.cablerebel.com/eee/files/utc.xml.gz">${escapeHtml((src.epgUrls || []).join("\n"))}</textarea>
+      </label>
+      ${src.channelCount != null ? `<small style="color:var(--text-muted);">Cached: ${Number(src.channelCount).toLocaleString()} channels</small>` : ""}
+    </div>
+  `).join("");
+
+  list.querySelectorAll(".ps-remove").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      syncDraftFromPoolSourcesDom();
+      poolSourcesDraft.splice(Number(btn.dataset.idx), 1);
+      renderPoolSourcesEditor();
+    });
+  });
+}
+
+function syncDraftFromPoolSourcesDom() {
+  poolSourcesDraft = $$("#poolSourcesEditorList .pool-source-card").map((card, i) => ({
+    id: poolSourcesDraft[i]?.id || `source-${i + 1}-${Date.now().toString(36)}`,
+    name: card.querySelector(".ps-name")?.value.trim() || "",
+    m3uUrl: card.querySelector(".ps-m3u")?.value.trim() || "",
+    epgUrls: (card.querySelector(".ps-epg")?.value || "").split(/[\r\n,]+/).map((u) => u.trim()).filter(Boolean),
+    enabled: card.querySelector(".ps-enabled")?.checked !== false,
+    channelCount: poolSourcesDraft[i]?.channelCount ?? null
+  }));
+}
+
+async function openPoolSourcesModal() {
+  const dialog = $("#poolSourcesDialog");
+  if (!dialog) return;
+  $("#poolSourcesError").textContent = "";
+  $("#poolSourcesEditorList").innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Loading pool sources…</div>`;
+  dialog.showModal();
+  try {
+    const data = await api("/api/v1/admin/channel-pool/sources");
+    poolSourcesDraft = Array.isArray(data.sources) ? data.sources : [];
+    renderPoolSourcesEditor();
+  } catch (err) {
+    $("#poolSourcesError").textContent = err.message || "Failed to load pool sources.";
+  }
+}
+
+$("#openPoolSourcesBtn")?.addEventListener("click", openPoolSourcesModal);
+$("#bigPoolManageSourcesBtn")?.addEventListener("click", openPoolSourcesModal);
+$$("[data-close-pool-sources]").forEach((btn) =>
+  btn.addEventListener("click", () => $("#poolSourcesDialog")?.close())
+);
+$("#addPoolSourceRowBtn")?.addEventListener("click", () => {
+  syncDraftFromPoolSourcesDom();
+  poolSourcesDraft.push({ id: `source-${Date.now().toString(36)}`, name: "", m3uUrl: "", epgUrls: [], enabled: true });
+  renderPoolSourcesEditor();
+});
+
+$("#poolSourcesForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  syncDraftFromPoolSourcesDom();
+  const errEl = $("#poolSourcesError");
+  const btn = $("#savePoolSourcesBtn");
+  errEl.textContent = "";
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  try {
+    await api("/api/v1/admin/channel-pool/sources", {
+      method: "PUT",
+      body: JSON.stringify({ sources: poolSourcesDraft })
+    });
+    $("#poolSourcesDialog").close();
+    showToast("Channel Pool & Big EPG sources saved.", "success");
+    bigPoolState.loadedOnce = false;
+    if (!$("#studioBigPoolPanel")?.classList.contains("hidden")) {
+      loadBigPoolChannels({ page: 1, refresh: true });
+    }
+  } catch (err) {
+    errEl.textContent = err.message || "Failed to save sources.";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Save Sources";
   }
 });
 

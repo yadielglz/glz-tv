@@ -2048,10 +2048,815 @@ async function fetchGuidePreview(request: Request, env: Env): Promise<Response> 
 }
 
 async function invalidateManagedGuideCache(origin: string, playlistId: string): Promise<void> {
+  if (typeof caches === "undefined" || !caches?.default) return;
   await Promise.all([
     caches.default.delete(`${origin}/api/v1/guides/${playlistId}.xml`),
     caches.default.delete(`${origin}/api/v1/guides/${playlistId}.xml.gz`)
   ]);
+}
+
+// ── Big Source Channel Pool & Streaming Auto-Filtered EPG Engine ─────────────
+
+interface ChannelPoolSource {
+  id: string;
+  name: string;
+  m3uUrl: string;
+  epgUrls: string[];
+  enabled: boolean;
+}
+
+interface PoolChannelEntry {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  title: string;
+  mediaUrl: string;
+  group: string;
+  tvgId: string;
+  tvgLogo: string;
+  tvgChno: string;
+}
+
+const DEFAULT_CHANNEL_POOL_SOURCES: ChannelPoolSource[] = [
+  {
+    id: "starlite-big-source",
+    name: "Starlite Big Source",
+    m3uUrl: "https://starlite.best/api/list/mygbb8/167848/m3u8/livetv",
+    epgUrls: [
+      "https://epg.starlite.best/utc.xml.gz",
+      "https://storage.cablerebel.com/eee/files/utc.xml.gz",
+      "https://epg.tvnow.best/utc.xml.gz"
+    ],
+    enabled: true
+  }
+];
+
+function channelPoolSettingsKey(ownerId: string): string {
+  return `channel_pool_sources:${ownerId}`;
+}
+
+function poolCatalogObjectKey(ownerId: string, sourceId: string): string {
+  const safeSource = sourceId.replace(/[^a-z0-9_-]/gi, "_").slice(0, 64) || "source";
+  return `pool/${ownerId}/${safeSource}.json`;
+}
+
+function normalizePoolSources(raw: unknown): ChannelPoolSource[] {
+  if (!Array.isArray(raw)) return DEFAULT_CHANNEL_POOL_SOURCES.map((s) => ({ ...s, epgUrls: [...s.epgUrls] }));
+  const seen = new Set<string>();
+  const out: ChannelPoolSource[] = [];
+  for (let i = 0; i < raw.length && out.length < 12; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    const name = String(obj.name ?? "").trim().slice(0, 80);
+    const m3uUrl = String(obj.m3uUrl ?? obj.m3u_url ?? "").trim().slice(0, 2048);
+    if (!name || !isHttpsUrl(m3uUrl)) continue;
+    const rawId = String(obj.id ?? "").trim().replace(/[^a-z0-9_-]/gi, "-").toLowerCase().slice(0, 48);
+    const id = rawId && !seen.has(rawId) ? rawId : `source-${i + 1}-${Date.now().toString(36)}`;
+    seen.add(id);
+    const rawEpg = Array.isArray(obj.epgUrls)
+      ? obj.epgUrls
+      : typeof obj.epgUrls === "string"
+        ? obj.epgUrls.split(/[\r\n,]+/)
+        : Array.isArray(obj.epg_urls)
+          ? obj.epg_urls
+          : [];
+    const epgUrls = [...new Set(
+      rawEpg.map((u) => String(u ?? "").trim()).filter((u) => isHttpsUrl(u))
+    )].slice(0, 6);
+    out.push({
+      id,
+      name,
+      m3uUrl,
+      epgUrls,
+      enabled: obj.enabled !== false
+    });
+  }
+  return out;
+}
+
+async function getOwnerPoolSources(env: Env, ownerId: string): Promise<ChannelPoolSource[]> {
+  try {
+    const rows = await supabaseJson(
+      env,
+      `/rest/v1/hub_settings?key=eq.${encodeURIComponent(channelPoolSettingsKey(ownerId))}&select=value&limit=1`
+    ) as Record<string, unknown>[];
+    if (rows[0]?.value && typeof rows[0].value === "object") {
+      const val = rows[0].value as Record<string, unknown>;
+      if (Array.isArray(val.sources)) {
+        return normalizePoolSources(val.sources);
+      }
+    }
+  } catch {
+    // Fall back to default pre-seeded Big Source
+  }
+  return DEFAULT_CHANNEL_POOL_SOURCES.map((s) => ({ ...s, epgUrls: [...s.epgUrls] }));
+}
+
+async function saveOwnerPoolSources(env: Env, ownerId: string, sources: ChannelPoolSource[]): Promise<ChannelPoolSource[]> {
+  const normalized = normalizePoolSources(sources);
+  await supabaseJson(env, "/rest/v1/hub_settings?on_conflict=key&select=key,value", {
+    method: "POST",
+    headers: { prefer: "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify({
+      key: channelPoolSettingsKey(ownerId),
+      value: { sources: normalized },
+      updated_at: new Date().toISOString()
+    })
+  });
+  return normalized;
+}
+
+function parseBigSourceM3u(m3uText: string, source: ChannelPoolSource): PoolChannelEntry[] {
+  const lines = m3uText.split(/\r?\n/);
+  const items: PoolChannelEntry[] = [];
+  let pendingInfo: string | null = null;
+  const seenUrls = new Set<string>();
+
+  const readAttr = (info: string, name: string): string => {
+    const match = info.match(new RegExp(`${name}="([^"]*)"`, "i"));
+    return match ? match[1].trim() : "";
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      pendingInfo = line;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    if (!pendingInfo) continue;
+
+    if (/^https?:\/\//i.test(line)) {
+      const urlKey = line.toLowerCase();
+      if (!seenUrls.has(urlKey)) {
+        seenUrls.add(urlKey);
+        const commaIdx = pendingInfo.lastIndexOf(",");
+        const rawTitle = commaIdx >= 0 ? pendingInfo.slice(commaIdx + 1).trim() : "";
+        const tvgId = readAttr(pendingInfo, "tvg-id");
+        const tvgName = readAttr(pendingInfo, "tvg-name");
+        const tvgLogo = readAttr(pendingInfo, "tvg-logo");
+        const tvgChno = readAttr(pendingInfo, "tvg-chno");
+        const group = readAttr(pendingInfo, "group-title") || "General";
+        const title = (rawTitle || tvgName || tvgId || `Channel ${items.length + 1}`).slice(0, 120);
+        items.push({
+          id: `${source.id}:${items.length + 1}`,
+          sourceId: source.id,
+          sourceName: source.name,
+          title,
+          mediaUrl: line,
+          group: group.slice(0, 100),
+          tvgId: tvgId.slice(0, 120),
+          tvgLogo: isHttpsUrl(tvgLogo) ? tvgLogo.slice(0, 1024) : "",
+          tvgChno: tvgChno.slice(0, 20)
+        });
+      }
+    }
+    pendingInfo = null;
+  }
+  return items;
+}
+
+const POOL_CACHE_TTL_MS = 6 * 60 * 60_000;
+
+async function loadPoolCatalogForSource(
+  env: Env,
+  ownerId: string,
+  source: ChannelPoolSource,
+  forceRefresh = false
+): Promise<{ channels: PoolChannelEntry[]; fetchedAt: string; fromCache: boolean }> {
+  const objectKey = poolCatalogObjectKey(ownerId, source.id);
+
+  if (!forceRefresh && env.EPG_BUCKET) {
+    try {
+      const cachedObj = await env.EPG_BUCKET.get(objectKey);
+      if (cachedObj) {
+        const parsed = await cachedObj.json() as { m3uUrl?: string; fetchedAt?: string; channels?: PoolChannelEntry[] };
+        const ageMs = parsed?.fetchedAt ? Date.now() - new Date(parsed.fetchedAt).getTime() : Infinity;
+        if (parsed?.m3uUrl === source.m3uUrl && Array.isArray(parsed.channels) && ageMs < POOL_CACHE_TTL_MS) {
+          return { channels: parsed.channels, fetchedAt: parsed.fetchedAt || new Date().toISOString(), fromCache: true };
+        }
+      }
+    } catch {
+      // Cache miss or corrupt cache — fetch fresh
+    }
+  }
+
+  const response = await fetch(source.m3uUrl, {
+    headers: {
+      "user-agent": "GLZ-Hub-Pool/1.0",
+      accept: "audio/x-mpegurl, application/vnd.apple.mpegurl, text/plain, */*"
+    },
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) {
+    throw new Error(`Pool source "${source.name}" returned HTTP ${response.status}`);
+  }
+  const m3uText = await response.text();
+  const channels = parseBigSourceM3u(m3uText, source);
+  const fetchedAt = new Date().toISOString();
+
+  if (env.EPG_BUCKET) {
+    await env.EPG_BUCKET.put(
+      objectKey,
+      JSON.stringify({ m3uUrl: source.m3uUrl, fetchedAt, channels }),
+      { httpMetadata: { contentType: "application/json; charset=utf-8" } }
+    ).catch(() => undefined);
+  }
+  return { channels, fetchedAt, fromCache: false };
+}
+
+function normalizeMatchName(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/\b(hd|fhd|uhd|4k|sd|us|usa|east|eastern|west|pacific|tv|channel|network|live)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, "")
+    .trim();
+}
+
+function parseXmltvStampMs(raw: string): number {
+  const m = String(raw || "").trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2})(\d{2}))?/);
+  if (!m) return 0;
+  const baseUtc = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6])
+  );
+  if (!m[7]) return baseUtc;
+  const sign = m[7] === "-" ? -1 : 1;
+  const offsetMs = (Number(m[8]) * 60 + Number(m[9])) * 60_000;
+  return baseUtc - sign * offsetMs;
+}
+
+async function openXmlTvTextStream(url: string, timeoutMs = 12000): Promise<ReadableStream<string>> {
+  const response = await fetch(url, {
+    headers: {
+      "user-agent": "GLZ-Hub-EPG/1.0",
+      accept: "application/xml,text/xml,application/gzip,*/*"
+    },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.body) throw new Error("Empty response body");
+
+  const reader = response.body.getReader();
+  const first = await reader.read();
+  if (first.done || !first.value) {
+    reader.releaseLock();
+    throw new Error("Empty EPG stream");
+  }
+  const firstChunk = first.value;
+  const isGzipMagic = firstChunk.length >= 2 && firstChunk[0] === 0x1f && firstChunk[1] === 0x8b;
+
+  const byteStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(firstChunk);
+    },
+    async pull(controller) {
+      const next = await reader.read();
+      if (next.done) {
+        controller.close();
+      } else if (next.value) {
+        controller.enqueue(next.value);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    }
+  });
+
+  const plainBytes = isGzipMagic
+    ? byteStream.pipeThrough(new DecompressionStream("gzip"))
+    : byteStream;
+  return plainBytes.pipeThrough(new TextDecoderStream("utf-8"));
+}
+
+async function streamFilterXmlTvFromUrl(
+  url: string,
+  wantedIds: Set<string>,
+  unmatchedNames: Map<string, string[]>,
+  alreadyMatchedIds: Set<string>,
+  nowMs: number
+): Promise<{
+  channels: string[];
+  programmes: string[];
+  matchedIds: Set<string>;
+  autoMatchedItems: Map<string, string>;
+}> {
+  const textStream = await openXmlTvTextStream(url, 12000);
+  const reader = textStream.getReader();
+  const channels: string[] = [];
+  const programmes: string[] = [];
+  const matchedIds = new Set<string>();
+  const autoMatchedItems = new Map<string, string>();
+
+  const windowStart = nowMs - 3 * 3600_000;
+  const windowEnd = nowMs + 48 * 3600_000;
+
+  let buffer = "";
+
+  const processChannelBlock = (block: string) => {
+    const id = extractXmlAttr(block, "id");
+    const key = id.toLowerCase();
+    if (!key || alreadyMatchedIds.has(key) || matchedIds.has(key)) return;
+
+    let keep = wantedIds.has(key);
+    if (!keep && unmatchedNames.size > 0) {
+      for (const dm of block.matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/gi)) {
+        const norm = normalizeMatchName(dm[1]);
+        const itemIds = norm ? unmatchedNames.get(norm) : undefined;
+        if (itemIds && itemIds.length > 0) {
+          keep = true;
+          for (const itemId of itemIds) {
+            if (!autoMatchedItems.has(itemId)) autoMatchedItems.set(itemId, id);
+          }
+          unmatchedNames.delete(norm);
+        }
+      }
+    }
+    if (keep) {
+      matchedIds.add(key);
+      channels.push(block.trim());
+    }
+  };
+
+  const processProgrammeBlock = (block: string) => {
+    const chId = extractXmlAttr(block, "channel").toLowerCase();
+    if (!chId || !matchedIds.has(chId)) return;
+    const startMs = parseXmltvStampMs(extractXmlAttr(block, "start"));
+    const stopMs = parseXmltvStampMs(extractXmlAttr(block, "stop"));
+    if (stopMs > 0 && stopMs < windowStart) return;
+    if (startMs > 0 && startMs > windowEnd) return;
+    programmes.push(block.trim());
+  };
+
+  const drainBuffer = (isFinal: boolean) => {
+    while (true) {
+      const chIdx = buffer.indexOf("<channel");
+      const prIdx = buffer.indexOf("<programme");
+      let startIdx = -1;
+      let kind: "channel" | "programme" | null = null;
+      if (chIdx !== -1 && (prIdx === -1 || chIdx < prIdx)) {
+        startIdx = chIdx;
+        kind = "channel";
+      } else if (prIdx !== -1) {
+        startIdx = prIdx;
+        kind = "programme";
+      }
+
+      if (startIdx === -1) {
+        // Keep small tail in case "<channel" or "<programme" is split across chunks
+        if (!isFinal && buffer.length > 32) {
+          buffer = buffer.slice(-32);
+        } else if (isFinal) {
+          buffer = "";
+        }
+        return;
+      }
+
+      if (startIdx > 0) {
+        buffer = buffer.slice(startIdx);
+      }
+
+      if (kind === "channel") {
+        const tagEnd = buffer.indexOf(">");
+        if (tagEnd === -1) return;
+        if (buffer[tagEnd - 1] === "/") {
+          processChannelBlock(buffer.slice(0, tagEnd + 1));
+          buffer = buffer.slice(tagEnd + 1);
+          continue;
+        }
+        const closeIdx = buffer.indexOf("</channel>", tagEnd);
+        if (closeIdx === -1) return;
+        processChannelBlock(buffer.slice(0, closeIdx + 10));
+        buffer = buffer.slice(closeIdx + 10);
+      } else {
+        const closeIdx = buffer.indexOf("</programme>");
+        if (closeIdx === -1) return;
+        processProgrammeBlock(buffer.slice(0, closeIdx + 12));
+        buffer = buffer.slice(closeIdx + 12);
+      }
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        buffer += value;
+        drainBuffer(false);
+      }
+    }
+    drainBuffer(true);
+  } finally {
+    reader.releaseLock();
+  }
+
+  return { channels, programmes, matchedIds, autoMatchedItems };
+}
+
+async function rebuildFilteredPlaylistGuide(
+  env: Env,
+  ownerId: string,
+  playlistId: string,
+  origin: string,
+  extraEpgUrls: string[] = []
+): Promise<{
+  channelCount: number;
+  programmeCount: number;
+  matchedItemCount: number;
+  totalItems: number;
+  autoMatchedTvgIds: number;
+  sourcesUsed: string[];
+  failedSources: string[];
+  url: string;
+}> {
+  const playlists = await supabaseJson(
+    env,
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,epg_url,playlist_items(*)`
+  ) as Record<string, unknown>[];
+  const playlist = playlists[0];
+  if (!playlist) throw new Error("Playlist not found.");
+
+  const items = Array.isArray(playlist.playlist_items) ? (playlist.playlist_items as Record<string, unknown>[]) : [];
+  if (!items.length) throw new Error("Playlist has no channels to match against EPG sources.");
+
+  // Gather prioritized EPG URLs: explicit extra URLs + existing epg_guides.source_url + enabled Pool Sources epgUrls
+  const [existingGuides, poolSources] = await Promise.all([
+    supabaseJson(
+      env,
+      `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url`
+    ).catch(() => []) as Promise<Record<string, unknown>[]>,
+    getOwnerPoolSources(env, ownerId)
+  ]);
+
+  const epgUrlSet = new Set<string>();
+  const addUrls = (list: string[]) => {
+    for (const u of list) {
+      const trimmed = String(u || "").trim();
+      if (isHttpsUrl(trimmed) && !trimmed.includes("/api/v1/guides/")) epgUrlSet.add(trimmed);
+    }
+  };
+  addUrls(extraEpgUrls);
+  if (existingGuides[0]?.source_url) {
+    addUrls(String(existingGuides[0].source_url).split(/[\r\n]+/));
+  }
+  for (const src of poolSources) {
+    if (src.enabled) addUrls(src.epgUrls);
+  }
+  const epgUrls = [...epgUrlSet].slice(0, 6);
+  if (!epgUrls.length) throw new Error("No Big EPG source URLs configured in Channel Pool.");
+
+  // Build wanted tvg-id set and fallback normalized-name map for channels missing tvg-id
+  const wantedIds = new Set<string>();
+  const unmatchedNames = new Map<string, string[]>();
+  const itemById = new Map<string, Record<string, unknown>>();
+  for (const item of items) {
+    const id = String(item.id || "");
+    itemById.set(id, item);
+    const meta = (item.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+    const tvgId = String(meta.tvg_id || meta.tvgId || "").trim().toLowerCase();
+    if (tvgId) {
+      wantedIds.add(tvgId);
+    } else {
+      const norm = normalizeMatchName(String(item.title || ""));
+      if (norm.length >= 2) {
+        const list = unmatchedNames.get(norm) || [];
+        list.push(id);
+        unmatchedNames.set(norm, list);
+      }
+    }
+  }
+
+  const allChannelBlocks: string[] = [];
+  const allProgrammeBlocks: string[] = [];
+  const alreadyMatchedIds = new Set<string>();
+  const autoMatchedItems = new Map<string, string>();
+  const sourcesUsed: string[] = [];
+  const failedSources: string[] = [];
+  const nowMs = Date.now();
+
+  for (const url of epgUrls) {
+    // Stop early if every single channel in the playlist is already matched
+    if (alreadyMatchedIds.size >= wantedIds.size && unmatchedNames.size === 0 && wantedIds.size > 0) {
+      break;
+    }
+    try {
+      const result = await streamFilterXmlTvFromUrl(url, wantedIds, unmatchedNames, alreadyMatchedIds, nowMs);
+      sourcesUsed.push(url);
+      for (const id of result.matchedIds) alreadyMatchedIds.add(id);
+      for (const ch of result.channels) allChannelBlocks.push(ch);
+      for (const pr of result.programmes) allProgrammeBlocks.push(pr);
+      for (const [itemId, matchedTvgId] of result.autoMatchedItems.entries()) {
+        autoMatchedItems.set(itemId, matchedTvgId);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      failedSources.push(`${url.slice(0, 60)} (${msg})`);
+    }
+  }
+
+  if (!sourcesUsed.length) {
+    throw new Error(`Could not fetch any Big EPG source (${failedSources.join("; ")})`);
+  }
+
+  // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing
+  if (autoMatchedItems.size > 0) {
+    await Promise.all([...autoMatchedItems.entries()].slice(0, 100).map(([itemId, matchedTvgId]) => {
+      const item = itemById.get(itemId);
+      const prevMeta = (item?.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+      return supabaseJson(
+        env,
+        `/rest/v1/playlist_items?id=eq.${encodeURIComponent(itemId)}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
+        {
+          method: "PATCH",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify({ metadata: { ...prevMeta, tvg_id: matchedTvgId } })
+        }
+      ).catch(() => undefined);
+    }));
+  }
+
+  const filteredXml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ Hub Smart Filtered EPG">\n${allChannelBlocks.join("\n")}\n${allProgrammeBlocks.join("\n")}\n</tv>\n`;
+  const objectKey = managedGuideObjectKey(playlistId);
+  await env.EPG_BUCKET.put(objectKey, filteredXml, {
+    httpMetadata: { contentType: "application/xml; charset=utf-8" }
+  });
+
+  const guideName = `${String(playlist.title || "GLZ TV")} Guide`;
+  await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id", {
+    method: "POST",
+    headers: { prefer: "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify({
+      owner_id: ownerId,
+      playlist_id: playlistId,
+      name: guideName,
+      source_url: epgUrls.join("\n"),
+      xml_content: null,
+      object_key: objectKey,
+      channel_count: allChannelBlocks.length,
+      programme_count: allProgrammeBlocks.length,
+      updated_at: new Date().toISOString(),
+      refresh_started_at: null,
+      refresh_error: failedSources.length ? `Skipped unreachable sources: ${failedSources.join("; ")}`.slice(0, 500) : null
+    })
+  });
+
+  const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
+  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: new Date().toISOString() })
+  });
+  await invalidateManagedGuideCache(origin, playlistId);
+
+  return {
+    channelCount: allChannelBlocks.length,
+    programmeCount: allProgrammeBlocks.length,
+    matchedItemCount: alreadyMatchedIds.size,
+    totalItems: items.length,
+    autoMatchedTvgIds: autoMatchedItems.size,
+    sourcesUsed,
+    failedSources,
+    url: publicUrl
+  };
+}
+
+async function listPoolSourcesHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const sources = await getOwnerPoolSources(env, user.id);
+  const enriched = await Promise.all(sources.map(async (src) => {
+    let channelCount: number | null = null;
+    let lastSyncedAt: string | null = null;
+    if (env.EPG_BUCKET) {
+      try {
+        const obj = await env.EPG_BUCKET.get(poolCatalogObjectKey(user.id, src.id));
+        if (obj) {
+          const parsed = await obj.json() as { fetchedAt?: string; channels?: unknown[] };
+          channelCount = Array.isArray(parsed.channels) ? parsed.channels.length : 0;
+          lastSyncedAt = parsed.fetchedAt || null;
+        }
+      } catch { /* ignore */ }
+    }
+    return { ...src, channelCount, lastSyncedAt };
+  }));
+  return json({ sources: enriched });
+}
+
+async function savePoolSourcesHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request);
+  if (!Array.isArray(input.sources)) return json({ error: "sources array is required." }, 400);
+  const saved = await saveOwnerPoolSources(env, user.id, input.sources as ChannelPoolSource[]);
+  return json({ sources: saved });
+}
+
+async function listPoolChannelsHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const url = new URL(request.url);
+  const requestedSourceId = (url.searchParams.get("sourceId") || "").trim();
+  const query = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const groupFilter = (url.searchParams.get("group") || "").trim().toLowerCase();
+  const forceRefresh = url.searchParams.get("refresh") === "1";
+  const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(200, Math.max(20, parseInt(url.searchParams.get("limit") || "100", 10) || 100));
+
+  const allSources = await getOwnerPoolSources(env, user.id);
+  const targetSources = allSources.filter((s) => s.enabled && (!requestedSourceId || s.id === requestedSourceId));
+
+  const combined: PoolChannelEntry[] = [];
+  const errors: string[] = [];
+  let latestSyncedAt = "";
+
+  const results = await Promise.allSettled(
+    targetSources.map((src) => loadPoolCatalogForSource(env, user.id, src, forceRefresh))
+  );
+  results.forEach((res, idx) => {
+    if (res.status === "fulfilled") {
+      combined.push(...res.value.channels);
+      if (res.value.fetchedAt > latestSyncedAt) latestSyncedAt = res.value.fetchedAt;
+    } else {
+      const msg = res.reason instanceof Error ? res.reason.message : String(res.reason);
+      errors.push(`${targetSources[idx]?.name || "Source"}: ${msg}`);
+    }
+  });
+
+  // Compute group counts across all channels from the selected source(s)
+  const groupCounts = new Map<string, number>();
+  for (const ch of combined) {
+    const g = ch.group || "General";
+    groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
+  }
+  const groups = [...groupCounts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  // Filter by group and search query
+  const filtered = combined.filter((ch) => {
+    if (groupFilter && (ch.group || "").toLowerCase() !== groupFilter) return false;
+    if (!query) return true;
+    return (
+      ch.title.toLowerCase().includes(query) ||
+      ch.tvgId.toLowerCase().includes(query) ||
+      ch.group.toLowerCase().includes(query) ||
+      ch.tvgChno.toLowerCase().includes(query)
+    );
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+  const pageItems = filtered.slice(start, start + limit);
+
+  return json({
+    channels: pageItems,
+    total: combined.length,
+    filtered: filtered.length,
+    page: safePage,
+    limit,
+    totalPages,
+    groups,
+    lastSyncedAt: latestSyncedAt || null,
+    sources: allSources,
+    errors
+  });
+}
+
+async function addPoolChannelsToPlaylistsHandler(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request);
+  const playlistIds = Array.isArray(input.playlistIds)
+    ? [...new Set(input.playlistIds.map((id) => String(id || "").trim()).filter(Boolean))]
+    : [];
+  const channels = Array.isArray(input.channels) ? input.channels : [];
+  const autoSyncEpg = input.autoSyncEpg !== false;
+
+  if (!playlistIds.length) return json({ error: "Select at least one target playlist." }, 400);
+  if (!channels.length || channels.length > 500) return json({ error: "Select between 1 and 500 channels to add." }, 400);
+
+  const origin = new URL(request.url).origin;
+  const summary: { playlistId: string; title: string; added: number; skippedDuplicates: number }[] = [];
+
+  for (const playlistId of playlistIds) {
+    const rows = await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,title,playlist_items(*)`
+    ) as Record<string, unknown>[];
+    const pl = rows[0];
+    if (!pl) continue;
+
+    const existing = Array.isArray(pl.playlist_items) ? (pl.playlist_items as Record<string, unknown>[]) : [];
+    const existingUrls = new Set(existing.map((it) => String(it.media_url || "").trim().toLowerCase()).filter(Boolean));
+    const existingTvgTitle = new Set(existing.map((it) => {
+      const m = (it.metadata && typeof it.metadata === "object") ? (it.metadata as Record<string, unknown>) : {};
+      const tid = String(m.tvg_id || "").trim().toLowerCase();
+      return tid ? `${tid}|${String(it.title || "").trim().toLowerCase()}` : "";
+    }).filter(Boolean));
+    let maxPos = existing.reduce((acc, it) => Math.max(acc, Number(it.position || 0)), 0);
+
+    const toInsert: Record<string, unknown>[] = [];
+    let skippedDuplicates = 0;
+
+    for (const raw of channels) {
+      if (!raw || typeof raw !== "object") continue;
+      const ch = raw as Record<string, unknown>;
+      const mediaUrl = String(ch.mediaUrl ?? ch.media_url ?? "").trim();
+      const title = String(ch.title ?? "").trim().slice(0, 120);
+      if (!title || !/^https?:\/\//i.test(mediaUrl)) continue;
+
+      const tvgId = String(ch.tvgId ?? ch.tvg_id ?? "").trim().slice(0, 120);
+      const urlKey = mediaUrl.toLowerCase();
+      const ttKey = tvgId ? `${tvgId.toLowerCase()}|${title.toLowerCase()}` : "";
+      if (existingUrls.has(urlKey) || (ttKey && existingTvgTitle.has(ttKey))) {
+        skippedDuplicates++;
+        continue;
+      }
+      existingUrls.add(urlKey);
+      if (ttKey) existingTvgTitle.add(ttKey);
+
+      maxPos++;
+      const metadata: Record<string, unknown> = {};
+      if (tvgId) metadata.tvg_id = tvgId;
+      const group = String(ch.group ?? "").trim().slice(0, 100);
+      if (group) metadata.group = group;
+      const tvgLogo = String(ch.tvgLogo ?? ch.tvg_logo ?? "").trim();
+      if (isHttpsUrl(tvgLogo)) metadata.tvg_logo = tvgLogo.slice(0, 1024);
+      const tvgChno = String(ch.tvgChno ?? ch.tvg_chno ?? "").trim().slice(0, 20);
+      if (tvgChno) metadata.tvg_chno = tvgChno;
+      if (ch.sourceId) metadata.pool_source_id = String(ch.sourceId).slice(0, 64);
+
+      toInsert.push({
+        playlist_id: playlistId,
+        title,
+        media_url: mediaUrl,
+        duration_seconds: -1,
+        position: maxPos,
+        metadata
+      });
+    }
+
+    const CHUNK = 200;
+    for (let i = 0; i < toInsert.length; i += CHUNK) {
+      await supabaseJson(env, "/rest/v1/playlist_items?select=id", {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(toInsert.slice(i, i + CHUNK))
+      });
+    }
+
+    if (toInsert.length > 0) {
+      await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ updated_at: new Date().toISOString() })
+      }).catch(() => undefined);
+
+      if (autoSyncEpg) {
+        ctx.waitUntil(
+          rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin).catch((err) => {
+            console.error(JSON.stringify({
+              event: "pool_auto_epg_rebuild_failed",
+              playlistId,
+              error: err instanceof Error ? err.message : String(err)
+            }));
+          })
+        );
+      }
+    }
+
+    summary.push({
+      playlistId,
+      title: String(pl.title || "Playlist"),
+      added: toInsert.length,
+      skippedDuplicates
+    });
+  }
+
+  const totalAdded = summary.reduce((s, r) => s + r.added, 0);
+  const totalSkipped = summary.reduce((s, r) => s + r.skippedDuplicates, 0);
+  return json({
+    ok: true,
+    totalAdded,
+    totalSkipped,
+    epgQueued: autoSyncEpg && totalAdded > 0,
+    results: summary
+  }, 201);
+}
+
+async function syncPlaylistPoolEpgHandler(request: Request, env: Env, playlistId: string): Promise<Response> {
+  const { user } = await ownedPlaylist(request, env, playlistId);
+  const input = await body(request).catch(() => ({} as Record<string, unknown>));
+  const extraUrls = Array.isArray(input.epgUrls) ? input.epgUrls.map((u) => String(u || "")) : [];
+  const origin = new URL(request.url).origin;
+  const result = await rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin, extraUrls);
+  return json({ ok: true, ...result });
 }
 
 async function refreshManagedGuideSource(env: Env, row: Record<string, unknown>, origin: string): Promise<void> {
@@ -2060,7 +2865,7 @@ async function refreshManagedGuideSource(env: Env, row: Record<string, unknown>,
     // Conditional update provides a cross-isolate lock. Abandoned locks expire.
     const lockBefore = new Date(Date.now() - 10 * 60_000).toISOString();
     const claimed = await supabaseJson(env,
-      `/rest/v1/epg_guides?id=eq.${guideId}&or=(refresh_started_at.is.null,refresh_started_at.lt.${encodeURIComponent(lockBefore)})&select=id`,
+      `/rest/v1/epg_guides?id=eq.${guideId}&or=(refresh_started_at.is.null,refresh_started_at.lt.${encodeURIComponent(lockBefore)})&select=id,owner_id,playlist_id,source_url`,
       {
         method: "PATCH",
         headers: { prefer: "return=representation" },
@@ -2071,6 +2876,19 @@ async function refreshManagedGuideSource(env: Env, row: Record<string, unknown>,
 
     const urls = parseEpgSourceUrls(String(row.source_url || ""));
     if (!urls.length) throw new Error("No valid EPG source URLs configured");
+
+    // Use streaming filtered EPG rebuild when the playlist has items so 60-80MB Big EPGs never OOM
+    const ownerId = String(claimed[0].owner_id || "");
+    const playlistId = String(claimed[0].playlist_id || row.playlist_id || "");
+    if (ownerId && playlistId) {
+      try {
+        await rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, urls);
+        return;
+      } catch {
+        // Fall through to full merge if playlist has no items
+      }
+    }
+
     const refreshed = await fetchAndMergeXmlTvSources(urls);
     const objectKey = managedGuideObjectKey(String(row.playlist_id));
     await env.EPG_BUCKET.put(objectKey, refreshed.xml, {
@@ -4244,9 +5062,16 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (playlistGuideExport && request.method === "GET") return exportManagedGuide(request, env, ctx, playlistGuideExport[1], Boolean(playlistGuideExport[2]), true);
   const playlistPush = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/push$/i);
   if (playlistPush && request.method === "POST") return pushPlaylist(request, env, playlistPush[1]);
+  const playlistSyncPoolEpg = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/sync-pool-epg$/i);
+  if (playlistSyncPoolEpg && request.method === "POST") return syncPlaylistPoolEpgHandler(request, env, playlistSyncPoolEpg[1]);
   const playlistItemDelete = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items\/([0-9a-f-]+)$/i);
   if (playlistItemDelete && request.method === "PATCH") return updatePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
   if (playlistItemDelete && request.method === "DELETE") return deletePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
+
+  if (path === "/api/v1/admin/channel-pool/sources" && request.method === "GET") return listPoolSourcesHandler(request, env);
+  if (path === "/api/v1/admin/channel-pool/sources" && request.method === "PUT") return savePoolSourcesHandler(request, env);
+  if (path === "/api/v1/admin/channel-pool/channels" && request.method === "GET") return listPoolChannelsHandler(request, env);
+  if (path === "/api/v1/admin/channel-pool/add-to-playlists" && request.method === "POST") return addPoolChannelsToPlaylistsHandler(request, env, ctx);
 
   if (path === "/api/v1/admin/web-viewers" && request.method === "GET") {
     const user = await adminUser(request, env);

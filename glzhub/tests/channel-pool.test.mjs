@@ -1,0 +1,280 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import ts from 'typescript';
+
+const transpile = (s) => ts.transpileModule(s, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+}).outputText;
+const uri = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
+const guideUri = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
+const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')));
+const workerSource = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
+  .replace('"./roku-guide"', JSON.stringify(guideUri))
+  .replace('"./web-tv"', JSON.stringify(webTvUri));
+const mod = await import(uri(workerSource));
+const worker = mod.default;
+
+const originalFetch = globalThis.fetch;
+const OWNER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const PLAYLIST_A = '11111111-1111-4111-8111-111111111111';
+const PLAYLIST_B = '22222222-2222-4222-8222-222222222222';
+
+function makeR2Bucket() {
+  const store = new Map();
+  return {
+    store,
+    async get(key) {
+      if (!store.has(key)) return null;
+      const val = store.get(key);
+      return {
+        body: new Blob([val]).stream(),
+        async text() { return val; },
+        async json() { return JSON.parse(val); }
+      };
+    },
+    async put(key, value) {
+      store.set(key, typeof value === 'string' ? value : await new Response(value).text());
+    }
+  };
+}
+
+function jsonResp(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' }
+  });
+}
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test('GET /api/v1/admin/channel-pool/channels parses Big Source M3U, caches in R2, filters by group/search, and paginates', async () => {
+  const bucket = makeR2Bucket();
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: bucket
+  };
+
+  let m3uFetches = 0;
+  const sampleM3u = [
+    '#EXTM3U',
+    '#EXTINF:-1 tvg-id="ae.us.eastern.us" group-title="US" tvg-logo="https://media.starlite.best/ae.png",A&E (East) US',
+    'https://starlite.best/api/stream/mygbb8/167848/livetv.epg/ae.us.eastern.us.m3u8',
+    '#EXTINF:-1 tvg-id="espn.us" group-title="Sports" tvg-logo="https://media.starlite.best/espn.png",ESPN HD',
+    'https://starlite.best/api/stream/mygbb8/167848/livetv.epg/espn.us.m3u8',
+    '#EXTINF:-1 tvg-id="wapa.pr" group-title="Puerto Rico" tvg-logo="https://media.starlite.best/wapa.png",WAPA TV',
+    'https://starlite.best/api/stream/mygbb8/167848/livetv.epg/wapa.pr.m3u8'
+  ].join('\n');
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/hub_settings')) return jsonResp([]);
+    if (u.startsWith('https://starlite.best/api/list/')) {
+      m3uFetches++;
+      return new Response(sampleM3u, { status: 200 });
+    }
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+
+  // First call fetches M3U and populates R2 cache
+  const res1 = await worker.fetch(
+    new Request('https://glzhub.glztech.com/api/v1/admin/channel-pool/channels?q=espn', {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+  assert.equal(res1.status, 200);
+  const d1 = await res1.json();
+  assert.equal(m3uFetches, 1);
+  assert.equal(d1.total, 3);
+  assert.equal(d1.filtered, 1);
+  assert.equal(d1.channels[0].title, 'ESPN HD');
+  assert.equal(d1.channels[0].tvgId, 'espn.us');
+  assert.equal(d1.groups.length, 3);
+
+  // Second call hits R2 cache without re-fetching upstream M3U
+  const res2 = await worker.fetch(
+    new Request('https://glzhub.glztech.com/api/v1/admin/channel-pool/channels?group=puerto%20rico', {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+  assert.equal(res2.status, 200);
+  const d2 = await res2.json();
+  assert.equal(m3uFetches, 1);
+  assert.equal(d2.filtered, 1);
+  assert.equal(d2.channels[0].title, 'WAPA TV');
+});
+
+test('POST /api/v1/admin/channel-pool/add-to-playlists skips duplicates and queues auto-EPG rebuild', async () => {
+  const bucket = makeR2Bucket();
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: bucket
+  };
+
+  const inserted = [];
+  let waitUntilCalls = 0;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method || 'GET').toUpperCase();
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/playlists') && method === 'GET' && u.includes(PLAYLIST_A)) {
+      return jsonResp([{
+        id: PLAYLIST_A,
+        title: 'Main TV',
+        playlist_items: [
+          { id: 'ex-1', position: 1, title: 'ESPN Custom', media_url: 'https://starlite.best/espn.m3u8', metadata: { tvg_id: 'espn.us', tvg_chno: '206' } }
+        ]
+      }]);
+    }
+    if (u.includes('/rest/v1/playlists') && method === 'GET' && u.includes(PLAYLIST_B)) {
+      return jsonResp([{ id: PLAYLIST_B, title: 'Lobby TV', playlist_items: [] }]);
+    }
+    if (u.includes('/rest/v1/playlist_items') && method === 'POST') {
+      const rows = JSON.parse(init.body);
+      inserted.push(...rows);
+      return jsonResp(rows.map((r, i) => ({ id: `new-${i}`, ...r })), 201);
+    }
+    if (u.includes('/rest/v1/playlists') && method === 'PATCH') {
+      return jsonResp([]);
+    }
+    return jsonResp([]);
+  };
+
+  const req = new Request('https://glzhub.glztech.com/api/v1/admin/channel-pool/add-to-playlists', {
+    method: 'POST',
+    headers: { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      playlistIds: [PLAYLIST_A, PLAYLIST_B],
+      autoSyncEpg: true,
+      channels: [
+        { title: 'ESPN HD', mediaUrl: 'https://starlite.best/espn.m3u8', tvgId: 'espn.us', group: 'Sports' },
+        { title: 'WAPA TV', mediaUrl: 'https://starlite.best/wapa.m3u8', tvgId: 'wapa.pr', group: 'Puerto Rico' }
+      ]
+    })
+  });
+
+  const res = await worker.fetch(req, env, {
+    waitUntil(p) {
+      waitUntilCalls++;
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  });
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.totalAdded, 3); // 1 new in A (ESPN skipped as duplicate) + 2 new in B
+  assert.equal(data.totalSkipped, 1);
+  assert.equal(data.epgQueued, true);
+  assert.equal(waitUntilCalls, 2);
+  assert.equal(inserted.length, 3);
+  assert.equal(inserted.find((r) => r.playlist_id === PLAYLIST_A).title, 'WAPA TV');
+  assert.equal(inserted.find((r) => r.playlist_id === PLAYLIST_A).position, 2);
+});
+
+test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, filters to playlist channels only, auto-matches missing tvg_id, and skips dead sources', async () => {
+  const bucket = makeR2Bucket();
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: bucket
+  };
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00 +0000`;
+  const startStr = fmt(new Date(now.getTime() - 10 * 60_000));
+  const stopStr = fmt(new Date(now.getTime() + 50 * 60_000));
+
+  const bigXml1 = `<?xml version="1.0" encoding="UTF-8"?><tv>
+    <channel id="espn.us"><display-name>ESPN</display-name></channel>
+    <channel id="unused.ch"><display-name>Unused Channel 999</display-name></channel>
+    <programme start="${startStr}" stop="${stopStr}" channel="espn.us"><title>SportsCenter Live</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="unused.ch"><title>Should Be Filtered Out</title></programme>
+  </tv>`;
+
+  const bigXml2 = `<?xml version="1.0" encoding="UTF-8"?><tv>
+    <channel id="espn.us"><display-name>ESPN</display-name></channel>
+    <channel id="wapa.pr"><display-name>WAPA TV</display-name></channel>
+    <programme start="${startStr}" stop="${stopStr}" channel="espn.us"><title>Lower Priority ESPN</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="wapa.pr"><title>NotiCentro</title></programme>
+  </tv>`;
+
+  const patchedTvgIds = [];
+  let savedGuideMeta = null;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method || 'GET').toUpperCase();
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/hub_settings')) return jsonResp([]);
+    if (u.includes('/rest/v1/playlists') && method === 'GET') {
+      return jsonResp([{
+        id: PLAYLIST_A,
+        owner_id: OWNER_ID,
+        title: 'PR & Sports',
+        playlist_items: [
+          { id: 'it-1', title: 'ESPN HD', media_url: 'https://starlite.best/espn.m3u8', metadata: { tvg_id: 'espn.us' } },
+          { id: 'it-2', title: 'WAPA TV', media_url: 'https://starlite.best/wapa.m3u8', metadata: {} } // Missing tvg_id -> should auto-match!
+        ]
+      }]);
+    }
+    if (u.includes('/rest/v1/epg_guides') && method === 'GET') return jsonResp([]);
+    if (u.includes('/rest/v1/epg_guides') && method === 'POST') {
+      savedGuideMeta = JSON.parse(init.body);
+      return jsonResp([{ id: 'guide-1' }]);
+    }
+    if (u.includes('/rest/v1/playlist_items') && method === 'PATCH') {
+      patchedTvgIds.push(JSON.parse(init.body));
+      return jsonResp([]);
+    }
+    if (u.includes('/rest/v1/playlists') && method === 'PATCH') return jsonResp([]);
+    if (u === 'https://epg.starlite.best/utc.xml.gz') {
+      return new Response(gzipSync(Buffer.from(bigXml1, 'utf8')), { status: 200 });
+    }
+    if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
+      return new Response(gzipSync(Buffer.from(bigXml2, 'utf8')), { status: 200 });
+    }
+    if (u === 'https://epg.tvnow.best/utc.xml.gz') {
+      return new Response('Gateway Timeout', { status: 504 });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${u}`);
+  };
+
+  const res = await worker.fetch(
+    new Request(`https://glzhub.glztech.com/api/v1/admin/playlists/${PLAYLIST_A}/sync-pool-epg`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    }),
+    env,
+    { waitUntil() {} }
+  );
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.channelCount, 2);
+  assert.equal(data.programmeCount, 2);
+  assert.equal(data.autoMatchedTvgIds, 1);
+  assert.equal(patchedTvgIds[0].metadata.tvg_id, 'wapa.pr');
+
+  const storedXml = bucket.store.get(`guides/${PLAYLIST_A}.xml`);
+  assert.ok(storedXml.includes('SportsCenter Live'));
+  assert.ok(storedXml.includes('NotiCentro'));
+  assert.ok(!storedXml.includes('Should Be Filtered Out'));
+  assert.ok(!storedXml.includes('Lower Priority ESPN')); // Source #1 won for espn.us
+  assert.equal(savedGuideMeta.channel_count, 2);
+  assert.equal(savedGuideMeta.programme_count, 2);
+});
