@@ -247,6 +247,9 @@ test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, fi
     if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
       return new Response(gzipSync(Buffer.from(bigXml2, 'utf8')), { status: 200 });
     }
+    if (u === 'https://vcicio.github.io/US-EPG/merged_epg.xml.gz') {
+      return new Response(gzipSync(Buffer.from('<?xml version="1.0" encoding="UTF-8"?><tv></tv>', 'utf8')), { status: 200 });
+    }
     if (u === 'https://epg.tvnow.best/utc.xml.gz') {
       return new Response('Gateway Timeout', { status: 504 });
     }
@@ -278,3 +281,122 @@ test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, fi
   assert.equal(savedGuideMeta.channel_count, 2);
   assert.equal(savedGuideMeta.programme_count, 2);
 });
+
+test('GET /api/v1/admin/epg/fetch?playlistId=... matches bidirectional long-ID <-> callsign.us/vcicio IDs, rewrites XMLTV attributes, prefers East over Pacific, and isolates ESPN vs ESPN2 & WRLH vs WRLH2', async () => {
+  const bucket = makeR2Bucket();
+  const env = {
+    SUPABASE_URL: 'https://db.example',
+    SUPABASE_SECRET_KEY: 'backend-secret',
+    SUPABASE_PUBLISHABLE_KEY: 'pub-key',
+    EPG_BUCKET: bucket
+  };
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00 +0000`;
+  const startStr = fmt(new Date(now.getTime() - 15 * 60_000));
+  const stopStr = fmt(new Date(now.getTime() + 45 * 60_000));
+
+  // Source 1 mimics vcicio US-EPG format (CALLSIGN-DT.us_locals1, Channel.HD.us2, Pacific before East, WAPA.America before WAPA-DT)
+  const vcicioXml = `<?xml version="1.0" encoding="UTF-8"?><tv>
+    <channel id="WTVR-DT.us_locals1"><display-name lang="en">WTVR-DT</display-name></channel>
+    <channel id="WRLH-DT.us_locals1"><display-name lang="en">WRLH-DT</display-name></channel>
+    <channel id="Animal.Planet.HD.(Pacific).us2"><display-name lang="en">Animal Planet HD (Pacific)</display-name></channel>
+    <channel id="Animal.Planet.HD.us2"><display-name lang="en">Animal Planet HD</display-name></channel>
+    <channel id="ESPN2.HD.us2"><display-name lang="en">ESPN2 HD</display-name></channel>
+    <channel id="WAPA.America.us2"><display-name lang="en">WAPA America</display-name></channel>
+    <channel id="WAPA-DT.us_locals1"><display-name lang="en">WAPA-DT</display-name></channel>
+    <programme start="${startStr}" stop="${stopStr}" channel="WTVR-DT.us_locals1"><title>CBS 6 News Richmond</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="WRLH-DT.us_locals1"><title>FOX 35 Primetime</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="Animal.Planet.HD.(Pacific).us2"><title>Pacific Feed Show</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="Animal.Planet.HD.us2"><title>East Feed Show</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="ESPN2.HD.us2"><title>ESPN2 Show</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="WAPA.America.us2"><title>WAPA America Show</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="WAPA-DT.us_locals1"><title>NotiCentro Local PR</title></programme>
+  </tv>`;
+
+  // Source 2 mimics Starlite/CableRebel long dotted format + epg.best short format + duplicate <channel> tag
+  const starliteXml = `<?xml version="1.0" encoding="UTF-8"?><tv>
+    <channel id="abc.wric.richmond.va.us"><display-name>ABC (WRIC) Richmond VA</display-name></channel>
+    <channel id="abc.wric.richmond.va.us"><display-name>ABC (WRIC) Richmond VA</display-name></channel>
+    <channel id="AE.us"><display-name>A&amp;E</display-name></channel>
+    <programme start="${startStr}" stop="${stopStr}" channel="abc.wric.richmond.va.us"><title>8News Richmond</title></programme>
+    <programme start="${startStr}" stop="${stopStr}" channel="AE.us"><title>The First 48</title></programme>
+  </tv>`;
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return jsonResp({ id: OWNER_ID, email: 'admin@glztech.com' });
+    if (u.includes('/rest/v1/playlists')) {
+      return jsonResp([{
+        id: PLAYLIST_A,
+        playlist_items: [
+          { id: 'va-cbs', title: 'CH 6 CBS', media_url: 'https://s.test/1.m3u8', metadata: { tvg_id: 'cbs.wtvr.richmond.va.us' } },
+          { id: 'va-abc', title: 'CH 8 ABC', media_url: 'https://s.test/2.m3u8', metadata: { tvg_id: 'WRIC.us' } },
+          { id: 'va-my', title: 'CH 33 MyNetwork', media_url: 'https://s.test/3.m3u8', metadata: { tvg_id: 'my.wrlh2.richmond.va.us' } },
+          { id: 'cab-ap', title: 'Animal Planet', media_url: 'https://s.test/4.m3u8', metadata: { tvg_id: 'animal.planet.us.east.us' } },
+          { id: 'cab-ae', title: 'A&E East', media_url: 'https://s.test/5.m3u8', metadata: { tvg_id: 'ae.us.eastern.us' } },
+          { id: 'cab-espn', title: 'ESPN HD', media_url: 'https://s.test/6.m3u8', metadata: { tvg_id: 'espn.us' } },
+          { id: 'pr-wapa', title: 'WAPA TV', media_url: 'https://s.test/7.m3u8', metadata: { tvg_id: 'wapa.pr' } }
+        ]
+      }]);
+    }
+    if (u === 'https://vcicio.github.io/US-EPG/merged_epg.xml.gz') {
+      return new Response(gzipSync(Buffer.from(vcicioXml, 'utf8')), { status: 200 });
+    }
+    if (u === 'https://epg.starlite.best/utc.xml.gz') {
+      return new Response(gzipSync(Buffer.from(starliteXml, 'utf8')), { status: 200 });
+    }
+    if (u === 'https://epg.tvnow.best/utc.xml.gz') {
+      return new Response('Timeout', { status: 504 });
+    }
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+
+  const multiUrls = [
+    'https://vcicio.github.io/US-EPG/merged_epg.xml.gz',
+    'https://epg.starlite.best/utc.xml.gz',
+    'https://epg.tvnow.best/utc.xml.gz'
+  ].join('\n');
+
+  const res = await worker.fetch(
+    new Request(`https://glzhub.glztech.com/api/v1/admin/epg/fetch?url=${encodeURIComponent(multiUrls)}&playlistId=${PLAYLIST_A}`, {
+      headers: { authorization: 'Bearer admin-jwt' }
+    }),
+    env,
+    { waitUntil() {} }
+  );
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-epg-filtered'), 'true');
+  // 5 of 7 matched (va-cbs, va-abc, cab-ap, cab-ae, pr-wapa); va-my (WRLH2) and cab-espn (ESPN != ESPN2) MUST NOT false-match!
+  assert.equal(res.headers.get('x-epg-matched-items'), '5');
+  assert.equal(res.headers.get('x-epg-total-items'), '7');
+  assert.equal(res.headers.get('x-epg-rewritten-count'), '5');
+  assert.ok(res.headers.get('x-epg-failed-sources')?.includes('epg.tvnow.best'));
+
+  const xml = await res.text();
+  // Long tvg_id rewritten from vcicio WTVR-DT.us_locals1 -> cbs.wtvr.richmond.va.us
+  assert.ok(xml.includes('<channel id="cbs.wtvr.richmond.va.us">'));
+  assert.ok(xml.includes('channel="cbs.wtvr.richmond.va.us"><title>CBS 6 News Richmond</title>'));
+
+  // Short tvg_id WRIC.us rewritten from Starlite abc.wric.richmond.va.us -> WRIC.us (and deduplicated!)
+  assert.equal((xml.match(/<channel id="WRIC\.us">/g) || []).length, 1);
+  assert.ok(xml.includes('channel="WRIC.us"><title>8News Richmond</title>'));
+
+  // Animal Planet upgraded from Pacific to East feed and rewritten to animal.planet.us.east.us
+  assert.ok(xml.includes('channel="animal.planet.us.east.us"><title>East Feed Show</title>'));
+  assert.ok(!xml.includes('Pacific Feed Show'));
+
+  // A&E matched ae.us.eastern.us <-> AE.us and rewritten
+  assert.ok(xml.includes('channel="ae.us.eastern.us"><title>The First 48</title>'));
+
+  // WAPA PR matched local WAPA-DT.us_locals1, NOT WAPA.America.us2
+  assert.ok(xml.includes('channel="wapa.pr"><title>NotiCentro Local PR</title>'));
+  assert.ok(!xml.includes('WAPA America Show'));
+
+  // Strict numeric channel isolation: WRLH2 did NOT steal WRLH; ESPN did NOT steal ESPN2
+  assert.ok(!xml.includes('FOX 35 Primetime'));
+  assert.ok(!xml.includes('ESPN2 Show'));
+});
+

@@ -2003,13 +2003,35 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
   const rawSourceUrl = optionalString(input.sourceUrl || input.source_url, "EPG source URL", 4096);
   const sourceUrls = parseEpgSourceUrls(rawSourceUrl);
   const sourceUrl = sourceUrls.length ? sourceUrls.join("\n") : null;
+  const customName = optionalString(input.name, "guide name", 120);
+  const origin = new URL(request.url).origin;
   let rawXml = input.xml;
+
   if (sourceUrls.length && typeof rawXml !== "string") {
-    const merged = await fetchAndMergeXmlTvSources(sourceUrls);
-    rawXml = merged.xml;
+    try {
+      const rebuilt = await rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin, sourceUrls, {
+        useOnlyProvidedUrls: true,
+        customName: customName || undefined
+      });
+      return json({
+        guide: rebuilt.guide,
+        url: rebuilt.url,
+        matchedItemCount: rebuilt.matchedItemCount,
+        totalItems: rebuilt.totalItems,
+        rewrittenCount: rebuilt.rewrittenCount,
+        autoMatchedTvgIds: rebuilt.autoMatchedTvgIds,
+        sourcesUsed: rebuilt.sourcesUsed,
+        failedSources: rebuilt.failedSources
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes("Playlist has no channels")) throw err;
+      const merged = await fetchAndMergeXmlTvSources(sourceUrls);
+      rawXml = merged.xml;
+    }
   }
   const guide = validateXmlTv(rawXml);
-  const name = optionalString(input.name, "guide name", 120) || `${String(playlist.title)} Guide`;
+  const name = customName || `${String(playlist.title)} Guide`;
   const objectKey = managedGuideObjectKey(playlistId);
   await env.EPG_BUCKET.put(objectKey, guide.xml, {
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
@@ -2030,19 +2052,53 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`EPG publish failed: ${detail}`);
   }
-  const publicUrl = `${new URL(request.url).origin}/api/v1/guides/${playlistId}.xml.gz`;
+  const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
     method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: new Date().toISOString() })
   });
-  await invalidateManagedGuideCache(new URL(request.url).origin, playlistId);
+  await invalidateManagedGuideCache(origin, playlistId);
   return json({ guide: rows[0], url: publicUrl });
 }
 
 async function fetchGuidePreview(request: Request, env: Env): Promise<Response> {
-  await adminUser(request, env);
-  const rawUrl = new URL(request.url).searchParams.get("url");
+  const user = await adminUser(request, env);
+  const reqUrl = new URL(request.url);
+  const rawUrl = reqUrl.searchParams.get("url");
   const urls = parseEpgSourceUrls(rawUrl);
   if (!urls.length) throw new Error("Invalid EPG source URL");
+
+  const playlistId = (reqUrl.searchParams.get("playlistId") || "").trim();
+  if (playlistId && /^[0-9a-f-]{36}$/i.test(playlistId)) {
+    const playlists = await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,playlist_items(*)`
+    ) as Record<string, unknown>[];
+    const items = Array.isArray(playlists[0]?.playlist_items)
+      ? (playlists[0].playlist_items as Record<string, unknown>[])
+      : [];
+    if (items.length > 0) {
+      const filtered = await filterXmlTvForPlaylistItems(items, urls, Date.now());
+      const sourceHosts = filtered.sourcesUsed.map((u) => {
+        try { return new URL(u).hostname; } catch { return u; }
+      });
+      return new Response(filtered.xml, {
+        headers: {
+          "content-type": "application/xml; charset=utf-8",
+          "cache-control": "no-store",
+          "x-epg-filtered": "true",
+          "x-epg-matched-items": String(filtered.matchedItemCount),
+          "x-epg-total-items": String(filtered.totalItems),
+          "x-epg-rewritten-count": String(filtered.rewrittenCount),
+          "x-epg-channel-count": String(filtered.channelCount),
+          "x-epg-programme-count": String(filtered.programmeCount),
+          "x-epg-sources-used": sourceHosts.join(", "),
+          "x-epg-failed-sources": filtered.failedSources.join("; ").slice(0, 400),
+          "access-control-expose-headers": "X-EPG-Filtered, X-EPG-Matched-Items, X-EPG-Total-Items, X-EPG-Rewritten-Count, X-EPG-Channel-Count, X-EPG-Programme-Count, X-EPG-Sources-Used, X-EPG-Failed-Sources"
+        }
+      });
+    }
+  }
+
   const guide = await fetchAndMergeXmlTvSources(urls);
   return new Response(guide.xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "no-store" } });
 }
@@ -2085,6 +2141,7 @@ const DEFAULT_CHANNEL_POOL_SOURCES: ChannelPoolSource[] = [
     epgUrls: [
       "https://epg.starlite.best/utc.xml.gz",
       "https://storage.cablerebel.com/eee/files/utc.xml.gz",
+      "https://vcicio.github.io/US-EPG/merged_epg.xml.gz",
       "https://epg.tvnow.best/utc.xml.gz"
     ],
     enabled: true
@@ -2267,12 +2324,212 @@ async function loadPoolCatalogForSource(
   return { channels, fetchedAt, fromCache: false };
 }
 
-function normalizeMatchName(raw: string): string {
-  return String(raw || "")
+const NON_CALLSIGN_TOKENS = new Set([
+  "was", "way", "web", "wed", "who", "why", "win", "wit", "won", "wow", "wwe", "wcw", "wbo", "wbc", "wta",
+  "key", "kid", "kin", "kit", "kfc", "kbc",
+  "west", "wide", "wild", "will", "wind", "wine", "wing", "wire", "wise", "wish", "with", "wolf",
+  "wood", "word", "work", "worm", "worn", "wrap", "wnba", "walt", "wetv",
+  "kids", "keep", "kill", "kind", "king", "kiss", "knew", "knit", "knob", "knot", "know", "kpop", "kodi", "kick", "kite"
+]);
+
+const KNOWN_3_LETTER_CALLSIGNS = new Set([
+  "wgn", "wor", "wls", "wbb", "kyw", "kgo", "ksl", "ktt", "kpt", "wtt", "wbt", "wsm", "wjr", "wwj",
+  "wjw", "whk", "wgy", "wrc", "wgr", "wmr", "wky", "kfi", "knx", "kfw", "kmo", "krl", "koa", "kom",
+  "kpo", "kpx", "kqv", "ksc", "ksd", "kst", "ktb", "ktw", "kvi", "kwk", "kwx", "kxa", "kxl"
+]);
+
+const CALLSIGN_SPINOFF_RE = /\b(america|deportes|espanol|español|latino|international|internacional|kids|movies|comedy|drama|plus|extra|classic|signature|zone|hits|family)\b/i;
+
+const EPG_FEED_NOISE_TOKENS = new Set([
+  "east", "eastern", "west", "western", "pacific", "central", "mountain", "atlantic",
+  "hd", "fhd", "uhd", "4k", "sd", "hevc", "h265", "60fps", "raw",
+  "feed", "live", "backup", "alt", "alternate", "primary", "main"
+]);
+
+const EPG_COUNTRY_TOKENS = new Set([
+  "us", "usa", "uk", "ca", "pr", "mx", "es", "au", "nz", "de", "fr", "it", "latam"
+]);
+
+function extractBroadcastCallsigns(raw: string): string[] {
+  const text = String(raw || "").trim();
+  if (!text) return [];
+  const hasSpinoff = CALLSIGN_SPINOFF_RE.test(text);
+  const found = new Set<string>();
+  const re = /(?:^|[^a-z0-9])([wk][a-z]{2,3})(?:-(dt|tv|cd|lp|ld|ca|d)(\d)?|\.?(\d))?(?=$|[^a-z0-9])/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const base = m[1].toLowerCase();
+    const broadcastSuffix = m[2] || "";
+    const sub = m[3] || m[4] || "";
+    if (NON_CALLSIGN_TOKENS.has(base)) continue;
+    if (hasSpinoff && !broadcastSuffix) continue;
+    if (base.length === 3 && !broadcastSuffix && !KNOWN_3_LETTER_CALLSIGNS.has(base)) continue;
+    if (sub && sub !== "1") {
+      found.add(`${base}${sub}`);
+    } else {
+      found.add(base);
+      if (sub === "1") found.add(`${base}1`);
+    }
+  }
+  return [...found];
+}
+
+function canonicalShortEpgKeys(raw: string): { strict: string; relaxed: string } {
+  let text = String(raw || "").trim();
+  if (!text) return { strict: "", relaxed: "" };
+  text = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&amp;/gi, "&")
+    .replace(/^(?:ch\.?\s*)?\d+\s*[·.\-:|\s]\s*/i, "")
+    .replace(/^(?:us|usa|uk|ca|pr|mx|es|latam)\s*[:|\-]\s*/i, "")
+    .replace(/\.(?:us|usa|uk|ca|pr|mx|es|au|nz|de|fr|it|latam)(?:_?[a-z0-9]+)?$/i, "")
+    .replace(/\b([a-z])\s*&\s*([a-z])\b/gi, "$1$2")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+
+  const rawTokens = text
     .toLowerCase()
-    .replace(/\b(hd|fhd|uhd|4k|sd|us|usa|east|eastern|west|pacific|tv|channel|network|live)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, "")
-    .trim();
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (!rawTokens.length) return { strict: "", relaxed: "" };
+
+  const kept: string[] = [];
+  for (let i = 0; i < rawTokens.length; i++) {
+    const tok = rawTokens[i];
+    if (EPG_FEED_NOISE_TOKENS.has(tok)) continue;
+    if (i > 0 && EPG_COUNTRY_TOKENS.has(tok)) continue;
+    if (i === 0 && EPG_COUNTRY_TOKENS.has(tok) && rawTokens.length > 1 && tok !== "usa") continue;
+    kept.push(tok);
+  }
+  const core = kept.length ? kept : rawTokens;
+  const strict = core.join("");
+
+  let relaxedTokens = core;
+  if (relaxedTokens.length > 1 && /^(?:channel|network|tv)$/.test(relaxedTokens[relaxedTokens.length - 1])) {
+    const candidate = relaxedTokens.slice(0, -1).join("");
+    if (candidate.length >= 3) {
+      relaxedTokens = relaxedTokens.slice(0, -1);
+    }
+  }
+  const relaxed = relaxedTokens.join("");
+  return { strict, relaxed };
+}
+
+function scoreEpgFeedPreference(epgId: string, displayNames: string[], prefersWest: boolean): number {
+  const combined = `${epgId} ${displayNames.join(" ")}`.toLowerCase();
+  let score = 0;
+  const isWest = /\b(west|western|pacific)\b/.test(combined);
+  const isEast = /\b(east|eastern)\b/.test(combined);
+  if (prefersWest) {
+    if (isWest) score += 16;
+    if (isEast) score -= 10;
+  } else {
+    if (isEast) score += 10;
+    if (isWest) score -= 16;
+  }
+  if (/\b(alternate|alt|backup|overflow)\b/.test(combined)) score -= 12;
+  if (/\b(hd|fhd)\b/.test(combined)) score += 4;
+  if (/\.(?:us|us2|us_locals\d*|pr)\b/.test(combined)) score += 2;
+  return score;
+}
+
+function rewriteXmlTagAttr(block: string, attrName: string, newValue: string): string {
+  const openEnd = block.indexOf(">");
+  if (openEnd === -1) return block;
+  const openTag = block.slice(0, openEnd + 1);
+  const rest = block.slice(openEnd + 1);
+  const safeVal = escapeXml(newValue);
+  const re = new RegExp(`(\\b${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
+  const updatedOpen = re.test(openTag)
+    ? openTag.replace(re, `$1"${safeVal}"`)
+    : openTag.replace(/(\s*\/?>)$/, ` ${attrName}="${safeVal}"$1`);
+  return updatedOpen + rest;
+}
+
+function extractStarliteUrlTvgId(mediaUrl: string): string {
+  const m = String(mediaUrl || "").match(/\/livetv\.epg\/([^/?#]+?)\.(?:m3u8|ts)(?:[?#]|$)/i);
+  return m ? decodeURIComponent(m[1]).trim() : "";
+}
+
+interface PlaylistMatchTarget {
+  itemId: string;
+  item: Record<string, unknown>;
+  existingTvgId: string;
+  prefersWest: boolean;
+}
+
+interface PlaylistMatchIndex {
+  targets: PlaylistMatchTarget[];
+  targetByItemId: Map<string, PlaylistMatchTarget>;
+  byExactId: Map<string, PlaylistMatchTarget[]>;
+  byStrictId: Map<string, PlaylistMatchTarget[]>;
+  byCallsign: Map<string, PlaylistMatchTarget[]>;
+  byRelaxedId: Map<string, PlaylistMatchTarget[]>;
+  byTitleStrict: Map<string, PlaylistMatchTarget[]>;
+  byTitleRelaxed: Map<string, PlaylistMatchTarget[]>;
+}
+
+function buildPlaylistMatchIndex(items: Record<string, unknown>[]): PlaylistMatchIndex {
+  const targets: PlaylistMatchTarget[] = [];
+  const targetByItemId = new Map<string, PlaylistMatchTarget>();
+  const byExactId = new Map<string, PlaylistMatchTarget[]>();
+  const byStrictId = new Map<string, PlaylistMatchTarget[]>();
+  const byCallsign = new Map<string, PlaylistMatchTarget[]>();
+  const byRelaxedId = new Map<string, PlaylistMatchTarget[]>();
+  const byTitleStrict = new Map<string, PlaylistMatchTarget[]>();
+  const byTitleRelaxed = new Map<string, PlaylistMatchTarget[]>();
+
+  const add = (map: Map<string, PlaylistMatchTarget[]>, key: string, target: PlaylistMatchTarget) => {
+    if (!key || key.length < 2) return;
+    const list = map.get(key);
+    if (!list) {
+      map.set(key, [target]);
+    } else if (!list.includes(target)) {
+      list.push(target);
+    }
+  };
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const itemId = String(item.id || `item-${i}`);
+    const meta = (item.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+    const existingTvgId = String(meta.tvg_id || meta.tvgId || "").trim();
+    const callsignMeta = String(meta.callsign || "").trim();
+    const title = String(item.title || "").trim();
+    const urlHintId = !existingTvgId ? extractStarliteUrlTvgId(String(item.media_url || "")) : "";
+    const effectiveId = existingTvgId || urlHintId;
+    const prefersWest = /\b(west|western|pacific)\b/i.test(`${effectiveId} ${title}`);
+
+    const target: PlaylistMatchTarget = { itemId, item, existingTvgId, prefersWest };
+    targets.push(target);
+    targetByItemId.set(itemId, target);
+
+    if (effectiveId) {
+      add(byExactId, effectiveId.toLowerCase(), target);
+      const idKeys = canonicalShortEpgKeys(effectiveId);
+      add(byStrictId, idKeys.strict, target);
+      add(byRelaxedId, idKeys.relaxed, target);
+      for (const cs of extractBroadcastCallsigns(effectiveId)) {
+        add(byCallsign, cs, target);
+      }
+    }
+    if (callsignMeta) {
+      for (const cs of extractBroadcastCallsigns(callsignMeta)) {
+        add(byCallsign, cs, target);
+      }
+    }
+    if (title) {
+      const titleKeys = canonicalShortEpgKeys(title);
+      add(byTitleStrict, titleKeys.strict, target);
+      add(byTitleRelaxed, titleKeys.relaxed, target);
+      for (const cs of extractBroadcastCallsigns(title)) {
+        add(byCallsign, cs, target);
+      }
+    }
+  }
+
+  return { targets, targetByItemId, byExactId, byStrictId, byCallsign, byRelaxedId, byTitleStrict, byTitleRelaxed };
 }
 
 function parseXmltvStampMs(raw: string): number {
@@ -2292,20 +2549,40 @@ function parseXmltvStampMs(raw: string): number {
   return baseUtc - sign * offsetMs;
 }
 
-async function openXmlTvTextStream(url: string, timeoutMs = 12000): Promise<ReadableStream<string>> {
-  const response = await fetch(url, {
-    headers: {
-      "user-agent": "GLZ-Hub-EPG/1.0",
-      accept: "application/xml,text/xml,application/gzip,*/*"
-    },
-    signal: AbortSignal.timeout(timeoutMs)
-  });
+async function openXmlTvTextStream(
+  url: string,
+  connectTimeoutMs = 9000,
+  readTimeoutMs = 45000
+): Promise<ReadableStream<string>> {
+  const controller = new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(new Error("Connection timed out")), connectTimeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        "user-agent": "GLZ-Hub-EPG/1.0",
+        accept: "application/xml,text/xml,application/gzip,*/*"
+      },
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(connectTimer);
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   if (!response.body) throw new Error("Empty response body");
 
+  const readTimer = setTimeout(() => controller.abort(new Error("Stream read timed out")), readTimeoutMs);
   const reader = response.body.getReader();
-  const first = await reader.read();
+  let first: ReadableStreamReadResult<Uint8Array>;
+  try {
+    first = await reader.read();
+  } catch (err) {
+    clearTimeout(readTimer);
+    reader.releaseLock();
+    throw err;
+  }
   if (first.done || !first.value) {
+    clearTimeout(readTimer);
     reader.releaseLock();
     throw new Error("Empty EPG stream");
   }
@@ -2313,18 +2590,25 @@ async function openXmlTvTextStream(url: string, timeoutMs = 12000): Promise<Read
   const isGzipMagic = firstChunk.length >= 2 && firstChunk[0] === 0x1f && firstChunk[1] === 0x8b;
 
   const byteStream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(firstChunk);
+    start(ctrl) {
+      ctrl.enqueue(firstChunk);
     },
-    async pull(controller) {
-      const next = await reader.read();
-      if (next.done) {
-        controller.close();
-      } else if (next.value) {
-        controller.enqueue(next.value);
+    async pull(ctrl) {
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          clearTimeout(readTimer);
+          ctrl.close();
+        } else if (next.value) {
+          ctrl.enqueue(next.value);
+        }
+      } catch (err) {
+        clearTimeout(readTimer);
+        ctrl.error(err);
       }
     },
     cancel(reason) {
+      clearTimeout(readTimer);
       return reader.cancel(reason);
     }
   });
@@ -2335,24 +2619,29 @@ async function openXmlTvTextStream(url: string, timeoutMs = 12000): Promise<Read
   return plainBytes.pipeThrough(new TextDecoderStream("utf-8"));
 }
 
+interface MatchedItemEntry {
+  itemId: string;
+  tier: number;
+  score: number;
+  epgKey: string;
+  epgRawId: string;
+  targetCanonicalId: string;
+  rewritten: boolean;
+  channelBlock: string;
+  programmes: string[];
+}
+
 async function streamFilterXmlTvFromUrl(
   url: string,
-  wantedIds: Set<string>,
-  unmatchedNames: Map<string, string[]>,
-  alreadyMatchedIds: Set<string>,
+  index: PlaylistMatchIndex,
+  completedItemIds: Set<string>,
   nowMs: number
-): Promise<{
-  channels: string[];
-  programmes: string[];
-  matchedIds: Set<string>;
-  autoMatchedItems: Map<string, string>;
-}> {
-  const textStream = await openXmlTvTextStream(url, 12000);
+): Promise<Map<string, MatchedItemEntry>> {
+  const textStream = await openXmlTvTextStream(url, 9000, 45000);
   const reader = textStream.getReader();
-  const channels: string[] = [];
-  const programmes: string[] = [];
-  const matchedIds = new Set<string>();
-  const autoMatchedItems = new Map<string, string>();
+
+  const bestByItem = new Map<string, MatchedItemEntry>();
+  const epgKeyToItems = new Map<string, Set<string>>();
 
   const windowStart = nowMs - 3 * 3600_000;
   const windowEnd = nowMs + 48 * 3600_000;
@@ -2360,44 +2649,127 @@ async function streamFilterXmlTvFromUrl(
   let buffer = "";
 
   const processChannelBlock = (block: string) => {
-    const id = extractXmlAttr(block, "id");
-    const key = id.toLowerCase();
-    if (!key || alreadyMatchedIds.has(key) || matchedIds.has(key)) return;
+    const epgRawId = extractXmlAttr(block, "id");
+    const epgKey = epgRawId.toLowerCase();
+    if (!epgKey) return;
 
-    let keep = wantedIds.has(key);
-    if (!keep && unmatchedNames.size > 0) {
-      for (const dm of block.matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/gi)) {
-        const norm = normalizeMatchName(dm[1]);
-        const itemIds = norm ? unmatchedNames.get(norm) : undefined;
-        if (itemIds && itemIds.length > 0) {
-          keep = true;
-          for (const itemId of itemIds) {
-            if (!autoMatchedItems.has(itemId)) autoMatchedItems.set(itemId, id);
-          }
-          unmatchedNames.delete(norm);
-        }
+    const displayNames: string[] = [];
+    for (const dm of block.matchAll(/<display-name\b[^>]*>([\s\S]*?)<\/display-name>/gi)) {
+      const txt = dm[1].trim();
+      if (txt) displayNames.push(txt);
+    }
+
+    const candidates = new Map<PlaylistMatchTarget, number>();
+    const offer = (list: PlaylistMatchTarget[] | undefined, tier: number) => {
+      if (!list) return;
+      for (const target of list) {
+        if (completedItemIds.has(target.itemId)) continue;
+        const prev = candidates.get(target) ?? 0;
+        if (tier > prev) candidates.set(target, tier);
+      }
+    };
+
+    // Tier 5: Exact tvg-id match
+    offer(index.byExactId.get(epgKey), 5);
+
+    // Tier 4: Canonical short ID match (e.g. ae.us.eastern.us <-> AE.us, Animal.Planet.HD.us2 <-> animal.planet.us.east.us)
+    const epgIdKeys = canonicalShortEpgKeys(epgRawId);
+    if (epgIdKeys.strict) {
+      offer(index.byStrictId.get(epgIdKeys.strict), 4);
+      offer(index.byTitleStrict.get(epgIdKeys.strict), 1);
+    }
+
+    // Tier 3: FCC Broadcast Callsign match (e.g. cbs.wtvr.richmond.va.us <-> WTVR-DT.us_locals1 <-> WTVR.us)
+    const callsigns = new Set<string>(extractBroadcastCallsigns(epgRawId));
+    for (const dn of displayNames) {
+      for (const cs of extractBroadcastCallsigns(dn)) callsigns.add(cs);
+    }
+    for (const cs of callsigns) {
+      offer(index.byCallsign.get(cs), 3);
+    }
+
+    // Tier 2: Relaxed short ID match (strips trailing channel/network/tv e.g. fox.news.channel.us <-> FoxNews.us)
+    if (epgIdKeys.relaxed) {
+      offer(index.byRelaxedId.get(epgIdKeys.relaxed), 2);
+      offer(index.byTitleRelaxed.get(epgIdKeys.relaxed), 1);
+    }
+
+    // Tier 1: Display-name match
+    for (const dn of displayNames) {
+      const dnKeys = canonicalShortEpgKeys(dn);
+      if (dnKeys.strict) {
+        offer(index.byStrictId.get(dnKeys.strict), 2);
+        offer(index.byTitleStrict.get(dnKeys.strict), 1);
+      }
+      if (dnKeys.relaxed) {
+        offer(index.byRelaxedId.get(dnKeys.relaxed), 1);
+        offer(index.byTitleRelaxed.get(dnKeys.relaxed), 1);
       }
     }
-    if (keep) {
-      matchedIds.add(key);
-      channels.push(block.trim());
+
+    if (!candidates.size) return;
+
+    const trimmedBlock = block.trim();
+    for (const [target, tier] of candidates.entries()) {
+      const score = tier * 100 + scoreEpgFeedPreference(epgRawId, displayNames, target.prefersWest);
+      const existing = bestByItem.get(target.itemId);
+      if (existing) {
+        if (existing.epgKey === epgKey) continue; // Duplicate <channel> tag for same EPG ID in this file
+        if (score <= existing.score) continue;
+        // Upgrade to a strictly higher-tier or better-feed match within the same source
+        epgKeyToItems.get(existing.epgKey)?.delete(target.itemId);
+      }
+      const targetCanonicalId = target.existingTvgId || epgRawId;
+      const rewritten = epgRawId !== targetCanonicalId;
+      const channelBlock = rewritten
+        ? rewriteXmlTagAttr(trimmedBlock, "id", targetCanonicalId)
+        : trimmedBlock;
+      bestByItem.set(target.itemId, {
+        itemId: target.itemId,
+        tier,
+        score,
+        epgKey,
+        epgRawId,
+        targetCanonicalId,
+        rewritten,
+        channelBlock,
+        programmes: []
+      });
+      let set = epgKeyToItems.get(epgKey);
+      if (!set) {
+        set = new Set<string>();
+        epgKeyToItems.set(epgKey, set);
+      }
+      set.add(target.itemId);
     }
   };
 
-  const processProgrammeBlock = (block: string) => {
-    const chId = extractXmlAttr(block, "channel").toLowerCase();
-    if (!chId || !matchedIds.has(chId)) return;
-    const startMs = parseXmltvStampMs(extractXmlAttr(block, "start"));
-    const stopMs = parseXmltvStampMs(extractXmlAttr(block, "stop"));
+  const processProgrammeBlock = (block: string, epgKey: string, progRawCh: string) => {
+    const itemIds = epgKeyToItems.get(epgKey);
+    if (!itemIds || !itemIds.size) return;
+    const openEnd = block.indexOf(">");
+    const openTag = openEnd === -1 ? block : block.slice(0, openEnd + 1);
+    const startMs = parseXmltvStampMs(extractXmlAttr(openTag, "start"));
+    const stopMs = parseXmltvStampMs(extractXmlAttr(openTag, "stop"));
     if (stopMs > 0 && stopMs < windowStart) return;
     if (startMs > 0 && startMs > windowEnd) return;
-    programmes.push(block.trim());
+    const trimmed = block.trim();
+    for (const itemId of itemIds) {
+      const entry = bestByItem.get(itemId);
+      if (!entry) continue;
+      const outBlock = progRawCh !== entry.targetCanonicalId
+        ? rewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
+        : trimmed;
+      entry.programmes.push(outBlock);
+    }
   };
 
   const drainBuffer = (isFinal: boolean) => {
-    while (true) {
-      const chIdx = buffer.indexOf("<channel");
-      const prIdx = buffer.indexOf("<programme");
+    let pos = 0;
+    const len = buffer.length;
+    while (pos < len) {
+      const chIdx = buffer.indexOf("<channel", pos);
+      const prIdx = buffer.indexOf("<programme", pos);
       let startIdx = -1;
       let kind: "channel" | "programme" | null = null;
       if (chIdx !== -1 && (prIdx === -1 || chIdx < prIdx)) {
@@ -2409,37 +2781,47 @@ async function streamFilterXmlTvFromUrl(
       }
 
       if (startIdx === -1) {
-        // Keep small tail in case "<channel" or "<programme" is split across chunks
-        if (!isFinal && buffer.length > 32) {
-          buffer = buffer.slice(-32);
+        if (!isFinal && len - pos > 32) {
+          pos = len - 32;
         } else if (isFinal) {
-          buffer = "";
+          pos = len;
         }
-        return;
+        break;
       }
 
-      if (startIdx > 0) {
-        buffer = buffer.slice(startIdx);
-      }
+      pos = startIdx;
 
       if (kind === "channel") {
-        const tagEnd = buffer.indexOf(">");
-        if (tagEnd === -1) return;
+        const tagEnd = buffer.indexOf(">", pos);
+        if (tagEnd === -1) break;
         if (buffer[tagEnd - 1] === "/") {
-          processChannelBlock(buffer.slice(0, tagEnd + 1));
-          buffer = buffer.slice(tagEnd + 1);
+          processChannelBlock(buffer.slice(pos, tagEnd + 1));
+          pos = tagEnd + 1;
           continue;
         }
         const closeIdx = buffer.indexOf("</channel>", tagEnd);
-        if (closeIdx === -1) return;
-        processChannelBlock(buffer.slice(0, closeIdx + 10));
-        buffer = buffer.slice(closeIdx + 10);
+        if (closeIdx === -1) break;
+        processChannelBlock(buffer.slice(pos, closeIdx + 10));
+        pos = closeIdx + 10;
       } else {
-        const closeIdx = buffer.indexOf("</programme>");
-        if (closeIdx === -1) return;
-        processProgrammeBlock(buffer.slice(0, closeIdx + 12));
-        buffer = buffer.slice(closeIdx + 12);
+        const tagEnd = buffer.indexOf(">", pos);
+        if (tagEnd === -1) break;
+        const closeIdx = buffer.indexOf("</programme>", tagEnd);
+        if (closeIdx === -1) break;
+        // Fast-skip unmatched programmes without slicing the full programme body
+        if (epgKeyToItems.size > 0) {
+          const openTag = buffer.slice(pos, tagEnd + 1);
+          const progRawCh = extractXmlAttr(openTag, "channel");
+          const progKey = progRawCh.toLowerCase();
+          if (progKey && epgKeyToItems.has(progKey)) {
+            processProgrammeBlock(buffer.slice(pos, closeIdx + 12), progKey, progRawCh);
+          }
+        }
+        pos = closeIdx + 12;
       }
+    }
+    if (pos > 0) {
+      buffer = pos >= len ? "" : buffer.slice(pos);
     }
   };
 
@@ -2457,7 +2839,97 @@ async function streamFilterXmlTvFromUrl(
     reader.releaseLock();
   }
 
-  return { channels, programmes, matchedIds, autoMatchedItems };
+  return bestByItem;
+}
+
+async function filterXmlTvForPlaylistItems(
+  items: Record<string, unknown>[],
+  epgUrls: string[],
+  nowMs = Date.now()
+): Promise<{
+  xml: string;
+  channelCount: number;
+  programmeCount: number;
+  matchedItemCount: number;
+  totalItems: number;
+  rewrittenCount: number;
+  autoMatchedItems: Map<string, string>;
+  sourcesUsed: string[];
+  failedSources: string[];
+}> {
+  const index = buildPlaylistMatchIndex(items);
+  const finalByItem = new Map<string, MatchedItemEntry>();
+  const completedItemIds = new Set<string>();
+  const sourcesUsed: string[] = [];
+  const failedSources: string[] = [];
+
+  for (const url of epgUrls) {
+    if (completedItemIds.size >= index.targets.length && index.targets.length > 0) {
+      break;
+    }
+    try {
+      const sourceMatches = await streamFilterXmlTvFromUrl(url, index, completedItemIds, nowMs);
+      sourcesUsed.push(url);
+      for (const [itemId, entry] of sourceMatches.entries()) {
+        const prev = finalByItem.get(itemId);
+        const shouldReplace =
+          !prev ||
+          (prev.programmes.length === 0 && entry.programmes.length > 0) ||
+          (entry.programmes.length > 0 && entry.tier > prev.tier);
+        if (shouldReplace) {
+          finalByItem.set(itemId, entry);
+        }
+        const active = finalByItem.get(itemId);
+        if (active && active.programmes.length > 0 && active.tier >= 3) {
+          completedItemIds.add(itemId);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      let label = url.slice(0, 60);
+      try { label = new URL(url).hostname; } catch { /* ignore */ }
+      failedSources.push(`${label} (${msg})`);
+    }
+  }
+
+  if (!sourcesUsed.length) {
+    throw new Error(`Could not fetch any EPG source (${failedSources.join("; ")})`);
+  }
+
+  // Emit deduplicated canonical <channel> and <programme> blocks keyed by targetCanonicalId
+  const emittedChannels = new Map<string, string>();
+  const emittedProgrammes: string[] = [];
+  const autoMatchedItems = new Map<string, string>();
+  let rewrittenCount = 0;
+
+  for (const target of index.targets) {
+    const entry = finalByItem.get(target.itemId);
+    if (!entry) continue;
+    if (entry.rewritten) rewrittenCount++;
+    if (!target.existingTvgId && entry.epgRawId) {
+      autoMatchedItems.set(target.itemId, entry.epgRawId);
+    }
+    const canonKey = entry.targetCanonicalId.toLowerCase();
+    if (!emittedChannels.has(canonKey)) {
+      emittedChannels.set(canonKey, entry.channelBlock);
+      for (const prog of entry.programmes) emittedProgrammes.push(prog);
+    }
+  }
+
+  const allChannelBlocks = [...emittedChannels.values()];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ Hub Smart Filtered EPG">\n${allChannelBlocks.join("\n")}\n${emittedProgrammes.join("\n")}\n</tv>\n`;
+
+  return {
+    xml,
+    channelCount: allChannelBlocks.length,
+    programmeCount: emittedProgrammes.length,
+    matchedItemCount: finalByItem.size,
+    totalItems: index.targets.length,
+    rewrittenCount,
+    autoMatchedItems,
+    sourcesUsed,
+    failedSources
+  };
 }
 
 async function rebuildFilteredPlaylistGuide(
@@ -2465,13 +2937,16 @@ async function rebuildFilteredPlaylistGuide(
   ownerId: string,
   playlistId: string,
   origin: string,
-  extraEpgUrls: string[] = []
+  extraEpgUrls: string[] = [],
+  options: { useOnlyProvidedUrls?: boolean; customName?: string } = {}
 ): Promise<{
+  guide: Record<string, unknown>;
   channelCount: number;
   programmeCount: number;
   matchedItemCount: number;
   totalItems: number;
   autoMatchedTvgIds: number;
+  rewrittenCount: number;
   sourcesUsed: string[];
   failedSources: string[];
   url: string;
@@ -2486,15 +2961,6 @@ async function rebuildFilteredPlaylistGuide(
   const items = Array.isArray(playlist.playlist_items) ? (playlist.playlist_items as Record<string, unknown>[]) : [];
   if (!items.length) throw new Error("Playlist has no channels to match against EPG sources.");
 
-  // Gather prioritized EPG URLs: explicit extra URLs + existing epg_guides.source_url + enabled Pool Sources epgUrls
-  const [existingGuides, poolSources] = await Promise.all([
-    supabaseJson(
-      env,
-      `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url`
-    ).catch(() => []) as Promise<Record<string, unknown>[]>,
-    getOwnerPoolSources(env, ownerId)
-  ]);
-
   const epgUrlSet = new Set<string>();
   const addUrls = (list: string[]) => {
     for (const u of list) {
@@ -2503,71 +2969,36 @@ async function rebuildFilteredPlaylistGuide(
     }
   };
   addUrls(extraEpgUrls);
-  if (existingGuides[0]?.source_url) {
-    addUrls(String(existingGuides[0].source_url).split(/[\r\n]+/));
+
+  if (!options.useOnlyProvidedUrls || epgUrlSet.size === 0) {
+    const [existingGuides, poolSources] = await Promise.all([
+      supabaseJson(
+        env,
+        `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url`
+      ).catch(() => []) as Promise<Record<string, unknown>[]>,
+      getOwnerPoolSources(env, ownerId)
+    ]);
+    if (existingGuides[0]?.source_url) {
+      addUrls(String(existingGuides[0].source_url).split(/[\r\n]+/));
+    }
+    for (const src of poolSources) {
+      if (src.enabled) addUrls(src.epgUrls);
+    }
   }
-  for (const src of poolSources) {
-    if (src.enabled) addUrls(src.epgUrls);
-  }
+
   const epgUrls = [...epgUrlSet].slice(0, 6);
   if (!epgUrls.length) throw new Error("No Big EPG source URLs configured in Channel Pool.");
 
-  // Build wanted tvg-id set and fallback normalized-name map for channels missing tvg-id
-  const wantedIds = new Set<string>();
-  const unmatchedNames = new Map<string, string[]>();
   const itemById = new Map<string, Record<string, unknown>>();
   for (const item of items) {
-    const id = String(item.id || "");
-    itemById.set(id, item);
-    const meta = (item.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
-    const tvgId = String(meta.tvg_id || meta.tvgId || "").trim().toLowerCase();
-    if (tvgId) {
-      wantedIds.add(tvgId);
-    } else {
-      const norm = normalizeMatchName(String(item.title || ""));
-      if (norm.length >= 2) {
-        const list = unmatchedNames.get(norm) || [];
-        list.push(id);
-        unmatchedNames.set(norm, list);
-      }
-    }
+    itemById.set(String(item.id || ""), item);
   }
 
-  const allChannelBlocks: string[] = [];
-  const allProgrammeBlocks: string[] = [];
-  const alreadyMatchedIds = new Set<string>();
-  const autoMatchedItems = new Map<string, string>();
-  const sourcesUsed: string[] = [];
-  const failedSources: string[] = [];
-  const nowMs = Date.now();
-
-  for (const url of epgUrls) {
-    // Stop early if every single channel in the playlist is already matched
-    if (alreadyMatchedIds.size >= wantedIds.size && unmatchedNames.size === 0 && wantedIds.size > 0) {
-      break;
-    }
-    try {
-      const result = await streamFilterXmlTvFromUrl(url, wantedIds, unmatchedNames, alreadyMatchedIds, nowMs);
-      sourcesUsed.push(url);
-      for (const id of result.matchedIds) alreadyMatchedIds.add(id);
-      for (const ch of result.channels) allChannelBlocks.push(ch);
-      for (const pr of result.programmes) allProgrammeBlocks.push(pr);
-      for (const [itemId, matchedTvgId] of result.autoMatchedItems.entries()) {
-        autoMatchedItems.set(itemId, matchedTvgId);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      failedSources.push(`${url.slice(0, 60)} (${msg})`);
-    }
-  }
-
-  if (!sourcesUsed.length) {
-    throw new Error(`Could not fetch any Big EPG source (${failedSources.join("; ")})`);
-  }
+  const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, Date.now());
 
   // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing
-  if (autoMatchedItems.size > 0) {
-    await Promise.all([...autoMatchedItems.entries()].slice(0, 100).map(([itemId, matchedTvgId]) => {
+  if (filtered.autoMatchedItems.size > 0) {
+    await Promise.all([...filtered.autoMatchedItems.entries()].slice(0, 100).map(([itemId, matchedTvgId]) => {
       const item = itemById.get(itemId);
       const prevMeta = (item?.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
       return supabaseJson(
@@ -2582,14 +3013,13 @@ async function rebuildFilteredPlaylistGuide(
     }));
   }
 
-  const filteredXml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ Hub Smart Filtered EPG">\n${allChannelBlocks.join("\n")}\n${allProgrammeBlocks.join("\n")}\n</tv>\n`;
   const objectKey = managedGuideObjectKey(playlistId);
-  await env.EPG_BUCKET.put(objectKey, filteredXml, {
+  await env.EPG_BUCKET.put(objectKey, filtered.xml, {
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
   });
 
-  const guideName = `${String(playlist.title || "GLZ TV")} Guide`;
-  await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id", {
+  const guideName = options.customName || `${String(playlist.title || "GLZ TV")} Guide`;
+  const rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
     method: "POST",
     headers: { prefer: "resolution=merge-duplicates,return=representation" },
     body: JSON.stringify({
@@ -2599,13 +3029,13 @@ async function rebuildFilteredPlaylistGuide(
       source_url: epgUrls.join("\n"),
       xml_content: null,
       object_key: objectKey,
-      channel_count: allChannelBlocks.length,
-      programme_count: allProgrammeBlocks.length,
+      channel_count: filtered.channelCount,
+      programme_count: filtered.programmeCount,
       updated_at: new Date().toISOString(),
       refresh_started_at: null,
-      refresh_error: failedSources.length ? `Skipped unreachable sources: ${failedSources.join("; ")}`.slice(0, 500) : null
+      refresh_error: filtered.failedSources.length ? `Skipped unreachable sources: ${filtered.failedSources.join("; ")}`.slice(0, 500) : null
     })
-  });
+  }) as Record<string, unknown>[];
 
   const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
@@ -2615,13 +3045,21 @@ async function rebuildFilteredPlaylistGuide(
   await invalidateManagedGuideCache(origin, playlistId);
 
   return {
-    channelCount: allChannelBlocks.length,
-    programmeCount: allProgrammeBlocks.length,
-    matchedItemCount: alreadyMatchedIds.size,
-    totalItems: items.length,
-    autoMatchedTvgIds: autoMatchedItems.size,
-    sourcesUsed,
-    failedSources,
+    guide: rows[0] ?? {
+      name: guideName,
+      source_url: epgUrls.join("\n"),
+      channel_count: filtered.channelCount,
+      programme_count: filtered.programmeCount,
+      updated_at: new Date().toISOString()
+    },
+    channelCount: filtered.channelCount,
+    programmeCount: filtered.programmeCount,
+    matchedItemCount: filtered.matchedItemCount,
+    totalItems: filtered.totalItems,
+    autoMatchedTvgIds: filtered.autoMatchedItems.size,
+    rewrittenCount: filtered.rewrittenCount,
+    sourcesUsed: filtered.sourcesUsed,
+    failedSources: filtered.failedSources,
     url: publicUrl
   };
 }

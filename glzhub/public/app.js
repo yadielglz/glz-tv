@@ -4070,7 +4070,7 @@ function renderPoolSourcesEditor() {
         <input type="url" class="ps-m3u" value="${escapeHtml(src.m3uUrl || "")}" placeholder="https://example.com/list.m3u8" required>
       </label>
       <label style="margin:0;">Big EPG XMLTV URLs (one per line, priority order — up to 6)
-        <textarea class="ps-epg" rows="3" placeholder="https://epg.starlite.best/utc.xml.gz&#10;https://storage.cablerebel.com/eee/files/utc.xml.gz">${escapeHtml((src.epgUrls || []).join("\n"))}</textarea>
+        <textarea class="ps-epg" rows="4" placeholder="https://epg.starlite.best/utc.xml.gz&#10;https://storage.cablerebel.com/eee/files/utc.xml.gz&#10;https://vcicio.github.io/US-EPG/merged_epg.xml.gz">${escapeHtml((src.epgUrls || []).join("\n"))}</textarea>
       </label>
       ${src.channelCount != null ? `<small style="color:var(--text-muted);">Cached: ${Number(src.channelCount).toLocaleString()} channels</small>` : ""}
     </div>
@@ -4611,6 +4611,12 @@ function setEpgDocument(doc, message) {
   epgNotice(message + coverage);
 }
 
+const DEFAULT_SMART_EPG_URLS = [
+  "https://epg.starlite.best/utc.xml.gz",
+  "https://storage.cablerebel.com/eee/files/utc.xml.gz",
+  "https://vcicio.github.io/US-EPG/merged_epg.xml.gz"
+].join("\n");
+
 async function loadManagedEpg(playlistId) {
   epgState.playlistId = playlistId;
   if (!playlistId) {
@@ -4624,16 +4630,59 @@ async function loadManagedEpg(playlistId) {
     if (!meta.guide) {
       epgState.doc = document.implementation.createDocument(null, "tv");
       epgState.sourceUrl = "";
+      if ($("#epgFetchUrl") && !$("#epgFetchUrl").value.trim()) {
+        $("#epgFetchUrl").value = DEFAULT_SMART_EPG_URLS;
+      }
       epgState.doc.documentElement.setAttribute("generator-info-name", "GLZ Hub EPG Studio");
-      setEpgDocument(epgState.doc, "No managed guide yet. Open XMLTV, fetch a URL, or start adding channels and programmes.");
+      setEpgDocument(epgState.doc, "No managed guide yet. Click Fetch & Merge to auto-filter & normalize channels from the US/Big EPG sources.");
       return;
     }
     epgState.sourceUrl = meta.guide.source_url || "";
-    $("#epgFetchUrl").value = epgState.sourceUrl;
+    $("#epgFetchUrl").value = epgState.sourceUrl || DEFAULT_SMART_EPG_URLS;
     const response = await fetch(`/api/v1/admin/playlists/${playlistId}/guide.xml`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
     if (!response.ok) throw new Error("Could not load the managed guide.");
     setEpgDocument(parseXmlTv(await response.text()), `${meta.guide.channel_count} channels · ${meta.guide.programme_count} programmes · last published ${new Date(meta.guide.updated_at).toLocaleString()}`);
   } catch (error) { epgNotice(error.message, true); }
+}
+
+const CLIENT_NON_CALLSIGN_TOKENS = new Set([
+  "was", "way", "web", "wed", "who", "why", "win", "wit", "won", "wow", "wwe", "wcw", "wbo", "wbc", "wta",
+  "key", "kid", "kin", "kit", "kfc", "kbc",
+  "west", "wide", "wild", "will", "wind", "wine", "wing", "wire", "wise", "wish", "with", "wolf",
+  "wood", "word", "work", "worm", "worn", "wrap", "wnba", "walt", "wetv",
+  "kids", "keep", "kill", "kind", "king", "kiss", "knew", "knit", "knob", "knot", "know", "kpop", "kodi", "kick", "kite"
+]);
+
+const CLIENT_KNOWN_3_CALLSIGNS = new Set([
+  "wgn", "wor", "wls", "wbb", "kyw", "kgo", "ksl", "ktt", "kpt", "wtt", "wbt", "wsm", "wjr", "wwj",
+  "wjw", "whk", "wgy", "wrc", "wgr", "wmr", "wky", "kfi", "knx", "kfw", "kmo", "krl", "koa", "kom",
+  "kpo", "kpx", "kqv", "ksc", "ksd", "kst", "ktb", "ktw", "kvi", "kwk", "kwx", "kxa", "kxl"
+]);
+
+const CLIENT_CALLSIGN_SPINOFF_RE = /\b(america|deportes|espanol|español|latino|international|internacional|kids|movies|comedy|drama|plus|extra|classic|signature|zone|hits|family)\b/i;
+
+function extractClientBroadcastCallsigns(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return [];
+  const hasSpinoff = CLIENT_CALLSIGN_SPINOFF_RE.test(text);
+  const found = new Set();
+  const re = /(?:^|[^a-z0-9])([wk][a-z]{2,3})(?:-(dt|tv|cd|lp|ld|ca|d)(\d)?|\.?(\d))?(?=$|[^a-z0-9])/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const base = m[1].toLowerCase();
+    const broadcastSuffix = m[2] || "";
+    const sub = m[3] || m[4] || "";
+    if (CLIENT_NON_CALLSIGN_TOKENS.has(base)) continue;
+    if (hasSpinoff && !broadcastSuffix) continue;
+    if (base.length === 3 && !broadcastSuffix && !CLIENT_KNOWN_3_CALLSIGNS.has(base)) continue;
+    if (sub && sub !== "1") {
+      found.add(`${base}${sub}`);
+    } else {
+      found.add(base);
+      if (sub === "1") found.add(`${base}1`);
+    }
+  }
+  return [...found];
 }
 
 function normalizeEpgKey(value) {
@@ -4641,13 +4690,35 @@ function normalizeEpgKey(value) {
 }
 
 function stripEpgCountryAndFeed(value) {
-  const cleaned = String(value || "")
+  const text = String(value || "")
     .trim()
-    .replace(/\.[a-z]{2,3}$/i, "") // strip epg.best country suffix like .us, .pr, .uk, .ca, .mx, .es
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&amp;/gi, "&")
+    .replace(/^(?:ch\.?\s*)?\d+\s*[·.\-:|\s]\s*/i, "")
     .replace(/^(?:us|usa|uk|ca|pr|mx|es|latam)\s*[:|\-]\s*/i, "")
-    .replace(/\((?:east|west|hd|fhd|uhd|4k|sd|us|usa|pr|latino|spanish|english)\)/gi, " ")
-    .replace(/\b(?:east|west|fhd|uhd|hd|4k|sd|us|usa|feed)\b/gi, " ");
-  return normalizeEpgKey(cleaned);
+    .replace(/\.(?:us|usa|uk|ca|pr|mx|es|au|nz|de|fr|it|latam)(?:_?[a-z0-9]+)?$/i, "")
+    .replace(/\b([a-z])\s*&\s*([a-z])\b/gi, "$1$2")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+  const noise = new Set(["east", "eastern", "west", "western", "pacific", "central", "mountain", "atlantic", "hd", "fhd", "uhd", "4k", "sd", "hevc", "h265", "60fps", "raw", "feed", "live", "backup", "alt", "alternate", "primary", "main"]);
+  const countries = new Set(["us", "usa", "uk", "ca", "pr", "mx", "es", "au", "nz", "de", "fr", "it", "latam"]);
+  const tokens = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (!tokens.length) return "";
+  const kept = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (noise.has(tok)) continue;
+    if (i > 0 && countries.has(tok)) continue;
+    if (i === 0 && countries.has(tok) && tokens.length > 1 && tok !== "usa") continue;
+    kept.push(tok);
+  }
+  return (kept.length ? kept : tokens).join("");
+}
+
+function stripEpgRelaxed(value) {
+  const strict = stripEpgCountryAndFeed(value);
+  return strict.replace(/(?:channel|network|tv)$/, (m) => (strict.length - m.length >= 3 ? "" : m));
 }
 
 function buildEpgChannelMatcher(guideChannels) {
@@ -4655,14 +4726,17 @@ function buildEpgChannelMatcher(guideChannels) {
   const guideByIdLower = new Map();
   const guideByNormName = new Map();
   const guideByStripped = new Map();
+  const guideByRelaxed = new Map();
+  const guideByCallsign = new Map();
 
   const scoreFeedPreference = (chId, displayName) => {
     const combined = `${chId} ${displayName}`.toLowerCase();
     let score = 0;
-    if (combined.includes(".us") || /\bus\b/.test(combined)) score += 4;
-    if (combined.includes("east")) score += 3;
-    if (combined.includes("hd") || combined.includes("fhd")) score += 1;
-    if (combined.includes("west") || combined.includes("pacific")) score -= 2;
+    if (/\.(?:us|us2|us_locals\d*|pr)\b/.test(combined) || /\bus\b/.test(combined)) score += 4;
+    if (/\b(east|eastern)\b/.test(combined)) score += 6;
+    if (/\b(hd|fhd)\b/.test(combined)) score += 2;
+    if (/\b(west|western|pacific)\b/.test(combined)) score -= 8;
+    if (/\b(alternate|alt|backup)\b/.test(combined)) score -= 6;
     return score;
   };
 
@@ -4675,7 +4749,7 @@ function buildEpgChannelMatcher(guideChannels) {
     const pref = scoreFeedPreference(chId, displayNames.join(" "));
 
     const registerNorm = (map, key) => {
-      if (!key) return;
+      if (!key || key.length < 2) return;
       const existing = map.get(key);
       if (!existing || pref > existing.pref) {
         map.set(key, { channel, pref });
@@ -4684,14 +4758,19 @@ function buildEpgChannelMatcher(guideChannels) {
 
     registerNorm(guideByNormName, normalizeEpgKey(chId));
     registerNorm(guideByStripped, stripEpgCountryAndFeed(chId));
+    registerNorm(guideByRelaxed, stripEpgRelaxed(chId));
+    for (const cs of extractClientBroadcastCallsigns(chId)) registerNorm(guideByCallsign, cs);
     for (const dn of displayNames) {
       registerNorm(guideByNormName, normalizeEpgKey(dn));
       registerNorm(guideByStripped, stripEpgCountryAndFeed(dn));
+      registerNorm(guideByRelaxed, stripEpgRelaxed(dn));
+      for (const cs of extractClientBroadcastCallsigns(dn)) registerNorm(guideByCallsign, cs);
     }
   }
 
   return (item) => {
     const tvgId = String(item.metadata?.tvg_id || "").trim();
+    const callsignMeta = String(item.metadata?.callsign || "").trim();
     if (tvgId) {
       const exact = guideById.get(tvgId) || guideByIdLower.get(tvgId.toLowerCase());
       if (exact) return exact;
@@ -4699,12 +4778,27 @@ function buildEpgChannelMatcher(guideChannels) {
       if (normId && guideByNormName.has(normId)) return guideByNormName.get(normId).channel;
       const strippedId = stripEpgCountryAndFeed(tvgId);
       if (strippedId && guideByStripped.has(strippedId)) return guideByStripped.get(strippedId).channel;
+      for (const cs of extractClientBroadcastCallsigns(tvgId)) {
+        if (guideByCallsign.has(cs)) return guideByCallsign.get(cs).channel;
+      }
+      const relaxedId = stripEpgRelaxed(tvgId);
+      if (relaxedId && guideByRelaxed.has(relaxedId)) return guideByRelaxed.get(relaxedId).channel;
     }
-    const title = String(item.title || "").replace(/^(?:ch\s*)?\d+\s*[·.\-:|\s]\s*/i, "").trim();
+    if (callsignMeta) {
+      for (const cs of extractClientBroadcastCallsigns(callsignMeta)) {
+        if (guideByCallsign.has(cs)) return guideByCallsign.get(cs).channel;
+      }
+    }
+    const title = String(item.title || "").replace(/^(?:ch\.?\s*)?\d+\s*[·.\-:|\s]\s*/i, "").trim();
+    for (const cs of extractClientBroadcastCallsigns(title)) {
+      if (guideByCallsign.has(cs)) return guideByCallsign.get(cs).channel;
+    }
     const normTitle = normalizeEpgKey(title);
     if (normTitle && guideByNormName.has(normTitle)) return guideByNormName.get(normTitle).channel;
     const strippedTitle = stripEpgCountryAndFeed(title);
     if (strippedTitle && guideByStripped.has(strippedTitle)) return guideByStripped.get(strippedTitle).channel;
+    const relaxedTitle = stripEpgRelaxed(title);
+    if (relaxedTitle && guideByRelaxed.has(relaxedTitle)) return guideByRelaxed.get(relaxedTitle).channel;
     return undefined;
   };
 }
@@ -4925,35 +5019,56 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
   const raw = $("#epgFetchUrl").value.trim();
   const urls = raw.split(/[\r\n]+/).map((u) => u.trim()).filter(Boolean);
   if (!urls.length) return epgNotice("Enter one or more HTTPS XMLTV URLs (one per line).", true);
-  epgNotice(urls.length > 1 ? `Fetching & merging ${urls.length} EPG sources…` : "Fetching and validating guide…");
+  const btn = $("#epgFetchButton");
+  const prevLabel = btn?.textContent || "Fetch & Merge";
+  if (btn) { btn.disabled = true; btn.textContent = "Filtering…"; }
+  epgNotice(urls.length > 1 ? `Streaming, filtering & matching ${urls.length} EPG sources…` : "Streaming, filtering & validating guide…");
   const normalizedMulti = urls.join("\n");
   try {
-    const response = await fetch(`/api/v1/admin/epg/fetch?url=${encodeURIComponent(normalizedMulti)}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
+    const query = new URLSearchParams({ url: normalizedMulti });
+    if (epgState.playlistId) query.set("playlistId", epgState.playlistId);
+    const response = await fetch(`/api/v1/admin/epg/fetch?${query.toString()}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error || "Could not fetch guide.");
     }
     epgState.sourceUrl = normalizedMulti;
     $("#epgFetchUrl").value = normalizedMulti;
-    const hosts = [...new Set(urls.map((u) => { try { return new URL(u).hostname; } catch { return u; } }))].join(" + ");
-    setEpgDocument(parseXmlTv(await response.text()), `Merged ${urls.length} source${urls.length === 1 ? "" : "s"} (${hosts}) · review, click Auto-Match tvg-id, and Publish EPG. GLZ Hub will auto-refresh all sources every 6 hours.`);
-  } catch (error) { epgNotice(error.message, true); }
+    const isFiltered = response.headers.get("x-epg-filtered") === "true";
+    const matched = response.headers.get("x-epg-matched-items");
+    const total = response.headers.get("x-epg-total-items");
+    const rewritten = Number(response.headers.get("x-epg-rewritten-count") || 0);
+    const usedHosts = response.headers.get("x-epg-sources-used");
+    const failedInfo = response.headers.get("x-epg-failed-sources");
+    const xmlText = await response.text();
+    const hosts = usedHosts || [...new Set(urls.map((u) => { try { return new URL(u).hostname; } catch { return u; } }))].join(" + ");
+    const summary = isFiltered
+      ? `Matched ${matched}/${total} channels${rewritten > 0 ? ` (${rewritten} ID${rewritten === 1 ? "" : "s"} normalized)` : ""} from ${hosts}${failedInfo ? ` · skipped ${failedInfo}` : ""} · review, click Auto-Match tvg-id (if any missing), and Publish EPG.`
+      : `Merged ${urls.length} source${urls.length === 1 ? "" : "s"} (${hosts}) · review, click Auto-Match tvg-id, and Publish EPG. GLZ Hub will auto-refresh all sources every 6 hours.`;
+    setEpgDocument(parseXmlTv(xmlText), summary);
+  } catch (error) { epgNotice(error.message, true); } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
+  }
 });
 $("#epgPublish")?.addEventListener("click", async () => {
   if (!epgState.playlistId || !epgState.doc) return epgNotice("Select a playlist and load a guide first.", true);
   $("#epgPublish").disabled = true;
   try {
+    const serialized = serializeEpg();
+    const shouldIncludeXml = !epgState.sourceUrl || epgState.dirty || serialized.length <= 4_000_000;
     const payload = {
       name: `${state.playlists.find((p) => p.id === epgState.playlistId)?.title || "GLZ TV"} Guide`,
       sourceUrl: epgState.sourceUrl || null,
-      // Let the Worker fetch an unchanged remote guide directly, avoiding a
-      // second decompressed copy in the browser request and Worker JSON parser.
-      ...(!epgState.sourceUrl || epgState.dirty ? { xml: serializeEpg() } : {})
+      ...(shouldIncludeXml ? { xml: serialized } : {})
     };
     const result = await api(`/api/v1/admin/playlists/${epgState.playlistId}/guide`, { method: "PUT", body: JSON.stringify(payload) });
     const pushed = await api(`/api/v1/admin/playlists/${epgState.playlistId}/push`, { method: "POST" });
     epgState.dirty = false;
-    epgNotice(`${result.guide.channel_count} channels · ${result.guide.programme_count} programmes published and pushed to ${pushed.pushedDevices} TV${pushed.pushedDevices === 1 ? "" : "s"}.${epgState.sourceUrl ? " Automatic source refresh is active." : ""}`);
+    if (result.autoMatchedTvgIds > 0 && typeof loadPlaylists === "function") {
+      await loadPlaylists().catch(() => {});
+      renderEpgTimeline();
+    }
+    epgNotice(`${result.guide.channel_count} channels · ${result.guide.programme_count} programmes published and pushed to ${pushed.pushedDevices} TV${pushed.pushedDevices === 1 ? "" : "s"}.${epgState.sourceUrl ? " Automatic 6h source refresh is active." : ""}`);
     toast("EPG published.");
   } catch (error) { epgNotice(error.message, true); } finally { $("#epgPublish").disabled = false; }
 });
