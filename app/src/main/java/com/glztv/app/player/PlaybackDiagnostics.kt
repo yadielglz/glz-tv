@@ -62,9 +62,16 @@ data class PlaybackDiagnostics(
 object PlaybackErrorCategorizer {
     fun mediaMimeType(streamUrl: String, forceHls: Boolean = false): String? {
         val decodedUrl = runCatching { Uri.decode(streamUrl) }.getOrDefault(streamUrl)
-        return if (forceHls || decodedUrl.contains(".m3u8", ignoreCase = true)) {
-            MimeTypes.APPLICATION_M3U8
-        } else null
+        val path = decodedUrl.substringBefore('?').substringBefore('#').lowercase()
+        val isProgressiveVideo = path.endsWith(".mp4") || path.endsWith(".m4v") ||
+            path.endsWith(".mkv") || path.endsWith(".webm") || path.endsWith(".mov")
+        return when {
+            isProgressiveVideo -> null
+            path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+            decodedUrl.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+            forceHls -> MimeTypes.APPLICATION_M3U8
+            else -> null
+        }
     }
 
     fun categorize(error: Throwable): PlaybackErrorCategory {
@@ -93,8 +100,10 @@ object PlaybackErrorCategorizer {
 
     fun protocol(streamUrl: String): String? {
         val uri = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: return null
+        val path = streamUrl.substringBefore('?').substringBefore('#').lowercase()
         return when {
             mediaMimeType(streamUrl) == MimeTypes.APPLICATION_M3U8 -> "HLS"
+            path.endsWith(".mp4") || path.endsWith(".m4v") -> "MP4"
             uri.scheme.equals("http", true) || uri.scheme.equals("https", true) -> "HTTP"
             else -> uri.scheme?.uppercase()
         }

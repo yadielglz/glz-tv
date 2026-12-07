@@ -17,6 +17,7 @@ class PlaybackDiagnosticsTest {
             PlaybackErrorCategorizer.mediaMimeType("https://example.com/playback?id=42", forceHls = true)
         )
         assertEquals(null, PlaybackErrorCategorizer.mediaMimeType("https://example.com/video.mp4"))
+        assertEquals(null, PlaybackErrorCategorizer.mediaMimeType("https://dl.glztech.com/movies/sample.mp4", forceHls = true))
     }
 
     @Test fun categorizesTimeouts() {

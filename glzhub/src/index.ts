@@ -2032,7 +2032,7 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
   }
   const publicUrl = `${new URL(request.url).origin}/api/v1/guides/${playlistId}.xml.gz`;
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
-    method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, updated_at: new Date().toISOString() })
+    method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: new Date().toISOString() })
   });
   await invalidateManagedGuideCache(new URL(request.url).origin, playlistId);
   return json({ guide: rows[0], url: publicUrl });
@@ -2381,20 +2381,21 @@ export function isEventActiveAndValid(event: Record<string, unknown>, now = Date
   return true;
 }
 
-async function injectEventChannelsXmlTv(env: Env, xmlText: string): Promise<string> {
-  if (!xmlText || !xmlText.includes("</tv>")) return xmlText;
-
+async function buildEventChannelsXmlTvFragments(env: Env): Promise<{ channelNodes: string; programmeNodes: string; fingerprint: string }> {
   const eventChannels = await supabaseJson(env,
     `/rest/v1/event_channels?status=neq.disabled&select=*`
   ).catch(() => null) as Record<string, unknown>[] | null;
 
-  if (!Array.isArray(eventChannels) || eventChannels.length === 0) return xmlText;
+  if (!Array.isArray(eventChannels) || eventChannels.length === 0) {
+    return { channelNodes: "", programmeNodes: "", fingerprint: "none" };
+  }
   const sortedEvents = sortEventChannels(eventChannels);
 
   let channelNodes = "";
   let programmeNodes = "";
   let index = 1;
   const now = Date.now();
+  const fpParts: string[] = [];
 
   for (const event of sortedEvents) {
     if (!isEventActiveAndValid(event, now)) continue;
@@ -2410,6 +2411,7 @@ async function injectEventChannelsXmlTv(env: Env, xmlText: string): Promise<stri
     const endTime = new Date(endMs);
     const winStart = new Date(winStartMs);
     const winEnd = new Date(winEndMs);
+    fpParts.push(`${tvgId}:${channelNumber}:${startMs}:${endMs}:${eventTitle}`);
 
     channelNodes += `  <channel id="${tvgId}">\n`;
     channelNodes += `    <display-name>${tvgId}</display-name>\n`;
@@ -2445,16 +2447,29 @@ async function injectEventChannelsXmlTv(env: Env, xmlText: string): Promise<stri
     index++;
   }
 
-  let updatedXml = xmlText;
-  const firstProgIndex = updatedXml.indexOf("<programme");
-  if (firstProgIndex !== -1) {
-    updatedXml = updatedXml.slice(0, firstProgIndex) + channelNodes + updatedXml.slice(firstProgIndex);
-  } else {
-    updatedXml = updatedXml.replace("</tv>", channelNodes + "</tv>");
-  }
+  return {
+    channelNodes,
+    programmeNodes,
+    fingerprint: fpParts.length ? fpParts.join("|") : "none"
+  };
+}
 
-  updatedXml = updatedXml.replace("</tv>", programmeNodes + "</tv>");
-  return updatedXml;
+function spliceEventFragmentsIntoXmlTv(xmlText: string, channelNodes: string, programmeNodes: string): string {
+  if (!xmlText || (!channelNodes && !programmeNodes)) return xmlText;
+  const closeIdx = xmlText.lastIndexOf("</tv>");
+  if (closeIdx === -1) return xmlText;
+
+  const firstProgIndex = xmlText.indexOf("<programme");
+  if (firstProgIndex !== -1 && firstProgIndex < closeIdx) {
+    return (
+      xmlText.slice(0, firstProgIndex) +
+      channelNodes +
+      xmlText.slice(firstProgIndex, closeIdx) +
+      programmeNodes +
+      xmlText.slice(closeIdx)
+    );
+  }
+  return xmlText.slice(0, closeIdx) + channelNodes + programmeNodes + xmlText.slice(closeIdx);
 }
 
 async function exportManagedGuide(
@@ -2474,30 +2489,30 @@ async function exportManagedGuide(
     ownerFilter = `&owner_id=eq.${encodeURIComponent(ownerId)}`;
   } else {
     const playlists = await supabaseJson(env,
-      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&is_published=eq.true&select=id`
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&select=id`
     ) as Record<string, unknown>[];
     if (!playlists[0]) return json({ error: "Guide not found." }, 404);
   }
-  const rows = await supabaseJson(env,
-    `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}${ownerFilter}&select=id,playlist_id,name,source_url,object_key,xml_content,updated_at,refresh_started_at`
-  ) as Record<string, unknown>[];
+  const [rows, eventFragments] = await Promise.all([
+    supabaseJson(env,
+      `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}${ownerFilter}&select=id,playlist_id,name,source_url,object_key,xml_content,updated_at,refresh_started_at`
+    ) as Promise<Record<string, unknown>[]>,
+    buildEventChannelsXmlTvFragments(env)
+  ]);
   if (!rows[0]) return json({ error: "Guide not found." }, 404);
   const row = rows[0];
   const stale = row.source_url && Date.now() - new Date(String(row.updated_at)).getTime() >= 6 * 60 * 60_000;
   if (stale) ctx.waitUntil(refreshManagedGuideSource(env, row, new URL(request.url).origin));
 
-  let guideBody: string | ReadableStream;
-  if (row.object_key) {
-    const object = await env.EPG_BUCKET.get(String(row.object_key));
-    if (!object) throw new Error("Managed EPG object is missing from storage");
-    guideBody = object.body;
-  } else {
-    guideBody = String(row.xml_content);
-  }
-
-  let rawXml = typeof guideBody === "string" ? guideBody : await new Response(guideBody).text();
-  const guideXml = await injectEventChannelsXmlTv(env, rawXml);
-  const etag = `"${await sha256(guideXml)}"`;
+  // Lightweight metadata ETag avoids hashing multi-megabyte XMLTV payloads inside the Worker
+  const etagInput = [
+    String(row.id ?? playlistId),
+    String(row.updated_at ?? ""),
+    String(row.object_key ?? ""),
+    row.xml_content ? String(row.xml_content).length : 0,
+    eventFragments.fingerprint
+  ].join("::");
+  const etag = `"${await sha256(etagInput)}"`;
   if (request.headers.get("if-none-match") === etag) {
     return new Response(null, {
       status: 304,
@@ -2509,7 +2524,26 @@ async function exportManagedGuide(
       }
     });
   }
-  const response = managedGuideResponse(guideXml, playlistId, gzip, etag);
+
+  const hasEventsToInject = Boolean(eventFragments.channelNodes || eventFragments.programmeNodes);
+  let outputBody: string | ReadableStream;
+  if (row.object_key) {
+    const object = await env.EPG_BUCKET.get(String(row.object_key));
+    if (!object) throw new Error("Managed EPG object is missing from storage");
+    if (!hasEventsToInject) {
+      outputBody = object.body;
+    } else {
+      const rawXml = await new Response(object.body).text();
+      outputBody = spliceEventFragmentsIntoXmlTv(rawXml, eventFragments.channelNodes, eventFragments.programmeNodes);
+    }
+  } else {
+    const rawXml = String(row.xml_content ?? "");
+    outputBody = hasEventsToInject
+      ? spliceEventFragmentsIntoXmlTv(rawXml, eventFragments.channelNodes, eventFragments.programmeNodes)
+      : rawXml;
+  }
+
+  const response = managedGuideResponse(outputBody, playlistId, gzip, etag);
   response.headers.set("x-glzhub-cache", "BYPASS");
   return response;
 }

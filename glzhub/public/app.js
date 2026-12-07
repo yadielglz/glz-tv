@@ -914,7 +914,7 @@ function previewStream(url, title = "Live Stream Preview", isAudio = false) {
   $("#streamPreviewTitle").textContent = title;
   $("#streamPreviewSubtitle").textContent = isAudio ? "GLZ Audio Stream" : "Live Video Stream";
   $("#streamPreviewUrl").value = url;
-  $("#statFormat").textContent = url.includes(".m3u8") ? "HLS (.m3u8)" : (isAudio ? "Audio Feed" : "Direct Stream");
+  $("#statFormat").textContent = url.includes(".m3u8") ? "HLS (.m3u8)" : (/\.(mp4|m4v|webm)(\?|$)/i.test(url) ? "MP4 Video" : (isAudio ? "Audio Feed" : "Direct Stream"));
   $("#statResolution").textContent = isAudio ? "Audio Only" : "Detecting…";
   $("#statStatus").textContent = "Connecting…";
   $("#statStatus").className = "text-emerald";
