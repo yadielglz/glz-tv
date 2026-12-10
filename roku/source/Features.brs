@@ -109,6 +109,14 @@ function OsdDetails(channel as Dynamic, summaries as Dynamic, guideError as Stri
     return { number: number, title: title, nowLine: nowLine, nextLine: nextLine }
 end function
 
+function NormalizeViewerName(raw as Dynamic) as String
+    name = Text(raw).Trim()
+    if name = "" then return ""
+    lower = LCase(name)
+    if lower = "guest" or lower = "viewer" then return ""
+    return name
+end function
+
 function GuestWelcomeSummary(config as Dynamic, weather as Dynamic) as Object
     headline = "Welcome to Glz TV"
     body = "Select a destination on the left or choose a quick action to start watching."
@@ -117,29 +125,31 @@ function GuestWelcomeSummary(config as Dynamic, weather as Dynamic) as Object
     locationLabel = ""
     if type(config) = "roAssociativeArray"
         locationLabel = Text(config.weatherLocation).Trim()
-        guestName = Text(config.guestName).Trim()
+        viewerName = NormalizeViewerName(config.guestName)
         ge = config.guestExperience
         if type(ge) = "roAssociativeArray"
             prop = Text(ge.propertyName).Trim()
             if prop <> "" then headline = prop
-            if guestName <> "" then headline += " · Welcome, " + guestName
+            if viewerName <> "" then headline += " · Welcome, " + viewerName
             welcome = Text(ge.welcomeMessage).Trim()
             if welcome <> "" then body = welcome
             details = []
-            if Text(ge.roomNumber).Trim() <> "" then details.Push("Room " + Text(ge.roomNumber).Trim())
+            if Text(ge.roomNumber).Trim() <> "" then details.Push("Unit " + Text(ge.roomNumber).Trim())
             if Text(ge.wifiName).Trim() <> ""
                 wifi = "Wi-Fi: " + Text(ge.wifiName).Trim()
                 if Text(ge.wifiInstructions).Trim() <> "" then wifi += " (" + Text(ge.wifiInstructions).Trim() + ")"
                 details.Push(wifi)
             end if
-            if Text(ge.frontDesk).Trim() <> "" then details.Push("Front Desk: " + Text(ge.frontDesk).Trim())
-            if Text(ge.checkoutTime).Trim() <> "" then details.Push("Checkout: " + Text(ge.checkoutTime).Trim())
+            if Text(ge.frontDesk).Trim() <> "" then details.Push("Support: " + Text(ge.frontDesk).Trim())
+            if Text(ge.checkoutTime).Trim() <> "" then details.Push("Hours: " + Text(ge.checkoutTime).Trim())
             if details.Count() > 0 then body += Chr(10) + Chr(10) + details.Join("  •  ")
             if Text(ge.noticeTitle).Trim() <> "" or Text(ge.noticeBody).Trim() <> ""
                 body += Chr(10) + Chr(10) + Text(ge.noticeTitle, "Notice") + ": " + Text(ge.noticeBody)
             end if
             logo = Text(ge.logoUrl).Trim()
             heroImage = Text(ge.heroImageUrl).Trim()
+        else if viewerName <> ""
+            headline += " · Welcome, " + viewerName
         end if
     end if
     if type(weather) = "roAssociativeArray" and Text(weather.place) <> ""
@@ -1112,4 +1122,351 @@ function ResolveChannelShowLine(channel as Dynamic, summaries as Dynamic, games 
     return "No programme information"
 end function
 
+' Cloud Sync helpers: Favorites, Continue Watching / VOD Resume & Show Reminders
+function ToDouble(value as Dynamic) as Double
+    t = type(value)
+    if t = "Double" or t = "roDouble" or t = "Float" or t = "roFloat" or t = "Integer" or t = "roInt" or t = "LongInteger" or t = "roLongInteger"
+        return value * 1.0#
+    end if
+    if t = "String" or t = "roString"
+        s = value.Trim()
+        if s <> "" then return Val(s) * 1.0#
+    end if
+    return 0.0#
+end function
 
+function ToIntSafe(value as Dynamic) as Integer
+    d = ToDouble(value)
+    if d <= 0.0# then return 0
+    if d >= 2147483647.0# then return 2147483647
+    return Int(d)
+end function
+
+function MergeFavoriteLists(localFavs as Dynamic, cloudFavs as Dynamic) as Object
+    result = []
+    seen = {}
+    if type(localFavs) = "roArray"
+        for each entry in localFavs
+            if result.Count() >= 300 then exit for
+            key = LCase(Text(entry).Trim())
+            if key <> "" and not seen.DoesExist(key)
+                seen[key] = true
+                result.Push(key)
+            end if
+        end for
+    end if
+    if type(cloudFavs) = "roArray"
+        for each entry in cloudFavs
+            if result.Count() >= 300 then exit for
+            key = LCase(Text(entry).Trim())
+            if key <> "" and not seen.DoesExist(key)
+                seen[key] = true
+                result.Push(key)
+            end if
+        end for
+    end if
+    return result
+end function
+
+function BuildFavoritesSyncPayload(favorites as Dynamic, mode = "replace" as String) as String
+    clean = []
+    seen = {}
+    if type(favorites) = "roArray"
+        for each entry in favorites
+            if clean.Count() >= 300 then exit for
+            key = LCase(Text(entry).Trim())
+            if key <> "" and not seen.DoesExist(key)
+                seen[key] = true
+                clean.Push(key)
+            end if
+        end for
+    end if
+    payload = {}
+    payload["favorites"] = clean
+    payload["favoritesMode"] = mode
+    return FormatJson(payload)
+end function
+
+function CleanVodMovieId(rawKey as Dynamic) as String
+    s = Text(rawKey).Trim()
+    if Left(LCase(s), 6) = "movie:" then s = Mid(s, 7).Trim()
+    if Len(s) > 80 then s = Left(s, 80)
+    return s
+end function
+
+function MovieIdFromChannel(movie as Dynamic) as String
+    if type(movie) <> "roAssociativeArray" then return ""
+    id = CleanVodMovieId(movie.id)
+    if id <> "" then return id
+    return CleanVodMovieId(movie.title)
+end function
+
+function FormatResumeTime(positionSec as Integer) as String
+    sec = positionSec
+    if sec < 0 then sec = 0
+    hours = Int(sec / 3600)
+    remSec = sec mod 3600
+    mins = Int(remSec / 60)
+    secs = remSec mod 60
+    sStr = secs.ToStr()
+    if Len(sStr) = 1 then sStr = "0" + sStr
+    mStr = mins.ToStr()
+    if Len(mStr) = 1 then mStr = "0" + mStr
+    if hours > 0
+        return hours.ToStr() + ":" + mStr + ":" + sStr
+    end if
+    return mStr + ":" + sStr
+end function
+
+function IsVodCompleted(positionSec as Integer, durationSec as Integer) as Boolean
+    if durationSec > 0 and (positionSec * 1.0 / durationSec) >= 0.94 then return true
+    return false
+end function
+
+function SanitizeVodEntry(raw as Dynamic, keepCompleted = false as Boolean) as Dynamic
+    if type(raw) <> "roAssociativeArray" then return invalid
+    posVal = raw["positionSec"]
+    if posVal = invalid then posVal = raw["position_sec"]
+    posSec = ToIntSafe(posVal)
+    durVal = raw["durationSec"]
+    if durVal = invalid then durVal = raw["duration_sec"]
+    dur = ToIntSafe(durVal)
+    updVal = raw["updatedAt"]
+    if updVal = invalid then updVal = raw["updated_at"]
+    upd = ToDouble(updVal)
+    doneFlag = (raw["completed"] = true) or IsVodCompleted(posSec, dur)
+    if doneFlag
+        if not keepCompleted then return invalid
+        doneEntry = {}
+        doneEntry["positionSec"] = 0
+        doneEntry["durationSec"] = dur
+        doneEntry["updatedAt"] = upd
+        doneEntry["completed"] = true
+        return doneEntry
+    end if
+    if posSec < 10 then return invalid
+    entry = {}
+    entry["positionSec"] = posSec
+    entry["durationSec"] = dur
+    title = Left(Text(raw["title"]).Trim(), 140)
+    if title <> "" then entry["title"] = title
+    posterVal = raw["posterUrl"]
+    if posterVal = invalid then posterVal = raw["poster_url"]
+    poster = Left(Text(posterVal).Trim(), 500)
+    if poster <> "" then entry["posterUrl"] = poster
+    entry["updatedAt"] = upd
+    return entry
+end function
+
+function BoundVodProgress(progress as Dynamic, maxItems = 40 as Integer) as Object
+    if maxItems <= 0 then maxItems = 40
+    result = {}
+    if type(progress) <> "roAssociativeArray" then return result
+    pairs = []
+    for each rawKey in progress
+        movieId = CleanVodMovieId(rawKey)
+        if movieId <> ""
+            entry = SanitizeVodEntry(progress[rawKey], false)
+            if entry <> invalid
+                pairs.Push({ id: movieId, entry: entry, updatedAt: ToDouble(entry["updatedAt"]) })
+            end if
+        end if
+    end for
+    ' Insertion sort descending by updatedAt
+    for i = 1 to pairs.Count() - 1
+        cur = pairs[i]
+        j = i - 1
+        while j >= 0 and pairs[j].updatedAt < cur.updatedAt
+            pairs[j + 1] = pairs[j]
+            j--
+        end while
+        pairs[j + 1] = cur
+    end for
+    limit = pairs.Count() - 1
+    if limit >= maxItems then limit = maxItems - 1
+    for i = 0 to limit
+        result[pairs[i].id] = pairs[i].entry
+    end for
+    return result
+end function
+
+function ParseVodProgress(raw as Dynamic) as Object
+    if type(raw) = "roAssociativeArray" then return BoundVodProgress(raw, 40)
+    source = Text(raw).Trim()
+    if source = "" or Left(source, 1) <> "{" then return {}
+    parsed = ParseJson(source)
+    if type(parsed) <> "roAssociativeArray" then return {}
+    return BoundVodProgress(parsed, 40)
+end function
+
+function SerializeVodProgress(progress as Dynamic, maxItems = 40 as Integer) as String
+    return FormatJson(BoundVodProgress(progress, maxItems))
+end function
+
+function MergeVodProgress(localMap as Dynamic, cloudMap as Dynamic, maxItems = 40 as Integer) as Object
+    merged = {}
+    if type(localMap) = "roAssociativeArray"
+        for each rawKey in localMap
+            movieId = CleanVodMovieId(rawKey)
+            if movieId <> ""
+                entry = SanitizeVodEntry(localMap[rawKey], false)
+                if entry <> invalid then merged[movieId] = entry
+            end if
+        end for
+    end if
+    if type(cloudMap) = "roAssociativeArray"
+        for each rawKey in cloudMap
+            movieId = CleanVodMovieId(rawKey)
+            if movieId <> ""
+                cloudEntry = SanitizeVodEntry(cloudMap[rawKey], true)
+                if cloudEntry <> invalid
+                    prev = invalid
+                    if merged.DoesExist(movieId) then prev = merged[movieId]
+                    if prev = invalid or ToDouble(cloudEntry["updatedAt"]) >= ToDouble(prev["updatedAt"])
+                        if cloudEntry["completed"] = true
+                            merged.Delete(movieId)
+                        else
+                            merged[movieId] = cloudEntry
+                        end if
+                    end if
+                end if
+            end if
+        end for
+    end if
+    return BoundVodProgress(merged, maxItems)
+end function
+
+function UpdateLocalVodProgress(progressMap as Dynamic, movie as Dynamic, positionSec as Integer, durationSec as Integer, nowMs as Double, forceCompleted = false as Boolean) as Object
+    updated = BoundVodProgress(progressMap, 40)
+    movieId = MovieIdFromChannel(movie)
+    if movieId = ""
+        return { map: updated, changed: false, completed: false, movieId: "", payloadJson: "" }
+    end if
+    if positionSec < 0 then positionSec = 0
+    if durationSec < 0 then durationSec = 0
+    completed = forceCompleted or IsVodCompleted(positionSec, durationSec)
+    if completed
+        updated.Delete(movieId)
+        entry = {}
+        entry["positionSec"] = 0
+        entry["durationSec"] = durationSec
+        entry["updatedAt"] = nowMs
+        entry["completed"] = true
+        vodPatch = {}
+        vodPatch[movieId] = entry
+        payload = {}
+        payload["vodProgress"] = vodPatch
+        return { map: updated, changed: true, completed: true, movieId: movieId, payloadJson: FormatJson(payload) }
+    end if
+    if positionSec < 10
+        return { map: updated, changed: false, completed: false, movieId: movieId, payloadJson: "" }
+    end if
+    entry = {}
+    entry["positionSec"] = positionSec
+    entry["durationSec"] = durationSec
+    title = Left(Text(movie.title).Trim(), 140)
+    if title <> "" then entry["title"] = title
+    poster = Left(Text(movie.logo).Trim(), 500)
+    if poster <> "" then entry["posterUrl"] = poster
+    entry["updatedAt"] = nowMs
+    updated[movieId] = entry
+    updated = BoundVodProgress(updated, 40)
+    vodPatch = {}
+    vodPatch[movieId] = entry
+    payload = {}
+    payload["vodProgress"] = vodPatch
+    return { map: updated, changed: true, completed: false, movieId: movieId, payloadJson: FormatJson(payload) }
+end function
+
+function VodResumePosition(progressMap as Dynamic, movie as Dynamic) as Integer
+    if type(progressMap) <> "roAssociativeArray" or type(movie) <> "roAssociativeArray" then return 0
+    movieId = MovieIdFromChannel(movie)
+    if movieId = "" then return 0
+    entry = invalid
+    if progressMap.DoesExist(movieId)
+        entry = progressMap[movieId]
+    else
+        lowerTarget = LCase(movieId)
+        for each k in progressMap
+            if LCase(CleanVodMovieId(k)) = lowerTarget
+                entry = progressMap[k]
+                exit for
+            end if
+        end for
+    end if
+    if type(entry) <> "roAssociativeArray" then return 0
+    if entry["completed"] = true then return 0
+    posSec = ToIntSafe(entry["positionSec"])
+    dur = ToIntSafe(entry["durationSec"])
+    if posSec < 10 or IsVodCompleted(posSec, dur) then return 0
+    return posSec
+end function
+
+function MovieResumePrefix(progressMap as Dynamic, movie as Dynamic) as String
+    posSec = VodResumePosition(progressMap, movie)
+    if posSec < 10 then return ""
+    return "Resume " + FormatResumeTime(posSec) + " · "
+end function
+
+function SanitizeReminders(raw as Dynamic) as Object
+    result = []
+    if type(raw) <> "roArray" then return result
+    seen = {}
+    for each item in raw
+        if result.Count() >= 80 then exit for
+        if type(item) = "roAssociativeArray"
+            prog = Left(Text(item["programTitle"], Text(item["program_title"])).Trim(), 180)
+            chKey = LCase(Text(item["channelKey"], Text(item["channel_key"])).Trim())
+            chTitle = Left(Text(item["channelTitle"], Text(item["channel_title"])).Trim(), 120)
+            chNum = Left(Text(item["channelNum"], Text(item["channel_num"])).Trim(), 24)
+            startMs = ToDouble(item["startMs"])
+            if startMs <= 0.0# then startMs = ToDouble(item["start_ms"])
+            stopMs = ToDouble(item["stopMs"])
+            if stopMs <= 0.0# then stopMs = ToDouble(item["stop_ms"])
+            if prog <> "" and startMs > 0.0#
+                id = Text(item["id"]).Trim()
+                if id = "" then id = chKey + ":" + Str(startMs).Trim()
+                if id <> "" and not seen.DoesExist(id)
+                    seen[id] = true
+                    if stopMs <= startMs then stopMs = startMs + 1800000.0#
+                    result.Push({
+                        id: id
+                        channelKey: chKey
+                        channelTitle: chTitle
+                        channelNum: chNum
+                        programTitle: prog
+                        startMs: startMs
+                        stopMs: stopMs
+                    })
+                end if
+            end if
+        end if
+    end for
+    return result
+end function
+
+function FindDueReminders(reminders as Dynamic, firedIds as Dynamic, nowMs as Double) as Object
+    due = []
+    if type(reminders) <> "roArray" or nowMs <= 0.0# then return due
+    for each r in reminders
+        if type(r) = "roAssociativeArray"
+            id = Text(r.id).Trim()
+            alreadyFired = (type(firedIds) = "roAssociativeArray" and id <> "" and firedIds.DoesExist(id))
+            if id <> "" and not alreadyFired
+                startMs = ToDouble(r.startMs)
+                if startMs > 0.0# and nowMs >= (startMs - 60000.0#) and nowMs <= (startMs + 120000.0#)
+                    due.Push(r)
+                end if
+            end if
+        end if
+    end for
+    return due
+end function
+
+function FormatReminderToast(reminder as Dynamic) as String
+    if type(reminder) <> "roAssociativeArray" then return ""
+    prog = Text(reminder.programTitle, "Show").Trim()
+    ch = Text(reminder.channelTitle).Trim()
+    if ch <> "" then return "Starting Now: " + prog + " on " + ch
+    return "Starting Now: " + prog
+end function

@@ -1,12 +1,14 @@
 // GLZ Hub Service Worker
-const CACHE_NAME = "glzhub-v1.48.3.10-m3u";
+const CACHE_NAME = "glzhub-v1.50.5.11";
 const PRECACHE_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=1.48.3.10",
-  "/app.js?v=1.48.3.10-m3u",
-  "/live-tv.js?v=1.48.3.10",
-  "/manifest.json"
+  "/styles.css?v=1.50.5.11",
+  "/app.js?v=1.50.5.11",
+  "/live-tv.js?v=1.50.5.11",
+  "/manifest.json",
+  "/assets/glzhub_icon_192.png",
+  "/assets/glzhub_favicon.png"
 ];
 
 self.addEventListener("install", (event) => {

@@ -19,10 +19,53 @@ sub ReportHeartbeat(config as Object, syncState as String, message as String)
     Http(m.hub + "/api/v1/devices/heartbeat", "POST", HubHeaders(), FormatJson(payload))
 end sub
 
+sub RunSyncStateAction()
+    m.token = Text(m.registry.Read("token")).Trim()
+    paired = m.registry.Read("paired") = "true"
+    if m.token = "" or not paired
+        m.top.syncStateResult = { ok: false, action: m.top.action, error: "Not paired" }
+        return
+    end if
+    if m.top.action = "syncState"
+        response = Http(m.hub + "/api/v1/devices/sync-state", "GET", HubHeaders())
+        if response.code = 200
+            data = ParseJson(response.body)
+            if type(data) = "roAssociativeArray" and type(data.syncState) = "roAssociativeArray"
+                m.top.syncStateResult = { ok: true, action: "syncState", syncState: data.syncState }
+                return
+            end if
+            m.top.syncStateResult = { ok: false, action: "syncState", error: "Unreadable sync state" }
+            return
+        end if
+        m.top.syncStateResult = { ok: false, action: "syncState", code: response.code, error: HttpFailure(response, "Sync state failed") }
+        return
+    end if
+    if m.top.action = "pushSyncState"
+        body = Text(m.top.syncPayload).Trim()
+        if body = "" then body = "{}"
+        response = Http(m.hub + "/api/v1/devices/sync-state", "PUT", HubHeaders(), body)
+        if response.code = 200
+            data = ParseJson(response.body)
+            if type(data) = "roAssociativeArray" and type(data.syncState) = "roAssociativeArray"
+                m.top.syncStateResult = { ok: true, action: "pushSyncState", syncState: data.syncState }
+                return
+            end if
+            m.top.syncStateResult = { ok: true, action: "pushSyncState", syncState: invalid }
+            return
+        end if
+        m.top.syncStateResult = { ok: false, action: "pushSyncState", code: response.code, error: HttpFailure(response, "Push sync state failed") }
+        return
+    end if
+end sub
+
 sub runSync()
     m.hub = "https://glzhub.glztech.com"
     m.version = CreateObject("roAppInfo").GetValue("glz_version")
     m.registry = CreateObject("roRegistrySection", "GlzTV")
+    if m.top.action = "syncState" or m.top.action = "pushSyncState"
+        RunSyncStateAction()
+        return
+    end if
     if m.top.action = "repair"
         m.registry.Delete("token")
         m.registry.Delete("paired")

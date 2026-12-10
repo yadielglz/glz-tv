@@ -98,11 +98,33 @@ sub Main()
     runSync()
     request = ParseJson(m.requests[0].payload)
     Assert(request["installationId"] = "roku-existing-device", "valid device identity stays stable")
+
+    ' Cloud sync-state GET & PUT actions
+    ResetTest()
+    m.store.data.token = "glz_test_secret"
+    m.store.data.paired = "true"
+    m.top.action = "syncState"
+    syncBody = FormatJson({ "syncState": { "favorites": ["espn.us", "cnn.us"], "vodProgress": { "m1": { "positionSec": 1450, "durationSec": 5400, "updatedAt": 1733000000000 } }, "reminders": [{ "id": "r1", "channelKey": "espn.us", "channelTitle": "ESPN", "programTitle": "SportsCenter", "startMs": 1733000000000, "stopMs": 1733003600000 }] } })
+    m.responses = [{ code: 200, body: syncBody }]
+    runSync()
+    Assert(m.requests.Count() = 1 and m.requests[0].method = "GET" and Instr(1, m.requests[0].url, "/api/v1/devices/sync-state") > 0, "syncState action fetches /api/v1/devices/sync-state via GET")
+    Assert(m.requests[0].headers.Authorization = "Bearer glz_test_secret", "syncState GET authenticates with device token")
+    Assert(m.top.syncStateResult <> invalid and m.top.syncStateResult.ok = true and m.top.syncStateResult.syncState.favorites.Count() = 2, "syncState populates syncStateResult output field")
+
+    m.top.action = "pushSyncState"
+    m.top.syncPayload = BuildFavoritesSyncPayload(["espn.us"], "replace")
+    m.responses = [{ code: 200, body: FormatJson({ "syncState": { "favorites": ["espn.us"], "vodProgress": {}, "reminders": [] } }) }]
+    m.requests = []
+    runSync()
+    Assert(m.requests.Count() = 1 and m.requests[0].method = "PUT" and Instr(1, m.requests[0].url, "/api/v1/devices/sync-state") > 0, "pushSyncState action sends PUT to /api/v1/devices/sync-state")
+    Assert(Instr(1, m.requests[0].payload, Chr(34) + "favoritesMode" + Chr(34)) > 0, "pushSyncState preserves camelCase JSON keys")
+    Assert(m.top.syncStateResult <> invalid and m.top.syncStateResult.ok = true and m.top.syncStateResult.action = "pushSyncState", "pushSyncState reports success on syncStateResult")
+
     if m.failed > 0 then print "FAILURES: "; m.failed else print "ALL HUB TESTS PASSED"
 end sub
 
 sub ResetTest()
-    m.top = {action: "sync", force: true, knownVersion: "", knownRefresh: "", lastChannel: "", lastError: "", activityType: "idle", activityLabel: "Channel browser"}
+    m.top = {action: "sync", force: true, knownVersion: "", knownRefresh: "", lastChannel: "", lastError: "", activityType: "idle", activityLabel: "Channel browser", syncPayload: "", syncStateResult: invalid}
     m.store = {
         data: {}
         Exists: function(key)

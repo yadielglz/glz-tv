@@ -10,12 +10,16 @@ function Http(url as String, method as String, headers as Object, payload = "" a
     transfer.EnableEncodings(true)
     transfer.SetUrl(url)
     if not headers.DoesExist("User-Agent")
-        transfer.AddHeader("User-Agent", "GlzTV-Roku/" + Text(m.version, "1.48.7.15"))
+        transfer.AddHeader("User-Agent", "GlzTV-Roku/" + Text(m.version, "1.50.5.11"))
     end if
     for each key in headers
         transfer.AddHeader(key, headers[key])
     end for
     if method = "POST"
+        transfer.AddHeader("Content-Type", "application/json")
+        started = transfer.AsyncPostFromString(payload)
+    else if method = "PUT" or method = "PATCH"
+        transfer.SetRequest(method)
         transfer.AddHeader("Content-Type", "application/json")
         started = transfer.AsyncPostFromString(payload)
     else

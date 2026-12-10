@@ -4,6 +4,8 @@ const SESSION_KEY = "glztv_viewer_session";
 const PREFS_KEY = "glztv_web_prefs";
 const FAVS_KEY = "glztv_web_favs";
 const RECENTS_KEY = "glztv_web_recents";
+const VOD_PROGRESS_KEY = "glztv_web_vod_progress";
+const REMINDERS_KEY = "glztv_web_reminders";
 const DEFAULT_LOCATION = "San Juan";
 
 const LEAGUE_ENDPOINTS = [
@@ -37,10 +39,25 @@ export function resolveEffectiveLocation(hubLocation, localLocation, fallback = 
   return local || fallback;
 }
 
+export function canonicalChannelKey(ch) {
+  if (!ch) return "";
+  const raw = ch.tvg_id || ch.metadata?.tvg_id || ch.metadata?.tvgId || ch.title || ch.key || "";
+  return String(raw).trim().toLowerCase();
+}
+
+export function formatResumeTime(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
+}
+
 export function filterGuideChannels(channels = [], { category = "ALL", query = "", favorites = new Set() } = {}) {
   const q = String(query || "").trim().toLowerCase();
   return channels.filter((ch) => {
-    if (category === "FAVORITES" && !favorites.has(ch.key)) return false;
+    if (category === "FAVORITES" && !favorites.has(ch.key) && !favorites.has(canonicalChannelKey(ch))) return false;
     if (category !== "ALL" && category !== "FAVORITES" && (ch.group || "TV") !== category) return false;
     if (!q) return true;
     const hay = `${ch.title || ""} ${ch.group || ""} ${ch.metadata?.tvg_chno || ""} ${ch.nowPlaying?.title || ""}`.toLowerCase();
@@ -349,7 +366,13 @@ if (typeof document !== "undefined") {
     epgSheetChannelKey: null,
     epgSheetProg: null,
     lastTabIndex: 0,
-    guideSearchTimer: null
+    guideSearchTimer: null,
+    vodProgress: {},
+    reminders: [],
+    firedReminderIds: new Set(),
+    vodSaveTimer: null,
+    activeReminderChannelKey: null,
+    reminderCheckTimer: null
   };
 
   function isOverlayOpen(el) {
@@ -410,6 +433,14 @@ if (typeof document !== "undefined") {
       const recents = JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]");
       if (Array.isArray(recents)) state.recents = recents;
     } catch {}
+    try {
+      const vod = JSON.parse(localStorage.getItem(VOD_PROGRESS_KEY) || "{}");
+      if (vod && typeof vod === "object" && !Array.isArray(vod)) state.vodProgress = vod;
+    } catch {}
+    try {
+      const rem = JSON.parse(localStorage.getItem(REMINDERS_KEY) || "[]");
+      if (Array.isArray(rem)) state.reminders = rem;
+    } catch {}
   }
 
   function saveLocalPrefs() {
@@ -418,6 +449,210 @@ if (typeof document !== "undefined") {
 
   function saveFavorites() {
     try { localStorage.setItem(FAVS_KEY, JSON.stringify([...state.favorites])); } catch {}
+  }
+
+  function saveVodProgressLocal() {
+    try { localStorage.setItem(VOD_PROGRESS_KEY, JSON.stringify(state.vodProgress)); } catch {}
+  }
+
+  function saveRemindersLocal() {
+    try { localStorage.setItem(REMINDERS_KEY, JSON.stringify(state.reminders)); } catch {}
+  }
+
+  function channelFavKey(chOrKey) {
+    if (!chOrKey) return "";
+    if (typeof chOrKey === "string") {
+      const found = state.channels.find((c) => c.key === chOrKey || canonicalChannelKey(c) === chOrKey.toLowerCase());
+      return found ? canonicalChannelKey(found) : chOrKey.trim().toLowerCase();
+    }
+    return canonicalChannelKey(chOrKey);
+  }
+
+  function isChannelFavorite(ch) {
+    if (!ch) return false;
+    return state.favorites.has(canonicalChannelKey(ch)) || state.favorites.has(ch.key);
+  }
+
+  function countLoadedFavorites() {
+    return state.channels.filter((ch) => isChannelFavorite(ch)).length;
+  }
+
+  function pushCloudSyncState(patch) {
+    if (!state.sessionToken) return;
+    webApi("/api/v1/web/sync-state", {
+      method: "PUT",
+      body: JSON.stringify(patch)
+    }).catch(() => {});
+  }
+
+  function applyCloudSyncState(cloud) {
+    // Normalize any legacy local favorites (playlistId:itemId) into canonical keys
+    const migratedLocal = new Set();
+    let hadLegacyOrLocal = false;
+    for (const raw of state.favorites) {
+      const found = state.channels.find((c) => c.key === raw || canonicalChannelKey(c) === String(raw).toLowerCase());
+      const canon = found ? canonicalChannelKey(found) : String(raw || "").trim().toLowerCase();
+      if (canon) {
+        migratedLocal.add(canon);
+        if (canon !== raw) hadLegacyOrLocal = true;
+      }
+    }
+
+    const cloudFavs = Array.isArray(cloud?.favorites) ? cloud.favorites.map((k) => String(k).trim().toLowerCase()).filter(Boolean) : [];
+    const mergedFavs = new Set([...cloudFavs, ...migratedLocal]);
+    const localExtraFavs = [...migratedLocal].some((k) => !cloudFavs.includes(k));
+    state.favorites = mergedFavs;
+    saveFavorites();
+
+    // Merge VOD resume progress by updatedAt
+    const cloudVod = cloud?.vodProgress && typeof cloud.vodProgress === "object" ? cloud.vodProgress : {};
+    const mergedVod = { ...cloudVod };
+    let localExtraVod = false;
+    for (const [movieId, localEntry] of Object.entries(state.vodProgress || {})) {
+      const cEntry = mergedVod[movieId];
+      if (!cEntry || (Number(localEntry?.updatedAt || 0) > Number(cEntry?.updatedAt || 0))) {
+        if (!localEntry?.completed && Number(localEntry?.positionSec || 0) >= 10) {
+          mergedVod[movieId] = localEntry;
+          localExtraVod = true;
+        }
+      }
+    }
+    state.vodProgress = mergedVod;
+    saveVodProgressLocal();
+
+    // Merge upcoming reminders (pruning expired)
+    const now = Date.now();
+    const cloudReminders = Array.isArray(cloud?.reminders) ? cloud.reminders : [];
+    const seenRem = new Set();
+    const mergedReminders = [...cloudReminders, ...(state.reminders || [])].filter((r) => {
+      if (!r || !r.id || !r.startMs) return false;
+      const expiry = r.stopMs > r.startMs ? r.stopMs : r.startMs + 30 * 60_000;
+      if (expiry < now - 5 * 60_000) return false;
+      if (seenRem.has(r.id)) return false;
+      seenRem.add(r.id);
+      return true;
+    }).sort((a, b) => a.startMs - b.startMs);
+    const localExtraRem = mergedReminders.length > cloudReminders.length;
+    state.reminders = mergedReminders;
+    saveRemindersLocal();
+
+    if ((localExtraFavs || hadLegacyOrLocal || localExtraVod || localExtraRem) && !cloud?.tablePending) {
+      pushCloudSyncState({
+        favorites: [...state.favorites],
+        favoritesMode: "merge",
+        vodProgress: state.vodProgress,
+        reminders: state.reminders,
+        remindersMode: "merge"
+      });
+    }
+  }
+
+  function reminderIdFor(ch, prog) {
+    if (!ch || !prog?.start) return "";
+    return `${canonicalChannelKey(ch)}:${prog.start}`;
+  }
+
+  function isProgramReminded(ch, prog) {
+    const id = reminderIdFor(ch, prog);
+    return Boolean(id && state.reminders.some((r) => r.id === id));
+  }
+
+  function toggleProgramReminder(ch, prog) {
+    if (!ch || !prog?.start) return false;
+    const id = reminderIdFor(ch, prog);
+    const exists = state.reminders.some((r) => r.id === id);
+    if (exists) {
+      state.reminders = state.reminders.filter((r) => r.id !== id);
+      showToast(`Reminder removed for ${prog.title}`);
+    } else {
+      state.reminders = [
+        ...state.reminders,
+        {
+          id,
+          channelKey: canonicalChannelKey(ch),
+          channelTitle: ch.title,
+          channelNum: ch.channelNum || "",
+          programTitle: prog.title,
+          startMs: prog.start,
+          stopMs: prog.stop || prog.start + 30 * 60_000
+        }
+      ].sort((a, b) => a.startMs - b.startMs).slice(0, 80);
+      showToast(`🔔 Reminder set for ${prog.title} (${formatSlotTime(prog.start)})`);
+    }
+    saveRemindersLocal();
+    pushCloudSyncState({ reminders: state.reminders, remindersMode: "replace" });
+    return !exists;
+  }
+
+  function dismissReminderBanner() {
+    $("reminderBanner")?.classList.add("hidden");
+    state.activeReminderChannelKey = null;
+  }
+
+  function showReminderBanner(rem) {
+    const banner = $("reminderBanner");
+    if (!banner || !rem) return;
+    state.activeReminderChannelKey = rem.channelKey;
+    $("reminderBannerTitle").textContent = rem.programTitle;
+    $("reminderBannerSub").textContent = `${rem.channelNum ? `CH ${rem.channelNum} · ` : ""}${rem.channelTitle} · ${formatSlotTime(rem.startMs)}`;
+    banner.classList.remove("hidden");
+  }
+
+  function checkDueReminders() {
+    const now = Date.now();
+    let pruned = false;
+    state.reminders = (state.reminders || []).filter((r) => {
+      const expiry = r.stopMs > r.startMs ? r.stopMs : r.startMs + 30 * 60_000;
+      const keep = expiry >= now - 5 * 60_000;
+      if (!keep) pruned = true;
+      return keep;
+    });
+    if (pruned) saveRemindersLocal();
+
+    for (const rem of state.reminders) {
+      if (state.firedReminderIds.has(rem.id)) continue;
+      if (now >= rem.startMs - 60_000 && now <= rem.startMs + 120_000) {
+        state.firedReminderIds.add(rem.id);
+        showReminderBanner(rem);
+        break;
+      }
+    }
+  }
+
+  function saveCurrentVodProgress(forcePush = false) {
+    const ch = state.paneAChannel;
+    if (!state.playerOpen || !ch?.isMovie) return;
+    const v = $("playerVideoA");
+    if (!v || !Number.isFinite(v.currentTime)) return;
+    const movieId = String(ch.movieId || ch.key || "").replace(/^movie:/, "").trim();
+    if (!movieId) return;
+    const pos = Math.floor(v.currentTime || 0);
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? Math.floor(v.duration) : 0;
+    const completed = dur >= 60 && pos / dur >= 0.94;
+    if (!completed && pos < 10) return;
+
+    const now = Date.now();
+    if (completed) {
+      delete state.vodProgress[movieId];
+    } else {
+      state.vodProgress[movieId] = {
+        positionSec: pos,
+        durationSec: dur,
+        title: ch.title,
+        posterUrl: ch.logo || "",
+        updatedAt: now
+      };
+    }
+    saveVodProgressLocal();
+    if (forcePush) {
+      pushCloudSyncState({
+        vodProgress: {
+          [movieId]: completed
+            ? { positionSec: 0, durationSec: dur, updatedAt: now, completed: true }
+            : state.vodProgress[movieId]
+        }
+      });
+    }
   }
 
   function pushRecent(channelKey) {
@@ -694,6 +929,7 @@ if (typeof document !== "undefined") {
       ...ch,
       channelNum: ch.metadata?.tvg_chno || String(idx + 1)
     }));
+    applyCloudSyncState(data.syncState);
 
     updateGreeting();
     applyHolidayTheme();
@@ -995,7 +1231,7 @@ if (typeof document !== "undefined") {
       $("homeEventsGrid").innerHTML = liveEvs.slice(0, 8).map(renderChannelTile).join("");
     }
 
-    const favChannels = state.channels.filter((c) => state.favorites.has(c.key));
+    const favChannels = state.channels.filter((c) => isChannelFavorite(c));
     const recentChannels = state.recents.map((k) => state.channels.find((c) => c.key === k)).filter(Boolean);
     const seen = new Set();
     const quick = [...favChannels, ...recentChannels, ...state.channels].filter((c) => {
@@ -1007,6 +1243,19 @@ if (typeof document !== "undefined") {
     $("homeChannelsMeta").textContent = `${state.channels.length} TOTAL`;
     $("homeChannelsGrid").innerHTML = quick.map(renderChannelTile).join("");
     bindChannelTileClicks($("view-home"));
+
+    const continueMovies = Object.entries(state.vodProgress || {})
+      .filter(([, p]) => p && !p.completed && Number(p.positionSec || 0) >= 10)
+      .sort((a, b) => Number(b[1].updatedAt || 0) - Number(a[1].updatedAt || 0))
+      .map(([movieId]) => state.movies.find((m) => String(m.id) === String(movieId)))
+      .filter(Boolean)
+      .slice(0, 6);
+    $("homeContinueBlock")?.classList.toggle("hidden", !continueMovies.length);
+    if (continueMovies.length && $("homeContinueGrid")) {
+      $("homeContinueMeta").textContent = `${continueMovies.length} IN PROGRESS`;
+      $("homeContinueGrid").innerHTML = continueMovies.map(renderMovieCard).join("");
+      bindMovieClicks($("homeContinueGrid"));
+    }
 
     const featuredMovies = state.movies.filter((m) => m.show_on_home).length
       ? state.movies.filter((m) => m.show_on_home).slice(0, 6)
@@ -1024,7 +1273,7 @@ if (typeof document !== "undefined") {
       <button type="button" class="channel-tile ${active}" data-tune-key="${escapeHtml(ch.key)}">
         ${channelLogoHtml(ch)}
         <div class="channel-tile-body">
-          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)} ${state.favorites.has(ch.key) ? "★" : ""}</div>
+          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)} ${isChannelFavorite(ch) ? "★" : ""}</div>
           <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
           <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
         </div>
@@ -1062,10 +1311,21 @@ if (typeof document !== "undefined") {
     $("epgBannerTitle").textContent = prog ? prog.title : `${ch.title} — Live Broadcast`;
     $("epgBannerDesc").textContent = prog?.desc || (ch.group ? `${ch.group} live broadcast stream on CH ${ch.channelNum}.` : "Live HD broadcast stream.");
 
-    const isFav = state.favorites.has(ch.key);
+    const isFav = isChannelFavorite(ch);
     $("epgBannerFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
     const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
     $("epgBannerMvBtn").classList.toggle("hidden", !allowMv);
+
+    const remindBtn = $("epgBannerRemindBtn");
+    if (remindBtn) {
+      const isUpcoming = Boolean(prog && prog.start > Date.now());
+      remindBtn.classList.toggle("hidden", !isUpcoming);
+      if (isUpcoming) {
+        const reminded = isProgramReminded(ch, prog);
+        remindBtn.classList.toggle("is-reminded", reminded);
+        remindBtn.textContent = reminded ? "🔔 Reminder Set" : "🔔 Remind Me";
+      }
+    }
   }
 
   function updateGuideSelectionInPlace(chKey, progCell = null) {
@@ -1083,21 +1343,23 @@ if (typeof document !== "undefined") {
   }
 
   function updateGuideFavInPlace(chKey) {
-    const isFav = state.favorites.has(chKey);
+    const ch = state.channels.find((c) => c.key === chKey || canonicalChannelKey(c) === String(chKey).toLowerCase());
+    const isFav = ch ? isChannelFavorite(ch) : state.favorites.has(chKey);
     const favPill = $("guideCategories")?.querySelector('[data-cat="FAVORITES"]');
-    if (favPill) favPill.textContent = `★ Favorites (${state.favorites.size})`;
+    if (favPill) favPill.textContent = `★ Favorites (${countLoadedFavorites()})`;
     if (state.guideCategory === "FAVORITES") {
       renderGuide();
       return;
     }
-    $("guideList")?.querySelectorAll(`[data-fav-key="${CSS.escape(chKey)}"]`).forEach((btn) => {
+    const domKey = ch ? ch.key : chKey;
+    $("guideList")?.querySelectorAll(`[data-fav-key="${CSS.escape(domKey)}"]`).forEach((btn) => {
       btn.classList.toggle("is-fav", isFav);
       btn.textContent = isFav ? "★" : "☆";
     });
-    if (state.selectedGuideChannelKey === chKey && $("epgBannerFavBtn")) {
+    if (state.selectedGuideChannelKey === domKey && $("epgBannerFavBtn")) {
       $("epgBannerFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
     }
-    if (state.epgSheetChannelKey === chKey && $("epgSheetFavBtn")) {
+    if (state.epgSheetChannelKey === domKey && $("epgSheetFavBtn")) {
       $("epgSheetFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
     }
   }
@@ -1124,6 +1386,17 @@ if (typeof document !== "undefined") {
     descEl.textContent = prog?.desc || (ch.group
       ? `${ch.group} live HD broadcast on CH ${ch.channelNum}. Tap Watch Live to tune immediately.`
       : "Live HD broadcast stream on GLZ TV.");
+
+    const sheetRemBtn = $("epgSheetRemindBtn");
+    if (sheetRemBtn) {
+      const isUpcoming = Boolean(prog && prog.start > now);
+      sheetRemBtn.classList.toggle("hidden", !isUpcoming);
+      if (isUpcoming) {
+        const reminded = isProgramReminded(ch, prog);
+        sheetRemBtn.classList.toggle("is-reminded", reminded);
+        sheetRemBtn.textContent = reminded ? "🔔 Reminder Set" : "🔔 Remind Me";
+      }
+    }
   }
 
   function openEpgDetailSheet(ch, focusProg = null) {
@@ -1139,7 +1412,7 @@ if (typeof document !== "undefined") {
     $("epgSheetChMeta").textContent = `CH ${ch.channelNum}${ch.group ? ` · ${ch.group}` : ""}`;
     $("epgSheetTitle").textContent = ch.title;
 
-    const isFav = state.favorites.has(ch.key);
+    const isFav = isChannelFavorite(ch);
     $("epgSheetFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
     const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
     $("epgSheetMvBtn").classList.toggle("hidden", !allowMv);
@@ -1242,7 +1515,7 @@ if (typeof document !== "undefined") {
     const groups = [...new Set(state.channels.map((c) => c.group || "TV"))];
     const cats = [
       { id: "ALL", label: `All (${state.channels.length})` },
-      { id: "FAVORITES", label: `★ Favorites (${state.favorites.size})` },
+      { id: "FAVORITES", label: `★ Favorites (${countLoadedFavorites()})` },
       ...groups.map((g) => ({ id: g, label: g }))
     ];
     $("guideCategories").innerHTML = cats.map((c) => `
@@ -1295,7 +1568,7 @@ if (typeof document !== "undefined") {
     if (mode === "cards") {
       const nextProgMap = new Map();
       const cardsHtml = filtered.map((ch) => {
-        const isFav = state.favorites.has(ch.key);
+        const isFav = isChannelFavorite(ch);
         const isPlaying = state.paneAChannel?.key === ch.key || state.pipChannel?.key === ch.key;
         const allProgs = getChannelPrograms(ch);
         const nowProg = ch.nowPlaying;
@@ -1396,7 +1669,7 @@ if (typeof document !== "undefined") {
     // Single-pass timeline projection (reused for both HTML render and click handlers)
     const progCache = new Map();
     const rowsHtml = filtered.map((ch) => {
-      const isFav = state.favorites.has(ch.key);
+      const isFav = isChannelFavorite(ch);
       const isSelectedCh = state.selectedGuideChannelKey === ch.key;
       const programs = projectProgramsToTimeline(getChannelPrograms(ch), windowStart, windowEnd);
       progCache.set(ch.key, programs);
@@ -1574,10 +1847,18 @@ if (typeof document !== "undefined") {
   }
 
   function renderMovieCard(m) {
+    const prog = state.vodProgress?.[String(m.id)];
+    const hasResume = Boolean(prog && !prog.completed && Number(prog.positionSec || 0) >= 10);
+    const pct = hasResume && prog.durationSec > 0
+      ? Math.max(4, Math.min(96, Math.round((prog.positionSec / prog.durationSec) * 100)))
+      : (hasResume ? 25 : 0);
     const meta = [m.release_year, m.runtime_minutes ? `${m.runtime_minutes}m` : "", ...(m.genres || []).slice(0, 1)].filter(Boolean).join(" · ") || "On Demand";
     return `
       <button type="button" class="movie-card" data-movie-id="${escapeHtml(m.id)}">
-        ${m.poster_url ? `<img class="movie-poster" src="${escapeHtml(m.poster_url)}" alt="${escapeHtml(m.title)}" loading="lazy">` : `<div class="movie-poster-empty">${escapeHtml(m.title)}</div>`}
+        <div class="movie-poster-wrap">
+          ${m.poster_url ? `<img class="movie-poster" src="${escapeHtml(m.poster_url)}" alt="${escapeHtml(m.title)}" loading="lazy">` : `<div class="movie-poster-empty">${escapeHtml(m.title)}</div>`}
+          ${hasResume ? `<span class="movie-resume-badge">▶ ${escapeHtml(formatResumeTime(prog.positionSec))}</span><div class="movie-progress-track"><div class="movie-progress-fill" style="width:${pct}%"></div></div>` : ""}
+        </div>
         <div class="movie-info">
           <div class="movie-title">${escapeHtml(m.title)}</div>
           <div class="movie-meta">${escapeHtml(meta)}</div>
@@ -1593,6 +1874,7 @@ if (typeof document !== "undefined") {
         if (mv?.stream_url) {
           openPlayer({
             key: `movie:${mv.id}`,
+            movieId: String(mv.id),
             title: mv.title,
             channelNum: "VOD",
             group: (mv.genres || []).join(" · ") || "On Demand",
@@ -1716,15 +1998,28 @@ if (typeof document !== "undefined") {
   }
 
   function toggleFavorite(key) {
-    if (state.favorites.has(key)) state.favorites.delete(key);
-    else state.favorites.add(key);
+    const canon = channelFavKey(key);
+    const ch = state.channels.find((c) => c.key === key || canonicalChannelKey(c) === canon);
+    const already = ch ? isChannelFavorite(ch) : state.favorites.has(canon);
+    if (already) {
+      state.favorites.delete(canon);
+      if (ch) state.favorites.delete(ch.key);
+      state.favorites.delete(key);
+    } else if (canon) {
+      state.favorites.add(canon);
+    }
     saveFavorites();
+    pushCloudSyncState({ favorites: [...state.favorites], favoritesMode: "replace" });
     updateOsdMeta();
   }
 
   // ── Fullscreen Player & 2-Screen Multi-View ────────────────────────────────
   function openPlayer(primary, secondary = null) {
     if (!primary) return;
+    if (state.playerOpen && state.paneAChannel?.isMovie) saveCurrentVodProgress(true);
+    clearInterval(state.vodSaveTimer);
+    state.vodSaveTimer = null;
+
     if (isOverlayOpen($("epgDetailSheet"))) closeEpgDetailSheet();
     stopPipVideo();
     if (state.radioPlaying) { $("radioAudio").pause(); state.radioPlaying = false; updateRadioDock(); }
@@ -1749,6 +2044,29 @@ if (typeof document !== "undefined") {
     // Show AirPlay button on Safari/iOS when supported
     $("osdAirPlayBtn").classList.toggle("hidden", typeof vA.webkitShowPlaybackTargetPicker !== "function");
 
+    // VOD Resume: auto-seek to saved cloud/local position if >= 10s
+    if (primary.isMovie) {
+      const movieId = String(primary.movieId || primary.key || "").replace(/^movie:/, "").trim();
+      const saved = movieId ? state.vodProgress?.[movieId] : null;
+      const resumeSec = saved && !saved.completed ? Number(saved.positionSec || 0) : 0;
+      if (resumeSec >= 10) {
+        let seeked = false;
+        const doSeek = () => {
+          if (seeked || !state.playerOpen || state.paneAChannel?.key !== primary.key) return;
+          seeked = true;
+          try {
+            if (!Number.isFinite(vA.duration) || resumeSec < vA.duration - 15) {
+              vA.currentTime = resumeSec;
+              showToast(`Resuming at ${formatResumeTime(resumeSec)}`);
+            }
+          } catch {}
+        };
+        vA.addEventListener("loadedmetadata", doSeek, { once: true });
+        vA.addEventListener("canplay", doSeek, { once: true });
+      }
+      state.vodSaveTimer = setInterval(() => saveCurrentVodProgress(true), 12_000);
+    }
+
     if (useMv && secondary) {
       const vB = $("playerVideoB");
       vB.muted = true;
@@ -1761,6 +2079,9 @@ if (typeof document !== "undefined") {
   }
 
   function closePlayer() {
+    if (state.paneAChannel?.isMovie) saveCurrentVodProgress(true);
+    clearInterval(state.vodSaveTimer);
+    state.vodSaveTimer = null;
     stopPlayerVideos();
     state.playerOpen = false;
     state.multiView = false;
@@ -1812,8 +2133,9 @@ if (typeof document !== "undefined") {
 
     const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
     $("osdPlayPauseBtn").textContent = v.paused ? "Play" : "Pause";
+    $("osdRestartBtn")?.classList.toggle("hidden", !ch.isMovie);
     $("osdMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
-    $("osdFavBtn").textContent = state.favorites.has(ch.key) ? "★ Favorited" : "☆ Favorite";
+    $("osdFavBtn").textContent = isChannelFavorite(ch) ? "★ Favorited" : "☆ Favorite";
     $("osdFavBtn").classList.toggle("hidden", Boolean(ch.isMovie));
   }
 
@@ -2317,6 +2639,12 @@ if (typeof document !== "undefined") {
       const ch = state.channels.find((c) => c.key === state.selectedGuideChannelKey) || state.channels[0];
       if (ch) openPlayer(ch);
     });
+    $("epgBannerRemindBtn")?.addEventListener("click", () => {
+      const ch = state.channels.find((c) => c.key === state.selectedGuideChannelKey);
+      if (!ch || !state.selectedGuideProg) return;
+      toggleProgramReminder(ch, state.selectedGuideProg);
+      updateEpgInfoBanner(ch, state.selectedGuideProg);
+    });
     $("epgBannerFavBtn")?.addEventListener("click", () => {
       if (!state.selectedGuideChannelKey) return;
       toggleFavorite(state.selectedGuideChannelKey);
@@ -2345,6 +2673,12 @@ if (typeof document !== "undefined") {
       const ch = state.channels.find((c) => c.key === state.epgSheetChannelKey);
       if (ch) openPlayer(ch);
     });
+    $("epgSheetRemindBtn")?.addEventListener("click", () => {
+      const ch = state.channels.find((c) => c.key === state.epgSheetChannelKey);
+      if (!ch || !state.epgSheetProg) return;
+      toggleProgramReminder(ch, state.epgSheetProg);
+      renderEpgSheetFeatured(ch, state.epgSheetProg);
+    });
     $("epgSheetFavBtn")?.addEventListener("click", () => {
       if (!state.epgSheetChannelKey) return;
       toggleFavorite(state.epgSheetChannelKey);
@@ -2355,6 +2689,39 @@ if (typeof document !== "undefined") {
       if (!ch) return;
       openPlayer(state.paneAChannel || state.pipChannel || state.channels[0], ch);
     });
+
+    // Live Reminder Notification Banner
+    $("reminderBannerDismissBtn")?.addEventListener("click", dismissReminderBanner);
+    $("reminderBannerWatchBtn")?.addEventListener("click", () => {
+      const key = state.activeReminderChannelKey;
+      dismissReminderBanner();
+      if (!key) return;
+      const ch = state.channels.find((c) => canonicalChannelKey(c) === key || c.key === key);
+      if (ch) openPlayer(ch);
+    });
+
+    // Save VOD resume progress on pause, ended, or tab close
+    $("playerVideoA")?.addEventListener("pause", () => saveCurrentVodProgress(true));
+    $("playerVideoA")?.addEventListener("ended", () => {
+      const ch = state.paneAChannel;
+      if (ch?.isMovie) {
+        const movieId = String(ch.movieId || ch.key || "").replace(/^movie:/, "").trim();
+        if (movieId) {
+          delete state.vodProgress[movieId];
+          saveVodProgressLocal();
+          pushCloudSyncState({ vodProgress: { [movieId]: { positionSec: 0, durationSec: 0, updatedAt: Date.now(), completed: true } } });
+        }
+      }
+    });
+    $("osdRestartBtn")?.addEventListener("click", () => {
+      const v = $("playerVideoA");
+      if (v) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+        showToast("Starting from beginning");
+      }
+    });
+    window.addEventListener("pagehide", () => saveCurrentVodProgress(true));
 
     // Responsive Resize Handler (Nav Underline + Adaptive EPG Cards <-> Grid Auto-Switch)
     let resizeTimer = null;
@@ -2853,6 +3220,9 @@ if (typeof document !== "undefined") {
         body: JSON.stringify({ activity: state.currentActivity })
       }).catch(() => {});
     }, 60_000);
+    clearInterval(state.reminderCheckTimer);
+    checkDueReminders();
+    state.reminderCheckTimer = setInterval(checkDueReminders, 15_000);
     setInterval(loadSports, 60_000);
     setInterval(loadWeatherAndTraffic, 15 * 60_000);
   }

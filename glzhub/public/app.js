@@ -128,9 +128,9 @@ function showView(name) {
     pair: "Pair a television",
     "web-viewers": "Web & iOS Viewers",
     apps: "App management",
-    groups: "Box Groups",
-    sites: "Properties",
-    experience: "Guest experience",
+    groups: "Device Groups",
+    sites: "Locations",
+    experience: "Home branding",
     radio: "Radio Streams",
     events: "Live Event Channels",
     movies: "Movie Library",
@@ -144,8 +144,8 @@ function showView(name) {
   const breadcrumbSections = {
     live: { section: "Broadcast & Channels", current: "Live TV" },
     devices: { section: "Fleet Management", current: "Devices" },
-    groups: { section: "Fleet Management", current: "Box Groups" },
-    sites: { section: "Fleet Management", current: "Properties" },
+    groups: { section: "Fleet Management", current: "Device Groups" },
+    sites: { section: "Fleet Management", current: "Locations" },
     pair: { section: "Fleet Management", current: "Pair a TV" },
     "web-viewers": { section: "Fleet Management", current: "Web Viewers" },
     studio: { section: "Broadcast & Channels", current: "TV Playlists" },
@@ -153,8 +153,8 @@ function showView(name) {
     movies: { section: "Broadcast & Channels", current: "Movies" },
     epg: { section: "Broadcast & Channels", current: "EPG Studio" },
     radio: { section: "Broadcast & Channels", current: "Radio Streams" },
-    experience: { section: "Hospitality & Apps", current: "Guest Experience" },
-    apps: { section: "Hospitality & Apps", current: "App Library" },
+    experience: { section: "Branding & Apps", current: "Home Branding" },
+    apps: { section: "Branding & Apps", current: "App Library" },
     settings: { section: "System", current: "Hub Settings & Administration" }
   };
   const bc = breadcrumbSections[name] || { section: "Fleet Management", current: "Your TVs" };
@@ -163,15 +163,22 @@ function showView(name) {
   if (bcSectionEl) bcSectionEl.textContent = bc.section;
   if (bcCurrentEl) bcCurrentEl.textContent = bc.current;
 
-  $$(".nav").forEach((button) => button.classList.toggle("active", button.dataset.view === (name === "device-editor" ? "devices" : name)));
-  if (name === "pair") loadPairingRequests();
+  $$(".nav[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === (name === "device-editor" ? "devices" : name)));
+  if (name === "pair") {
+    loadPairingRequests();
+    if (!state.playlists.length) {
+      loadPlaylists().then(() => renderPairPlaylistSelectors()).catch(() => {});
+    } else {
+      renderPairPlaylistSelectors();
+    }
+  }
   if (name === "web-viewers") loadWebViewers();
   if (name === "radio") loadRadioStations();
   if (name === "events") loadEventChannels();
   if (name === "movies") loadMovies();
   if (name === "studio") loadPlaylists();
   if (name === "epg") openEpgStudio();
-  if (name === "groups") loadBoxGroups();
+  if (name === "groups") loadDevices();
   if (name === "settings") renderSettings();
   updateNavBadges();
 }
@@ -292,7 +299,7 @@ function renderDevices() {
     return;
   }
 
-  $("#deviceGrid").innerHTML = `<div class="list-head"><span>Device</span><span>Property</span><span>Status</span><span>Activity</span><span>App</span><span>Last contact</span></div>` +
+  $("#deviceGrid").innerHTML = `<div class="list-head"><span>Device</span><span>Location</span><span>Status</span><span>Activity</span><span>App</span><span>Last contact</span></div>` +
     filtered.map((device) => {
       const activity = deviceActivity(device);
       const isDevOnline = isOnline(device);
@@ -335,10 +342,10 @@ function renderDevices() {
         </span>
         <span>
           <strong>${escapeHtml(device.name)}</strong>
-          <small>Welcome, ${escapeHtml(device.guest_name)}${device.room_number ? ` · Rm ${escapeHtml(device.room_number)}` : ""}</small>
+          <small>${escapeHtml(device.guest_name || "Viewer")}${device.room_number ? ` · ${escapeHtml(device.room_number)}` : ""}</small>
         </span>
       </span>
-      <span data-label="Property">${escapeHtml(state.sites.find((site) => site.id === device.site_id)?.name || "Unassigned")}</span>
+      <span data-label="Location">${escapeHtml(state.sites.find((site) => site.id === device.site_id)?.name || "Unassigned")}</span>
       <span><span class="status-pill ${statusPillClass}"><span class="status-dot"></span>${statusLabel}</span></span>
       <span data-label="Activity"><span class="activity ${activity.className}">${escapeHtml(activity.label)}${activity.progress == null ? "" : ` · ${activity.progress}%`}</span>${activity.progress == null ? "" : `<span class="sync-track"><span style="width:${activity.progress}%"></span></span>`}</span>
       <span data-label="App">v${escapeHtml(device.app_version || "1.0")}${ringBadge}</span>
@@ -408,13 +415,36 @@ async function loadDevices() {
   renderApps();
   renderSites();
   renderSiteSelectors();
+  renderPairPlaylistSelectors();
   renderExperience();
   renderBoxGroups();
   updateNavBadges();
 }
 
-async function loadBoxGroups() {
-  return loadDevices();
+function renderPairPlaylistSelectors() {
+  const plSel = $("#pairPlaylist");
+  if (plSel) {
+    const prev = plSel.value;
+    const tvPlaylists = (state.playlists || []).filter((p) => p.target_app !== "radio");
+    plSel.innerHTML = `<option value="">Select a TV playlist…</option>` + tvPlaylists.map((p) => {
+      const count = Array.isArray(p.playlist_items) ? p.playlist_items.length : (p.item_count ?? 0);
+      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${count} ch)</option>`;
+    }).join("");
+    if (prev && tvPlaylists.some((p) => p.id === prev)) {
+      plSel.value = prev;
+    } else if (tvPlaylists.length === 1) {
+      plSel.value = tvPlaylists[0].id;
+    }
+  }
+  const grpSel = $("#pairBoxGroup");
+  if (grpSel) {
+    const prev = grpSel.value;
+    grpSel.innerHTML = `<option value="">None (use playlist selected above)</option>` + (state.groups || []).map((g) => {
+      const plName = (state.playlists || []).find((p) => p.id === g.playlist_id)?.title;
+      return `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}${plName ? ` · ${escapeHtml(plName)}` : ""}</option>`;
+    }).join("");
+    if (prev && (state.groups || []).some((g) => g.id === prev)) grpSel.value = prev;
+  }
 }
 
 async function loadPairingRequests() {
@@ -481,7 +511,7 @@ function renderSites() {
 
   $("#siteEmpty").classList.toggle("hidden", state.sites.length > 0);
   if (!filtered.length && state.sites.length > 0) {
-    container.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;">No properties match "${escapeHtml(siteSearchQuery)}".</div>`;
+    container.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;">No locations match "${escapeHtml(siteSearchQuery)}".</div>`;
     return;
   }
 
@@ -504,8 +534,8 @@ function renderSites() {
           </div>
         </div>
         <div class="card-action-bar">
-          <button type="button" class="secondary open-site-experience" data-site-id="${site.id}" title="Open guest portal & branding">Guest Experience</button>
-          <button type="button" class="secondary filter-site-tvs" data-site-id="${site.id}" title="View screens for this property">Screens</button>
+          <button type="button" class="secondary open-site-experience" data-site-id="${site.id}" title="Open home portal branding">Home Branding</button>
+          <button type="button" class="secondary filter-site-tvs" data-site-id="${site.id}" title="View screens for this location">Screens</button>
           <button type="button" class="secondary edit-site-btn" data-site-id="${site.id}">Edit</button>
         </div>
       </article>
@@ -541,8 +571,8 @@ function renderSites() {
 }
 
 function updateBrandingPreview() {
-  const name = $("#propertyName").value.trim() || "GLZ Hotel & Resort";
-  const msg = $("#welcomeMessage").value.trim() || "Relax, explore, and enjoy your stay.";
+  const name = $("#propertyName").value.trim() || "GLZ TV";
+  const msg = $("#welcomeMessage").value.trim() || "Live TV, Movies, Sports & Radio.";
   const logo = $("#logoUrl").value.trim();
   const hero = $("#heroImageUrl").value.trim();
 
@@ -593,23 +623,23 @@ function renderServiceTiles(services = []) {
   const container = $("#serviceTilesList");
   if (!container) return;
   if (!services.length) {
-    container.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;border:1px dashed var(--line);border-radius:var(--radius-md);font-size:13px;">No interactive guest service tiles configured. Click "+ Add Service Tile" above to create amenities, spa, dining, or room service cards.</div>`;
+    container.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;border:1px dashed var(--line);border-radius:var(--radius-md);font-size:13px;">No quick info cards configured. Click "+ Add Info Card" above to add support or helpful network links.</div>`;
     return;
   }
   container.innerHTML = services.map((s, idx) => `
     <div class="service-tile-card" data-index="${idx}">
       <div class="service-tile-header">
-        <input class="service-tile-title-input service-input-title" value="${escapeHtml(s.title || "")}" placeholder="Service Name (e.g. Room Service)" maxlength="100">
+        <input class="service-tile-title-input service-input-title" value="${escapeHtml(s.title || "")}" placeholder="Card Title (e.g. Support Portal)" maxlength="100">
         <button type="button" class="danger-button delete-service-tile small-btn" data-index="${idx}">Delete</button>
       </div>
       <div class="service-tile-field">
         <label>Short Description</label>
-        <input class="service-input-subtitle" value="${escapeHtml(s.subtitle || "")}" placeholder="e.g. View dining menu & order" maxlength="180">
+        <input class="service-input-subtitle" value="${escapeHtml(s.subtitle || "")}" placeholder="e.g. Channel guide help &amp; contact" maxlength="180">
       </div>
       <div class="service-tile-field">
         <label>Action Link (HTTPS / Internal)</label>
         <div style="display:flex;gap:8px;">
-          <input class="service-input-url" value="${escapeHtml(s.actionUrl || "")}" placeholder="https://hotel.example/menu" style="flex:1;">
+          <input class="service-input-url" value="${escapeHtml(s.actionUrl || "")}" placeholder="https://tv.glztech.com" style="flex:1;">
           ${s.actionUrl ? `<button type="button" class="secondary test-service-url small-btn" data-url="${escapeHtml(s.actionUrl)}">↗ Test</button>` : ""}
         </div>
       </div>
@@ -629,7 +659,7 @@ function renderServiceTiles(services = []) {
 
 function getServiceTilesFromUI() {
   return $$(".service-tile-card").map((card) => ({
-    title: card.querySelector(".service-input-title")?.value.trim() || "Service",
+    title: card.querySelector(".service-input-title")?.value.trim() || "Info",
     subtitle: card.querySelector(".service-input-subtitle")?.value.trim() || null,
     actionUrl: card.querySelector(".service-input-url")?.value.trim() || null
   })).filter((s) => s.title);
@@ -641,7 +671,7 @@ function renderExperience() {
   const assignedDevices = state.devices.filter((d) => d.site_id === state.selectedSiteId);
   const onlineAssigned = assignedDevices.filter(isOnline).length;
 
-  $("#experiencePropertyTitle").textContent = currentSite ? `${currentSite.name} Experience` : "Property Guest Experience";
+  $("#experiencePropertyTitle").textContent = currentSite ? `${currentSite.name} Branding` : "Home Branding";
   const screensCountEl = $("#experienceScreensCount");
   if (screensCountEl) screensCountEl.textContent = `${assignedDevices.length} Screen${assignedDevices.length === 1 ? "" : "s"} Assigned`;
   const onlineCountEl = $("#experienceOnlineCount");
@@ -650,8 +680,8 @@ function renderExperience() {
     onlineCountEl.className = `status-pill ${onlineAssigned > 0 ? "online" : "offline"}`;
   }
 
-  $("#propertyName").value = profile.property_name || (currentSite ? currentSite.name : "GLZ Hotel");
-  $("#welcomeMessage").value = profile.welcome_message || "Relax, explore, and enjoy your stay.";
+  $("#propertyName").value = profile.property_name || (currentSite ? currentSite.name : "GLZ TV");
+  $("#welcomeMessage").value = profile.welcome_message || "Live TV, Movies, Sports & Radio.";
   $("#logoUrl").value = profile.logo_url || "";
   $("#heroImageUrl").value = profile.hero_image_url || "";
   $("#wifiName").value = profile.wifi_name || "";
@@ -758,7 +788,7 @@ async function openDevice(id) {
   if (modelEl) modelEl.textContent = device.model || "Android TV";
   const siteEl = $("#editorDeviceSite");
   const siteObj = state.sites.find((s) => s.id === device.site_id);
-  if (siteEl) siteEl.textContent = siteObj?.name || "Unassigned Property";
+  if (siteEl) siteEl.textContent = siteObj?.name || "Unassigned Location";
   const versionEl = $("#editorDeviceVersion");
   if (versionEl) versionEl.textContent = `App v${device.app_version || "1.0"}`;
   const ringEl = $("#editorDeviceUpdateRing");
@@ -1008,13 +1038,7 @@ $("#mobileRefreshBtn")?.addEventListener("click", () => {
 /* ----- Design System, Settings & Theme Engine ----- */
 const SETTINGS_KEY = "glzhub_settings";
 const DEFAULT_SETTINGS = {
-  orgName: "GLZ TV Hospitality Network",
-  adminContact: "admin@glztech.com",
-  timezone: "America/Puerto_Rico",
-  weatherUnit: "fahrenheit",
   refreshInterval: 5,
-  soundsEnabled: true,
-  alertOverdue: true,
   startDestination: "Home",
   themeMode: "dark",
   osdTimeout: 8,
@@ -1030,15 +1054,10 @@ const DEFAULT_SETTINGS = {
   providerFeedUrl: "https://starlite.best/api/list/mygbb8/167848",
   providerPreBuffer: 0.5,
   providerPostBuffer: 0.5,
-  masterEpgUrl: "https://play.glztech.com/epg.xml.gz",
   streamHealthTimeout: 6,
-  defaultBoxGroupPolicy: "allow",
-  hlsLowLatency: true,
-  hlsBufferLength: 60,
   hubTheme: "dark",
   hubAccent: "sapphire",
-  hubDensity: "comfortable",
-  animationsEnabled: true
+  hubDensity: "comfortable"
 };
 
 function getSettings() {
@@ -1139,20 +1158,14 @@ function updateNavBadges() {
   const fleetText = $("#fleetHealthText");
   if (fleetText) {
     fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · Edge v1.48.3.10`
-      : "Fleet Ready · Cloudflare Edge";
+      ? `${onlineCount} of ${total} Online · v1.50.5.11`
+      : "Fleet Ready · v1.50.5.11";
   }
 }
 
 function renderSettings() {
   const s = getSettings();
-  if ($("#hubOrgName")) $("#hubOrgName").value = s.orgName;
-  if ($("#hubAdminContact")) $("#hubAdminContact").value = s.adminContact;
-  if ($("#hubTimezone")) $("#hubTimezone").value = s.timezone;
-  if ($("#hubWeatherUnit")) $("#hubWeatherUnit").value = s.weatherUnit;
   if ($("#hubRefreshInterval")) $("#hubRefreshInterval").value = String(s.refreshInterval);
-  if ($("#hubSoundsEnabled")) $("#hubSoundsEnabled").checked = Boolean(s.soundsEnabled);
-  if ($("#hubAlertOverdue")) $("#hubAlertOverdue").checked = Boolean(s.alertOverdue);
 
   if ($("#defaultStartDestination")) $("#defaultStartDestination").value = s.startDestination;
   if ($("#defaultThemeMode")) $("#defaultThemeMode").value = s.themeMode;
@@ -1170,14 +1183,9 @@ function renderSettings() {
   if ($("#providerFeedUrl")) $("#providerFeedUrl").value = s.providerFeedUrl;
   if ($("#providerPreBuffer")) $("#providerPreBuffer").value = s.providerPreBuffer;
   if ($("#providerPostBuffer")) $("#providerPostBuffer").value = s.providerPostBuffer;
-  if ($("#masterEpgUrl")) $("#masterEpgUrl").value = s.masterEpgUrl;
   if ($("#streamHealthTimeout")) $("#streamHealthTimeout").value = s.streamHealthTimeout;
-  if ($("#defaultBoxGroupPolicy")) $("#defaultBoxGroupPolicy").value = s.defaultBoxGroupPolicy;
-  if ($("#hlsLowLatency")) $("#hlsLowLatency").checked = Boolean(s.hlsLowLatency);
-  if ($("#hlsBufferLength")) $("#hlsBufferLength").value = String(s.hlsBufferLength);
 
   if ($("#hubDensityMode")) $("#hubDensityMode").value = s.hubDensity;
-  if ($("#enableAnimations")) $("#enableAnimations").checked = Boolean(s.animationsEnabled);
 
   $$(".theme-choice-card").forEach((card) => {
     card.classList.toggle("active", card.dataset.themePick === s.hubTheme);
@@ -1218,17 +1226,17 @@ function renderCommandResults(query = "") {
   const navViews = [
     { id: "live", title: "Live TV", sub: "Watch managed channels and cast to your TV", icon: "play", category: "Navigation" },
     { id: "devices", title: "Devices Fleet", sub: "View and manage all active televisions", icon: "screens", category: "Navigation" },
-    { id: "settings", title: "Hub Settings", sub: "Fleet defaults, streaming engine, appearance, health", icon: "settings", category: "Navigation" },
+    { id: "settings", title: "Hub Settings", sub: "Fleet templates, Live Events, appearance, health", icon: "settings", category: "Navigation" },
     { id: "studio", title: "TV Playlists", sub: "Manage M3U channels and channel lineups", icon: "studio", category: "Navigation" },
     { id: "events", title: "Live Event Channels", sub: "Auto-synced temporary live sports channels", icon: "events", category: "Navigation" },
     { id: "movies", title: "Movies", sub: "Manage on-demand movie library and metadata", icon: "movies", category: "Navigation" },
-    { id: "experience", title: "Guest Experience", sub: "Resort branding, Wi-Fi info, service tiles", icon: "experience", category: "Navigation" },
+    { id: "experience", title: "Home Branding", sub: "Portal branding, Wi-Fi info, quick info cards", icon: "experience", category: "Navigation" },
     { id: "epg", title: "EPG Studio", sub: "XMLTV schedules, programmes, and guides", icon: "epg", category: "Navigation" },
-    { id: "groups", title: "Box Groups", sub: "Group box assignments and channel policies", icon: "groups", category: "Navigation" },
-    { id: "sites", title: "Properties", sub: "Locations, resorts, and site screen grouping", icon: "property", category: "Navigation" },
+    { id: "groups", title: "Device Groups", sub: "Group assignments and channel policies", icon: "groups", category: "Navigation" },
+    { id: "sites", title: "Locations", sub: "Households, locations, and shared sync profiles", icon: "property", category: "Navigation" },
     { id: "radio", title: "Radio Streams", sub: "Public radio station catalog", icon: "radio", category: "Navigation" },
     { id: "apps", title: "App Library", sub: "Managed Play Store and APK apps", icon: "apps", category: "Navigation" },
-    { id: "pair", title: "Pair a TV", sub: "Enroll a new television onto GLZ Hub", icon: "pair", category: "Navigation" }
+    { id: "pair", title: "Pair a TV", sub: "Enroll a new television and choose its initial playlist", icon: "pair", category: "Navigation" }
   ];
 
   navViews.forEach((v) => {
@@ -1248,7 +1256,7 @@ function renderCommandResults(query = "") {
     { title: "Sync Entire Fleet", sub: "Push latest configurations to all online TVs", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
     { title: "Refresh Dashboard", sub: "Query latest device telemetry and heartbeats", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Fleet refreshed"); } },
     { title: "Toggle Dark / Light Theme", sub: "Switch color scheme", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
-    { title: "Export Hub Backup", sub: "Download JSON archive of all settings & lineups", icon: "download", category: "Actions", action: () => { closeCommandPalette(); exportHubBackup(); } }
+    { title: "Export Hub Snapshot", sub: "Download JSON snapshot of Hub preferences & inventory", icon: "download", category: "Actions", action: () => { closeCommandPalette(); exportHubBackup(); } }
   ];
 
   actions.forEach((a) => {
@@ -1264,7 +1272,7 @@ function renderCommandResults(query = "") {
       items.push({
         type: "device",
         title: d.name || "Untitled Screen",
-        sub: `Rm ${d.room_number || "—"} · ${site} (${isOnline(d) ? "Online" : "Offline"})`,
+        sub: `${d.room_number ? `${d.room_number} · ` : ""}${site} (${isOnline(d) ? "Online" : "Offline"})`,
         icon: "screens",
         category: "Televisions",
         badge: isOnline(d) ? "ONLINE" : "OFFLINE",
@@ -1533,23 +1541,41 @@ $("#authForm").addEventListener("submit", async (event) => {
   }
 });
 
+$("#pairBoxGroup")?.addEventListener("change", (e) => {
+  const grp = (state.groups || []).find((g) => g.id === e.target.value);
+  if (grp?.playlist_id && $("#pairPlaylist")) {
+    $("#pairPlaylist").value = grp.playlist_id;
+  }
+});
+
 $("#pairForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("#pairError").textContent = "";
+  const assignedPlaylistId = $("#pairPlaylist")?.value || null;
+  const boxGroupId = $("#pairBoxGroup")?.value || null;
+  const selectedGroup = (state.groups || []).find((g) => g.id === boxGroupId);
+  if (!assignedPlaylistId && !selectedGroup?.playlist_id) {
+    $("#pairError").textContent = "Please choose a TV playlist to load on initial sync.";
+    $("#pairPlaylist")?.focus();
+    return;
+  }
   try {
     await api("/api/v1/enrollment/claim", {
       method: "POST",
       body: JSON.stringify({
         pairingCode: $("#pairingCode").value,
         name: $("#pairDeviceName").value || "New TV",
-        guestName: $("#pairGuestName").value || "Guest",
-        siteId: $("#pairSite").value || null
+        guestName: $("#pairGuestName").value || "Viewer",
+        siteId: $("#pairSite").value || null,
+        assignedPlaylistId,
+        boxGroupId
       })
     });
     event.target.reset();
+    renderPairPlaylistSelectors();
     await loadDevices();
     showView("devices");
-    toast("Television paired");
+    toast("Television paired & playlist queued for initial sync");
   } catch (error) {
     $("#pairError").textContent = error.message;
   }
@@ -1666,7 +1692,7 @@ $$(".editor-tab").forEach((tab) => {
 function openSite(id = "") {
   const site = state.sites.find((item) => item.id === id);
   $("#siteId").value = site?.id || "";
-  $("#siteDialogTitle").textContent = site ? `Edit Property · ${site.name}` : "Add New Property";
+  $("#siteDialogTitle").textContent = site ? `Edit Location · ${site.name}` : "Add New Location";
   $("#siteName").value = site?.name || "";
   $("#siteAddress").value = site?.address || "";
   $("#siteError").textContent = "";
@@ -1682,7 +1708,7 @@ function openSite(id = "") {
       return `
         <label class="site-device-option" data-search="${escapeHtml([device.name, device.room_number].filter(Boolean).join(' ').toLowerCase())}">
           <input type="checkbox" value="${device.id}" ${isChecked ? "checked" : ""}>
-          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number ? `Room ${device.room_number}` : "No room")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
+          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number || "No label")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
         </label>
       `;
     }).join("");
@@ -1712,12 +1738,12 @@ $("#clearAllSiteBoxesBtn")?.addEventListener("click", () => {
 
 $("#deleteSiteBtn")?.addEventListener("click", async () => {
   const id = $("#siteId").value;
-  if (!id || !confirm("Delete this property? Assigned screens will be set to Unassigned.")) return;
+  if (!id || !confirm("Delete this location? Assigned screens will be set to Unassigned.")) return;
   try {
     await api(`/api/v1/admin/sites/${id}`, { method: "DELETE" });
     $("#siteDialog").close();
     await loadDevices();
-    showToast("Property deleted.", "success");
+    showToast("Location deleted.", "success");
   } catch (err) {
     $("#siteError").textContent = err.message;
   }
@@ -1729,7 +1755,7 @@ $("#deleteSiteBtn")?.addEventListener("click", async () => {
 
 $("#addServiceTileBtn")?.addEventListener("click", () => {
   const current = getServiceTilesFromUI();
-  current.push({ title: "New Service", subtitle: "Hours & details", actionUrl: "https://" });
+  current.push({ title: "New Info Card", subtitle: "Details & help", actionUrl: "https://" });
   renderServiceTiles(current);
 });
 
@@ -1744,8 +1770,8 @@ $$(".exp-tab").forEach((tab) => {
 });
 
 function openExperienceSimulator() {
-  const propName = $("#propertyName").value || "GLZ Hotel & Resort";
-  const welcomeMsg = $("#welcomeMessage").value || "Relax, explore, and enjoy your stay.";
+  const propName = $("#propertyName").value || "GLZ TV";
+  const welcomeMsg = $("#welcomeMessage").value || "Live TV, Movies, Sports & Radio.";
   const logo = $("#logoUrl").value.trim();
   const hero = $("#heroImageUrl").value.trim();
   const wifi = $("#wifiName").value.trim();
@@ -1754,7 +1780,6 @@ function openExperienceSimulator() {
   const checkout = $("#checkoutTime").value.trim();
   const noticeTitle = $("#noticeTitle").value.trim();
   const noticeBody = $("#noticeBody").value.trim();
-  const services = getServiceTilesFromUI();
 
   $("#simPropertyName").textContent = propName;
   $("#simWelcomeMsg").textContent = welcomeMsg;
@@ -1777,33 +1802,19 @@ function openExperienceSimulator() {
     }
   }
 
-  $("#simWifiName").textContent = wifi || "GLZ-Resort-Guest";
-  $("#simWifiInfo").textContent = wifiInfo || "Connect with your room number";
-  $("#simFrontDesk").textContent = frontDesk || "Dial 0";
-  $("#simCheckout").textContent = checkout ? `Checkout: ${checkout}` : "Checkout: 11:00 AM";
+  $("#simWifiName").textContent = wifi || "GLZ-Home-5G";
+  $("#simWifiInfo").textContent = wifiInfo || "Connected to local network";
+  $("#simFrontDesk").textContent = frontDesk || "support@glztech.com";
+  $("#simCheckout").textContent = checkout ? `Hours: ${checkout}` : "Hours: Daily 8 AM – 10 PM";
 
   const noticeCard = $("#simNoticeCard");
   if (noticeCard) {
     if (noticeTitle || noticeBody) {
       noticeCard.style.display = "flex";
-      $("#simNoticeTitle").textContent = noticeTitle || "Guest Notice";
+      $("#simNoticeTitle").textContent = noticeTitle || "Network Notice";
       $("#simNoticeBody").textContent = noticeBody || "";
     } else {
       noticeCard.style.display = "none";
-    }
-  }
-
-  const servicesGrid = $("#simServicesGrid");
-  if (servicesGrid) {
-    if (services.length) {
-      servicesGrid.innerHTML = services.map((s) => `
-        <div class="tv-sim-tile">
-          <strong>${escapeHtml(s.title)}</strong>
-          <span>${escapeHtml(s.subtitle || "Service")}</span>
-        </div>
-      `).join("");
-    } else {
-      servicesGrid.innerHTML = `<span style="font-size:10px;opacity:0.6;">No service tiles added yet</span>`;
     }
   }
 
@@ -1817,7 +1828,7 @@ $("#closeSimDialogBtnBottom")?.addEventListener("click", () => $("#experienceSim
 async function saveGuestExperience(syncToTvs = true) {
   $("#experienceError").textContent = "";
   if (!state.selectedSiteId) {
-    showToast("Please select a property first.", "warning");
+    showToast("Please select a location first.", "warning");
     return;
   }
   try {
@@ -1842,9 +1853,9 @@ async function saveGuestExperience(syncToTvs = true) {
     state.experience = result.profile;
     if (syncToTvs) {
       const count = result.pushedDevices || 0;
-      showToast(count > 0 ? `Guest experience published & queued on ${count} online TV${count === 1 ? "" : "s"}.` : `Guest experience saved (no online TVs currently assigned to property).`, "success");
+      showToast(count > 0 ? `Home branding published & queued on ${count} online TV${count === 1 ? "" : "s"}.` : `Home branding saved (no online TVs currently assigned to this location).`, "success");
     } else {
-      showToast("Guest experience saved as draft (TV sync postponed)", "success");
+      showToast("Home branding saved as draft (TV sync postponed)", "success");
     }
   } catch (error) {
     $("#experienceError").textContent = error.message;
@@ -1913,7 +1924,7 @@ $("#siteForm").addEventListener("submit", async (event) => {
     $("#siteDialog").close();
     await loadDevices();
     showView("sites");
-    showToast(id ? "Property & screen assignments updated." : "Property created.", "success");
+    showToast(id ? "Location & screen assignments updated." : "Location created.", "success");
   } catch (error) {
     $("#siteError").textContent = error.message;
   }
@@ -1989,7 +2000,7 @@ $$("[data-open-pair]").forEach((button) => button.addEventListener("click", () =
 $$("[data-view-button]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewButton)));
 $$("[data-view-jump]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewJump)));
 $$("[data-trigger-click]").forEach((button) => button.addEventListener("click", () => $(button.dataset.triggerClick)?.click()));
-$$(".nav").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
+$$(".nav[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
 
 // User Profile & Settings navigation
 $("#userChipBtn")?.addEventListener("click", () => showView("settings"));
@@ -2069,35 +2080,6 @@ $$(".accent-pill-btn").forEach((btn) => {
   });
 });
 
-$("#detectTimezoneBtn")?.addEventListener("click", () => {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz) {
-      let optionExists = false;
-      const select = $("#hubTimezone");
-      if (select) {
-        for (let i = 0; i < select.options.length; i++) {
-          if (select.options[i].value === tz) {
-            select.selectedIndex = i;
-            optionExists = true;
-            break;
-          }
-        }
-        if (!optionExists) {
-          const opt = document.createElement("option");
-          opt.value = tz;
-          opt.textContent = `${tz} (Detected)`;
-          select.appendChild(opt);
-          select.value = tz;
-        }
-        showToast(`Detected timezone: ${tz}`, "success");
-      }
-    }
-  } catch {
-    showToast("Could not detect timezone", "warning");
-  }
-});
-
 $("#hubDensityMode")?.addEventListener("change", (e) => {
   const density = e.target.value || "comfortable";
   applyTheme(undefined, undefined, density);
@@ -2114,14 +2096,7 @@ $("#saveAllSettingsBtn")?.addEventListener("click", () => {
   const rawRefresh = Number($("#hubRefreshInterval")?.value ?? DEFAULT_SETTINGS.refreshInterval);
   const normalizedRefresh = rawRefresh === 0 ? 0 : Math.max(3, Number.isFinite(rawRefresh) ? rawRefresh : 5);
   const updated = {
-    orgName: $("#hubOrgName")?.value || DEFAULT_SETTINGS.orgName,
-    adminContact: $("#hubAdminContact")?.value || DEFAULT_SETTINGS.adminContact,
-    timezone: $("#hubTimezone")?.value || DEFAULT_SETTINGS.timezone,
-    weatherUnit: $("#hubWeatherUnit")?.value || DEFAULT_SETTINGS.weatherUnit,
     refreshInterval: normalizedRefresh,
-    soundsEnabled: Boolean($("#hubSoundsEnabled")?.checked),
-    alertOverdue: Boolean($("#hubAlertOverdue")?.checked),
-
     startDestination: $("#defaultStartDestination")?.value || DEFAULT_SETTINGS.startDestination,
     themeMode: $("#defaultThemeMode")?.value || DEFAULT_SETTINGS.themeMode,
     osdTimeout: Number($("#defaultOsdTimeout")?.value || 8),
@@ -2138,14 +2113,9 @@ $("#saveAllSettingsBtn")?.addEventListener("click", () => {
     providerFeedUrl: $("#providerFeedUrl")?.value || DEFAULT_SETTINGS.providerFeedUrl,
     providerPreBuffer: Number($("#providerPreBuffer")?.value ?? 0.5),
     providerPostBuffer: Number($("#providerPostBuffer")?.value ?? 0.5),
-    masterEpgUrl: $("#masterEpgUrl")?.value || DEFAULT_SETTINGS.masterEpgUrl,
     streamHealthTimeout: Number($("#streamHealthTimeout")?.value || 6),
-    defaultBoxGroupPolicy: $("#defaultBoxGroupPolicy")?.value || "allow",
-    hlsLowLatency: Boolean($("#hlsLowLatency")?.checked),
-    hlsBufferLength: Number($("#hlsBufferLength")?.value || 60),
 
-    hubDensity: $("#hubDensityMode")?.value || "comfortable",
-    animationsEnabled: Boolean($("#enableAnimations")?.checked)
+    hubDensity: $("#hubDensityMode")?.value || "comfortable"
   };
   saveSettings(updated);
   applyTheme(undefined, undefined, updated.hubDensity);
@@ -2155,18 +2125,13 @@ $("#saveAllSettingsBtn")?.addEventListener("click", () => {
 
 $("#pingHealthBtn")?.addEventListener("click", pingGateway);
 $("#applyDefaultsToFleetBtn")?.addEventListener("click", applyDefaultsToFleet);
-$("#exportSettingsBtn")?.addEventListener("click", exportHubBackup);
 $("#exportSettingsBackupBtn")?.addEventListener("click", exportHubBackup);
-$("#importSettingsBtn")?.addEventListener("click", () => $("#importSettingsFileInput")?.click());
 $("#importSettingsBackupBtn")?.addEventListener("click", () => $("#importSettingsFileInput")?.click());
 $("#importSettingsFileInput")?.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   if (file) importHubBackup(file);
 });
 
-$("#testToastSuccessBtn")?.addEventListener("click", () => showToast("Success: Configuration synced cleanly across all displays", "success"));
-$("#testToastWarnBtn")?.addEventListener("click", () => showToast("Warning: Television Rm 302 heartbeat delayed >10m", "warning"));
-$("#testToastErrorBtn")?.addEventListener("click", () => showToast("Error: Provider feed timeout after 6s", "error"));
 $("#clearCacheBtn")?.addEventListener("click", () => {
   if (confirm("Reset local storage and restore default preferences?")) {
     localStorage.removeItem(SETTINGS_KEY);
@@ -2197,6 +2162,9 @@ if (state.session) {
   loadPlaylists().catch(() => { });
   loadMovies().catch(() => { });
   loadEventChannels().catch(() => { });
+  if (location.pathname === "/pair") {
+    showView("pair");
+  }
 }
 
 async function loadRadioStations() {
@@ -2490,6 +2458,7 @@ async function loadPlaylists() {
     const { playlists } = await api("/api/v1/admin/playlists");
     state.playlists = playlists || [];
     renderPlaylists();
+    renderPairPlaylistSelectors();
   } catch (error) {
     showToast(error.message);
   }
@@ -2980,29 +2949,6 @@ async function saveInlineChannelField(input) {
   }
 }
 
-async function openGuideDialog(playlistId) {
-  const playlist = state.playlists.find((entry) => entry.id === playlistId);
-  if (!playlist) return;
-  $("#guideForm").reset();
-  $("#guidePlaylistId").value = playlistId;
-  $("#guideDialogTitle").textContent = `${playlist.title} · EPG editor`;
-  $("#guideSourceUrl").value = playlist.epg_url?.includes("/api/v1/guides/") ? "" : (playlist.epg_url || "");
-  $("#guideStatus").textContent = "Checking for a managed guide…";
-  $("#guideError").textContent = "";
-  $("#guideDialog").showModal();
-  try {
-    const result = await api(`/api/v1/admin/playlists/${playlistId}/guide`);
-    const guide = result.guide;
-    $("#guideName").value = guide?.name || `${playlist.title} Guide`;
-    $("#guideSourceUrl").value = guide?.source_url || $("#guideSourceUrl").value;
-    $("#guideStatus").textContent = guide
-      ? `${guide.channel_count} channels · ${guide.programme_count} programs · updated ${new Date(guide.updated_at).toLocaleString()}`
-      : "No managed guide yet. Upload XML/XML.GZ or fetch one from an HTTPS source such as epg.best.";
-    $("#downloadGuideXml").disabled = !guide;
-    $("#downloadGuideGz").disabled = !guide;
-  } catch (error) { $("#guideStatus").textContent = error.message; }
-}
-
 async function readGuideFile(file) {
   if (!file) return null;
   if (file.name.toLowerCase().endsWith(".gz")) {
@@ -3011,50 +2957,6 @@ async function readGuideFile(file) {
   }
   return file.text();
 }
-
-async function downloadGuide(playlistId, gzip) {
-  const response = await fetch(`/api/v1/admin/playlists/${playlistId}/guide.xml${gzip ? ".gz" : ""}`, {
-    headers: { authorization: `Bearer ${state.session.access_token}` }
-  });
-  if (!response.ok) throw new Error("Could not export guide.");
-  let blob = await response.blob();
-  let suffix = ".xml";
-  if (gzip) {
-    if (!("CompressionStream" in window)) throw new Error("This browser cannot create a gzip download.");
-    blob = await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
-    suffix = ".xml.gz";
-  }
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url; link.download = `glz-guide${suffix}`; link.click(); URL.revokeObjectURL(url);
-}
-
-$$('[data-close-guide]').forEach((button) => button.addEventListener("click", () => $("#guideDialog").close()));
-$("#guideForm")?.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const playlistId = $("#guidePlaylistId").value;
-  const sourceUrl = $("#guideSourceUrl").value.trim();
-  const file = $("#guideFile").files?.[0];
-  $("#guideError").textContent = "";
-  if (!sourceUrl && !file) { $("#guideError").textContent = "Choose an XML/XML.GZ file or enter an HTTPS guide URL."; return; }
-  const submit = event.submitter;
-  if (submit) submit.disabled = true;
-  try {
-    const xml = sourceUrl ? null : await readGuideFile(file);
-    const result = await api(`/api/v1/admin/playlists/${playlistId}/guide`, {
-      method: "PUT",
-      body: JSON.stringify({ name: $("#guideName").value || null, sourceUrl: sourceUrl || null, xml })
-    });
-    $("#guideStatus").textContent = `${result.guide.channel_count} channels · ${result.guide.programme_count} programs · published now`;
-    $("#downloadGuideXml").disabled = false;
-    $("#downloadGuideGz").disabled = false;
-    toast("EPG imported and published to the lineup.");
-    await loadPlaylists();
-  } catch (error) { $("#guideError").textContent = error.message; }
-  finally { if (submit) submit.disabled = false; }
-});
-$("#downloadGuideXml")?.addEventListener("click", () => downloadGuide($("#guidePlaylistId").value, false).catch((error) => toast(error.message)));
-$("#downloadGuideGz")?.addEventListener("click", () => downloadGuide($("#guidePlaylistId").value, true).catch((error) => toast(error.message)));
 
 function findExtInfComma(line) {
   let inSingle = false;
@@ -4741,13 +4643,13 @@ function openBoxGroup(id = "") {
       return `
         <label class="group-device-option" data-search="${escapeHtml([device.name, device.room_number].filter(Boolean).join(' ').toLowerCase())}">
           <input type="checkbox" value="${device.id}" ${isChecked ? "checked" : ""}>
-          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number ? `Room ${device.room_number}` : "No room")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
+          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number || "No label")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
         </label>
       `;
     }).join("");
   }
 
-  $("#boxGroupDialogTitle").textContent = group ? `Edit Box Group · ${group.name}` : "Add New Box Group";
+  $("#boxGroupDialogTitle").textContent = group ? `Edit Device Group · ${group.name}` : "Add New Device Group";
   $("#deleteBoxGroup").classList.toggle("hidden", !group);
   $("#boxGroupError").textContent = "";
   $("#boxGroupDialog").showModal();
@@ -6697,7 +6599,7 @@ function populateWebViewerSelects(viewer = null) {
   const siteSel = $("#wvSiteId");
   const plSel = $("#wvPlaylistId");
   if (siteSel) {
-    siteSel.innerHTML = `<option value="">Default Property</option>` +
+    siteSel.innerHTML = `<option value="">Default Location</option>` +
       (state.sites || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name || s.guest_name || s.id)}</option>`).join("");
   }
   if (plSel) {
@@ -6790,7 +6692,7 @@ function renderWebViewers() {
           <tr style="text-align:left;border-bottom:1px solid var(--border);">
             <th style="padding:10px;">Viewer</th>
             <th style="padding:10px;">Username</th>
-            <th style="padding:10px;">Property · Location · Preview</th>
+            <th style="padding:10px;">Location · Playlist · Preview</th>
             <th style="padding:10px;">Streams</th>
             <th style="padding:10px;">Status &amp; Activity</th>
             <th style="padding:10px;text-align:right;">Actions</th>
@@ -6810,7 +6712,7 @@ function renderWebViewers() {
                 <td style="padding:10px;font-family:var(--font-mono);">${escapeHtml(v.username)}</td>
                 <td style="padding:10px;">
                   <div>${escapeHtml(siteName(v.site_id))} · ${escapeHtml(playlistName(v.playlist_id))}</div>
-                  <small style="opacity:0.75;">📍 ${escapeHtml(v.weather_location || "Property Default")} · 📺 ${escapeHtml(channelLabel(v.home_preview_channel_id))}</small>
+                  <small style="opacity:0.75;">📍 ${escapeHtml(v.weather_location || "Location Default")} · 📺 ${escapeHtml(channelLabel(v.home_preview_channel_id))}</small>
                 </td>
                 <td style="padding:10px;">${v.max_streams} max</td>
                 <td style="padding:10px;">

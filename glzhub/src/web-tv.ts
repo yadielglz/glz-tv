@@ -1,3 +1,9 @@
+import {
+  emptySyncState,
+  readSubscriberSyncState,
+  upsertSubscriberSyncState
+} from "./subscriber-sync";
+
 export interface WebTvEnv {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -605,7 +611,7 @@ export async function webBootstrap(
     ? `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&select=*,playlist_items(*)`
     : null;
 
-  const [playlistsRes, eventsRes, moviesRes, radioRes, sitesRes] = await Promise.allSettled([
+  const [playlistsRes, eventsRes, moviesRes, radioRes, sitesRes, syncRes] = await Promise.allSettled([
     viewer.allow_live_tv !== false && playlistQuery ? deps.supabaseJson(env, playlistQuery) : Promise.resolve([]),
     viewer.allow_live_tv !== false
       ? deps.supabaseJson(env, `/rest/v1/event_channels?owner_id=eq.${encodeURIComponent(ownerId)}&order=start_time.asc&select=*`)
@@ -618,7 +624,8 @@ export async function webBootstrap(
       : Promise.resolve([]),
     siteId
       ? deps.supabaseJson(env, `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&select=*`)
-      : deps.supabaseJson(env, `/rest/v1/sites?owner_id=eq.${encodeURIComponent(ownerId)}&order=created_at.asc&limit=1&select=*`)
+      : deps.supabaseJson(env, `/rest/v1/sites?owner_id=eq.${encodeURIComponent(ownerId)}&order=created_at.asc&limit=1&select=*`),
+    readSubscriberSyncState(deps.supabaseJson, env, ownerId, siteId || null)
   ]);
 
   const parseWebChno = (raw: unknown): [number, number] | null => {
@@ -651,6 +658,7 @@ export async function webBootstrap(
   const stations = radioRes.status === "fulfilled" && Array.isArray(radioRes.value) ? radioRes.value : [];
   const sites = sitesRes.status === "fulfilled" && Array.isArray(sitesRes.value) ? sitesRes.value : [];
   const site = (sites[0] || null) as Record<string, unknown> | null;
+  const syncState = syncRes.status === "fulfilled" ? syncRes.value : emptySyncState(false);
 
   const primaryPlaylistId = (playlists[0] as Record<string, unknown> | undefined)?.id || null;
   const viewerWeatherLoc = String(viewer.weather_location || "").trim();
@@ -663,6 +671,7 @@ export async function webBootstrap(
     homePreviewChannelId: viewer.home_preview_channel_id || null,
     defaultTickerEnabled: viewer.default_ticker_enabled !== false,
     viewerSettings: sanitized.viewer_settings,
+    syncState,
     site: site
       ? {
           id: site.id,
@@ -684,6 +693,39 @@ export async function webBootstrap(
     movies,
     stations
   });
+}
+
+// ── Cross-Device Cloud Sync (Favorites, Continue Watching, Reminders) ────────
+export async function webGetSyncState(
+  request: Request,
+  env: any,
+  deps: WebTvDeps
+): Promise<Response> {
+  const { viewer } = await resolveWebSession(request, env, deps);
+  const state = await readSubscriberSyncState(
+    deps.supabaseJson,
+    env,
+    String(viewer.owner_id),
+    viewer.site_id ? String(viewer.site_id) : null
+  );
+  return deps.json({ syncState: state });
+}
+
+export async function webPutSyncState(
+  request: Request,
+  env: any,
+  deps: WebTvDeps
+): Promise<Response> {
+  const { viewer } = await resolveWebSession(request, env, deps);
+  const patch = await deps.readBody(request);
+  const state = await upsertSubscriberSyncState(
+    deps.supabaseJson,
+    env,
+    String(viewer.owner_id),
+    viewer.site_id ? String(viewer.site_id) : null,
+    patch
+  );
+  return deps.json({ syncState: state });
 }
 
 // ── Authenticated HTTPS/CORS HLS Stream Proxy ────────────────────────────────

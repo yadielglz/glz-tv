@@ -7,10 +7,12 @@ const transpile = (s) => ts.transpileModule(s, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 }).outputText;
 const uri = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
+const syncUri = uri(transpile(readFileSync(new URL('../src/subscriber-sync.ts', import.meta.url), 'utf8')));
 const guideUri = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
-const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')));
+const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')).replace('"./subscriber-sync"', JSON.stringify(syncUri)));
 const workerSource = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
   .replace('"./roku-guide"', JSON.stringify(guideUri))
+  .replace('"./subscriber-sync"', JSON.stringify(syncUri))
   .replace('"./web-tv"', JSON.stringify(webTvUri));
 const mod = await import(uri(workerSource));
 const worker = mod.default;

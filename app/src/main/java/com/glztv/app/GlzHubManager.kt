@@ -8,6 +8,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 object GlzHubManager {
@@ -24,6 +25,8 @@ object GlzHubManager {
     const val SPORTS_BAR_KIOSK_ENABLED = "sports_bar_kiosk_enabled"
     const val MANAGED_MOVIES = "hub_managed_movies"
     const val HUB_WEATHER_LOCATION = "hub_weather_location"
+    const val VOD_PROGRESS_CACHE = "vod_progress"
+    const val PROGRAM_REMINDERS_CACHE = "program_reminders"
     private const val ACTIVITY_TYPE = "hub_activity_type"
     private const val ACTIVITY_LABEL = "hub_activity_label"
     private const val ACTIVITY_PACKAGE = "hub_activity_package"
@@ -433,6 +436,321 @@ object GlzHubManager {
                 needsSync = versionChanged || pendingCount > 0
             )
         }
+    }
+
+    data class VodProgressEntry(
+        val positionSec: Int,
+        val durationSec: Int,
+        val title: String = "",
+        val posterUrl: String = "",
+        val updatedAt: Long = System.currentTimeMillis(),
+        val completed: Boolean = false
+    ) {
+        val fraction: Float
+            get() = if (durationSec > 0) (positionSec.toFloat() / durationSec.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+
+    data class ProgramReminder(
+        val id: String,
+        val channelKey: String,
+        val channelTitle: String,
+        val channelNum: String = "",
+        val programTitle: String,
+        val startMs: Long,
+        val stopMs: Long
+    )
+
+    data class SyncState(
+        val favorites: List<String> = emptyList(),
+        val vodProgress: Map<String, VodProgressEntry> = emptyMap(),
+        val reminders: List<ProgramReminder> = emptyList()
+    )
+
+    fun canonicalChannelKey(raw: String): String =
+        raw.trim().lowercase(Locale.ROOT).take(160)
+
+    fun isVodCompleted(positionSec: Int, durationSec: Int): Boolean =
+        durationSec >= 60 && positionSec.toFloat() / durationSec.toFloat() >= 0.94f
+
+    fun formatResumeTime(positionSec: Int): String {
+        val clamped = positionSec.coerceAtLeast(0)
+        val mins = clamped / 60
+        val secs = clamped % 60
+        return String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+
+    fun reminderId(channelKey: String, startMs: Long): String =
+        "${canonicalChannelKey(channelKey)}:$startMs"
+
+    fun loadLocalVodProgress(prefs: SharedPreferences): Map<String, VodProgressEntry> {
+        val raw = prefs.getString(VOD_PROGRESS_CACHE, null) ?: return emptyMap()
+        return runCatching { parseVodProgressJson(JSONObject(raw)) }.getOrDefault(emptyMap())
+    }
+
+    fun saveLocalVodProgress(prefs: SharedPreferences, progress: Map<String, VodProgressEntry>) {
+        val cleaned = progress.filterValues { !it.completed && it.positionSec >= 10 }
+        prefs.edit().putString(VOD_PROGRESS_CACHE, serializeVodProgressJson(cleaned).toString()).apply()
+    }
+
+    fun loadLocalReminders(
+        prefs: SharedPreferences,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<ProgramReminder> {
+        val raw = prefs.getString(PROGRAM_REMINDERS_CACHE, null) ?: return emptyList()
+        return runCatching { parseRemindersJson(JSONArray(raw), nowMs) }.getOrDefault(emptyList())
+    }
+
+    fun saveLocalReminders(
+        prefs: SharedPreferences,
+        reminders: List<ProgramReminder>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val active = reminders
+            .filter { it.stopMs >= nowMs - 5 * 60_000L }
+            .distinctBy { it.id }
+            .sortedBy { it.startMs }
+            .take(80)
+        prefs.edit().putString(PROGRAM_REMINDERS_CACHE, serializeRemindersJson(active).toString()).apply()
+    }
+
+    fun parseVodProgressJson(json: JSONObject?, includeCompleted: Boolean = false): Map<String, VodProgressEntry> {
+        if (json == null) return emptyMap()
+        val out = linkedMapOf<String, VodProgressEntry>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val rawKey = keys.next()
+            val movieId = rawKey.trim().removePrefix("movie:").removePrefix("MOVIE:").take(80)
+            if (movieId.isBlank()) continue
+            val item = json.optJSONObject(rawKey) ?: continue
+            val positionSec = item.optInt("positionSec", item.optInt("position_sec", 0)).coerceAtLeast(0)
+            val durationSec = item.optInt("durationSec", item.optInt("duration_sec", 0)).coerceAtLeast(0)
+            val updatedAt = item.optLong("updatedAt", item.optLong("updated_at", System.currentTimeMillis()))
+            val completed = item.optBoolean("completed", false) || isVodCompleted(positionSec, durationSec)
+            if (completed && !includeCompleted) continue
+            if (!completed && positionSec < 10) continue
+            out[movieId] = VodProgressEntry(
+                positionSec = if (completed) 0 else positionSec,
+                durationSec = durationSec,
+                title = item.optString("title", "").trim().take(140),
+                posterUrl = item.optString("posterUrl", item.optString("poster_url", "")).trim().take(500),
+                updatedAt = updatedAt,
+                completed = completed
+            )
+        }
+        return out
+    }
+
+    fun serializeVodProgressJson(progress: Map<String, VodProgressEntry>): JSONObject {
+        val obj = JSONObject()
+        progress.entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(120)
+            .forEach { (rawId, entry) ->
+                val movieId = rawId.trim().removePrefix("movie:").removePrefix("MOVIE:").take(80)
+                if (movieId.isBlank()) return@forEach
+                val item = JSONObject()
+                    .put("positionSec", if (entry.completed) 0 else entry.positionSec.coerceAtLeast(0))
+                    .put("durationSec", entry.durationSec.coerceAtLeast(0))
+                    .put("updatedAt", entry.updatedAt)
+                if (entry.title.isNotBlank()) item.put("title", entry.title.take(140))
+                if (entry.posterUrl.isNotBlank()) item.put("posterUrl", entry.posterUrl.take(500))
+                if (entry.completed) item.put("completed", true)
+                obj.put(movieId, item)
+            }
+        return obj
+    }
+
+    fun parseRemindersJson(
+        array: JSONArray?,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<ProgramReminder> {
+        if (array == null) return emptyList()
+        val seen = HashSet<String>()
+        val out = mutableListOf<ProgramReminder>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val channelKey = canonicalChannelKey(
+                item.optString("channelKey", item.optString("channel_key", ""))
+            )
+            val programTitle = item.optString("programTitle", item.optString("program_title", "")).trim().take(180)
+            val startMs = item.optLong("startMs", item.optLong("start_ms", 0L))
+            val rawStopMs = item.optLong("stopMs", item.optLong("stop_ms", 0L))
+            if (channelKey.isBlank() || programTitle.isBlank() || startMs <= 0L) continue
+            val stopMs = if (rawStopMs > startMs) rawStopMs else startMs + 30 * 60_000L
+            if (stopMs < nowMs - 5 * 60_000L) continue
+            val id = item.optString("id", "").trim().ifBlank { "$channelKey:$startMs" }.take(200)
+            if (!seen.add(id)) continue
+            out.add(
+                ProgramReminder(
+                    id = id,
+                    channelKey = channelKey,
+                    channelTitle = item.optString("channelTitle", item.optString("channel_title", "")).trim().take(120),
+                    channelNum = item.optString("channelNum", item.optString("channel_num", "")).trim().take(24),
+                    programTitle = programTitle,
+                    startMs = startMs,
+                    stopMs = stopMs
+                )
+            )
+            if (out.size >= 80) break
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    fun serializeRemindersJson(reminders: List<ProgramReminder>): JSONArray {
+        val arr = JSONArray()
+        reminders.distinctBy { it.id }.sortedBy { it.startMs }.take(80).forEach { r ->
+            val obj = JSONObject()
+                .put("id", r.id)
+                .put("channelKey", canonicalChannelKey(r.channelKey))
+                .put("channelTitle", r.channelTitle.take(120))
+                .put("programTitle", r.programTitle.take(180))
+                .put("startMs", r.startMs)
+                .put("stopMs", r.stopMs)
+            if (r.channelNum.isNotBlank()) obj.put("channelNum", r.channelNum.take(24))
+            arr.put(obj)
+        }
+        return arr
+    }
+
+    fun parseSyncStateJson(
+        json: JSONObject?,
+        nowMs: Long = System.currentTimeMillis()
+    ): SyncState {
+        if (json == null) return SyncState()
+        val favArray = json.optJSONArray("favorites")
+        val favorites = buildList {
+            if (favArray != null) {
+                val seen = HashSet<String>()
+                for (index in 0 until favArray.length()) {
+                    val key = canonicalChannelKey(favArray.optString(index, ""))
+                    if (key.isNotBlank() && seen.add(key)) add(key)
+                }
+            }
+        }
+        val vodJson = json.optJSONObject("vodProgress") ?: json.optJSONObject("vod_progress")
+        val vodProgress = parseVodProgressJson(vodJson)
+        val reminders = parseRemindersJson(json.optJSONArray("reminders"), nowMs)
+        return SyncState(favorites = favorites, vodProgress = vodProgress, reminders = reminders)
+    }
+
+    fun mergeCloudFavorites(
+        localFavorites: Set<String>,
+        cloudFavorites: Collection<String>,
+        channels: List<Channel>
+    ): Set<String> {
+        if (cloudFavorites.isEmpty()) return localFavorites
+        val merged = linkedSetOf<String>()
+        merged.addAll(localFavorites)
+        val byCanonicalId = channels.associateBy { canonicalChannelKey(it.id) }
+        val byCanonicalName = channels.associateBy { canonicalChannelKey(it.name) }
+        for (raw in cloudFavorites) {
+            val key = canonicalChannelKey(raw)
+            if (key.isBlank()) continue
+            val matched = byCanonicalId[key] ?: byCanonicalName[key]
+            if (matched != null) {
+                merged.add(matched.id)
+            }
+        }
+        return merged
+    }
+
+    fun mergeVodProgress(
+        local: Map<String, VodProgressEntry>,
+        cloud: Map<String, VodProgressEntry>
+    ): Map<String, VodProgressEntry> {
+        val merged = linkedMapOf<String, VodProgressEntry>()
+        merged.putAll(local.filterValues { !it.completed && it.positionSec >= 10 })
+        for ((movieId, entry) in cloud) {
+            val prev = merged[movieId]
+            if (prev == null || entry.updatedAt >= prev.updatedAt) {
+                if (entry.completed || entry.positionSec < 10) {
+                    merged.remove(movieId)
+                } else {
+                    merged[movieId] = entry
+                }
+            }
+        }
+        return merged
+    }
+
+    fun mergeReminders(
+        local: List<ProgramReminder>,
+        cloud: List<ProgramReminder>,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<ProgramReminder> {
+        val byId = linkedMapOf<String, ProgramReminder>()
+        for (item in local + cloud) {
+            if (item.stopMs < nowMs - 5 * 60_000L) continue
+            byId[item.id] = item
+        }
+        return byId.values.sortedBy { it.startMs }.take(80)
+    }
+
+    fun fetchSyncState(
+        prefs: SharedPreferences,
+        client: OkHttpClient
+    ): SyncState? {
+        if (!isEnrolled(prefs)) return null
+        val token = prefs.getString(DEVICE_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+        return runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("$HUB_URL/api/v1/devices/sync-state")
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            ).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val root = JSONObject(body)
+                val syncObj = root.optJSONObject("syncState") ?: return@use null
+                if (syncObj.optBoolean("tablePending", false)) return@use null
+                parseSyncStateJson(syncObj)
+            }
+        }.getOrNull()
+    }
+
+    fun pushSyncState(
+        prefs: SharedPreferences,
+        client: OkHttpClient,
+        favorites: Collection<String>? = null,
+        vodProgress: Map<String, VodProgressEntry>? = null,
+        reminders: List<ProgramReminder>? = null,
+        favoritesMode: String = "replace",
+        remindersMode: String = "replace"
+    ): SyncState? {
+        if (!isEnrolled(prefs)) return null
+        val token = prefs.getString(DEVICE_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+        if (favorites == null && vodProgress == null && reminders == null) return null
+        return runCatching {
+            val payload = JSONObject()
+            if (favorites != null) {
+                val canonical = favorites.map(::canonicalChannelKey).filter(String::isNotBlank).distinct().take(300)
+                payload.put("favorites", JSONArray(canonical))
+                payload.put("favoritesMode", favoritesMode)
+            }
+            if (vodProgress != null) {
+                payload.put("vodProgress", serializeVodProgressJson(vodProgress))
+            }
+            if (reminders != null) {
+                payload.put("reminders", serializeRemindersJson(reminders))
+                payload.put("remindersMode", remindersMode)
+            }
+            client.newCall(
+                Request.Builder()
+                    .url("$HUB_URL/api/v1/devices/sync-state")
+                    .header("Authorization", "Bearer $token")
+                    .put(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+            ).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) return@use null
+                val syncObj = JSONObject(body).optJSONObject("syncState") ?: return@use null
+                parseSyncStateJson(syncObj)
+            }
+        }.getOrNull()
     }
 
     private fun JSONObject.stringOrNull(key: String): String? =

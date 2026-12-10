@@ -51,14 +51,14 @@ import com.glztv.app.ui.theme.LocalTvViewport
 import kotlinx.coroutines.delay
 
 /**
- * Non-Scrollable DirecTV HD Guest / Profile Screen (v1.48.4.25).
+ * Non-Scrollable DirecTV HD Viewer Profile Screen.
  *
  * - Flush DirecTV top header bar with Back/Close action.
- * - Broadcast Hero Banner with optional property background bleed, guest greeting,
- *   and inline borderless stay metadata (Room, Arrival, Departure, Checkout).
+ * - Broadcast Hero Banner with optional background bleed, viewer greeting,
+ *   and inline borderless metadata (Unit, Start, End, Hours).
  * - Strong DirecTV divider separating the 2-column non-scrollable dashboard:
- *   - Left Column (46%): Wi-Fi & Connectivity + Property Notice / Front Desk.
- *   - Right Column (54%): Guest Services & Visit Information.
+ *   - Left Column (46%): Wi-Fi & Connectivity + Network Notice / Support.
+ *   - Right Column (54%): Info & Support quick links.
  */
 @Composable
 fun GuestProfileScreen(
@@ -79,14 +79,16 @@ fun GuestProfileScreen(
     val services = remember(experience) {
         buildList {
             experience.frontDesk?.takeIf { it.isNotBlank() }?.let {
-                add(GuestService("Front Desk", it, null))
+                add(GuestService("Support", it, null))
             }
             addAll(experience.services)
         }
     }
 
-    val displayGuest = guestName.ifBlank { "Guest" }
-    val propertyTitle = experience.propertyName.ifBlank { "GlzTV Hospitality" }
+    val displayGuest = guestName.trim()
+        .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) }
+        ?: "Viewer"
+    val propertyTitle = experience.propertyName.ifBlank { "GLZ TV" }
 
     Column(
         modifier = modifier
@@ -116,7 +118,7 @@ fun GuestProfileScreen(
                 )
                 Box(Modifier.width(1.dp).height(18.dp).background(DtvChrome.Divider))
                 Text(
-                    text = "GUEST PROFILE",
+                    text = "VIEWER PROFILE",
                     color = DtvChrome.ElectricBlueSoft,
                     fontSize = 13.sp,
                     fontFamily = BarlowCondensedFontFamily,
@@ -233,12 +235,12 @@ fun GuestProfileScreen(
                     }
                 }
 
-                // Right: Borderless Inline Stay Telemetry
+                // Right: Borderless Inline Subscriber Telemetry
                 val stayMeta = buildList {
-                    experience.roomNumber?.takeIf { it.isNotBlank() }?.let { add("ROOM" to it) }
-                    experience.arrivalDate?.takeIf { it.isNotBlank() }?.let { add("CHECK-IN" to it) }
-                    experience.departureDate?.takeIf { it.isNotBlank() }?.let { add("CHECK-OUT" to it) }
-                    experience.checkoutTime?.takeIf { it.isNotBlank() }?.let { add("CHECKOUT TIME" to it) }
+                    experience.roomNumber?.takeIf { it.isNotBlank() }?.let { add("UNIT" to it) }
+                    experience.arrivalDate?.takeIf { it.isNotBlank() }?.let { add("START" to it) }
+                    experience.departureDate?.takeIf { it.isNotBlank() }?.let { add("END" to it) }
+                    experience.checkoutTime?.takeIf { it.isNotBlank() }?.let { add("HOURS" to it) }
                 }
                 if (stayMeta.isNotEmpty()) {
                     Row(
@@ -286,7 +288,7 @@ fun GuestProfileScreen(
         Box(Modifier.fillMaxWidth().height(2.dp).background(DtvChrome.Divider))
         Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.ElectricBlue.copy(alpha = 0.35f)))
 
-        // ── 3. Non-Scrollable 2-Column Guest Information Dashboard ───────────────
+        // ── 3. Non-Scrollable 2-Column Viewer Information Dashboard ──────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -294,7 +296,7 @@ fun GuestProfileScreen(
                 .padding(horizontal = horizontalPad, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // LEFT COLUMN (46%): Wi-Fi Access + Property Notice
+            // LEFT COLUMN (46%): Wi-Fi Access + Network Notice
             Column(
                 modifier = Modifier
                     .weight(0.46f)
@@ -332,7 +334,7 @@ fun GuestProfileScreen(
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
                     Text(
-                        text = experience.wifiName?.takeIf { it.isNotBlank() } ?: "Property Wi-Fi",
+                        text = experience.wifiName?.takeIf { it.isNotBlank() } ?: "Network Wi-Fi",
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -341,7 +343,7 @@ fun GuestProfileScreen(
                     )
                     Text(
                         text = experience.wifiInstructions?.takeIf { it.isNotBlank() }
-                            ?: "Connect to the property network or ask your host for access details.",
+                            ?: "Connect to your network or contact support for access details.",
                         color = DtvChrome.SecondaryText,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -350,7 +352,7 @@ fun GuestProfileScreen(
                     )
                 }
 
-                // Property Notice Card (fills remaining left column cleanly)
+                // Network Notice Card (fills remaining left column cleanly)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -372,7 +374,7 @@ fun GuestProfileScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = (experience.noticeTitle?.takeIf { it.isNotBlank() } ?: "STAY NOTICE").uppercase(),
+                            text = (experience.noticeTitle?.takeIf { it.isNotBlank() } ?: "NETWORK NOTICE").uppercase(),
                             color = DtvChrome.PrimaryText,
                             fontSize = 12.sp,
                             fontFamily = BarlowCondensedFontFamily,
@@ -385,7 +387,7 @@ fun GuestProfileScreen(
                     Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
                     Text(
                         text = experience.noticeBody?.takeIf { it.isNotBlank() }
-                            ?: "Press BACK on your remote at any time to return to GlzTV Live TV, Guide, Movies, Radio, or Apps.",
+                            ?: "Press BACK on your remote at any time to return to GLZ TV Live TV, Guide, Movies, Radio, or Apps.",
                         color = DtvChrome.SecondaryText,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -403,7 +405,7 @@ fun GuestProfileScreen(
                     .background(DtvChrome.Divider)
             )
 
-            // RIGHT COLUMN (54%): Visit Info & Guest Services
+            // RIGHT COLUMN (54%): Info & Support
             Column(
                 modifier = Modifier
                     .weight(0.54f)
@@ -416,7 +418,7 @@ fun GuestProfileScreen(
                 ) {
                     Box(Modifier.width(3.dp).height(12.dp).background(DtvChrome.ElectricBlue))
                     Text(
-                        text = "VISIT INFORMATION & SERVICES",
+                        text = "INFO & SUPPORT",
                         color = DtvChrome.PrimaryText,
                         fontSize = 12.sp,
                         fontFamily = BarlowCondensedFontFamily,
@@ -438,13 +440,13 @@ fun GuestProfileScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Everything is ready for your stay",
+                                text = "All set to watch",
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Property services, concierge contacts, and local recommendations configured in GlzHub will appear here.",
+                                text = "Support contacts and helpful quick links configured in GLZ Hub will appear here.",
                                 color = DtvChrome.SecondaryText,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp

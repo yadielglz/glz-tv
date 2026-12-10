@@ -5,17 +5,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff" id="themeColorMeta">
-  <title>GLZ Hub | Fleet Management & TV Studio Control Center</title>
-  <meta name="description" content="Centralized device management, box groups, playlist studio, guest experiences, and XMLTV EPG schedule editor for GLZ TV displays.">
+  <title>GLZ Hub | Fleet Management &amp; TV Studio Control Center</title>
+  <meta name="description" content="Centralized device management, device groups, playlist studio, home branding, and XMLTV EPG schedule editor for GLZ TV.">
+  <link rel="icon" type="image/png" href="/assets/glzhub_favicon.png">
+  <link rel="apple-touch-icon" href="/assets/glzhub_icon_192.png">
   <link rel="manifest" href="/manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GLZ Hub">
   <script>
     (function () {
       try {
         var t = localStorage.getItem("glzhub-theme");
-        if (t !== "light" && t !== "dark") {
+        if (t !== "light" && t !== "dark" && t !== "midnight") {
           t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         }
         document.documentElement.setAttribute("data-theme", t);
@@ -27,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.48.3.10">
+  <link rel="stylesheet" href="/styles.css?v=1.50.5.11">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -148,12 +150,6 @@
       <polyline points="17 8 12 3 7 8"/>
       <line x1="12" y1="3" x2="12" y2="15"/>
     </symbol>
-    <symbol id="icon-wifi" viewBox="0 0 24 24">
-      <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-      <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-      <line x1="12" y1="20" x2="12.01" y2="20"/>
-    </symbol>
     <symbol id="icon-settings" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="3"/>
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -180,28 +176,11 @@
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
       <polyline points="9 12 11 14 15 10"/>
     </symbol>
-    <symbol id="icon-server" viewBox="0 0 24 24">
-      <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-      <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-      <line x1="6" y1="6" x2="6.01" y2="6"/>
-      <line x1="6" y1="18" x2="6.01" y2="18"/>
-    </symbol>
     <symbol id="icon-chevron-right" viewBox="0 0 24 24">
       <polyline points="9 18 15 12 9 6"/>
     </symbol>
     <symbol id="icon-check" viewBox="0 0 24 24">
       <polyline points="20 6 9 17 4 12"/>
-    </symbol>
-    <symbol id="icon-command" viewBox="0 0 24 24">
-      <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/>
-    </symbol>
-    <symbol id="icon-bell" viewBox="0 0 24 24">
-      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-      <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-    </symbol>
-    <symbol id="icon-copy" viewBox="0 0 24 24">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
     </symbol>
   </svg>
 
@@ -210,7 +189,7 @@
     <aside class="rail" id="mainRail">
       <div class="rail-header">
         <a class="brand" href="/" title="GLZ Hub Control Center">
-          <span class="brand-mark">G</span>
+          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="brand-mark-img">
           <div class="brand-text">
             <div class="brand-title-wrap">
               <strong>GLZ Hub</strong>
@@ -235,12 +214,12 @@
           </button>
           <button class="nav" data-view="groups">
             <svg class="icon"><use href="#icon-groups"/></svg>
-            <span>Box groups</span>
+            <span>Device groups</span>
             <span class="nav-badge" id="navCountGroups">0</span>
           </button>
           <button class="nav" data-view="sites">
             <svg class="icon"><use href="#icon-property"/></svg>
-            <span>Properties</span>
+            <span>Locations</span>
             <span class="nav-badge" id="navCountSites">0</span>
           </button>
           <button class="nav" data-view="pair">
@@ -296,11 +275,11 @@
 
         <div class="nav-group">
           <div class="nav-group-title">
-            <span>Hospitality &amp; Apps</span>
+            <span>Branding &amp; Apps</span>
           </div>
           <button class="nav" data-view="experience">
             <svg class="icon"><use href="#icon-experience"/></svg>
-            <span>Guest experience</span>
+            <span>Home branding</span>
           </button>
           <button class="nav" data-view="apps">
             <svg class="icon"><use href="#icon-apps"/></svg>
@@ -316,7 +295,7 @@
           <button class="nav" data-view="settings">
             <svg class="icon"><use href="#icon-settings"/></svg>
             <span>Settings</span>
-            <span class="nav-badge">v3.0</span>
+            <span class="nav-badge">v1.50.5</span>
           </button>
         </div>
       </nav>
@@ -332,11 +311,7 @@
           </button>
         </div>
         <div class="rail-foot-actions">
-          <button id="railSettingsBtn" class="text-button" type="button" data-view-button="settings">
-            <svg class="icon-sm"><use href="#icon-settings"/></svg>
-            <span>Settings</span>
-          </button>
-          <button id="signOut" class="text-button hidden">
+          <button id="signOut" class="text-button hidden" style="width:100%;justify-content:center;">
             <svg class="icon-sm"><use href="#icon-logout"/></svg>
             <span>Sign out</span>
           </button>
@@ -350,7 +325,7 @@
           <svg class="icon"><use href="#icon-menu"/></svg>
         </button>
         <div class="mobile-brand">
-          <span class="brand-mark-sm">G</span>
+          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="brand-mark-sm-img">
           <strong>GLZ Hub</strong>
         </div>
         <div style="display:flex;gap:8px;">
@@ -368,9 +343,10 @@
 
       <section id="authView" class="auth-wrap">
         <div class="auth-card" style="max-width: 420px; margin: 40px auto; padding: 32px; background: var(--panel-card); border: 1px solid var(--line); border-radius: var(--radius-lg);">
-          <div class="eyebrow">ENTERPRISE TELEMETRY &amp; CONTROL</div>
+          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="auth-hub-icon">
+          <div class="eyebrow">GLZ TV BROADCAST CONTROL CENTER</div>
           <h1>Every screen.<br><em>One calm place.</em></h1>
-          <p>Manage guest names, channels, guides, and entertainment apps across every GLZ TV display.</p>
+          <p>Manage channels, EPG guides, movies, web viewers, and entertainment apps across every GLZ TV device.</p>
           <form id="authForm" style="display:flex; flex-direction:column; gap:16px; margin-top:20px;">
             <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">Email
               <input id="email" type="email" autocomplete="email" required placeholder="admin@example.com">
@@ -386,6 +362,7 @@
 
       <section id="inviteView" class="auth-wrap hidden">
         <div class="auth-card" style="max-width: 420px; margin: 40px auto; padding: 32px; background: var(--panel-card); border: 1px solid var(--line); border-radius: var(--radius-lg);">
+          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="auth-hub-icon">
           <div class="eyebrow">WELCOME TO GLZ HUB</div>
           <h1>Choose your<br><em>admin password.</em></h1>
           <p>Your email has been verified. Create the password you’ll use to manage your televisions.</p>
@@ -416,7 +393,7 @@
               <h2 id="pageTitle">Your TVs</h2>
               <span id="fleetHealthIndicator" class="fleet-health-indicator">
                 <span class="status-dot"></span>
-                <span id="fleetHealthText">Fleet Ready · Edge v3.0</span>
+                <span id="fleetHealthText">Fleet Ready · v1.50.5.11</span>
               </span>
             </div>
           </div>
@@ -434,9 +411,6 @@
               <button id="syncAllScreensButton" type="button" class="secondary" title="Broadcast configuration sync to all devices">
                 <svg class="icon"><use href="#icon-upload"/></svg>
                 <span>Sync Fleet</span>
-              </button>
-              <button id="headerSettingsBtn" type="button" class="secondary icon-btn-only" title="Hub Settings &amp; Preferences" data-view-button="settings">
-                <svg class="icon"><use href="#icon-settings"/></svg>
               </button>
               <button id="pairButton" class="primary">
                 <svg class="icon"><use href="#icon-pair"/></svg>
@@ -482,7 +456,7 @@
           <div class="device-toolbar">
             <div class="search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="deviceSearchInput" type="search" placeholder="Search screens by name, room, guest, model, or status…" autocomplete="off">
+              <input id="deviceSearchInput" type="search" placeholder="Search devices by name, viewer, label, model, or status…" autocomplete="off">
             </div>
             <div class="filter-pills" id="deviceFilterPills">
               <button class="filter-pill active" data-filter="all">All</button>
@@ -515,12 +489,12 @@
               <div class="device-hero">
                 <div>
                   <div class="eyebrow" id="editorDeviceEyebrow">DEVICE CONTROL STUDIO</div>
-                  <h2 id="editorDeviceTitle">Living Room</h2>
+                  <h2 id="editorDeviceTitle">Living Room TV</h2>
                   <div class="device-quick-meta">
                     <span id="editorDeviceStatus" class="status-pill online"><span class="status-dot"></span>ONLINE</span>
                     <span id="editorDeviceModel" class="meta-pill">Android TV</span>
-                    <span id="editorDeviceSite" class="meta-pill">Hotel Resort</span>
-                    <span id="editorDeviceVersion" class="meta-pill">App v2.2.0</span>
+                    <span id="editorDeviceSite" class="meta-pill">Main Location</span>
+                    <span id="editorDeviceVersion" class="meta-pill">App v1.50.5.11</span>
                     <span id="editorDeviceUpdateRing" class="meta-pill">PRODUCTION RING</span>
                   </div>
                 </div>
@@ -559,23 +533,23 @@
             <input id="deviceId" type="hidden">
             <input id="configVersion" type="hidden">
 
-            <!-- Tab 1: General & Stay -->
+            <!-- Tab 1: General & Location -->
             <div class="tab-pane active" id="tab-general">
               <div class="editor-card">
                 <h4 class="card-title">Identity &amp; Location</h4>
                 <div class="form-grid">
-                  <label>Device Name<input id="deviceName" required placeholder="e.g. Master Bedroom"></label>
-                  <label>Welcome Guest Name<input id="guestName" required placeholder="e.g. John Doe"></label>
-                  <label class="wide">Assigned Property<select id="deviceSite"></select></label>
-                  <label>Room / Suite Number<input id="roomNumber" maxlength="30" placeholder="e.g. 402"></label>
+                  <label>Device Name<input id="deviceName" required placeholder="e.g. Living Room TV"></label>
+                  <label>Viewer Display Name<input id="guestName" required placeholder="e.g. Viewer"></label>
+                  <label class="wide">Assigned Location<select id="deviceSite"></select></label>
+                  <label>Unit / Screen Label (Optional)<input id="roomNumber" maxlength="30" placeholder="e.g. Main / Studio"></label>
                   <label>Weather Location<input id="weatherLocation" placeholder="e.g. San Juan, PR"></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Guest Stay Period</h4>
+                <h4 class="card-title">Service Window (Optional)</h4>
                 <div class="form-grid">
-                  <label>Arrival Date<input id="arrivalDate" type="date"></label>
-                  <label>Departure Date<input id="departureDate" type="date"></label>
+                  <label>Start Date<input id="arrivalDate" type="date"></label>
+                  <label>End Date<input id="departureDate" type="date"></label>
                 </div>
               </div>
             </div>
@@ -587,11 +561,11 @@
                 <div class="form-grid">
                   <label class="wide">Assigned TV Playlist Lineup
                     <select id="deviceAssignedPlaylist">
-                      <option value="">Default (All Published TV Playlists)</option>
+                      <option value="">None (No Playlist — Ships Blank)</option>
                     </select>
                   </label>
-                  <label class="wide">Box Group (Shared Lineup &amp; Policy)
-                    <select id="deviceBoxGroup"><option value="">No box group</option></select>
+                  <label class="wide">Device Group (Shared Lineup &amp; Policy)
+                    <select id="deviceBoxGroup"><option value="">No device group</option></select>
                   </label>
                   <div class="wide" style="display:flex; justify-content:space-between; align-items:center; padding:14px; background:var(--panel-card-hover); border:1px solid var(--line); border-radius:var(--radius-sm); margin-top:4px;">
                     <div>
@@ -622,7 +596,7 @@
                 <div class="form-grid">
                   <label>Start Screen Destination
                     <select id="startDestination">
-                      <option value="Home">Home (Guest Portal)</option>
+                      <option value="Home">Home (Main Portal)</option>
                       <option value="Live">Live TV Guide</option>
                       <option value="You">You (Account / Apps)</option>
                     </select>
@@ -662,7 +636,7 @@
                   <label class="check-card"><input id="captionsEnabled" type="checkbox"> <div><strong>Enable Closed Captions</strong><small>Show subtitles on supported video streams</small></div></label>
                   <label class="check-card"><input id="autoStart" type="checkbox"> <div><strong>Auto-Start on Boot</strong><small>Launch GLZ TV when television turns on</small></div></label>
                   <label class="check-card"><input id="resumeLastChannel" type="checkbox"> <div><strong>Resume Last Channel</strong><small>Automatically start the last watched stream</small></div></label>
-                  <label class="check-card"><input id="keepAwakeHome" type="checkbox"> <div><strong>Keep Screen Awake on Home</strong><small>Prevent TV screensaver while on guest home</small></div></label>
+                  <label class="check-card"><input id="keepAwakeHome" type="checkbox"> <div><strong>Keep Screen Awake on Home</strong><small>Prevent TV screensaver while Home screen is displayed</small></div></label>
                   <label class="check-card"><input id="sportsBarKioskEnabled" type="checkbox"> <div><strong>Enable Sports Bar Kiosk</strong><small>Allow muted TV with GLZ Radio audio background</small></div></label>
                 </div>
               </div>
@@ -690,8 +664,8 @@
               <div class="editor-card">
                 <h4 class="card-title">Network &amp; Connectivity Overrides</h4>
                 <div class="form-grid">
-                  <label>Custom Connection Label<input id="customConnectionLabel" maxlength="80" placeholder="e.g. Resort High-Speed Wi-Fi"></label>
-                  <label>Custom ISP / Provider Name<input id="customIspName" maxlength="100" placeholder="e.g. Property Fiber Network"></label>
+                  <label>Custom Connection Label<input id="customConnectionLabel" maxlength="80" placeholder="e.g. Home Fiber Wi-Fi"></label>
+                  <label>Custom ISP / Provider Name<input id="customIspName" maxlength="100" placeholder="e.g. Liberty Fiber"></label>
                 </div>
               </div>
               <div class="editor-card">
@@ -837,9 +811,9 @@
             <div class="empty-icon">
               <svg class="icon-lg"><use href="#icon-groups"/></svg>
             </div>
-            <h3>No box groups yet</h3>
-            <p>Create a group such as Puerto Rico Rooms, Lobby TVs, or Sports Bar.</p>
-            <button type="button" class="primary" data-trigger-click="#addBoxGroup">Add Box Group</button>
+            <h3>No device groups yet</h3>
+            <p>Create a group such as Main TVs, Living Rooms, or Sports Lineup.</p>
+            <button type="button" class="primary" data-trigger-click="#addBoxGroup">Add Device Group</button>
           </div>
         </section>
 
@@ -942,8 +916,8 @@
                 <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
                   <div class="eyebrow">2. Lineup, Preview Channel &amp; Location</div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Property / Site
-                      <select id="wvSiteId"><option value="">Default Property</option></select>
+                    <label>Location / Site
+                      <select id="wvSiteId"><option value="">Default Location</option></select>
                     </label>
                     <label>Assigned Playlist
                       <select id="wvPlaylistId"><option value="">None (No Playlist — Ships Blank)</option></select>
@@ -954,7 +928,7 @@
                       <select id="wvPreviewChannelId"><option value="">Auto (Last Watched / First)</option></select>
                     </label>
                     <label>Weather &amp; Traffic Location
-                      <input id="wvWeatherLocation" type="text" placeholder="e.g. Lake Alfred, San Juan (overrides Property)">
+                      <input id="wvWeatherLocation" type="text" placeholder="e.g. Lake Alfred, San Juan (overrides Location)">
                     </label>
                   </div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -1013,7 +987,7 @@
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTraffic" checked> Ticker: Traffic</label>
                   </div>
                   <label>Admin Notes (Optional)
-                    <input id="wvNotes" type="text" placeholder="e.g. Living room iPad or Guest Room 204">
+                    <input id="wvNotes" type="text" placeholder="e.g. Living room iPad or Bedroom TV">
                   </label>
                 </div>
 
@@ -1205,25 +1179,25 @@
           </div>
         </section>
 
-        <!-- Sites / Properties Studio View -->
+        <!-- Locations / Sites Studio View -->
         <section id="sitesView" class="hidden">
           <div class="editor-header" style="margin-bottom:16px;">
             <div>
-              <div class="eyebrow">LOCATIONS, BUILDINGS &amp; RESORTS</div>
-              <h3>Properties</h3>
-              <p>Organize televisions by hotel, resort, building, or managed location.</p>
+              <div class="eyebrow">SITES &amp; HOUSEHOLDS</div>
+              <h3>Locations</h3>
+              <p>Organize televisions and web viewers by household, location, or shared sync profile.</p>
             </div>
             <div class="header-actions">
               <button id="addSiteButton" class="primary">
                 <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>Add property</span>
+                <span>Add location</span>
               </button>
             </div>
           </div>
           <div class="device-toolbar">
             <div class="search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="siteSearchInput" type="search" placeholder="Search properties by name or address…" autocomplete="off">
+              <input id="siteSearchInput" type="search" placeholder="Search locations by name or address…" autocomplete="off">
             </div>
           </div>
           <div id="siteList"></div>
@@ -1231,20 +1205,20 @@
             <div class="empty-icon">
               <svg class="icon-lg"><use href="#icon-property"/></svg>
             </div>
-            <h3>No properties yet</h3>
-            <p>Create a property before assigning televisions.</p>
-            <button type="button" class="primary" data-trigger-click="#addSiteButton">Add Property</button>
+            <h3>No locations yet</h3>
+            <p>Create a location to group televisions and share Favorites, Continue Watching, and Home Branding.</p>
+            <button type="button" class="primary" data-trigger-click="#addSiteButton">Add Location</button>
           </div>
         </section>
 
-        <!-- Guest Experience Studio View -->
+        <!-- Home Branding Studio View -->
         <section id="experienceView" class="hidden">
           <div class="editor-header" style="margin-bottom:16px;">
             <div class="editor-breadcrumb">
               <div class="device-hero">
                 <div>
-                  <div class="eyebrow">GUEST PORTAL &amp; BRANDING STUDIO</div>
-                  <h2 id="experiencePropertyTitle">Property Guest Experience</h2>
+                  <div class="eyebrow">HOME PORTAL &amp; BRANDING STUDIO</div>
+                  <h2 id="experiencePropertyTitle">Home Branding</h2>
                   <div class="device-quick-meta">
                     <span id="experienceScreensCount" class="meta-pill">0 Screens Assigned</span>
                     <span id="experienceOnlineCount" class="status-pill online"><span class="status-dot"></span>0 ONLINE</span>
@@ -1255,7 +1229,7 @@
             </div>
             <div class="header-actions">
               <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:12px; font-weight:600; color:var(--text-muted); margin:0;">Property:
+                <label style="font-size:12px; font-weight:600; color:var(--text-muted); margin:0;">Location:
                   <select id="experienceSite" style="padding:6px 10px; width:auto; min-width:160px;"></select>
                 </label>
               </div>
@@ -1273,19 +1247,19 @@
 
           <div class="editor-nav-tabs">
             <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Branding &amp; Welcome</button>
-            <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Stay Essentials &amp; Wi-Fi</button>
+            <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Wi-Fi &amp; Support</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-notices">Notices &amp; Announcements</button>
-            <button type="button" class="exp-tab" data-tab="exp-tab-services">Concierge &amp; Service Tiles</button>
+            <button type="button" class="exp-tab" data-tab="exp-tab-services">Quick Info Cards</button>
           </div>
 
           <form id="experienceForm" class="editor-form" style="display:flex; flex-direction:column; gap:16px; margin-top:4px;">
             <!-- Tab 1: Branding & Welcome -->
             <div class="exp-pane active" id="exp-tab-branding">
               <div class="editor-card">
-                <h4 class="card-title">Property Identity &amp; Welcome Headline</h4>
+                <h4 class="card-title">Network Brand &amp; Welcome Headline</h4>
                 <div class="form-grid">
-                  <label>Property Name<input id="propertyName" required maxlength="100" placeholder="e.g. GLZ Hotel &amp; Resort"></label>
-                  <label>Welcome Message / Tagline<input id="welcomeMessage" required maxlength="180" placeholder="e.g. Relax, explore, and enjoy your stay."></label>
+                  <label>Brand / Location Name<input id="propertyName" required maxlength="100" placeholder="e.g. GLZ TV"></label>
+                  <label>Welcome Message / Tagline<input id="welcomeMessage" required maxlength="180" placeholder="e.g. Live TV, Movies, Sports &amp; Radio."></label>
                   <label class="wide">Logo URL (PNG / SVG)<input id="logoUrl" type="url" placeholder="https://…/logo.png"><small class="field-help">High-resolution transparent logo displayed on the TV Home bar.</small></label>
                   <label class="wide">Hero Background Image or Video URL (16:9 JPG / PNG / MP4)
                     <div style="display:flex; gap:8px; align-items:center;">
@@ -1303,8 +1277,8 @@
                     <div style="display:flex; align-items:center; gap:16px; background:rgba(0,0,0,0.6); padding:14px 18px; border-radius:var(--radius-sm); backdrop-filter:blur(4px);">
                       <img id="logoPreviewImg" class="hidden" alt="Logo" style="height:36px; object-fit:contain;">
                       <div>
-                        <strong id="previewPropertyName" style="display:block; font-size:16px; color:#ffffff;">GLZ Hotel &amp; Resort</strong>
-                        <span id="previewWelcomeMsg" style="font-size:12px; color:rgba(255,255,255,0.75);">Relax, explore, and enjoy your stay.</span>
+                        <strong id="previewPropertyName" style="display:block; font-size:16px; color:#ffffff;">GLZ TV</strong>
+                        <span id="previewWelcomeMsg" style="font-size:12px; color:rgba(255,255,255,0.75);">Live TV, Movies, Sports &amp; Radio.</span>
                       </div>
                     </div>
                   </div>
@@ -1312,20 +1286,20 @@
               </div>
             </div>
 
-            <!-- Tab 2: Stay Essentials & Wi-Fi -->
+            <!-- Tab 2: Wi-Fi & Support -->
             <div class="exp-pane" id="exp-tab-wifi">
               <div class="editor-card">
-                <h4 class="card-title">Guest Wi-Fi Connectivity</h4>
+                <h4 class="card-title">Network Wi-Fi Information</h4>
                 <div class="form-grid">
-                  <label>Wi-Fi Network Name (SSID)<input id="wifiName" maxlength="100" placeholder="e.g. GLZ-Resort-Guest"></label>
-                  <label class="wide">Wi-Fi Password &amp; Portal Instructions<textarea id="wifiInstructions" rows="3" maxlength="300" placeholder="e.g. Select GLZ-Resort-Guest. Enter your room number and last name on the captive portal."></textarea></label>
+                  <label>Wi-Fi Network Name (SSID)<input id="wifiName" maxlength="100" placeholder="e.g. GLZ-Home-5G"></label>
+                  <label class="wide">Wi-Fi Access Details<textarea id="wifiInstructions" rows="3" maxlength="300" placeholder="e.g. Select GLZ-Home-5G or connect via Ethernet for best HD streaming."></textarea></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Front Desk &amp; Checkout Information</h4>
+                <h4 class="card-title">Support Contact &amp; Hours</h4>
                 <div class="form-grid">
-                  <label>Checkout Time<input id="checkoutTime" placeholder="e.g. 11:00 AM" maxlength="40"></label>
-                  <label>Front Desk / Concierge Contact<input id="frontDesk" placeholder="e.g. Dial 0 or 787-555-0199" maxlength="100"></label>
+                  <label>Support Hours<input id="checkoutTime" placeholder="e.g. Daily 8 AM – 10 PM" maxlength="40"></label>
+                  <label>Support Contact<input id="frontDesk" placeholder="e.g. support@glztech.com or 787-555-0199" maxlength="100"></label>
                 </div>
               </div>
             </div>
@@ -1333,24 +1307,24 @@
             <!-- Tab 3: Notices & Announcements -->
             <div class="exp-pane" id="exp-tab-notices">
               <div class="editor-card">
-                <h4 class="card-title">Guest Broadcast Notice</h4>
-                <p class="field-help" style="margin-bottom:14px;">Displays an announcement card or alert notice on the guest home screen.</p>
+                <h4 class="card-title">Broadcast Notice</h4>
+                <p class="field-help" style="margin-bottom:14px;">Displays an announcement card or alert notice on the TV Home screen.</p>
                 <div class="form-grid">
-                  <label class="wide">Notice Title<input id="noticeTitle" maxlength="100" placeholder="e.g. Sunset Poolside Happy Hour"></label>
-                  <label class="wide">Notice Body / Details<textarea id="noticeBody" rows="4" maxlength="500" placeholder="e.g. Join us by the infinity pool daily from 5 PM to 7 PM for complimentary artisanal cocktails."></textarea></label>
+                  <label class="wide">Notice Title<input id="noticeTitle" maxlength="100" placeholder="e.g. New Sports Channels Added"></label>
+                  <label class="wide">Notice Body / Details<textarea id="noticeBody" rows="4" maxlength="500" placeholder="e.g. Check the Guide for new HD sports and movie channels."></textarea></label>
                 </div>
               </div>
             </div>
 
-            <!-- Tab 4: Concierge & Service Tiles -->
+            <!-- Tab 4: Quick Info Cards -->
             <div class="exp-pane" id="exp-tab-services">
               <div class="editor-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
                   <div>
-                    <h4 class="card-title" style="margin:0;">Interactive Guest Service Tiles</h4>
-                    <p class="field-help" style="margin:2px 0 0;">Interactive services and links delivered directly to televisions assigned to this property.</p>
+                    <h4 class="card-title" style="margin:0;">Quick Info &amp; Support Cards</h4>
+                    <p class="field-help" style="margin:2px 0 0;">Helpful info cards and support links delivered directly to televisions assigned to this location.</p>
                   </div>
-                  <button type="button" id="addServiceTileBtn" class="primary small-btn">+ Add Service Tile</button>
+                  <button type="button" id="addServiceTileBtn" class="primary small-btn">+ Add Info Card</button>
                 </div>
                 <div id="serviceTilesList" class="checkbox-grid"></div>
                 <textarea id="guestServices" class="hidden"></textarea>
@@ -1375,7 +1349,7 @@
             <div>
               <div class="eyebrow">GLZ TV HOME PREVIEW</div>
               <h3 id="simDialogTitle">TV Screen Simulation</h3>
-              <p class="field-help">Live preview of the guest welcome interface on television displays.</p>
+              <p class="field-help">Live preview of the subscriber Home interface on television displays.</p>
             </div>
             <button class="icon-button" type="button" id="closeSimDialogBtn">
               <svg class="icon"><use href="#icon-close"/></svg>
@@ -1386,25 +1360,25 @@
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <div style="display:flex; align-items:center; gap:10px;">
                   <img id="simLogo" class="hidden" alt="" style="height:32px; object-fit:contain;">
-                  <strong id="simPropertyName" style="font-size:16px;">GLZ Hotel &amp; Resort</strong>
+                  <strong id="simPropertyName" style="font-size:16px;">GLZ TV</strong>
                 </div>
                 <div style="font-size:13px; color:rgba(255,255,255,0.8);">3:45 PM · 78°F Sunny</div>
               </div>
               <div>
-                <div style="font-size:11px; font-weight:700; letter-spacing:0.1em; color:rgba(255,255,255,0.7); text-transform:uppercase;">WELCOME TO YOUR SUITE</div>
-                <h2 id="simWelcomeMsg" style="font-size:24px; margin-top:4px; color:#ffffff;">Relax, explore, and enjoy your stay.</h2>
+                <div style="font-size:11px; font-weight:700; letter-spacing:0.1em; color:rgba(255,255,255,0.7); text-transform:uppercase;">GLZ TV HOME</div>
+                <h2 id="simWelcomeMsg" style="font-size:24px; margin-top:4px; color:#ffffff;">Live TV, Movies, Sports &amp; Radio.</h2>
               </div>
             </div>
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:14px;">
               <div style="padding:14px; background:var(--panel-card); border:1px solid var(--line); border-radius:var(--radius-sm);">
-                <small style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">GUEST WI-FI</small>
-                <strong id="simWifiName" style="display:block; font-size:13.5px; margin-top:2px;">GLZ-Guest</strong>
-                <p id="simWifiInfo" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Connect with room number</p>
+                <small style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">NETWORK WI-FI</small>
+                <strong id="simWifiName" style="display:block; font-size:13.5px; margin-top:2px;">GLZ-Home-5G</strong>
+                <p id="simWifiInfo" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Connected to local network</p>
               </div>
               <div style="padding:14px; background:var(--panel-card); border:1px solid var(--line); border-radius:var(--radius-sm);">
-                <small style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">FRONT DESK</small>
-                <strong id="simFrontDesk" style="display:block; font-size:13.5px; margin-top:2px;">Dial 0</strong>
-                <p id="simCheckout" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Checkout: 11:00 AM</p>
+                <small style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">SUPPORT</small>
+                <strong id="simFrontDesk" style="display:block; font-size:13.5px; margin-top:2px;">support@glztech.com</strong>
+                <p id="simCheckout" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Hours: Daily 8 AM – 10 PM</p>
               </div>
               <div style="padding:14px; background:var(--panel-card); border:1px solid var(--line); border-radius:var(--radius-sm);" id="simNoticeCard">
                 <small style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">ANNOUNCEMENT</small>
@@ -1424,7 +1398,7 @@
             <div>
               <div class="eyebrow">ENROLLMENT &amp; ADOPTION</div>
               <h3>Pair a GLZ TV</h3>
-              <p>Open Settings → GLZ Hub on the television. Pairing requests on this network appear automatically.</p>
+              <p>Open Settings → GLZ Hub on the television. Choose which playlist loads on initial sync below.</p>
             </div>
           </div>
           <div class="editor-card" style="margin-bottom:16px;">
@@ -1435,16 +1409,27 @@
             <div id="pairingRequestList"></div>
           </div>
           <div class="editor-card">
-            <h4 class="card-title">Manual Code Entry</h4>
-            <p class="field-help" style="margin-bottom:14px;">Pairing remotely? Enter the 6-character code shown on the television screen.</p>
+            <h4 class="card-title">Pair Television &amp; Initial Sync Lineup</h4>
+            <p class="field-help" style="margin-bottom:14px;">Enter or click a pairing code above and choose the TV playlist to load immediately on first sync.</p>
             <form id="pairForm" class="form-grid">
               <label>Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
-              <label>Device name<input id="pairDeviceName" placeholder="Living Room"></label>
-              <label>Guest name<input id="pairGuestName" placeholder="Guest"></label>
-              <label class="wide">Property<select id="pairSite"></select></label>
+              <label>Device name<input id="pairDeviceName" placeholder="Living Room TV"></label>
+              <label>Viewer display name<input id="pairGuestName" placeholder="Viewer"></label>
+              <label>Location<select id="pairSite"></select></label>
+              <label class="wide">TV Playlist (Initial Sync)
+                <select id="pairPlaylist" required>
+                  <option value="">Select a TV playlist…</option>
+                </select>
+                <small class="field-help">Loaded automatically on the TV right after pairing completes.</small>
+              </label>
+              <label class="wide">Device Group (Optional)
+                <select id="pairBoxGroup">
+                  <option value="">None (use playlist selected above)</option>
+                </select>
+              </label>
               <div class="wide form-actions">
                 <button type="button" class="secondary" data-view-button="devices">Cancel</button>
-                <button type="submit" class="primary">Pair Television</button>
+                <button type="submit" class="primary">Pair &amp; Load Playlist</button>
               </div>
               <p id="pairError" class="error wide"></p>
             </form>
@@ -1531,20 +1516,12 @@
         <section id="settingsView" class="hidden">
           <div class="editor-header">
             <div>
-              <div class="eyebrow">SYSTEM CONFIGURATION &amp; FLEET DEFAULTS</div>
+              <div class="eyebrow">SYSTEM CONFIGURATION &amp; FLEET TEMPLATES</div>
               <h2>Hub Settings &amp; Administration</h2>
-              <p class="field-help">Manage television provisioning baselines, streaming engine parameters, UI themes, and Cloudflare Worker telemetry.</p>
+              <p class="field-help">Manage bulk fleet templates, Live Event channel ranges, Hub themes, and Cloudflare Worker diagnostics.</p>
             </div>
             <div class="header-actions">
               <input type="file" id="importSettingsFileInput" accept=".json,application/json" class="hidden">
-              <button id="exportSettingsBtn" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-download"/></svg>
-                <span>Export Backup</span>
-              </button>
-              <button id="importSettingsBtn" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Import Backup</span>
-              </button>
               <button id="saveAllSettingsBtn" type="button" class="primary">
                 <svg class="icon"><use href="#icon-check"/></svg>
                 <span>Save All Settings</span>
@@ -1555,15 +1532,15 @@
           <div class="editor-nav-tabs">
             <button type="button" class="settings-tab active" data-set-tab="set-pane-general">
               <svg class="icon-sm"><use href="#icon-sliders"/></svg>
-              <span>General &amp; Profile</span>
+              <span>Telemetry</span>
             </button>
             <button type="button" class="settings-tab" data-set-tab="set-pane-fleet">
               <svg class="icon-sm"><use href="#icon-screens"/></svg>
-              <span>Fleet Provisioning</span>
+              <span>Fleet Template</span>
             </button>
             <button type="button" class="settings-tab" data-set-tab="set-pane-streaming">
               <svg class="icon-sm"><use href="#icon-events"/></svg>
-              <span>Streaming &amp; Feeds</span>
+              <span>Streaming &amp; Events</span>
             </button>
             <button type="button" class="settings-tab" data-set-tab="set-pane-appearance">
               <svg class="icon-sm"><use href="#icon-palette"/></svg>
@@ -1576,38 +1553,12 @@
           </div>
 
           <div class="settings-panes-wrapper" style="margin-top:16px;">
-            <!-- Pane 1: General & Profile -->
+            <!-- Pane 1: Telemetry -->
             <div class="settings-pane active" id="set-pane-general">
               <div class="editor-card">
-                <h4 class="card-title">Organization &amp; Control Center Identity</h4>
-                <p class="field-help" style="margin-bottom:14px;">Identifies this GLZ Hub instance across guest portals and pairing handshakes.</p>
+                <h4 class="card-title">Live Dashboard Polling</h4>
+                <p class="field-help" style="margin-bottom:14px;">Controls how frequently GLZ Hub refreshes device online status and sync progress in this browser.</p>
                 <div class="form-grid">
-                  <label class="wide">Organization / Property Portfolio Name
-                    <input id="hubOrgName" maxlength="120" placeholder="e.g. GLZ TV Hospitality Network">
-                  </label>
-                  <label>Administrator Alert Email
-                    <input id="hubAdminContact" type="email" placeholder="admin@glztech.com">
-                  </label>
-                  <label>Hub Primary Timezone
-                    <div style="display:flex; gap:8px;">
-                      <select id="hubTimezone" style="flex:1;">
-                        <option value="America/Puerto_Rico">America/Puerto_Rico (AST UTC-4)</option>
-                        <option value="America/New_York">America/New_York (EST / EDT)</option>
-                        <option value="America/Chicago">America/Chicago (CST / CDT)</option>
-                        <option value="America/Denver">America/Denver (MST / MDT)</option>
-                        <option value="America/Los_Angeles">America/Los_Angeles (PST / PDT)</option>
-                        <option value="UTC">UTC (Coordinated Universal Time)</option>
-                        <option value="Europe/Madrid">Europe/Madrid (CET)</option>
-                      </select>
-                      <button id="detectTimezoneBtn" type="button" class="secondary small-btn" title="Detect from browser">Auto</button>
-                    </div>
-                  </label>
-                  <label>Weather &amp; Temperature Unit
-                    <select id="hubWeatherUnit">
-                      <option value="fahrenheit">Fahrenheit (°F)</option>
-                      <option value="celsius">Celsius (°C)</option>
-                    </select>
-                  </label>
                   <label>Fleet Telemetry Auto-Refresh Rate
                     <select id="hubRefreshInterval">
                       <option value="3">Ultra Fast (Every 3s)</option>
@@ -1620,43 +1571,17 @@
                   </label>
                 </div>
               </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Operator Feedback &amp; Alerts</h4>
-                <div class="toggle-list">
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Sound &amp; Haptic Cues</strong>
-                      <small>Play subtle audio clicks on successful channel saves and fleet sync actions</small>
-                    </div>
-                    <label class="switch">
-                      <input id="hubSoundsEnabled" type="checkbox" checked>
-                      <span class="switch-slider"></span>
-                    </label>
-                  </div>
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Show Offline Screen Alerts</strong>
-                      <small>Highlight televisions in amber/red when heartbeats are overdue</small>
-                    </div>
-                    <label class="switch">
-                      <input id="hubAlertOverdue" type="checkbox" checked>
-                      <span class="switch-slider"></span>
-                    </label>
-                  </div>
-                </div>
-              </div>
             </div>
 
-            <!-- Pane 2: Fleet Provisioning Defaults -->
+            <!-- Pane 2: Fleet Bulk Apply Template -->
             <div class="settings-pane hidden" id="set-pane-fleet">
               <div class="editor-card">
-                <h4 class="card-title">New Television Provisioning Baseline</h4>
-                <p class="field-help" style="margin-bottom:14px;">These baseline settings are automatically provisioned to any newly paired television display.</p>
+                <h4 class="card-title">Fleet Bulk Apply Template</h4>
+                <p class="field-help" style="margin-bottom:14px;">Configure standard TV settings below, then click <strong>Apply Template to Fleet</strong> to push them to every paired television at once.</p>
                 <div class="form-grid">
                   <label>Default Startup Destination
                     <select id="defaultStartDestination">
-                      <option value="Home">Home (Guest Portal)</option>
+                      <option value="Home">Home (Main Portal)</option>
                       <option value="Live">Live TV Guide</option>
                       <option value="You">You (Account / Apps)</option>
                     </select>
@@ -1703,7 +1628,7 @@
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Default Display &amp; Power Policies</h4>
+                <h4 class="card-title">Display &amp; Power Policies</h4>
                 <div class="toggle-list">
                   <div class="switch-row">
                     <div class="switch-meta">
@@ -1728,7 +1653,7 @@
                   <div class="switch-row">
                     <div class="switch-meta">
                       <strong>Keep Screen Awake on Home</strong>
-                      <small>Prevent TV screensaver from taking over while guest portal is displayed</small>
+                      <small>Prevent TV screensaver from taking over while Home screen is displayed</small>
                     </div>
                     <label class="switch">
                       <input id="defaultKeepAwakeHome" type="checkbox">
@@ -1749,7 +1674,7 @@
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Default App Update Policies</h4>
+                <h4 class="card-title">App Update Policies &amp; Push</h4>
                 <div class="toggle-list">
                   <div class="switch-row">
                     <div class="switch-meta">
@@ -1775,21 +1700,21 @@
                 <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                   <div>
                     <strong style="font-size:13px; display:block;">Fleet-Wide Alignment</strong>
-                    <small style="color:var(--text-muted);">Apply these baseline settings across all connected televisions in your fleet.</small>
+                    <small style="color:var(--text-muted);">Push this template across all connected televisions in your fleet.</small>
                   </div>
                   <button id="applyDefaultsToFleetBtn" type="button" class="secondary">
                     <svg class="icon-sm"><use href="#icon-upload"/></svg>
-                    <span>Apply Baseline to Fleet</span>
+                    <span>Apply Template to Fleet</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            <!-- Pane 3: Streaming & Feeds -->
+            <!-- Pane 3: Streaming & Events -->
             <div class="settings-pane hidden" id="set-pane-streaming">
               <div class="editor-card">
                 <h4 class="card-title">Live Events Provider Source Feed</h4>
-                <p class="field-help" style="margin-bottom:14px;">Master provider feed endpoint for automatic live sports matchup discovery and stream injection.</p>
+                <p class="field-help" style="margin-bottom:14px;">Provider feed settings used during manual Live Events ingestion and stream health probing.</p>
                 <div class="form-grid">
                   <label class="wide">Provider Sports Feed URL
                     <input id="providerFeedUrl" type="url" value="https://starlite.best/api/list/mygbb8/167848" placeholder="https://starlite.best/api/list/…">
@@ -1800,17 +1725,8 @@
                   <label>Post-Game Active Buffer (Hours)
                     <input id="providerPostBuffer" type="number" min="0" max="24" step="0.5" value="0.5">
                   </label>
-                  <label class="wide">Master XMLTV EPG URL
-                    <input id="masterEpgUrl" type="url" value="https://play.glztech.com/epg.xml.gz" placeholder="https://…">
-                  </label>
                   <label>Stream Health Probe Timeout (Seconds)
                     <input id="streamHealthTimeout" type="number" min="2" max="30" value="6">
-                  </label>
-                  <label>Default Box Group Policy
-                    <select id="defaultBoxGroupPolicy">
-                      <option value="allow" selected>Allow all channels in lineup (Blacklist mode)</option>
-                      <option value="block">Block all channels in lineup (Whitelist mode)</option>
-                    </select>
                   </label>
                 </div>
               </div>
@@ -1840,40 +1756,13 @@
                   <button id="saveEventRangesBtn" type="button" class="primary">Save &amp; Renumber Live Events</button>
                 </div>
               </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Web Video Player Engine (HLS.js)</h4>
-                <div class="toggle-list">
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Low Latency Mode (LL-HLS)</strong>
-                      <small>Reduces live broadcast playback delay in the preview player</small>
-                    </div>
-                    <label class="switch">
-                      <input id="hlsLowLatency" type="checkbox" checked>
-                      <span class="switch-slider"></span>
-                    </label>
-                  </div>
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Live Buffer Length</strong>
-                      <small>Max buffer time kept in memory during stream testing</small>
-                    </div>
-                    <select id="hlsBufferLength" style="width:140px;">
-                      <option value="30">30 seconds</option>
-                      <option value="60" selected>60 seconds</option>
-                      <option value="120">120 seconds</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <!-- Pane 4: Appearance & Theme Studio -->
             <div class="settings-pane hidden" id="set-pane-appearance">
               <div class="editor-card">
                 <h4 class="card-title">Hub Interface Theme</h4>
-                <p class="field-help" style="margin-bottom:14px;">Select the master visual palette for the GLZ Hub control center.</p>
+                <p class="field-help" style="margin-bottom:14px;">Select the visual palette for the GLZ Hub control center.</p>
                 <div class="theme-picker-grid">
                   <article class="theme-choice-card" data-theme-pick="dark">
                     <div class="theme-preview-box dark-preview">
@@ -1947,7 +1836,7 @@
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Display Density &amp; Motion</h4>
+                <h4 class="card-title">Display Density</h4>
                 <div class="toggle-list">
                   <div class="switch-row">
                     <div class="switch-meta">
@@ -1958,16 +1847,6 @@
                       <option value="comfortable" selected>Comfortable</option>
                       <option value="compact">Compact Studio</option>
                     </select>
-                  </div>
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Smooth Animations &amp; Glow Effects</strong>
-                      <small>Subtle micro-animations, modal transitions, and glowing status pills</small>
-                    </div>
-                    <label class="switch">
-                      <input id="enableAnimations" type="checkbox" checked>
-                      <span class="switch-slider"></span>
-                    </label>
                   </div>
                 </div>
               </div>
@@ -1988,7 +1867,7 @@
                   <article class="stat-card">
                     <div class="stat-meta">
                       <span>Hub Version</span>
-                      <strong style="font-size:16px;">v1.48.3.10 (Production)</strong>
+                      <strong style="font-size:16px;">v1.50.5.11 (Production)</strong>
                     </div>
                     <div class="stat-badge">LATEST</div>
                   </article>
@@ -2003,17 +1882,17 @@
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Security &amp; Encryption Specs</h4>
+                <h4 class="card-title">Security &amp; Auth Specs</h4>
                 <div class="form-grid">
                   <div class="info-block">
-                    <span class="info-label">Device Token Encryption</span>
-                    <strong class="info-value">256-bit SHA-256 PBKDF2 Hashes</strong>
-                    <p class="info-sub">Raw tokens exist only on the physical television; never stored in plaintext in the database.</p>
+                    <span class="info-label">Device &amp; Viewer Token Storage</span>
+                    <strong class="info-value">SHA-256 Token Hashes</strong>
+                    <p class="info-sub">Raw tokens live only on the client device; only SHA-256 digests are stored in Supabase.</p>
                   </div>
                   <div class="info-block">
                     <span class="info-label">Administrator Auth Session</span>
-                    <strong class="info-value">Supabase JWT (RS256)</strong>
-                    <p class="info-sub">Secured via HTTPS bearer tokens and automatic token rotation.</p>
+                    <strong class="info-value">Supabase JWT</strong>
+                    <p class="info-sub">Secured via HTTPS bearer tokens and automatic session refresh.</p>
                   </div>
                 </div>
               </div>
@@ -2027,27 +1906,24 @@
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Configuration Backup &amp; Portability</h4>
-                <p class="field-help" style="margin-bottom:14px;">Export an encrypted snapshot of all properties, box groups, managed apps, guest profiles, and Hub preferences.</p>
+                <h4 class="card-title">Hub Preferences Export &amp; Import</h4>
+                <p class="field-help" style="margin-bottom:14px;">Download a JSON snapshot of your current Hub inventory and local preferences, or restore local Hub preferences from JSON.</p>
                 <div style="display:flex; gap:10px; flex-wrap:wrap;">
                   <button id="exportSettingsBackupBtn" type="button" class="secondary">
                     <svg class="icon-sm"><use href="#icon-download"/></svg>
-                    <span>Download Hub Backup JSON</span>
+                    <span>Download Hub JSON Snapshot</span>
                   </button>
                   <button id="importSettingsBackupBtn" type="button" class="secondary">
                     <svg class="icon-sm"><use href="#icon-upload"/></svg>
-                    <span>Restore from Backup JSON</span>
+                    <span>Restore Hub Preferences JSON</span>
                   </button>
                 </div>
               </div>
 
               <div class="editor-card">
-                <h4 class="card-title">Diagnostics &amp; Cache Reset</h4>
-                <p class="field-help" style="margin-bottom:14px;">Clear local browser storage cache or test notifications.</p>
+                <h4 class="card-title">Local Browser Cache Reset</h4>
+                <p class="field-help" style="margin-bottom:14px;">Clear cached local Hub preferences in this browser and reset to defaults.</p>
                 <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                  <button id="testToastSuccessBtn" type="button" class="secondary small-btn">Test Success Toast</button>
-                  <button id="testToastWarnBtn" type="button" class="secondary small-btn">Test Warning Toast</button>
-                  <button id="testToastErrorBtn" type="button" class="secondary small-btn">Test Error Toast</button>
                   <button id="clearCacheBtn" type="button" class="danger-button small-btn">Clear Local Storage Cache</button>
                 </div>
               </div>
@@ -2160,7 +2036,7 @@
       </div>
       <input id="boxGroupId" type="hidden">
       <div class="form-grid">
-        <label>Group Name<input id="boxGroupName" required maxlength="100" placeholder="e.g. Puerto Rico Suites"></label>
+        <label>Group Name<input id="boxGroupName" required maxlength="100" placeholder="e.g. Main Lineup TVs"></label>
         <label>Master TV Playlist<select id="boxGroupPlaylist" required></select></label>
         <label class="wide">Default Channel Access Policy
           <select id="boxGroupDefaultPolicy">
@@ -2185,7 +2061,7 @@
         <button id="deleteBoxGroup" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Group</button>
         <button type="button" class="secondary" data-close-box-group>Cancel</button>
         <button type="button" class="secondary" id="saveBoxGroupNoSyncBtn">Save Draft</button>
-        <button class="primary" type="submit" id="saveBoxGroupSyncBtn">Save &amp; Push to Boxes</button>
+        <button class="primary" type="submit" id="saveBoxGroupSyncBtn">Save &amp; Push to Devices</button>
       </div>
     </form>
   </dialog>
@@ -2233,13 +2109,13 @@
     </form>
   </dialog>
 
-  <!-- Site / Property Dialog -->
+  <!-- Location Dialog -->
   <dialog id="siteDialog" style="max-width: 740px; width: 92vw;">
     <form id="siteForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">PROPERTY STUDIO</div>
-          <h3 id="siteDialogTitle">Add property</h3>
+          <div class="eyebrow">LOCATION STUDIO</div>
+          <h3 id="siteDialogTitle">Add location</h3>
         </div>
         <button class="icon-button" type="button" data-close-site>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2247,10 +2123,10 @@
       </div>
       <input id="siteId" type="hidden">
       <div class="form-grid">
-        <label>Property Name<input id="siteName" required maxlength="100" placeholder="e.g. GLZ Hotel &amp; Resort San Juan"></label>
-        <label>Address or Location<input id="siteAddress" maxlength="240" placeholder="e.g. 1045 Ashford Ave, San Juan, PR"></label>
+        <label>Location Name<input id="siteName" required maxlength="100" placeholder="e.g. San Juan Home"></label>
+        <label>Address or City<input id="siteAddress" maxlength="240" placeholder="e.g. San Juan, PR"></label>
         <fieldset class="wide" style="border:1px solid var(--line); border-radius:var(--radius-sm); padding:12px;">
-          <legend style="padding:0 6px; font-size:12px; font-weight:700; color:var(--text-muted);">Assign Screens to this Property</legend>
+          <legend style="padding:0 6px; font-size:12px; font-weight:700; color:var(--text-muted);">Assign Screens to this Location</legend>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
             <input id="siteDeviceSearch" placeholder="Filter screens…" style="flex:1;" autocomplete="off">
             <div style="display:flex; gap:6px;">
@@ -2263,9 +2139,9 @@
       </div>
       <p id="siteError" class="error"></p>
       <div class="form-actions">
-        <button id="deleteSiteBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Property</button>
+        <button id="deleteSiteBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Location</button>
         <button type="button" class="secondary" data-close-site>Cancel</button>
-        <button class="primary" type="submit">Save Property</button>
+        <button class="primary" type="submit">Save Location</button>
       </div>
     </form>
   </dialog>
@@ -2407,7 +2283,7 @@
       </div>
 
       <div id="createPlaylistMetaGrid" class="form-grid" style="margin-top:14px;">
-        <label>Playlist Title<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Lobby TVs, Sports Bar, VIP Suites"></label>
+        <label>Playlist Title<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Main Cable Lineup, Sports HD, Family Pack"></label>
         <label>Category<input id="createPlaylistCategory" maxlength="50" placeholder="Live TV"></label>
         <label class="wide">Description<input id="createPlaylistDescription" maxlength="500" placeholder="Optional note about which TVs or viewers use this lineup"></label>
       </div>
@@ -2626,40 +2502,6 @@
     </div>
   </dialog>
 
-  <!-- Guide Dialog -->
-  <dialog id="guideDialog" style="max-width: 720px; width: 92vw;">
-    <form id="guideForm">
-      <div class="dialog-head">
-        <div>
-          <div class="eyebrow">XMLTV GUIDE WORKSPACE</div>
-          <h3 id="guideDialogTitle">EPG editor</h3>
-        </div>
-        <button class="icon-button" type="button" data-close-guide>
-          <svg class="icon"><use href="#icon-close"/></svg>
-        </button>
-      </div>
-      <input id="guidePlaylistId" type="hidden">
-      <div class="form-grid">
-        <label class="wide">Guide name<input id="guideName" maxlength="120" placeholder="GLZ TV Guide"></label>
-        <label class="wide">Fetch guide from HTTPS URL
-          <input id="guideSourceUrl" type="url" placeholder="https://epg.best/.../guide.xml.gz">
-          <small class="field-help">GLZ Hub fetches, validates, stores and republishes the XMLTV guide.</small>
-        </label>
-        <div class="wide" style="text-align:center; color:var(--text-muted); font-size:11px; font-weight:700; text-transform:uppercase;">OR</div>
-        <label class="wide">Upload XMLTV guide<input id="guideFile" type="file" accept=".xml,.gz,.xml.gz,application/xml,text/xml,application/gzip"></label>
-      </div>
-      <div class="guide-status" id="guideStatus"></div>
-      <p id="guideError" class="error"></p>
-      <div class="form-actions">
-        <button id="downloadGuideXml" type="button" class="secondary" disabled>Export XML</button>
-        <button id="downloadGuideGz" type="button" class="secondary" disabled>Export XML.GZ</button>
-        <span style="flex:1;"></span>
-        <button type="button" class="secondary" data-close-guide>Close</button>
-        <button class="primary" type="submit">Import &amp; publish</button>
-      </div>
-    </form>
-  </dialog>
-
   <!-- EPG Channel Dialog -->
   <dialog id="epgAssignDialog" style="max-width: 640px; width: 92vw;">
     <form id="epgAssignForm">
@@ -2828,7 +2670,7 @@
     <div class="command-palette-head">
       <div class="command-search-wrap">
         <svg class="icon"><use href="#icon-search"/></svg>
-        <input id="commandSearchInput" type="search" placeholder="Type a screen, room, channel, playlist, or setting…" autocomplete="off" spellcheck="false">
+        <input id="commandSearchInput" type="search" placeholder="Type a device, channel, playlist, location, or setting…" autocomplete="off" spellcheck="false">
       </div>
       <button class="icon-button" type="button" id="closeCommandPaletteBtn" aria-label="Close palette">
         <svg class="icon"><use href="#icon-close"/></svg>
@@ -2852,7 +2694,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=1.48.3.10-m3u"></script>
+  <script type="module" src="/app.js?v=1.50.5.11"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 

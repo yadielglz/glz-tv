@@ -163,13 +163,17 @@ Android requires an on-device install confirmation on ordinary consumer TVs. Sil
 installation requires GLZ TV to be provisioned as the Android device owner (managed
 or kiosk deployment); the portal intentionally does not bypass that security model.
 
-## Guest Experience
+## Home Branding & Subscriber Cloud Sync
 
-Apply `003_guest_experience.sql` after the earlier migrations. The Guest Experience
-editor manages property-wide branding, Wi-Fi and checkout details, notices, front
-desk information, and up to 12 HTTPS service tiles. Room number and stay dates remain
-per-device settings. TVs persist the latest profile locally so text remains available
-when the Hub is temporarily unreachable; remote artwork uses the image cache.
+Apply `003_guest_experience.sql` after the earlier migrations. The Home Branding
+editor manages location-wide branding, Wi-Fi and support hours, notices, support
+contact details, and up to 12 HTTPS quick-link tiles. Unit label and access dates
+remain per-device settings. TVs persist the latest profile locally so text remains
+available when the Hub is temporarily unreachable; remote artwork uses the image cache.
+
+Apply `036_subscriber_sync.sql` to enable cross-device cloud sync (Favorites,
+Continue Watching / VOD Resume, and EPG Show Reminders) across Android TV, Roku,
+and Web TV (`tv.glztech.com`).
 
 App visibility controls only the apps shown inside GLZ TV. It does not modify
 the Android TV system launcher.

@@ -31,7 +31,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -68,6 +70,7 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import com.glztv.app.Channel
 import com.glztv.app.EpgGuide
+import com.glztv.app.GlzHubManager
 import com.glztv.app.Programme
 import com.glztv.app.R
 import com.glztv.app.ui.components.GoogleTvChannelLogo
@@ -81,12 +84,12 @@ import com.glztv.app.ui.theme.formatDtvCompactTime
 import kotlinx.coroutines.delay
 
 /**
- * Authentic DirecTV HD Live Program Guide (v1.48.4.10).
+ * Authentic DirecTV HD Live Program Guide.
  *
  * Features:
  * - Shared DirecTV HD Top Command Bar (`Guide` tab active).
  * - DirecTV Segmented Category Strip (ALL | FAVORITES | LIVE EVENTS | RECENT | Groups).
- * - Split-Top Program Info Banner + Framed 16:9 TextureView Live Preview.
+ * - Split-Top Program Info Banner + Framed 16:9 TextureView Live Preview + Upcoming Show Reminders.
  * - Crisp Rectangular 1dp-Bordered EPG Grid with Sticky Channel Column,
  *   Synchronized Time-Window Stepper, and Electric-Blue Vertical "NOW" Line.
  */
@@ -100,6 +103,8 @@ fun GoogleTvGuideScreen(
     onToggleFavorite: (String) -> Unit,
     onWatchChannel: (Channel) -> Unit,
     previewContent: @Composable () -> Unit,
+    reminders: List<GlzHubManager.ProgramReminder> = emptyList(),
+    onToggleReminder: ((Channel, Programme) -> Unit)? = null,
     topBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -108,6 +113,7 @@ fun GoogleTvGuideScreen(
     var categoriesExpanded by remember { mutableStateOf(false) }
     var focusedChannel by remember { mutableStateOf(activeTunedChannel ?: channels.firstOrNull()) }
     var focusedProgramme by remember { mutableStateOf<Programme?>(null) }
+    val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
 
     val topChannelFocusRequester = remember { FocusRequester() }
 
@@ -262,6 +268,14 @@ fun GoogleTvGuideScreen(
                                     isFavorite = isFav,
                                     onClick = { onToggleFavorite(displayChannel.id) }
                                 )
+                                if (activeProg != null && activeProg.startMillis > now && onToggleReminder != null) {
+                                    val chKey = GlzHubManager.canonicalChannelKey(displayChannel.id.ifBlank { displayChannel.name })
+                                    val remId = GlzHubManager.reminderId(chKey, activeProg.startMillis)
+                                    DtvGuideReminderPill(
+                                        isReminded = remId in reminderIds,
+                                        onClick = { onToggleReminder(displayChannel, activeProg) }
+                                    )
+                                }
                             }
 
                             val isViewingCurrentSlot = focusedProgramme == null ||
@@ -489,12 +503,14 @@ fun GoogleTvGuideScreen(
                                     timelineEnd = timelineEnd,
                                     channelColumnWidth = channelColumnWidth,
                                     timelineWidth = availableTimelineWidth,
+                                    reminderIds = reminderIds,
                                     firstCellFocusRequester = if (index == 0) topChannelFocusRequester else null,
                                     onFocusCell = { prog ->
                                         focusedChannel = ch
                                         focusedProgramme = prog
                                     },
-                                    onWatch = { onWatchChannel(ch) }
+                                    onWatch = { onWatchChannel(ch) },
+                                    onToggleReminder = onToggleReminder?.let { cb -> { prog -> cb(ch, prog) } }
                                 )
                             }
                         }
@@ -534,12 +550,17 @@ private fun DtvGuideChannelRow(
     timelineEnd: Long,
     channelColumnWidth: Dp,
     timelineWidth: Dp,
+    reminderIds: Set<String> = emptySet(),
     firstCellFocusRequester: FocusRequester?,
     onFocusCell: (Programme?) -> Unit,
-    onWatch: () -> Unit
+    onWatch: () -> Unit,
+    onToggleReminder: ((Programme) -> Unit)? = null
 ) {
     val rowHeight = 54.dp
     val totalDuration = (timelineEnd - timelineStart).coerceAtLeast(1L).toFloat()
+    val canonicalChKey = remember(channel.id, channel.name) {
+        GlzHubManager.canonicalChannelKey(channel.id.ifBlank { channel.name })
+    }
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -600,6 +621,8 @@ private fun DtvGuideChannelRow(
                         val frac = (clampedEnd - clampedStart) / totalDuration
                         val cellWidth = (timelineWidth * frac).coerceAtLeast(24.dp)
                         val isLiveNow = now in prog.startMillis..prog.endMillis
+                        val isUpcoming = prog.startMillis > now
+                        val isReminded = isUpcoming && GlzHubManager.reminderId(canonicalChKey, prog.startMillis) in reminderIds
                         val progFrac = if (isLiveNow) {
                             ((now - prog.startMillis).toFloat() / (prog.endMillis - prog.startMillis).coerceAtLeast(1L))
                                 .coerceIn(0f, 1f)
@@ -609,11 +632,18 @@ private fun DtvGuideChannelRow(
                             title = prog.title,
                             subtitle = sub,
                             isLiveNow = isLiveNow,
+                            isReminded = isReminded,
                             progress = progFrac,
                             width = cellWidth,
                             focusRequester = if (!firstAttached) { firstAttached = true; firstCellFocusRequester } else null,
                             onFocus = { onFocusCell(prog) },
-                            onClick = onWatch
+                            onClick = {
+                                if (isUpcoming && onToggleReminder != null) {
+                                    onToggleReminder(prog)
+                                } else {
+                                    onWatch()
+                                }
+                            }
                         )
                         cursor = clampedEnd
                     }
@@ -646,6 +676,7 @@ private fun DtvGuideProgrammeCell(
     focusRequester: FocusRequester?,
     onFocus: () -> Unit,
     onClick: () -> Unit,
+    isReminded: Boolean = false,
     progress: Float = 0f
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -653,6 +684,7 @@ private fun DtvGuideProgrammeCell(
     val bg = when {
         isFocused -> Color.Black
         isLiveNow -> Color(0xFF171C24)
+        isReminded -> Color(0xFF131D2B)
         else -> Color(0xFF0E1116)
     }
 
@@ -696,14 +728,27 @@ private fun DtvGuideProgrammeCell(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = title,
-                color = if (isFocused) Color.White else DtvChrome.PrimaryText,
-                fontSize = 13.sp,
-                fontWeight = if (isFocused || isLiveNow) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isReminded) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = "Reminder set",
+                        tint = DtvChrome.Gold,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    color = if (isFocused) Color.White else DtvChrome.PrimaryText,
+                    fontSize = 13.sp,
+                    fontWeight = if (isFocused || isLiveNow) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
@@ -825,6 +870,70 @@ private fun DtvGuideFavPill(
         Text(
             text = if (isFavorite) "Favorited" else "Favorite",
             color = if (isFocused) Color.White else DtvChrome.SecondaryText,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun DtvGuideReminderPill(
+    isReminded: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(
+                when {
+                    isFocused -> Color.Black
+                    isReminded -> Color(0xFF16263A)
+                    else -> Color(0xFF171B22)
+                }
+            )
+            .border(
+                width = 1.dp,
+                color = when {
+                    isFocused -> DtvChrome.ElectricBlue
+                    isReminded -> DtvChrome.ElectricBlueSoft
+                    else -> DtvChrome.Divider
+                },
+                shape = RoundedCornerShape(3.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onClick()
+                            return@onKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = if (isReminded) Icons.Default.NotificationsActive else Icons.Outlined.Notifications,
+            contentDescription = if (isReminded) "Reminder Set" else "Remind Me",
+            tint = if (isReminded) DtvChrome.Gold else DtvChrome.ElectricBlueSoft,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = if (isReminded) "Reminder Set" else "Remind Me",
+            color = if (isFocused || isReminded) Color.White else DtvChrome.SecondaryText,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium
         )

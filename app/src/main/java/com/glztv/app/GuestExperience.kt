@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class GuestExperience(
     val propertyName: String = "",
-    val welcomeMessage: String = "Relax, explore, and enjoy your stay.",
+    val welcomeMessage: String = "Live TV, Movies, Sports & Radio.",
     val logoUrl: String? = null,
     val heroImageUrl: String? = null,
     val wifiName: String? = null,
@@ -28,7 +28,7 @@ data class GuestExperience(
                 GuestExperience(
                     propertyName = json.text("propertyName").orEmpty(),
                     welcomeMessage = json.text("welcomeMessage")
-                        ?: "Relax, explore, and enjoy your stay.",
+                        ?: "Live TV, Movies, Sports & Radio.",
                     logoUrl = json.text("logoUrl"),
                     heroImageUrl = json.text("heroImageUrl"),
                     wifiName = json.text("wifiName"),

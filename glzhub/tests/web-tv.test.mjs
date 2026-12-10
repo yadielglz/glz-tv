@@ -10,7 +10,9 @@ import {
   projectProgramsToTimeline,
   resolveGuideLayoutMode,
   stepSurferIndex,
-  findBestSpatialCandidate
+  findBestSpatialCandidate,
+  canonicalChannelKey,
+  formatResumeTime
 } from "../public/tv/tv.js";
 
 test("resolveEffectiveLocation lets GlzHub always override local location", () => {
@@ -182,20 +184,51 @@ test("projectProgramsToTimeline projects a full 6-hour (12 x 30m) scrollable EPG
   assert.equal(projected[2].widthPct, 25);   // clipped 90 / 360
 });
 
-test("v1.50.5.01 adaptive EPG cards, bottom sheet, SVG mobile nav, and GPU animations are wired", () => {
+test("v1.50.5.11 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI, Hub icon & pairing playlist are wired", () => {
   const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
   assert.ok(tvHtml.includes('id="epgModeToggle"'), "index.html should include Cards | Grid toggle");
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.50.5.01"), "index.html should bust CSS/JS caches for 1.50.5.01");
+  assert.ok(tvHtml.includes("?v=1.50.5.11"), "index.html should bust CSS/JS caches for 1.50.5.11");
+  assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
+  assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
+  assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
+  assert.ok(tvHtml.includes('id="epgSheetRemindBtn"'), "index.html should include EPG bottom sheet Remind Me toggle");
+  assert.ok(tvHtml.includes('id="osdRestartBtn"'), "index.html should include VOD Restart from beginning button");
 
   const tvCss = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
   assert.ok(tvCss.includes("100dvh"), "tv.css should use dynamic viewport height for mobile browsers");
   assert.ok(tvCss.includes(".dtv-epg-scroller"), "tv.css should style sticky internal EPG scroll container");
   assert.ok(tvCss.includes(".epg-card"), "tv.css should style mobile On Now + Up Next EPG cards");
   assert.ok(tvCss.includes("prefers-reduced-motion"), "tv.css should respect reduced motion accessibility setting");
+
+  const hubHtml = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(hubHtml.includes('glzhub_icon_192.png'), "GLZ Hub should use the new brand icon");
+  assert.ok(hubHtml.includes('id="pairPlaylist"'), "GLZ Hub pairing form should require selecting a TV playlist");
+  assert.ok(hubHtml.includes('id="pairBoxGroup"'), "GLZ Hub pairing form should offer optional box group selection");
+  assert.ok(!hubHtml.includes('id="guideDialog"'), "Dead guideDialog modal should be removed from GLZ Hub");
+
+  const syncMigration = readFileSync(new URL("../supabase/migrations/036_subscriber_sync.sql", import.meta.url), "utf8");
+  assert.ok(syncMigration.includes("create table if not exists public.subscriber_sync_state"));
 });
+
+test("canonicalChannelKey and formatResumeTime normalize cross-platform sync keys and VOD timestamps", () => {
+  assert.equal(canonicalChannelKey({ key: "p1:1", title: "ESPN HD", metadata: { tvg_id: "ESPN.us" } }), "espn.us");
+  assert.equal(canonicalChannelKey({ key: "p1:2", title: "CNN News" }), "cnn news");
+  assert.equal(formatResumeTime(65), "1:05");
+  assert.equal(formatResumeTime(3665), "1:01:05");
+
+  const channels = [
+    { key: "p1:1", title: "ESPN HD", group: "Sports", metadata: { tvg_id: "ESPN.us", tvg_chno: "206" } },
+    { key: "p1:2", title: "CNN", group: "News", metadata: { tvg_chno: "202" } }
+  ];
+  const cloudFavs = new Set(["espn.us"]);
+  const filtered = filterGuideChannels(channels, { category: "FAVORITES", favorites: cloudFavs });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].key, "p1:1");
+});
+
 
 
 

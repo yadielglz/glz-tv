@@ -7,14 +7,15 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GLZ TV">
+  <link rel="icon" type="image/png" href="/assets/glzhub_favicon.png">
   <link rel="manifest" href="/manifest.json">
-  <link rel="apple-touch-icon" href="/assets/glztv_logo_emblem.png">
+  <link rel="apple-touch-icon" href="/assets/glzhub_icon_192.png">
   <title>GLZ TV | Live Broadcast, Guide, Sports &amp; Radio</title>
-  <meta name="description" content="GLZ TV Web & iOS PWA — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather managed by GLZ Hub.">
+  <meta name="description" content="GLZ TV Web &amp; iOS PWA — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather managed by GLZ Hub.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.50.5.01">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.50.5.11">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -147,6 +148,14 @@
           <div id="homeChannelsGrid" class="rail-grid"></div>
         </div>
 
+        <div id="homeContinueBlock" class="hidden">
+          <div class="section-header" style="margin-bottom: 12px;">
+            <span class="section-title">Continue Watching</span>
+            <span id="homeContinueMeta" class="section-meta">SYNCED</span>
+          </div>
+          <div id="homeContinueGrid" class="movies-grid"></div>
+        </div>
+
         <div id="homeMoviesBlock" class="hidden">
           <div class="section-header" style="margin-bottom: 12px;">
             <span class="section-title">Featured Movies</span>
@@ -174,6 +183,7 @@
           <div class="dtv-epg-banner-actions">
             <div class="osd-btn-group">
               <button id="epgWatchBtn" class="btn-primary" style="width:auto;padding:7px 16px;" type="button">▶ Watch Live</button>
+              <button id="epgBannerRemindBtn" class="btn-secondary hidden" type="button">🔔 Remind Me</button>
               <button id="epgBannerFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
               <button id="epgBannerMvBtn" class="btn-secondary" type="button">2-Up</button>
             </div>
@@ -380,6 +390,7 @@
             <div class="osd-btn-group">
               <button id="osdPrevChBtn" class="btn-secondary" type="button">CH −</button>
               <button id="osdPlayPauseBtn" class="btn-secondary" type="button">Pause</button>
+              <button id="osdRestartBtn" class="btn-secondary hidden" type="button" title="Start movie from beginning">↺ Restart</button>
               <button id="osdNextChBtn" class="btn-secondary" type="button">CH +</button>
               <button id="osdMuteBtn" class="btn-secondary" type="button">Mute</button>
               <button id="osdFavBtn" class="btn-secondary" type="button">★ Favorite</button>
@@ -537,6 +548,7 @@
         </div>
         <div class="epg-sheet-actions">
           <button id="epgSheetWatchBtn" class="btn-primary" type="button">▶ Watch Live</button>
+          <button id="epgSheetRemindBtn" class="btn-secondary hidden" type="button">🔔 Remind Me</button>
           <button id="epgSheetFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
           <button id="epgSheetMvBtn" class="btn-secondary" type="button">2-Up</button>
         </div>
@@ -552,9 +564,22 @@
   <!-- Hidden Radio Audio Element -->
   <audio id="radioAudio" preload="none"></audio>
 
+  <!-- Live Show Reminder Notification Banner -->
+  <div id="reminderBanner" class="reminder-banner hidden" role="alert">
+    <div class="reminder-banner-body">
+      <div class="reminder-banner-kicker">🔔 STARTING NOW</div>
+      <div id="reminderBannerTitle" class="reminder-banner-title">Program</div>
+      <div id="reminderBannerSub" class="reminder-banner-sub">CH --</div>
+    </div>
+    <div class="reminder-banner-actions">
+      <button id="reminderBannerWatchBtn" class="btn-primary" type="button" style="width:auto;padding:7px 14px;">▶ Watch</button>
+      <button id="reminderBannerDismissBtn" class="icon-btn" type="button" aria-label="Dismiss reminder">✕</button>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
 
-  <script type="module" src="/tv/tv.js?v=1.50.5.01"></script>
+  <script type="module" src="/tv/tv.js?v=1.50.5.11"></script>
 </body>
 </html>

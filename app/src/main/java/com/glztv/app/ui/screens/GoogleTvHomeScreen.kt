@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glztv.app.Channel
 import com.glztv.app.EpgGuide
+import com.glztv.app.GlzHubManager
 import com.glztv.app.GuestExperience
 import com.glztv.app.Movie
 import com.glztv.app.R
@@ -88,7 +89,7 @@ private val HeroPreviewLeftFade = Brush.horizontalGradient(
 )
 
 /**
- * Non-Scrollable DirecTV HD Home Dashboard (v1.48.4.15).
+ * Non-Scrollable DirecTV HD Home Dashboard.
  *
  * - Top Bar: "GlzTV" wordmark, navigation tabs (Home | Live TV | Guide | Movies | Radio | Apps | Weather),
  *   and borderless right-side Weather, Clock, Name, Settings.
@@ -98,7 +99,7 @@ private val HeroPreviewLeftFade = Brush.horizontalGradient(
  * - Strong DirecTV Divider separating Hero Bar from the non-scrollable 2-Column Dashboard:
  *   - Left Column (44%): Live Sports & Events (up to 3 compact DirecTV rows + "More in Guide ▸")
  *     plus Weather Widget whenever there are fewer than 3 live events.
- *   - Right Column (56%): Compact 2x3 DirecTV My Channels grid (6 channels + "All N in Guide ▸").
+ *   - Right Column (56%): Compact DirecTV My Channels grid + optional Continue Watching strip.
  * - Bottom Edge: Flush DirecTV Radio Player Bar when Radio is active.
  */
 @Composable
@@ -112,6 +113,7 @@ fun GoogleTvHomeScreen(
     recentChannels: List<Channel>,
     radioStations: List<RadioStation> = emptyList(),
     movies: List<Movie> = emptyList(),
+    vodProgress: Map<String, GlzHubManager.VodProgressEntry> = emptyMap(),
     currentRadioStation: RadioStation? = null,
     onPlayRadioStation: (RadioStation) -> Unit = {},
     onWatchMovie: (Movie) -> Unit = {},
@@ -174,13 +176,20 @@ fun GoogleTvHomeScreen(
         val base = if (selectedLeague == "ALL") sportsGames else sportsGames.filter { it.league == selectedLeague }
         base.filter { !it.isFinal }.ifEmpty { base }
     }
-    val myChannels = remember(channels, favorites, recentChannels, resumeChannel) {
+    val continueWatchingMovies = remember(movies, vodProgress) {
+        movies.mapNotNull { movie ->
+            val entry = vodProgress[movie.id]
+            if (entry != null && !entry.completed && entry.positionSec >= 10) movie to entry else null
+        }.sortedByDescending { it.second.updatedAt }.take(2)
+    }
+    val myChannels = remember(channels, favorites, recentChannels, resumeChannel, continueWatchingMovies.isNotEmpty()) {
+        val limit = if (continueWatchingMovies.isNotEmpty()) 4 else 6
         buildList {
             resumeChannel?.let { add(it) }
             channels.filter { it.id in favorites }.forEach { add(it) }
             recentChannels.forEach { add(it) }
             channels.filterNot { it.isLiveEvent() }.take(12).forEach { add(it) }
-        }.distinctBy { it.id }.take(6)
+        }.distinctBy { it.id }.take(limit)
     }
 
     val watchLiveFocus = remember { FocusRequester() }
@@ -211,7 +220,9 @@ fun GoogleTvHomeScreen(
             activeTab = DtvNavTab.Home,
             nowMillis = now,
             weather = weather,
-            guestLabel = guestName.ifBlank { experience.propertyName.ifBlank { "Guest" } },
+            guestLabel = guestName.trim()
+                .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
+                ?: experience.propertyName.ifBlank { "Viewer" },
             hasUpdate = hasUpdate,
             showMoviesTab = movies.isNotEmpty(),
             sportsBarKioskEnabled = sportsBarKioskEnabled,
@@ -232,7 +243,7 @@ fun GoogleTvHomeScreen(
             onOpenSettings = onOpenSettings
         )
 
-        // ── 2. DirecTV HD Hero Bar (GlzHub Preview Video OR Property Image / GlzTV Wallpaper + Bled Weather)
+        // ── 2. DirecTV HD Hero Bar (GlzHub Preview Video OR Hero Image / GlzTV Wallpaper + Bled Weather)
         val propertyBgUrl = experience.heroImageUrl?.takeIf { it.isNotBlank() }
         Box(
             modifier = Modifier
@@ -241,7 +252,7 @@ fun GoogleTvHomeScreen(
                 .clipToBounds()
                 .background(DtvChrome.BannerGradient)
         ) {
-            // Whenever Radio is active OR no GlzHub preview channel is set, show Property Video/Image (or GlzTV orbital wallpaper fallback)
+            // Whenever Radio is active OR no GlzHub preview channel is set, show Hero Video/Image (or GlzTV orbital wallpaper fallback)
             if (!showPreviewVideo) {
                 val isVideoBackdrop = propertyVideoBackdrop != null
                 if (isVideoBackdrop) {
@@ -255,7 +266,7 @@ fun GoogleTvHomeScreen(
                 } else if (propertyBgUrl != null) {
                     AsyncImage(
                         model = propertyBgUrl,
-                        contentDescription = experience.propertyName.ifBlank { "Property" },
+                        contentDescription = experience.propertyName.ifBlank { "GLZ TV" },
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -505,14 +516,17 @@ fun GoogleTvHomeScreen(
                         )
                     }
                 } else {
-                    // No GlzHub preview channel set: Property Welcome over Property Image / GlzTV Wallpaper
-                    val propertyEyebrow = experience.propertyName.ifBlank { "GlzTV" }.uppercase()
-                    val welcomeHeadline = if (guestName.isNotBlank() && !guestName.equals("Guest", ignoreCase = true)) {
+                    // No GLZ Hub preview channel set: Welcome over Hero Image / GLZ TV Wallpaper
+                    val propertyEyebrow = experience.propertyName.ifBlank { "GLZ TV" }.uppercase()
+                    val welcomeHeadline = if (guestName.isNotBlank() &&
+                        !guestName.equals("Guest", ignoreCase = true) &&
+                        !guestName.equals("Viewer", ignoreCase = true)
+                    ) {
                         "Welcome, $guestName"
                     } else if (experience.propertyName.isNotBlank()) {
                         "Welcome to ${experience.propertyName}"
                     } else {
-                        "Welcome to GlzTV"
+                        "Welcome to GLZ TV"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
@@ -533,7 +547,7 @@ fun GoogleTvHomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = experience.welcomeMessage.ifBlank { "Relax, explore, and enjoy live TV, Guide, Movies, Radio, and Apps." },
+                            text = experience.welcomeMessage.ifBlank { "Live TV, Movies, Sports & Radio." },
                             color = DtvChrome.SecondaryText,
                             fontSize = 13.sp,
                             maxLines = 2,
@@ -817,6 +831,57 @@ fun GoogleTvHomeScreen(
                             }
                             if (pair.size == 1) {
                                 Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    if (continueWatchingMovies.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(Modifier.width(3.dp).height(11.dp).background(DtvChrome.ElectricBlue))
+                                    Text(
+                                        text = "CONTINUE WATCHING",
+                                        color = DtvChrome.PrimaryText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.9.sp
+                                    )
+                                }
+                                DtvMoreLinkChip(
+                                    label = "Movies ▸",
+                                    onClick = onOpenMovies
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(if (viewport.isCompactHeight) 62.dp else 72.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                continueWatchingMovies.forEach { (movie, entry) ->
+                                    DtvHomeContinueWatchingCard(
+                                        movie = movie,
+                                        entry = entry,
+                                        onClick = { onWatchMovie(movie) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                                if (continueWatchingMovies.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -1603,14 +1668,88 @@ private fun DtvHomeFavToggle(
 }
 
 @Composable
+private fun DtvHomeContinueWatchingCard(
+    movie: Movie,
+    entry: GlzHubManager.VodProgressEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (isFocused) Color.Black else Color.Transparent)
+            .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
+                shape = RoundedCornerShape(3.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
+                        else -> false
+                    }
+                } else false
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        if (movie.posterUrl.isNotBlank()) {
+            AsyncImage(
+                model = movie.posterUrl,
+                contentDescription = movie.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(44.dp)
+                    .fillMaxHeight()
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = movie.title,
+                color = if (isFocused) Color.White else DtvChrome.PrimaryText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Resume at ${GlzHubManager.formatResumeTime(entry.positionSec)}",
+                color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            DtvProgressBar(
+                progress = entry.fraction.coerceAtLeast(0.04f),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
 internal fun DtvMoviePosterCard(
     movie: Movie,
     modifier: Modifier = Modifier,
+    progressFraction: Float? = null,
     onFocused: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val showProgress = progressFraction != null && progressFraction > 0f
     Box(
         modifier = modifier
             .width(122.dp)
@@ -1663,7 +1802,7 @@ internal fun DtvMoviePosterCard(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(8.dp)
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (showProgress) 10.dp else 8.dp)
         ) {
             Text(
                 text = movie.title,
@@ -1679,6 +1818,22 @@ internal fun DtvMoviePosterCard(
                     text = year.toString(),
                     color = DtvChrome.SecondaryText,
                     fontSize = 10.sp
+                )
+            }
+        }
+        if (progressFraction != null && progressFraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.Black.copy(alpha = 0.65f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction.coerceIn(0.03f, 1f))
+                        .fillMaxHeight()
+                        .background(DtvChrome.ElectricBlue)
                 )
             }
         }

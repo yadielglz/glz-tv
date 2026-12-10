@@ -249,7 +249,10 @@ fun AmbientScreensaverScreen(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = if (guestName.isNotBlank() && !guestName.equals("Guest", ignoreCase = true)) {
+                        text = if (guestName.isNotBlank() &&
+                            !guestName.equals("Guest", ignoreCase = true) &&
+                            !guestName.equals("Viewer", ignoreCase = true)
+                        ) {
                             "$greeting, $guestName"
                         } else {
                             greeting

@@ -41,9 +41,14 @@ sub init()
     m.playerFocus = m.top.findNode("playerFocus")
     m.audio = m.top.findNode("radioPlayer")
     m.task = m.top.findNode("hubTask")
+    m.syncTask = m.top.findNode("syncStateTask")
     m.extra = m.top.findNode("extrasTask")
     m.timer = m.top.findNode("syncTimer")
+    m.syncStateTimer = m.top.findNode("syncStateTimer")
     m.extraTimer = m.top.findNode("extrasTimer")
+    m.toastBanner = m.top.findNode("toastBanner")
+    m.toastText = m.top.findNode("toastText")
+    m.toastTimer = m.top.findNode("toastTimer")
     m.osd = m.top.findNode("osd")
     m.osdTimer = m.top.findNode("osdTimer")
     m.osdButtons = OsdButtonOrder()
@@ -128,6 +133,10 @@ sub init()
     m.pairingCodeValue = "" : m.pairingErrorMessage = ""
     m.favoriteIds = ParseIdList(m.stateRegistry.Read("favorites"))
     m.recentIds = ParseIdList(m.stateRegistry.Read("recents"))
+    m.vodProgress = ParseVodProgress(m.stateRegistry.Read("vodProgress"))
+    m.reminders = [] : m.firedReminderIds = {}
+    m.syncStateQueue = [] : m.syncStateBusy = false
+    m.lastMoviePos = 0 : m.lastMovieDur = 0 : m.lastVodSavePos = -1 : m.vodCompletedSaved = false
     m.osdTimeout = 5
     savedOsd = m.registry.Read("osdTimeout").ToInt()
     if savedOsd >= 3 and savedOsd <= 15 then m.osdTimeout = savedOsd
@@ -149,6 +158,9 @@ sub init()
     m.lastError = "" : m.autoStarted = false : m.pending = true
     m.syncsSinceCatalog = 0 : m.queuedForce = false : m.queuedAction = "sync"
     m.task.ObserveField("result", "onHubResult")
+    m.syncTask.ObserveField("syncStateResult", "onSyncStateResult")
+    m.syncStateTimer.ObserveField("fire", "runNextCloudSync")
+    m.toastTimer.ObserveField("fire", "hideToast")
     m.extra.ObserveField("result", "onExtraResult")
     m.extraTimer.ObserveField("fire", "runNextExtra")
     m.timer.ObserveField("fire", "syncTick")
@@ -167,6 +179,7 @@ sub init()
     m.clockTimer.ObserveField("fire", "onClockTick")
     m.clockTimer.control = "start"
     m.video.ObserveField("state", "videoStateChanged")
+    m.video.ObserveField("position", "onVideoPositionChanged")
     m.audio.ObserveField("state", "audioStateChanged")
     updateHeaderBar()
     renderTopNav()
@@ -222,6 +235,36 @@ sub focusTopNav()
     m.topNavFocus.SetFocus(true)
 end sub
 
+sub showToast(message as String, durationSec = 5 as Integer)
+    msg = Text(message).Trim()
+    if msg = "" or m.toastBanner = invalid or m.toastText = invalid then return
+    m.toastText.text = msg
+    m.toastBanner.visible = true
+    if m.toastTimer <> invalid
+        if durationSec < 2 then durationSec = 2
+        m.toastTimer.duration = durationSec
+        m.toastTimer.control = "stop"
+        m.toastTimer.control = "start"
+    end if
+end sub
+
+sub hideToast()
+    if m.toastTimer <> invalid then m.toastTimer.control = "stop"
+    if m.toastBanner <> invalid then m.toastBanner.visible = false
+end sub
+
+sub checkDueReminders()
+    if m.pending or type(m.reminders) <> "roArray" or m.reminders.Count() = 0 then return
+    nowMs = ToDouble(CreateObject("roDateTime").AsSeconds()) * 1000.0#
+    due = FindDueReminders(m.reminders, m.firedReminderIds, nowMs)
+    if due.Count() > 0
+        reminder = due[0]
+        m.firedReminderIds[reminder.id] = true
+        toastMsg = FormatReminderToast(reminder)
+        if toastMsg <> "" then showToast(toastMsg, 7)
+    end if
+end sub
+
 sub onClockTick()
     updateHeaderBar()
     now = CreateObject("roDateTime").AsSeconds()
@@ -238,6 +281,7 @@ sub onClockTick()
         mvClock = m.top.findNode("mvClock")
         if mvClock <> invalid then mvClock.text = ClockLabel(now)
     end if
+    checkDueReminders()
 end sub
 
 sub openWelcomeFlow(fromSettings = false as Boolean)
@@ -443,7 +487,8 @@ sub updateHeaderBar()
     end if
     m.top.findNode("headerMeta").text = meta
     devLabel = Text(m.config.deviceName, "Roku TV")
-    if Text(m.config.guestName) <> "" then devLabel += " · " + Text(m.config.guestName)
+    viewerName = NormalizeViewerName(m.config.guestName)
+    if viewerName <> "" then devLabel += " · " + viewerName
     m.top.findNode("deviceName").text = devLabel
 end sub
 
@@ -524,7 +569,7 @@ sub updateHomeHero()
             progressFill.width = barWidth
         end if
     else
-        ' No GlzHub preview channel set: Property Image (or GlzTV orbital wallpaper) + Property Welcome
+        ' No GlzHub preview channel set: Home Backdrop (or GlzTV orbital wallpaper) + Home Welcome
         if heroIsStillImage
             backdrop.uri = welcome.heroImage
         else
@@ -561,6 +606,8 @@ sub onHubResult()
         closePlayer() : stopRadio(false)
         m.token = "" : m.pairingCodeValue = Text(result.code) : m.pairingErrorMessage = ""
         m.pending = true : m.channels = [] : m.movies = [] : m.rows = [] : m.stations = [] : m.summaries = {} : m.schedule = [] : m.weather = invalid
+        m.reminders = [] : m.firedReminderIds = {}
+        m.syncStateQueue = [] : m.syncStateBusy = false : m.syncTask.control = "STOP"
         m.extraQueue = [] : m.extraBusy = false : m.extraId++ : m.extra.control = "STOP"
         m.catalog.visible = false : m.topNavGroup.visible = false : m.pairing.visible = true
         m.top.findNode("pairingCode").text = result.code
@@ -610,6 +657,7 @@ sub onHubResult()
             m.weatherError = "" : m.weatherLocation = location : m.weatherAge = 0
             queueExtra("weather")
         end if
+        queueCloudSync("syncState")
         welcome = GuestWelcomeSummary(m.config, m.weather)
         m.status.text = welcome.headline
         if result.omitted <> invalid
@@ -655,6 +703,72 @@ sub onHubResult()
         if result.retryAfter <> invalid then retry = result.retryAfter
         scheduleSync(retry)
     end if
+end sub
+
+sub queueCloudSync(action as String, payload = "" as String)
+    if m.pending or m.token = "" or m.syncTask = invalid then return
+    if action = "syncState"
+        for each queued in m.syncStateQueue
+            if queued.action = "syncState" then return
+        end for
+    end if
+    m.syncStateQueue.Push({ action: action, payload: payload })
+    if not m.syncStateBusy then m.syncStateTimer.control = "start"
+end sub
+
+sub runNextCloudSync()
+    if m.pending or m.syncStateBusy or m.syncStateQueue.Count() = 0 then return
+    if m.syncTask.state = "run"
+        m.syncStateTimer.control = "start" : return
+    end if
+    job = m.syncStateQueue.Shift()
+    m.syncStateBusy = true
+    m.syncTask.control = "STOP"
+    m.syncTask.action = job.action
+    m.syncTask.syncPayload = job.payload
+    m.syncTask.control = "RUN"
+end sub
+
+sub onSyncStateResult()
+    res = m.syncTask.syncStateResult
+    m.syncStateBusy = false
+    if res <> invalid and not m.pending and res.ok = true and type(res.syncState) = "roAssociativeArray"
+        cloud = res.syncState
+        needsRefresh = false
+        if res.action = "syncState" and type(cloud.favorites) = "roArray"
+            prevFavJson = SerializeIdList(m.favoriteIds)
+            mergedFavs = MergeFavoriteLists(m.favoriteIds, cloud.favorites)
+            mergedFavJson = SerializeIdList(mergedFavs)
+            if mergedFavJson <> prevFavJson
+                m.favoriteIds = mergedFavs
+                saveFavorites()
+                needsRefresh = true
+            end if
+            cloudOnlyCount = ParseIdList(SerializeIdList(cloud.favorites)).Count()
+            if mergedFavs.Count() > cloudOnlyCount
+                queueCloudSync("pushSyncState", BuildFavoritesSyncPayload(m.favoriteIds, "merge"))
+            end if
+        end if
+        if type(cloud.vodProgress) = "roAssociativeArray"
+            prevVodJson = SerializeVodProgress(m.vodProgress, 40)
+            mergedVod = MergeVodProgress(m.vodProgress, cloud.vodProgress, 40)
+            if SerializeVodProgress(mergedVod, 40) <> prevVodJson
+                m.vodProgress = mergedVod
+                saveVodProgress()
+                needsRefresh = true
+            end if
+        end if
+        if type(cloud.reminders) = "roArray"
+            m.reminders = SanitizeReminders(cloud.reminders)
+            checkDueReminders()
+        end if
+        if needsRefresh
+            if not m.video.visible then renderRows()
+            if m.osd.visible then refreshOsdContent()
+            if m.miniGuide.visible then renderMiniGuide()
+        end if
+    end if
+    if m.syncStateQueue.Count() > 0 then m.syncStateTimer.control = "start"
 end sub
 
 sub queueExtra(mode as String, channel = "" as String)
@@ -789,6 +903,11 @@ sub saveRecents()
     m.stateRegistry.Flush()
 end sub
 
+sub saveVodProgress()
+    m.stateRegistry.Write("vodProgress", SerializeVodProgress(m.vodProgress, 40))
+    m.stateRegistry.Flush()
+end sub
+
 sub trackRecentChannel(channel as Dynamic)
     if type(channel) <> "roAssociativeArray" or channel.isMovie = true then return
     key = ChannelKey(channel)
@@ -835,6 +954,7 @@ sub toggleFavoriteForChannel(channel as Dynamic)
     wasFav = IsFavoriteChannel(m.favoriteIds, key)
     m.favoriteIds = ToggleFavoriteChannel(m.favoriteIds, key)
     saveFavorites()
+    queueCloudSync("pushSyncState", BuildFavoritesSyncPayload(m.favoriteIds, "replace"))
     if wasFav
         m.status.text = "Removed " + Text(channel.title, "channel") + " from Favorites"
     else
@@ -849,7 +969,8 @@ end sub
 function buildHomeRows(now as Integer) as Object
     rows = []
     seenUrls = {}
-    ' 1. Continue Watching (last watched live channel)
+    seenMovieIds = {}
+    ' 1. Continue Watching (last watched live channel + in-progress VOD movies)
     if m.lastChannelUrl <> ""
         for each channel in m.channels
             if channel.url = m.lastChannelUrl
@@ -857,6 +978,19 @@ function buildHomeRows(now as Integer) as Object
                 rows.Push({ kind: "play", target: channel, number: "LAST", title: "Continue · " + channelTitleWithStar(channel), description: prog, logo: Text(channel.logo) })
                 seenUrls[channel.url] = true
                 exit for
+            end if
+        end for
+    end if
+    if type(m.vodProgress) = "roAssociativeArray" and m.vodProgress.Count() > 0 and m.movies.Count() > 0
+        resumeAdded = 0
+        for each mv in m.movies
+            if resumeAdded >= 3 then exit for
+            resumePrefix = MovieResumePrefix(m.vodProgress, mv)
+            if resumePrefix <> ""
+                mvId = MovieIdFromChannel(mv)
+                rows.Push({ kind: "movie", target: mv, number: "RESUME", title: mv.title, description: resumePrefix + Text(mv.group), logo: Text(mv.logo) })
+                if mvId <> "" then seenMovieIds[LCase(mvId)] = true
+                resumeAdded++
             end if
         end for
     end if
@@ -928,11 +1062,15 @@ function buildHomeRows(now as Integer) as Object
         end if
     end for
     ' 6. Featured Movies On Demand (up to 6)
-    maxMovies = m.movies.Count() - 1
-    if maxMovies > 5 then maxMovies = 5
-    for i = 0 to maxMovies
-        mv = m.movies[i]
-        rows.Push({ kind: "movie", target: mv, number: "FILM", title: mv.title, description: mv.group, logo: Text(mv.logo) })
+    featuredMoviesAdded = 0
+    for each mv in m.movies
+        if featuredMoviesAdded >= 6 then exit for
+        mvId = LCase(MovieIdFromChannel(mv))
+        if mvId = "" or not seenMovieIds.DoesExist(mvId)
+            resumePrefix = MovieResumePrefix(m.vodProgress, mv)
+            rows.Push({ kind: "movie", target: mv, number: "FILM", title: mv.title, description: resumePrefix + Text(mv.group), logo: Text(mv.logo) })
+            featuredMoviesAdded++
+        end if
     end for
     ' 7. Top Live Channels fallback (if EPG hasn't populated 6 channels yet)
     for each channel in m.channels
@@ -1289,7 +1427,11 @@ sub renderRows()
         else if m.view = "home" or m.view = "settings" or m.view = "movies"
             item.title = Text(row.title)
             item.shortDescriptionLine1 = Text(row.number, (i + 1).ToStr())
-            if m.view = "movies" then item.description = Text(row.group) else item.description = Text(row.description)
+            if m.view = "movies"
+                item.description = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
+            else
+                item.description = Text(row.description)
+            end if
         else
             item.title = row.title : item.shortDescriptionLine1 = Text(row.number)
             if item.shortDescriptionLine1 = "" then item.shortDescriptionLine1 = (i + 1).ToStr()
@@ -1382,8 +1524,11 @@ sub showDetailsForIndex(index as Integer)
             if not IsWebUrl(logo) then logo = ""
             m.top.findNode("channelLogo").uri = logo
             m.top.findNode("detailTitle").text = mv.title
-            m.top.findNode("detailMeta").text = mv.group
-            m.top.findNode("detailGroup").text = Text(mv.description, "Press OK to watch this movie on demand.")
+            m.top.findNode("detailMeta").text = MovieResumePrefix(m.vodProgress, mv) + Text(mv.group)
+            resumePos = VodResumePosition(m.vodProgress, mv)
+            mvBody = Text(mv.description, "Press OK to watch this movie on demand.")
+            if resumePos >= 10 then mvBody = "Press OK to resume at " + FormatResumeTime(resumePos) + "." + Chr(10) + mvBody
+            m.top.findNode("detailGroup").text = mvBody
             return
         else if row.kind = "radio" and row.target <> invalid
             st = row.target
@@ -1423,9 +1568,14 @@ sub showDetailsForIndex(index as Integer)
         if not IsWebUrl(logo) then logo = ""
         m.top.findNode("channelLogo").uri = logo
         m.top.findNode("detailTitle").text = row.title
-        m.top.findNode("detailMeta").text = Text(row.group)
+        m.top.findNode("detailMeta").text = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
         synopsis = Text(row.description, "Streaming on demand from GlzHub.")
-        m.top.findNode("detailGroup").text = synopsis + Chr(10) + Chr(10) + "Press OK to play movie."
+        resumePos = VodResumePosition(m.vodProgress, row)
+        if resumePos >= 10
+            m.top.findNode("detailGroup").text = synopsis + Chr(10) + Chr(10) + "Press OK to resume at " + FormatResumeTime(resumePos) + "."
+        else
+            m.top.findNode("detailGroup").text = synopsis + Chr(10) + Chr(10) + "Press OK to play movie."
+        end if
         return
     end if
     m.top.findNode("detailTitle").text = row.title
@@ -1560,6 +1710,9 @@ sub dismissAllPlayerOverlays()
 end sub
 
 sub playItem(row as Object)
+    if m.video.visible and m.playingChannel <> invalid and m.playingChannel.isMovie = true
+        saveCurrentMovieProgress(false)
+    end if
     stopRadio(false)
     dismissAllPlayerOverlays()
     for i = 0 to m.rows.Count() - 1
@@ -1569,6 +1722,16 @@ sub playItem(row as Object)
     end for
     content = PlayerContent(row, StreamFormat(row.url))
     content.live = not (row.isMovie = true)
+    m.lastMoviePos = 0 : m.lastMovieDur = 0 : m.lastVodSavePos = -1 : m.vodCompletedSaved = false
+    resumePos = 0
+    if row.isMovie = true
+        resumePos = VodResumePosition(m.vodProgress, row)
+        if resumePos >= 10
+            content.PlayStart = resumePos
+            m.lastMoviePos = resumePos
+            m.lastVodSavePos = resumePos
+        end if
+    end if
     m.playingChannel = row : m.retriedPlayback = false
     m.playingUrl = row.url : m.playingTitle = row.title : m.lastError = ""
     if row.isMovie <> true
@@ -1579,6 +1742,7 @@ sub playItem(row as Object)
     updateRadioMiniBar()
     m.video.content = content : m.playerFocus.SetFocus(true) : m.video.control = "play"
     showOsd()
+    if resumePos >= 10 then showToast("Resuming at " + FormatResumeTime(resumePos), 4)
     startSync(false)
 end sub
 
@@ -2322,7 +2486,7 @@ sub playRadio(row as Object)
     end for
     if not hasUa
         ver = Text(m.appVersion)
-        if ver = "" then ver = "1.48.7.30"
+        if ver = "" then ver = "1.50.5.11"
         headers["User-Agent"] = "GlzTV-Roku/" + ver
     end if
     radioRow = {
@@ -2370,13 +2534,46 @@ sub updateFooter()
     m.footer.text = footerText
 end sub
 
+sub onVideoPositionChanged()
+    if not m.video.visible or m.playingChannel = invalid or m.playingChannel.isMovie <> true then return
+    posSec = ToIntSafe(m.video.position)
+    dur = ToIntSafe(m.video.duration)
+    if posSec > 0 then m.lastMoviePos = posSec
+    if dur > 0 then m.lastMovieDur = dur
+    if posSec >= 10 and (m.lastVodSavePos < 0 or Abs(posSec - m.lastVodSavePos) >= 30)
+        saveCurrentMovieProgress(false)
+    end if
+end sub
+
+sub saveCurrentMovieProgress(forceCompleted = false as Boolean)
+    if m.playingChannel = invalid or m.playingChannel.isMovie <> true then return
+    if m.vodCompletedSaved then return
+    posSec = ToIntSafe(m.video.position)
+    if posSec <= 0 then posSec = m.lastMoviePos
+    dur = ToIntSafe(m.video.duration)
+    if dur <= 0 then dur = m.lastMovieDur
+    nowMs = ToDouble(CreateObject("roDateTime").AsSeconds()) * 1000.0#
+    res = UpdateLocalVodProgress(m.vodProgress, m.playingChannel, posSec, dur, nowMs, forceCompleted)
+    if res.changed
+        m.vodProgress = res.map
+        saveVodProgress()
+        m.lastVodSavePos = posSec
+        if res.completed then m.vodCompletedSaved = true
+        if res.payloadJson <> "" then queueCloudSync("pushSyncState", res.payloadJson)
+    end if
+end sub
+
 sub closePlayer()
     if not m.video.visible then return
+    if m.playingChannel <> invalid and m.playingChannel.isMovie = true
+        saveCurrentMovieProgress(false)
+    end if
     dismissAllPlayerOverlays()
     m.video.visible = false : m.video.control = "stop" : m.browser.visible = true
     m.playingUrl = "" : m.playingTitle = "" : m.playingChannel = invalid : m.retriedPlayback = false
+    m.lastMoviePos = 0 : m.lastMovieDur = 0 : m.lastVodSavePos = -1 : m.vodCompletedSaved = false
     updateRadioMiniBar()
-    if m.view = "home" or m.view = "favorites" then renderRows()
+    if m.view = "home" or m.view = "favorites" or m.view = "movies" then renderRows()
     restoreFocus()
 end sub
 
@@ -2386,6 +2583,9 @@ sub videoStateChanged()
             m.retriedPlayback = true
             content = PlayerContent(m.playingChannel, StreamFormat(m.playingChannel.url))
             content.live = not (m.playingChannel.isMovie = true)
+            if m.playingChannel.isMovie = true and m.lastMoviePos >= 10
+                content.PlayStart = m.lastMoviePos
+            end if
             m.video.control = "stop" : m.video.content = content : m.video.control = "play"
             return
         end if
@@ -2395,7 +2595,14 @@ sub videoStateChanged()
         startSync(false)
     else if m.video.state = "playing"
         m.retriedPlayback = false
+    else if m.video.state = "paused"
+        if m.playingChannel <> invalid and m.playingChannel.isMovie = true
+            saveCurrentMovieProgress(false)
+        end if
     else if m.video.state = "finished"
+        if m.playingChannel <> invalid and m.playingChannel.isMovie = true
+            saveCurrentMovieProgress(true)
+        end if
         closePlayer() : m.status.text = "Playback finished."
     end if
 end sub

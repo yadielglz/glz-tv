@@ -44,7 +44,7 @@
         <Rectangle id="navTabLine7" translation="[790,73]" width="96" height="3" color="0x1990FFFF" visible="false" />
       </Group>
       <Group id="topNavFocus" focusable="true" />
-      <!-- Borderless Weather / Clock / Guest Status -->
+      <!-- Borderless Weather / Clock / Viewer Status -->
       <Label id="headerMeta" translation="[966,16]" width="286" height="24" horizAlign="right" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
       <Label id="deviceName" translation="[966,42]" width="286" height="24" horizAlign="right" color="0x94A3B8FF" font="font:SmallestSystemFont" />
       <!-- Sub-header status & item count strip -->
@@ -470,6 +470,14 @@
       <Label id="surfHint" translation="[840,124]" width="408" height="24" horizAlign="right" color="0x4DA8FFFF" text="OK: Tune Now  •  Auto-tune 9s  •  Back: Cancel" font="font:SmallestBoldSystemFont" />
     </Group>
 
+    <!-- Non-blocking Toast Banner (VOD Resume & Show Reminders) -->
+    <Group id="toastBanner" translation="[240,624]" visible="false">
+      <Rectangle width="800" height="60" color="0x1990FFFF" />
+      <Rectangle translation="[2,2]" width="796" height="56" color="0x0A0E14F2" />
+      <Rectangle translation="[2,2]" width="6" height="56" color="0x1990FFFF" />
+      <Label id="toastText" translation="[24,10]" width="752" height="40" horizAlign="left" vertAlign="center" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
+    </Group>
+
     <!-- Smooth Transition Animations -->
     <Animation id="osdSlideIn" duration="0.18" easeFunction="outCubic">
       <Vector2DFieldInterpolator key="[0.0, 1.0]" keyValue="[[0,-198], [0,0]]" fieldToInterp="osd.translation" />
@@ -486,13 +494,16 @@
 
     <Audio id="radioPlayer" />
     <HubTask id="hubTask" />
+    <HubTask id="syncStateTask" />
     <ExtrasTask id="extrasTask" />
     <Timer id="syncTimer" duration="5" repeat="false" />
+    <Timer id="syncStateTimer" duration="0.1" repeat="false" />
     <Timer id="extrasTimer" duration="0.2" repeat="false" />
     <Timer id="osdTimer" duration="5" repeat="false" />
     <Timer id="miniTimer" duration="12" repeat="false" />
     <Timer id="surfTimer" duration="9" repeat="false" />
     <Timer id="sleepTimer" duration="900" repeat="false" />
+    <Timer id="toastTimer" duration="5" repeat="false" />
     <Timer id="radioEqTimer" duration="0.25" repeat="true" />
     <Timer id="clockTimer" duration="30" repeat="true" />
   </children>

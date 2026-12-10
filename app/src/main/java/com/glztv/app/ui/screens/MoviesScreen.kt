@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.glztv.app.GlzHubManager
 import com.glztv.app.Movie
 import com.glztv.app.ui.theme.DtvActionButton
 import com.glztv.app.ui.theme.DtvChrome
@@ -45,18 +47,19 @@ import com.glztv.app.ui.theme.LocalTvViewport
 import kotlinx.coroutines.delay
 
 /**
- * DirecTV On Demand Movies Screen (v1.48.4.10).
+ * DirecTV On Demand Movies Screen.
  *
  * Features:
  * - Shared DirecTV HD Top Command Bar (`Movies` tab active).
  * - DirecTV Segmented Genre Filter Strip.
- * - Split-top On Demand Showcase (left: metadata, synopsis & Play Movie; right: framed 16:9 backdrop/poster).
- * - Crisp 2:3 Poster Shelf below launching the existing ImmersiveMoviePlayer + OpenSubtitles CC.
+ * - Split-top On Demand Showcase (left: metadata, synopsis & Play/Resume Movie; right: framed 16:9 backdrop/poster).
+ * - Continue Watching row (when resume progress exists) + crisp 2:3 Poster Shelf below.
  */
 @Composable
 fun MoviesScreen(
     movies: List<Movie>,
     onWatchMovie: (Movie) -> Unit,
+    vodProgress: Map<String, GlzHubManager.VodProgressEntry> = emptyMap(),
     topBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -78,6 +81,13 @@ fun MoviesScreen(
         if (selectedGenre == "ALL") movies
         else movies.filter { m -> m.genres.any { it.equals(selectedGenre, ignoreCase = true) } }
     }
+    val continueWatchingMovies = remember(movies, vodProgress) {
+        movies.mapNotNull { movie ->
+            val entry = vodProgress[movie.id]
+            if (entry != null && !entry.completed && entry.positionSec >= 10) movie to entry else null
+        }.sortedByDescending { it.second.updatedAt }
+    }
+    val showContinueRow = selectedGenre == "ALL" && continueWatchingMovies.isNotEmpty()
 
     var focusedMovie by remember(filteredMovies) { mutableStateOf(filteredMovies.firstOrNull()) }
     val displayMovie = focusedMovie?.takeIf { it in filteredMovies } ?: filteredMovies.firstOrNull()
@@ -120,15 +130,16 @@ fun MoviesScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "Add movies in GlzHub to browse On Demand titles here.",
+                        text = "Add movies in GLZ Hub to browse On Demand titles here.",
                         color = DtvChrome.SecondaryText,
                         fontSize = 13.sp
                     )
                 }
             }
         } else {
+            val displayProgress = vodProgress[displayMovie.id]?.takeIf { !it.completed && it.positionSec >= 10 }
             // Split-Top DirecTV On Demand Showcase
-            val showcaseHeight = if (viewport.isCompactHeight) 174.dp else 206.dp
+            val showcaseHeight = if (viewport.isCompactHeight) 164.dp else 196.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,7 +161,7 @@ fun MoviesScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "ON DEMAND",
+                                text = if (displayProgress != null) "CONTINUE WATCHING" else "ON DEMAND",
                                 color = DtvChrome.ElectricBlue,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -193,7 +204,11 @@ fun MoviesScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             DtvActionButton(
-                                label = "Play Movie",
+                                label = if (displayProgress != null) {
+                                    "Resume · ${GlzHubManager.formatResumeTime(displayProgress.positionSec)}"
+                                } else {
+                                    "Play Movie"
+                                },
                                 primary = true,
                                 showPlayIcon = true,
                                 onClick = { onWatchMovie(displayMovie) }
@@ -220,6 +235,22 @@ fun MoviesScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                        if (displayProgress != null && displayProgress.fraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(displayProgress.fraction)
+                                        .fillMaxHeight()
+                                        .background(DtvChrome.ElectricBlue)
+                                )
+                            }
+                        }
                     }
                 }
                 Box(
@@ -231,30 +262,62 @@ fun MoviesScreen(
                 )
             }
 
-            // Poster Shelf Below
-            Column(
+            // Poster Shelves Below (Continue Watching + All/Filtered Movies)
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .weight(1f),
+                contentPadding = PaddingValues(top = 14.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DtvSectionHeader(
-                    title = if (selectedGenre == "ALL") "ALL MOVIES" else selectedGenre.uppercase(),
-                    trailing = "${filteredMovies.size} TITLES",
-                    horizontalPad = horizontalPad
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = horizontalPad),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(filteredMovies, key = { _, m -> "od-${m.id}" }) { index, movie ->
-                        DtvMoviePosterCard(
-                            movie = movie,
-                            modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier,
-                            onFocused = { focusedMovie = movie },
-                            onClick = { onWatchMovie(movie) }
+                if (showContinueRow) {
+                    item(key = "continue-watching-shelf") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DtvSectionHeader(
+                                title = "CONTINUE WATCHING",
+                                trailing = "${continueWatchingMovies.size} IN PROGRESS",
+                                horizontalPad = horizontalPad
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = horizontalPad),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(continueWatchingMovies, key = { _, pair -> "cw-${pair.first.id}" }) { index, (movie, entry) ->
+                                    DtvMoviePosterCard(
+                                        movie = movie,
+                                        progressFraction = entry.fraction,
+                                        modifier = if (index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier,
+                                        onFocused = { focusedMovie = movie },
+                                        onClick = { onWatchMovie(movie) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "all-movies-shelf") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DtvSectionHeader(
+                            title = if (selectedGenre == "ALL") "ALL MOVIES" else selectedGenre.uppercase(),
+                            trailing = "${filteredMovies.size} TITLES",
+                            horizontalPad = horizontalPad
                         )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = horizontalPad),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(filteredMovies, key = { _, m -> "od-${m.id}" }) { index, movie ->
+                                val prog = vodProgress[movie.id]?.takeIf { !it.completed && it.positionSec >= 10 }
+                                DtvMoviePosterCard(
+                                    movie = movie,
+                                    progressFraction = prog?.fraction,
+                                    modifier = if (!showContinueRow && index == 0) Modifier.focusRequester(firstPosterFocus) else Modifier,
+                                    onFocused = { focusedMovie = movie },
+                                    onClick = { onWatchMovie(movie) }
+                                )
+                            }
+                        }
                     }
                 }
             }

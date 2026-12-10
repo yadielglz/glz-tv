@@ -1,5 +1,9 @@
 import { lineupChannels, projectGuide } from "./roku-guide";
 import {
+  readSubscriberSyncState,
+  upsertSubscriberSyncState
+} from "./subscriber-sync";
+import {
   createWebViewer,
   deleteWebViewer,
   isTvHostname,
@@ -11,7 +15,9 @@ import {
   webAuthLogin,
   webAuthLogout,
   webBootstrap,
+  webGetSyncState,
   webHeartbeat,
+  webPutSyncState,
   webStreamProxy,
   webTrafficFeed,
   type WebTvDeps
@@ -410,8 +416,42 @@ async function claimEnrollment(request: Request, env: Env): Promise<Response> {
       env,
       `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}&select=id`
     ) as Record<string, unknown>[];
-    if (!sites[0]) return json({ error: "Property not found." }, 404);
+    if (!sites[0]) return json({ error: "Location not found." }, 404);
   }
+
+  const assignedPlaylistId = optionalString(
+    input.assignedPlaylistId ?? input.assigned_playlist_id,
+    "assignedPlaylistId",
+    64
+  );
+  if (assignedPlaylistId) {
+    const playlists = await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(assignedPlaylistId)}&owner_id=eq.${user.id}&target_app=in.(tv,both)&select=id`
+    ) as Record<string, unknown>[];
+    if (!playlists[0]) return json({ error: "TV playlist not found." }, 404);
+  }
+
+  const boxGroupId = optionalString(
+    input.boxGroupId ?? input.box_group_id,
+    "boxGroupId",
+    64
+  );
+  let groupHasPlaylist = false;
+  if (boxGroupId) {
+    const groups = await supabaseJson(
+      env,
+      `/rest/v1/box_groups?id=eq.${encodeURIComponent(boxGroupId)}&owner_id=eq.${user.id}&select=id,playlist_id`
+    ) as Record<string, unknown>[];
+    if (!groups[0]) return json({ error: "Device group not found." }, 404);
+    groupHasPlaylist = Boolean(groups[0].playlist_id);
+  }
+
+  const allowBlank = input.allowBlankPlaylist === true;
+  if (!assignedPlaylistId && !groupHasPlaylist && !allowBlank) {
+    return json({ error: "Please choose a TV playlist to load on initial sync." }, 400);
+  }
+
   const pairingCode = requiredString(input.pairingCode, "pairingCode", 16).toUpperCase();
   const rows = await supabaseJson(
     env,
@@ -433,8 +473,10 @@ async function claimEnrollment(request: Request, env: Env): Promise<Response> {
       model: enrollment.model,
       app_version: enrollment.app_version,
       site_id: siteId,
+      assigned_playlist_id: assignedPlaylistId,
+      box_group_id: boxGroupId,
       name: input.name || "New TV",
-      guest_name: input.guestName || "Guest",
+      guest_name: input.guestName || input.viewerName || "Viewer",
       visible_apps: DEFAULT_VISIBLE_APPS,
       config_version: 1,
       last_seen_at: new Date().toISOString()
@@ -565,7 +607,7 @@ async function updateDevice(request: Request, env: Env, deviceId: string): Promi
         env,
         `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}&select=id`
       ) as Record<string, unknown>[];
-      if (!sites[0]) return json({ error: "Property not found." }, 404);
+      if (!sites[0]) return json({ error: "Location not found." }, 404);
     }
     patch.site_id = siteId;
   }
@@ -1047,18 +1089,18 @@ async function updateGuestExperience(request: Request, env: Env): Promise<Respon
     env,
     `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}&select=id`
   ) as Record<string, unknown>[];
-  if (!sites[0]) return json({ error: "Property not found." }, 404);
+  if (!sites[0]) return json({ error: "Location not found." }, 404);
   const profile = {
     owner_id: user.id,
     site_id: siteId,
-    property_name: requiredString(input.property_name, "property name", 100),
+    property_name: requiredString(input.property_name, "brand name", 100),
     welcome_message: requiredString(input.welcome_message, "welcome message", 180),
     logo_url: optionalString(input.logo_url, "logo URL"),
     hero_image_url: optionalString(input.hero_image_url, "hero image URL"),
     wifi_name: optionalString(input.wifi_name, "Wi-Fi name", 100),
     wifi_instructions: optionalString(input.wifi_instructions, "Wi-Fi instructions", 300),
-    checkout_time: optionalString(input.checkout_time, "checkout time", 40),
-    front_desk: optionalString(input.front_desk, "front desk", 100),
+    checkout_time: optionalString(input.checkout_time, "support hours", 40),
+    front_desk: optionalString(input.front_desk, "support contact", 100),
     notice_title: optionalString(input.notice_title, "notice title", 100),
     notice_body: optionalString(input.notice_body, "notice body", 500),
     services: guestServices(input.services ?? []),
@@ -1094,7 +1136,7 @@ async function updateGuestExperience(request: Request, env: Env): Promise<Respon
           force_refresh_token: token,
           sync_status: "queued",
           sync_progress: 0,
-          sync_message: isOnline ? "Updating guest experience" : "Queued (TV offline)",
+          sync_message: isOnline ? "Updating home branding" : "Queued (TV offline)",
           sync_updated_at: token
         }) }
       );
@@ -1121,12 +1163,12 @@ async function createSite(request: Request, env: Env): Promise<Response> {
     headers: { prefer: "return=representation" },
     body: JSON.stringify({
       owner_id: user.id,
-      name: requiredString(input.name, "property name", 100),
+      name: requiredString(input.name, "location name", 100),
       address: optionalString(input.address, "address", 240)
     })
   }) as Record<string, unknown>[];
   const site = sites[0];
-  if (!site) throw new Error("Database did not return the new property.");
+  if (!site) throw new Error("Database did not return the new location.");
   await supabaseJson(env, "/rest/v1/guest_experience_profiles?select=*", {
     method: "POST",
     headers: { prefer: "return=minimal" },
@@ -1134,7 +1176,7 @@ async function createSite(request: Request, env: Env): Promise<Response> {
       owner_id: user.id,
       site_id: site.id,
       property_name: site.name,
-      welcome_message: "Relax, explore, and enjoy your stay."
+      welcome_message: "Live TV, Movies, Sports & Radio."
     })
   });
   return json({ site }, 201);
@@ -1144,7 +1186,7 @@ async function updateSite(request: Request, env: Env, siteId: string): Promise<R
   const user = await adminUser(request, env);
   const input = await body(request);
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if ("name" in input) patch.name = requiredString(input.name, "property name", 100);
+  if ("name" in input) patch.name = requiredString(input.name, "location name", 100);
   if ("address" in input) patch.address = optionalString(input.address, "address", 240);
   const sites = await supabaseJson(
     env,
@@ -1155,7 +1197,7 @@ async function updateSite(request: Request, env: Env, siteId: string): Promise<R
       body: JSON.stringify(patch)
     }
   ) as Record<string, unknown>[];
-  if (!sites[0]) return json({ error: "Property not found." }, 404);
+  if (!sites[0]) return json({ error: "Location not found." }, 404);
   return json({ site: sites[0] });
 }
 
@@ -1165,7 +1207,7 @@ async function deleteSite(request: Request, env: Env, siteId: string): Promise<R
     env,
     `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}&select=id`
   ) as Record<string, unknown>[];
-  if (!existing[0]) return json({ error: "Property not found." }, 404);
+  if (!existing[0]) return json({ error: "Location not found." }, 404);
   await supabaseJson(
     env,
     `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}`,
@@ -5659,6 +5701,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/auth/login" && request.method === "POST") return webAuthLogin(request, env, webTvDeps);
   if (path === "/api/v1/web/auth/logout" && request.method === "POST") return webAuthLogout(request, env, webTvDeps);
   if (path === "/api/v1/web/bootstrap" && request.method === "GET") return webBootstrap(request, env, webTvDeps);
+  if (path === "/api/v1/web/sync-state" && request.method === "GET") return webGetSyncState(request, env, webTvDeps);
+  if (path === "/api/v1/web/sync-state" && (request.method === "PUT" || request.method === "PATCH")) return webPutSyncState(request, env, webTvDeps);
   if (path === "/api/v1/web/heartbeat" && request.method === "POST") return webHeartbeat(request, env, webTvDeps);
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
@@ -5727,6 +5771,28 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const install = path.match(/^\/api\/v1\/admin\/devices\/([0-9a-f-]+)\/commands$/i);
   if (install && request.method === "POST") return queueInstall(request, env, install[1]);
   if (path === "/api/v1/devices/config" && request.method === "GET") return deviceConfig(request, env);
+  if (path === "/api/v1/devices/sync-state" && request.method === "GET") {
+    const device = await deviceForToken(request, env);
+    const syncState = await readSubscriberSyncState(
+      supabaseJson,
+      env,
+      String(device.owner_id),
+      device.site_id ? String(device.site_id) : null
+    );
+    return json({ syncState });
+  }
+  if (path === "/api/v1/devices/sync-state" && (request.method === "PUT" || request.method === "PATCH")) {
+    const device = await deviceForToken(request, env);
+    const patch = await body(request);
+    const syncState = await upsertSubscriberSyncState(
+      supabaseJson,
+      env,
+      String(device.owner_id),
+      device.site_id ? String(device.site_id) : null,
+      patch
+    );
+    return json({ syncState });
+  }
   if (path === "/api/v1/devices/playlist.m3u" && request.method === "GET") return getDeviceM3UPlaylist(request, env);
   if (path === "/api/v1/devices/guide" && request.method === "GET") return getRokuGuide(request, env, ctx);
   if (path === "/api/v1/devices/radio-streams" && request.method === "GET") return getDeviceRadioStreams(request, env);

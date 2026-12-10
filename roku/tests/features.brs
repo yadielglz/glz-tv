@@ -48,9 +48,11 @@ sub Main()
     Assert(Instr(1, eventOsd.nowLine, "Yankees vs Red Sox") > 0 and Instr(1, eventOsd.nextLine, "MLB") > 0, "OSD formats PPV event details")
     movieOsd = OsdDetails({id: "movie:m1", number: "2024", title: "Dune", group: "2024 · 166 min · Sci-Fi", description: "Arrakis story", isMovie: true}, {}, "", 150)
     Assert(movieOsd.number = "2024" and Instr(1, movieOsd.nowLine, "166 min") > 0 and movieOsd.nextLine = "Arrakis story", "OSD formats Movie metadata and synopsis")
-    welcome = GuestWelcomeSummary({guestName: "Marcos", guestExperience: {propertyName: "Condado Suite", welcomeMessage: "Enjoy your stay", roomNumber: "402", wifiName: "GLZ-Guest"}}, forecast)
-    Assert(Instr(1, welcome.headline, "Condado Suite") > 0 and Instr(1, welcome.headline, "Marcos") > 0, "Home welcome card includes property and guest name")
-    Assert(Instr(1, welcome.body, "Room 402") > 0 and Instr(1, welcome.body, "GLZ-Guest") > 0 and Instr(1, welcome.weatherPill, "81°F") > 0, "Home welcome card formats room, Wi-Fi and weather pill")
+    welcome = GuestWelcomeSummary({guestName: "Marcos", guestExperience: {propertyName: "Condado Suite", welcomeMessage: "Enjoy your stay", roomNumber: "402", wifiName: "GLZ-WiFi", frontDesk: "Ext 0", checkoutTime: "8 AM - 10 PM"}}, forecast)
+    Assert(Instr(1, welcome.headline, "Condado Suite") > 0 and Instr(1, welcome.headline, "Marcos") > 0, "Home welcome card includes legacy propertyName and viewer name")
+    Assert(Instr(1, welcome.body, "Unit 402") > 0 and Instr(1, welcome.body, "Room 402") = 0 and Instr(1, welcome.body, "Support: Ext 0") > 0 and Instr(1, welcome.body, "Hours: 8 AM - 10 PM") > 0 and Instr(1, welcome.body, "GLZ-WiFi") > 0 and Instr(1, welcome.weatherPill, "81°F") > 0, "Home welcome card renders Unit/Support/Hours from legacy wire JSON keys")
+    defaultGuest = GuestWelcomeSummary({guestName: "Guest", guestExperience: {propertyName: "GLZ Home"}}, forecast)
+    Assert(defaultGuest.headline = "GLZ Home" and NormalizeViewerName("Guest") = "" and NormalizeViewerName("Viewer") = "", "Legacy Guest/Viewer default names are omitted from welcome headline")
     q = Chr(34)
     catalog = ParseCatalog("#EXTM3U" + Chr(10) + "#EXTINF:-1 tvg-id=" + q + "event.one" + q + " x-event-title=" + q + "Team A vs Team B" + q + " x-event-league=" + q + "MLB" + q + " x-event-start=" + q + "1793131200000" + q + " x-event-end=" + q + "1793141200000" + q + ",SPORTS PPV" + Chr(10) + "https://example/live.m3u8", {})
     Assert(catalog.channels[0].id = "event.one", "EPG uses playlist tvg-id")
@@ -211,6 +213,61 @@ sub Main()
     Assert(FilterSportsGamesByChip(chipGames, "LIVE").Count() = 2, "FilterSportsGamesByChip LIVE returns only in-progress games")
     Assert(FilterSportsGamesByChip(chipGames, "NHL").Count() = 1 and FilterSportsGamesByChip(chipGames, "NHL")[0].id = "g2", "FilterSportsGamesByChip NHL filters by league")
     Assert(FilterSportsGamesByChip(chipGames, "NCAA").Count() = 1 and FilterSportsGamesByChip(chipGames, "NCAA")[0].id = "g3", "FilterSportsGamesByChip NCAA matches college sub-leagues")
+
+    ' v1.50.5.11 Cloud Favorites, Continue Watching / VOD Resume & Show Reminders
+    mergedFavs = MergeFavoriteLists(["CNN.US", "espn.us"], ["espn.us", "HBO.US", " "])
+    Assert(mergedFavs.Count() = 3 and mergedFavs[0] = "cnn.us" and mergedFavs[1] = "espn.us" and mergedFavs[2] = "hbo.us", "MergeFavoriteLists deduplicates and normalizes local + cloud favorites")
+    favPayload = BuildFavoritesSyncPayload(["CNN.US", "espn.us"], "replace")
+    Assert(Instr(1, favPayload, q + "favoritesMode" + q + ":" + q + "replace" + q) > 0 and Instr(1, favPayload, q + "favorites" + q) > 0, "BuildFavoritesSyncPayload preserves exact camelCase JSON keys")
+
+    sampleMovie = { id: "movie:dune-2024", title: "Dune", logo: "https://cdn.example/dune.jpg", isMovie: true }
+    Assert(MovieIdFromChannel(sampleMovie) = "dune-2024", "MovieIdFromChannel strips movie: prefix")
+    Assert(FormatResumeTime(1450) = "24:10" and FormatResumeTime(65) = "01:05" and FormatResumeTime(3665) = "1:01:05", "FormatResumeTime formats MM:SS and H:MM:SS cleanly")
+    Assert(IsVodCompleted(94, 100) = true and IsVodCompleted(93, 100) = false and IsVodCompleted(50, 0) = false, "IsVodCompleted enforces 94% completion threshold")
+
+    vodMap = {}
+    shortSave = UpdateLocalVodProgress(vodMap, sampleMovie, 9, 5400, 1733000000000.0#)
+    Assert(shortSave.changed = false and shortSave.payloadJson = "", "UpdateLocalVodProgress ignores playback under 10s")
+
+    midSave = UpdateLocalVodProgress(vodMap, sampleMovie, 1450, 5400, 1733000010000.0#)
+    Assert(midSave.changed = true and midSave.completed = false and VodResumePosition(midSave.map, sampleMovie) = 1450, "UpdateLocalVodProgress saves resumable progress >= 10s")
+    Assert(MovieResumePrefix(midSave.map, sampleMovie) = "Resume 24:10 · ", "MovieResumePrefix formats movie resume hint")
+    Assert(Instr(1, midSave.payloadJson, q + "vodProgress" + q) > 0 and Instr(1, midSave.payloadJson, q + "positionSec" + q + ":1450") > 0, "UpdateLocalVodProgress emits exact camelCase vodProgress payload")
+
+    doneSave = UpdateLocalVodProgress(midSave.map, sampleMovie, 5200, 5400, 1733000020000.0#)
+    Assert(doneSave.changed = true and doneSave.completed = true and VodResumePosition(doneSave.map, sampleMovie) = 0, "UpdateLocalVodProgress removes local resume entry at >= 94%")
+    Assert(Instr(1, doneSave.payloadJson, q + "completed" + q + ":true") > 0, "UpdateLocalVodProgress sends completed:true at >= 94%")
+
+    ' Merge VOD progress by updatedAt and bound to latest 40 movies
+    cloudVod = {
+        "dune-2024": { "positionSec": 2000, "durationSec": 5400, "updatedAt": 1733000090000.0# }
+        "older-film": { "positionSec": 600, "durationSec": 3600, "updatedAt": 1733000005000.0# }
+    }
+    mergedVod = MergeVodProgress(midSave.map, cloudVod, 40)
+    Assert(VodResumePosition(mergedVod, sampleMovie) = 2000, "MergeVodProgress picks newer cloud entry by updatedAt")
+    Assert(VodResumePosition(mergedVod, { id: "movie:older-film", title: "Old" }) = 600, "MergeVodProgress retains cloud-only entries")
+
+    manyVod = {}
+    for i = 1 to 45
+        manyVod["m" + i.ToStr()] = { "positionSec": 300, "durationSec": 3600, "updatedAt": 1733000000000.0# + i * 1000.0# }
+    end for
+    bounded = ParseVodProgress(SerializeVodProgress(manyVod, 40))
+    Assert(bounded.Count() = 40 and bounded.DoesExist("m45") and not bounded.DoesExist("m1"), "VOD progress persistence bounds registry JSON to latest 40 movies")
+
+    ' Show Reminders window & firing dedupe
+    baseMs = 1733000000000.0#
+    rems = SanitizeReminders([
+        { "id": "rem-now", "channelKey": "espn.us", "channelTitle": "ESPN", "programTitle": "NBA Tip-Off", "startMs": baseMs, "stopMs": baseMs + 3600000.0# }
+        { "id": "rem-future", "channelKey": "cnn.us", "channelTitle": "CNN", "programTitle": "Later News", "startMs": baseMs + 600000.0#, "stopMs": baseMs + 4200000.0# }
+    ])
+    Assert(rems.Count() = 2, "SanitizeReminders normalizes synced reminders")
+    fired = {}
+    Assert(FindDueReminders(rems, fired, baseMs - 60001.0#).Count() = 0, "FindDueReminders does not fire before startMs - 60s")
+    dueList = FindDueReminders(rems, fired, baseMs - 30000.0#)
+    Assert(dueList.Count() = 1 and dueList[0].id = "rem-now", "FindDueReminders fires within [startMs - 60s, startMs + 120s]")
+    Assert(FormatReminderToast(dueList[0]) = "Starting Now: NBA Tip-Off on ESPN", "FormatReminderToast formats clean Starting Now toast")
+    fired["rem-now"] = true
+    Assert(FindDueReminders(rems, fired, baseMs + 30000.0#).Count() = 0, "FindDueReminders does not re-fire already fired reminder")
 
     if m.failed > 0 then print "FAILURES: "; m.failed else print "ALL FEATURE TESTS PASSED"
 end sub

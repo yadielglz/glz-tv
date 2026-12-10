@@ -18,8 +18,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
+import java.util.concurrent.atomic.AtomicLong
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -86,6 +88,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Person
@@ -118,6 +121,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -446,7 +450,7 @@ internal fun TvScreen(
             ?: DEFAULT_WEATHER_LOCATION)
     }
     var guestName by remember {
-        mutableStateOf(prefs.getString(GUEST_NAME, "Guest") ?: "Guest")
+        mutableStateOf(normalizeViewerName(prefs.getString(GUEST_NAME, null)))
     }
     var guestExperience by remember { mutableStateOf(GuestExperience.from(prefs)) }
     var visibleAppPackages by remember {
@@ -570,6 +574,183 @@ internal fun TvScreen(
     var favorites by remember {
         mutableStateOf(prefs.getStringSet(FAVORITES, emptySet()).orEmpty().toSet())
     }
+    var cloudFavoriteKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    var vodProgress by remember { mutableStateOf(GlzHubManager.loadLocalVodProgress(prefs)) }
+    var reminders by remember { mutableStateOf(GlzHubManager.loadLocalReminders(prefs)) }
+    var activeReminderAlert by remember { mutableStateOf<GlzHubManager.ProgramReminder?>(null) }
+    val firedReminderIds = remember { mutableSetOf<String>() }
+
+    fun handleToggleFavorite(favId: String) {
+        val updated = if (favId in favorites) favorites - favId else favorites + favId
+        favorites = updated
+        prefs.edit().putStringSet(FAVORITES, updated).apply()
+        scope.launch(Dispatchers.IO) {
+            GlzHubManager.pushSyncState(
+                prefs = prefs,
+                client = client,
+                favorites = updated,
+                favoritesMode = "replace"
+            )
+        }
+    }
+
+    fun handleVodProgressUpdate(
+        movieId: String,
+        positionSec: Int,
+        durationSec: Int,
+        title: String,
+        posterUrl: String
+    ) {
+        val cleanId = movieId.trim().removePrefix("movie:").removePrefix("MOVIE:")
+        if (cleanId.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        val completed = GlzHubManager.isVodCompleted(positionSec, durationSec)
+        if (completed) {
+            val nextMap = vodProgress - cleanId
+            vodProgress = nextMap
+            GlzHubManager.saveLocalVodProgress(prefs, nextMap)
+            val completedEntry = GlzHubManager.VodProgressEntry(
+                positionSec = 0,
+                durationSec = durationSec,
+                title = title,
+                posterUrl = posterUrl,
+                updatedAt = nowMs,
+                completed = true
+            )
+            scope.launch(Dispatchers.IO) {
+                GlzHubManager.pushSyncState(
+                    prefs = prefs,
+                    client = client,
+                    vodProgress = mapOf(cleanId to completedEntry)
+                )
+            }
+        } else if (positionSec >= 10) {
+            val entry = GlzHubManager.VodProgressEntry(
+                positionSec = positionSec,
+                durationSec = durationSec,
+                title = title,
+                posterUrl = posterUrl,
+                updatedAt = nowMs,
+                completed = false
+            )
+            val nextMap = vodProgress + (cleanId to entry)
+            vodProgress = nextMap
+            GlzHubManager.saveLocalVodProgress(prefs, nextMap)
+            scope.launch(Dispatchers.IO) {
+                GlzHubManager.pushSyncState(
+                    prefs = prefs,
+                    client = client,
+                    vodProgress = mapOf(cleanId to entry)
+                )
+            }
+        }
+    }
+
+    fun handleToggleReminder(channel: Channel, programme: Programme) {
+        val chKey = GlzHubManager.canonicalChannelKey(channel.id.ifBlank { channel.name })
+        val remId = GlzHubManager.reminderId(chKey, programme.startMillis)
+        val exists = reminders.any { it.id == remId }
+        val updated = if (exists) {
+            reminders.filterNot { it.id == remId }
+        } else {
+            (reminders + GlzHubManager.ProgramReminder(
+                id = remId,
+                channelKey = chKey,
+                channelTitle = channel.name,
+                channelNum = channel.number,
+                programTitle = programme.title,
+                startMs = programme.startMillis,
+                stopMs = programme.endMillis
+            )).distinctBy { it.id }.sortedBy { it.startMs }
+        }
+        reminders = updated
+        GlzHubManager.saveLocalReminders(prefs, updated)
+        val toastText = if (exists) {
+            "Reminder removed: ${programme.title}"
+        } else {
+            "Reminder set: ${programme.title}"
+        }
+        Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+        scope.launch(Dispatchers.IO) {
+            GlzHubManager.pushSyncState(
+                prefs = prefs,
+                client = client,
+                reminders = updated,
+                remindersMode = "replace"
+            )
+        }
+    }
+
+    suspend fun syncCloudUserState() {
+        val cloud = withContext(Dispatchers.IO) {
+            GlzHubManager.fetchSyncState(prefs, client)
+        } ?: return
+        if (cloud.favorites.isNotEmpty()) {
+            cloudFavoriteKeys = cloud.favorites
+            if (channels.isNotEmpty()) {
+                val mergedFavs = GlzHubManager.mergeCloudFavorites(favorites, cloud.favorites, channels)
+                if (mergedFavs != favorites) {
+                    favorites = mergedFavs
+                    prefs.edit().putStringSet(FAVORITES, mergedFavs).apply()
+                }
+            }
+        }
+        val mergedVod = GlzHubManager.mergeVodProgress(vodProgress, cloud.vodProgress)
+        if (mergedVod != vodProgress) {
+            vodProgress = mergedVod
+            GlzHubManager.saveLocalVodProgress(prefs, mergedVod)
+        }
+        val mergedReminders = GlzHubManager.mergeReminders(reminders, cloud.reminders)
+        if (mergedReminders != reminders) {
+            reminders = mergedReminders
+            GlzHubManager.saveLocalReminders(prefs, mergedReminders)
+        }
+    }
+
+    LaunchedEffect(channels.size, cloudFavoriteKeys) {
+        if (channels.isNotEmpty() && cloudFavoriteKeys.isNotEmpty()) {
+            val mergedFavs = GlzHubManager.mergeCloudFavorites(favorites, cloudFavoriteKeys, channels)
+            if (mergedFavs != favorites) {
+                favorites = mergedFavs
+                prefs.edit().putStringSet(FAVORITES, mergedFavs).apply()
+            }
+        }
+    }
+
+    val latestReminders by rememberUpdatedState(reminders)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            val currentList = latestReminders
+            val activeList = currentList.filter { it.stopMs >= nowMs - 5 * 60_000L }
+            if (activeList.size != currentList.size) {
+                reminders = activeList
+                GlzHubManager.saveLocalReminders(prefs, activeList, nowMs)
+            }
+            val due = activeList.firstOrNull { rem ->
+                nowMs in (rem.startMs - 60_000L)..(rem.startMs + 120_000L) && rem.id !in firedReminderIds
+            }
+            if (due != null) {
+                firedReminderIds.add(due.id)
+                activeReminderAlert = due
+                val chDisplay = due.channelTitle.ifBlank { due.channelNum.ifBlank { "Live TV" } }
+                Toast.makeText(
+                    context,
+                    "Starting Now: ${due.programTitle} on $chDisplay",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            delay(20_000L)
+        }
+    }
+
+    LaunchedEffect(activeReminderAlert?.id) {
+        if (activeReminderAlert != null) {
+            delay(15_000L)
+            activeReminderAlert = null
+        }
+    }
+
     val recentChannelManager = remember { RecentChannelManager(prefs) }
     var recentRevision by remember { mutableStateOf(0) }
     var showScreensaver by remember { mutableStateOf(false) }
@@ -827,7 +1008,7 @@ internal fun TvScreen(
                 }
             }
         }
-        guestName = prefs.getString(GUEST_NAME, "Guest") ?: "Guest"
+        guestName = normalizeViewerName(prefs.getString(GUEST_NAME, null))
         guestExperience = GuestExperience.from(prefs)
         weatherLocation = prefs.getString(WEATHER_LOCATION, DEFAULT_WEATHER_LOCATION)
             ?: DEFAULT_WEATHER_LOCATION
@@ -854,6 +1035,7 @@ internal fun TvScreen(
         if (!alreadyRefreshedSources) {
             loadSources(forceRefresh = true) { percent, message -> report(percent, message) }
         }
+        syncCloudUserState()
         val radioCount = radioStations.size
         val matchedChannels = channels.count { guide.forChannel(it).isNotEmpty() }
         val result = if (BuildConfig.DEBUG) {
@@ -908,7 +1090,7 @@ internal fun TvScreen(
             }
         }
         if (initialSync?.changed == true) {
-            guestName = prefs.getString(GUEST_NAME, "Guest") ?: "Guest"
+            guestName = normalizeViewerName(prefs.getString(GUEST_NAME, null))
             guestExperience = GuestExperience.from(prefs)
             weatherLocation = prefs.getString(WEATHER_LOCATION, DEFAULT_WEATHER_LOCATION)
                 ?: DEFAULT_WEATHER_LOCATION
@@ -938,6 +1120,7 @@ internal fun TvScreen(
         } else {
             loadSources()
         }
+        syncCloudUserState()
         // Lightweight heartbeat every 25s checks remote configVersion & pendingCommandsCount
         // so changes pushed from GlzHub reach TVs within ~25s instead of waiting 5 minutes.
         var nextConfigSyncAt = System.currentTimeMillis() + 5 * 60_000L
@@ -1000,7 +1183,7 @@ internal fun TvScreen(
                     }
                 }
                 if (result.changed || result.forceRefreshTriggered) {
-                    guestName = prefs.getString(GUEST_NAME, "Guest") ?: "Guest"
+                    guestName = normalizeViewerName(prefs.getString(GUEST_NAME, null))
                     guestExperience = GuestExperience.from(prefs)
                     weatherLocation = prefs.getString(WEATHER_LOCATION, DEFAULT_WEATHER_LOCATION)
                         ?: DEFAULT_WEATHER_LOCATION
@@ -1030,6 +1213,7 @@ internal fun TvScreen(
                     }
                     reportHubSync(100, "Sync complete", "complete")
                 }
+                syncCloudUserState()
                 hubStatus = GlzHubManager.pairingCode(prefs)?.let { "Pairing code: $it" }
                     ?: if (GlzHubManager.isEnrolled(prefs)) "Connected to GLZ Hub"
                     else "Not connected"
@@ -1243,10 +1427,7 @@ internal fun TvScreen(
                 onPlayRadio = ::playRadioStation,
                 onToggleRadioPlayPause = ::toggleRadioPlayPause,
                 onStopRadio = ::stopRadio,
-                onToggleFavorite = { favId ->
-                    favorites = if (favId in favorites) favorites - favId else favorites + favId
-                    prefs.edit().putStringSet(FAVORITES, favorites).apply()
-                },
+                onToggleFavorite = ::handleToggleFavorite,
                 onToggleCaptions = {
                     val next = !captionsEnabled
                     captionsEnabled = next
@@ -1266,13 +1447,16 @@ internal fun TvScreen(
                     )
                 },
                 moviePlayerSlot = { movie, controlState, mod ->
+                    val savedSec = vodProgress[movie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
                     VideoPlayer(
                         channel = movie.asChannel(),
                         captionsEnabled = captionsEnabled,
                         captionLanguage = captionLanguage,
                         modifier = mod,
                         controlState = controlState,
-                        extraSubtitles = movie.subtitles
+                        extraSubtitles = movie.subtitles,
+                        initialResumePositionSec = savedSec,
+                        onVodProgressUpdate = ::handleVodProgressUpdate
                     )
                 }
             )
@@ -1323,7 +1507,9 @@ internal fun TvScreen(
                 activeTab = activeTab,
                 nowMillis = topBarNow,
                 weather = weather,
-                guestLabel = guestName.ifBlank { guestExperience.propertyName.ifBlank { "Guest" } },
+                guestLabel = guestName.trim()
+                    .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
+                    ?: guestExperience.propertyName.ifBlank { "Viewer" },
                 hasUpdate = availableUpdate != null,
                 showMoviesTab = managedMovies.isNotEmpty(),
                 sportsBarKioskEnabled = sportsBarKioskEnabled,
@@ -1360,12 +1546,17 @@ internal fun TvScreen(
                 val activeChannel = selected
                 val activeMultiSecondary = multiViewSecondary
                 if (activeMovie != null) {
+                    val savedSec = remember(activeMovie.id) {
+                        vodProgress[activeMovie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
+                    }
                     MoviePlaybackScreen(
                         movie = activeMovie,
                         captionsEnabled = captionsEnabled,
                         captionLanguage = captionLanguage,
                         prefs = prefs,
                         openSubtitlesRepository = openSubtitlesRepository,
+                        initialResumePositionSec = savedSec,
+                        onVodProgressUpdate = ::handleVodProgressUpdate,
                         onCaptionsChanged = { enabled, lang ->
                             captionsEnabled = enabled
                             captionLanguage = lang
@@ -1446,10 +1637,7 @@ internal fun TvScreen(
                         }
                     },
                     favorites = favorites,
-                    onToggleFavorite = { favId ->
-                        favorites = if (favId in favorites) favorites - favId else favorites + favId
-                        prefs.edit().putStringSet(FAVORITES, favorites).apply()
-                    },
+                    onToggleFavorite = ::handleToggleFavorite,
                     onPreviousChannel = {
                         val currentId = selected?.id ?: activeChannel.id
                         recentChannelManager.previousId(currentId)
@@ -1481,14 +1669,13 @@ internal fun TvScreen(
                     sportsGames = sportsGames,
                     activeTunedChannel = selected ?: ordered.firstOrNull(),
                     favorites = favorites,
-                    onToggleFavorite = { favId ->
-                        favorites = if (favId in favorites) favorites - favId else favorites + favId
-                        prefs.edit().putStringSet(FAVORITES, favorites).apply()
-                    },
+                    onToggleFavorite = ::handleToggleFavorite,
                     onWatchChannel = { ch ->
                         tuneChannel(ch)
                         playerActive = true
                     },
+                    reminders = reminders,
+                    onToggleReminder = ::handleToggleReminder,
                     previewContent = {
                         val overlayActive = showScreensaver || showSettings || showWeatherModal || showYouModal || showFirstRunSetup
                         val previewCh = selected ?: ordered.firstOrNull()
@@ -1535,6 +1722,7 @@ internal fun TvScreen(
             } else if (section == AppSection.Movies) {
                 MoviesScreen(
                     movies = managedMovies,
+                    vodProgress = vodProgress,
                     onWatchMovie = { movie ->
                         stopRadio()
                         selectedMovie = movie
@@ -1630,6 +1818,7 @@ internal fun TvScreen(
                         }
                     },
                     movies = managedMovies,
+                    vodProgress = vodProgress,
                     currentRadioStation = currentRadioStation,
                     onPlayRadioStation = { station ->
                         playRadioStation(station)
@@ -1650,10 +1839,7 @@ internal fun TvScreen(
                         tuneChannel(channel)
                         playerActive = true
                     },
-                    onToggleFavorite = { favId ->
-                        favorites = if (favId in favorites) favorites - favId else favorites + favId
-                        prefs.edit().putStringSet(FAVORITES, favorites).apply()
-                    },
+                    onToggleFavorite = ::handleToggleFavorite,
                     onOpenGuide = { stopRadio(); section = AppSection.Live },
                     onOpenSports = { section = AppSection.Sports },
                     onOpenMovies = { section = AppSection.Movies },
@@ -2072,6 +2258,101 @@ internal fun TvScreen(
             }
         )
     }
+
+    AnimatedVisibility(
+        visible = activeReminderAlert != null,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 2 },
+        exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 2 },
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 56.dp, end = 24.dp)
+    ) {
+        val alert = activeReminderAlert
+        if (alert != null) {
+            val matchedChannel = remember(alert.id, ordered) {
+                ordered.firstOrNull { ch ->
+                    GlzHubManager.canonicalChannelKey(ch.id) == alert.channelKey ||
+                        GlzHubManager.canonicalChannelKey(ch.name) == alert.channelKey ||
+                        (alert.channelNum.isNotBlank() && ch.number.equals(alert.channelNum, ignoreCase = true))
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xF00D121B),
+                border = BorderStroke(1.5.dp, DtvChrome.ElectricBlue),
+                shadowElevation = 10.dp,
+                modifier = Modifier.widthIn(min = 280.dp, max = 440.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = DtvChrome.Gold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "STARTING NOW",
+                            color = DtvChrome.ElectricBlueSoft,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            text = "${alert.programTitle} on ${alert.channelTitle.ifBlank { alert.channelNum.ifBlank { "Live TV" } }}",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (matchedChannel != null) {
+                        Surface(
+                            onClick = {
+                                activeReminderAlert = null
+                                stopRadio()
+                                selectedMovie = null
+                                section = AppSection.Live
+                                tuneChannel(matchedChannel)
+                                playerActive = true
+                            },
+                            shape = RoundedCornerShape(4.dp),
+                            color = DtvChrome.ElectricBlue
+                        ) {
+                            Text(
+                                text = "Tune",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { activeReminderAlert = null },
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color.White.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = "Dismiss",
+                            color = DtvChrome.PrimaryText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
     }
     }
 }
@@ -2223,7 +2504,7 @@ private fun GuestHubHome(
                                     maxLines = 1
                                 )
                                 Text(
-                                    guestName.ifBlank { strings.guest },
+                                    guestName.trim().takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) } ?: strings.guest,
                                     color = Color.White,
                                     fontSize = if (compactHeight) 32.sp else 48.sp,
                                     fontWeight = FontWeight.Black,
@@ -2901,7 +3182,7 @@ private fun GuestYouSection(
             add(GuestService(it, experience.noticeBody, null))
         }
         experience.frontDesk?.let {
-            add(GuestService("Front Desk", it, null))
+            add(GuestService("Support", it, null))
         }
         addAll(experience.services)
     }
@@ -2961,7 +3242,7 @@ private fun GuestYouSection(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Your stay at a glance, ${guestName.ifBlank { "Guest" }}",
+                            "Welcome back, ${normalizeViewerName(guestName)}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
@@ -2970,7 +3251,7 @@ private fun GuestYouSection(
                 }
             }
 
-            // Stay Summary & Wi-Fi Access Cards
+            // Subscriber Summary & Wi-Fi Access Cards
             item {
                 if (compact) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -2988,10 +3269,10 @@ private fun GuestYouSection(
                 }
             }
 
-            // Services & Visit Information
+            // Info & Support
             if (services.isNotEmpty()) {
                 item {
-                    HubSectionTitle("VISIT INFORMATION", "Helpful details & services for your stay")
+                    HubSectionTitle("INFO & SUPPORT", "Network details & helpful contacts")
                 }
                 items(services, key = { "${it.title}-${it.actionUrl}" }) { service ->
                     GuestServiceCard(service)
@@ -3058,7 +3339,7 @@ private fun StaySummaryCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "YOUR STAY",
+                            "SUBSCRIBER INFO",
                             color = primaryColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
@@ -3071,7 +3352,7 @@ private fun StaySummaryCard(
                             color = primaryColor.copy(alpha = 0.20f),
                         ) {
                             Text(
-                                "ROOM $room",
+                                "UNIT $room",
                                 color = primaryColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,
@@ -3083,7 +3364,7 @@ private fun StaySummaryCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        experience.propertyName.ifBlank { "Guest Suite" },
+                        experience.propertyName.ifBlank { "Main Screen" },
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
                         color = Color.White,
@@ -3091,7 +3372,7 @@ private fun StaySummaryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        guestName.ifBlank { "Guest" },
+                        normalizeViewerName(guestName),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3099,9 +3380,9 @@ private fun StaySummaryCard(
                 }
 
                 val stayPills = buildList {
-                    experience.arrivalDate?.let { add("Arrival: $it") }
-                    experience.departureDate?.let { add("Departure: $it") }
-                    experience.checkoutTime?.let { add("Checkout: $it") }
+                    experience.arrivalDate?.let { add("Start: $it") }
+                    experience.departureDate?.let { add("End: $it") }
+                    experience.checkoutTime?.let { add("Hours: $it") }
                 }
                 if (stayPills.isNotEmpty()) {
                     Row(
@@ -3298,7 +3579,7 @@ private fun GuestServiceCard(service: GuestService) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(20.dp)
     val serviceIcon = when {
-        service.title.contains("Front Desk", ignoreCase = true) -> Icons.Default.Person
+        service.title.contains("Support", ignoreCase = true) || service.title.contains("Front Desk", ignoreCase = true) -> Icons.Default.Person
         service.title.contains("Notice", ignoreCase = true) || service.title.contains("Thank", ignoreCase = true) -> Icons.Default.Home
         else -> Icons.Default.LiveTv
     }
@@ -6778,6 +7059,8 @@ private fun MoviePlaybackScreen(
     captionLanguage: String,
     prefs: SharedPreferences,
     openSubtitlesRepository: OpenSubtitlesRepository,
+    initialResumePositionSec: Int = 0,
+    onVodProgressUpdate: ((movieId: String, positionSec: Int, durationSec: Int, title: String, posterUrl: String) -> Unit)? = null,
     onCaptionsChanged: (Boolean, String) -> Unit = { _, _ -> },
     onExit: () -> Unit
 ) {
@@ -6885,6 +7168,8 @@ private fun MoviePlaybackScreen(
             captionLanguage = currentCaptionLanguage,
             extraSubtitles = activeSubtitles,
             showControls = true,
+            initialResumePositionSec = initialResumePositionSec,
+            onVodProgressUpdate = onVodProgressUpdate,
             modifier = Modifier.fillMaxSize()
         )
         AnimatedVisibility(
@@ -7047,6 +7332,8 @@ private fun VideoPlayer(
     controlState: PlaybackControlState? = null,
     preferredAudioLanguage: String? = null,
     extraSubtitles: List<SubtitleTrack> = emptyList(),
+    initialResumePositionSec: Int = 0,
+    onVodProgressUpdate: ((movieId: String, positionSec: Int, durationSec: Int, title: String, posterUrl: String) -> Unit)? = null,
     onAudioLanguageChanged: (String?) -> Unit = {},
     onSubtitleChanged: (Boolean, String?) -> Unit = { _, _ -> },
     onPlaybackError: (PlaybackErrorCategory) -> Unit = {},
@@ -7055,6 +7342,13 @@ private fun VideoPlayer(
 ) {
     val context = LocalContext.current
     val isVodMovie = channel.id.startsWith("movie:")
+    val vodMovieId = remember(channel.id) {
+        if (isVodMovie) channel.id.removePrefix("movie:") else ""
+    }
+    val latestVodPosSec = remember(channel.id) { AtomicLong(0L) }
+    val latestVodDurSec = remember(channel.id) { AtomicLong(0L) }
+    val latestVodCallback by rememberUpdatedState(onVodProgressUpdate)
+    var resumeSeekApplied by remember(channel.id) { mutableStateOf(false) }
     val httpFactory = remember(isVodMovie) {
         DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -7149,9 +7443,18 @@ private fun VideoPlayer(
                     playbackMessage = null
                 } else if (playbackState == Player.STATE_BUFFERING && retryAttempt == 0) {
                     playbackMessage = "Connecting…"
-                } else if (playbackState == Player.STATE_ENDED && !switchToNextSource()) {
-                    playbackMessage = "Stream unavailable"
-                    onStreamUnavailable(channel)
+                } else if (playbackState == Player.STATE_ENDED) {
+                    if (isVodMovie && vodMovieId.isNotBlank()) {
+                        val durSec = (player.duration.takeIf { it > 0L && it != C.TIME_UNSET }?.div(1000L)
+                            ?: latestVodDurSec.get()).toInt()
+                        if (durSec >= 60) {
+                            latestVodPosSec.set(durSec.toLong())
+                            latestVodCallback?.invoke(vodMovieId, durSec, durSec, channel.name, channel.logoUrl)
+                        }
+                    } else if (!switchToNextSource()) {
+                        playbackMessage = "Stream unavailable"
+                        onStreamUnavailable(channel)
+                    }
                 }
             }
 
@@ -7333,9 +7636,63 @@ private fun VideoPlayer(
                 }
                 .build()
         val isSameSource = player.currentMediaItem?.mediaId == channel.id
-        player.setMediaItem(mediaItem, !isSameSource)
-        player.prepare()
+        if (isVodMovie && initialResumePositionSec >= 10 && !resumeSeekApplied && !isSameSource) {
+            resumeSeekApplied = true
+            val resumeMs = initialResumePositionSec * 1000L
+            player.setMediaItem(mediaItem, resumeMs)
+            player.prepare()
+            player.seekTo(resumeMs)
+            val resumeText = "Resuming at ${GlzHubManager.formatResumeTime(initialResumePositionSec)}"
+            Toast.makeText(context, resumeText, Toast.LENGTH_SHORT).show()
+        } else {
+            player.setMediaItem(mediaItem, !isSameSource)
+            player.prepare()
+        }
         player.playWhenReady = true
+    }
+    LaunchedEffect(player, channel.id, isVodMovie) {
+        if (!isVodMovie || vodMovieId.isBlank()) return@LaunchedEffect
+        var ticksSinceSave = 0
+        while (true) {
+            delay(1_000L)
+            val posSec = (player.currentPosition / 1000L).coerceAtLeast(0L)
+            val durSec = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }?.div(1000L) ?: 0L
+            if (posSec > 0L) latestVodPosSec.set(posSec)
+            if (durSec > 0L) latestVodDurSec.set(durSec)
+            ticksSinceSave += 1
+            if (ticksSinceSave >= 15) {
+                ticksSinceSave = 0
+                if (posSec >= 10L) {
+                    latestVodCallback?.invoke(
+                        vodMovieId,
+                        posSec.toInt(),
+                        durSec.toInt(),
+                        channel.name,
+                        channel.logoUrl
+                    )
+                }
+            }
+        }
+    }
+    DisposableEffect(player, channel.id, isVodMovie) {
+        onDispose {
+            if (isVodMovie && vodMovieId.isNotBlank()) {
+                val posSec = runCatching { player.currentPosition / 1000L }
+                    .getOrNull()?.takeIf { it > 0L } ?: latestVodPosSec.get()
+                val durSec = runCatching {
+                    player.duration.takeIf { it > 0L && it != C.TIME_UNSET }?.div(1000L)
+                }.getOrNull() ?: latestVodDurSec.get()
+                if (posSec >= 10L) {
+                    latestVodCallback?.invoke(
+                        vodMovieId,
+                        posSec.toInt(),
+                        durSec.toInt(),
+                        channel.name,
+                        channel.logoUrl
+                    )
+                }
+            }
+        }
     }
     LaunchedEffect(player, channel.id, controlState, sourceIndex) {
         if (controlState == null) return@LaunchedEffect
@@ -7992,10 +8349,10 @@ private fun SettingsDialog(
                             "Preferred Caption Language", "Examples: en, es, fr",
                             enabled = captionsValue
                         )
-                        SettingsLabel("GUEST & NETWORK LABELS")
-                        ProtectedSourceField(guestNameValue, { guestNameValue = it }, "Welcome Guest Name", "Shown on the Home welcome card")
+                        SettingsLabel("VIEWER & NETWORK LABELS")
+                        ProtectedSourceField(guestNameValue, { guestNameValue = it }, "Viewer Display Name", "Shown on the Home welcome card")
                         ProtectedSourceField(weatherLocationValue, { weatherLocationValue = it }, "Weather Location", "City or municipality used by Open-Meteo")
-                        ProtectedSourceField(connectionLabelValue, { connectionLabelValue = it }, "Connection Label", "Example: Resort Ethernet or Guest Wi-Fi")
+                        ProtectedSourceField(connectionLabelValue, { connectionLabelValue = it }, "Connection Label", "Example: Home Fiber or Living Room Wi-Fi")
                         ProtectedSourceField(ispNameValue, { ispNameValue = it }, "ISP or Network Name", "Example: GLZ Fiber or Charter Spectrum")
                     } else {
                         SettingsLabel(strings.sectionAppearance.uppercase())
@@ -8178,7 +8535,7 @@ private fun SettingsDialog(
                         )
                         SettingsActionRow(
                             name = strings.advancedOptions,
-                            valueText = "Playlist, EPG, headers, guest & network labels",
+                            valueText = "Playlist, EPG, headers, viewer & network labels",
                             onClick = { showAdvanced = true }
                         )
 
@@ -8298,7 +8655,7 @@ private fun SettingsDialog(
                             onSave(
                                 playlistValue.trim(), epgValue.trim(), headerValue.trim(),
                                 weatherLocationValue.trim().ifBlank { DEFAULT_WEATHER_LOCATION },
-                                guestNameValue.trim().ifBlank { "Guest" },
+                                normalizeViewerName(guestNameValue),
                                 connectionLabelValue.trim(), ispNameValue.trim(),
                                 themeValue, captionsValue, languageValue.trim(), osdTimeoutValue,
                                 screensaverTimeoutValue,
@@ -8460,6 +8817,9 @@ private fun ProtectedSourceField(
 private fun SettingsLabel(value: String) {
     DrawerSectionLabel(value)
 }
+
+private fun normalizeViewerName(raw: String?): String =
+    raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) } ?: "Viewer"
 
 private fun toggleFavorite(values: Set<String>, id: String) =
     if (id in values) values - id else values + id
