@@ -8,6 +8,7 @@ import {
   findDirectChannelForGame,
   buildStreamPlaybackUrl,
   projectProgramsToTimeline,
+  resolveGuideLayoutMode,
   stepSurferIndex,
   findBestSpatialCandidate
 } from "../public/tv/tv.js";
@@ -152,5 +153,49 @@ test("stepSurferIndex wraps cleanly in both directions and findBestSpatialCandid
   assert.equal(findBestSpatialCandidate(origin, candidates, "down")?.id, "down_aligned");
   assert.equal(findBestSpatialCandidate(origin, candidates, "left"), null);
 });
+
+test("resolveGuideLayoutMode defaults to cards on mobile portrait and respects explicit user toggles", () => {
+  assert.equal(resolveGuideLayoutMode(390, null), "cards");
+  assert.equal(resolveGuideLayoutMode(720, null), "cards");
+  assert.equal(resolveGuideLayoutMode(721, null), "grid");
+  assert.equal(resolveGuideLayoutMode(1024, null), "grid");
+  assert.equal(resolveGuideLayoutMode(390, "grid"), "grid");
+  assert.equal(resolveGuideLayoutMode(1280, "cards"), "cards");
+});
+
+test("projectProgramsToTimeline projects a full 6-hour (12 x 30m) scrollable EPG window accurately", () => {
+  const start = 1_700_000_000_000;
+  const min = 60_000;
+  const end = start + 360 * min; // 6 hours
+  const progs = [
+    { title: "News at 6", start, stop: start + 90 * min },
+    { title: "Prime Movie", start: start + 90 * min, stop: start + 270 * min },
+    { title: "Late Night", start: start + 270 * min, stop: start + 420 * min }
+  ];
+  const projected = projectProgramsToTimeline(progs, start, end);
+  assert.equal(projected.length, 3);
+  assert.equal(projected[0].leftPct, 0);
+  assert.equal(projected[0].widthPct, 25);   // 90 / 360
+  assert.equal(projected[1].leftPct, 25);
+  assert.equal(projected[1].widthPct, 50);   // 180 / 360
+  assert.equal(projected[2].leftPct, 75);
+  assert.equal(projected[2].widthPct, 25);   // clipped 90 / 360
+});
+
+test("v1.50.5.01 adaptive EPG cards, bottom sheet, SVG mobile nav, and GPU animations are wired", () => {
+  const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
+  assert.ok(tvHtml.includes('id="epgModeToggle"'), "index.html should include Cards | Grid toggle");
+  assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
+  assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
+  assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
+  assert.ok(tvHtml.includes("?v=1.50.5.01"), "index.html should bust CSS/JS caches for 1.50.5.01");
+
+  const tvCss = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
+  assert.ok(tvCss.includes("100dvh"), "tv.css should use dynamic viewport height for mobile browsers");
+  assert.ok(tvCss.includes(".dtv-epg-scroller"), "tv.css should style sticky internal EPG scroll container");
+  assert.ok(tvCss.includes(".epg-card"), "tv.css should style mobile On Now + Up Next EPG cards");
+  assert.ok(tvCss.includes("prefers-reduced-motion"), "tv.css should respect reduced motion accessibility setting");
+});
+
 
 

@@ -34,12 +34,14 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   background: var(--bg-obsidian);
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button, input, select {
@@ -2467,6 +2469,1085 @@ body.dpad-mode :focus,
     display: none;
   }
 }
+
+/* ============================================================================
+   v1.50.5.01 — Adaptive EPG, Responsive Shell & Broadcast-Fluid GPU Motion
+   ============================================================================ */
+
+:root {
+  --ease-broadcast: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --epg-ch-w: 228px;
+  --epg-slot-w: 190px;
+  --epg-slots: 12;
+  --epg-row-h: 58px;
+}
+
+/* ── Animated Desktop Nav Sliding Underline ────────────────────────────────── */
+.nav-tabs {
+  position: relative;
+}
+
+.nav-tabs.has-indicator .nav-tab.active::after {
+  display: none;
+}
+
+.nav-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2.5px;
+  width: 0;
+  background: var(--dtv-blue-bright);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.24s var(--ease-broadcast), width 0.24s var(--ease-broadcast), opacity 0.16s ease;
+  will-change: transform, width;
+}
+
+.nav-tabs.has-indicator .nav-indicator {
+  opacity: 1;
+}
+
+/* ── View Tab Directional Cross-Fade Transitions ───────────────────────────── */
+@keyframes viewEnterRight {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewEnterLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes epgModeFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-section.view-enter-right {
+  animation: viewEnterRight 0.22s var(--ease-broadcast) both;
+}
+
+.view-section.view-enter-left {
+  animation: viewEnterLeft 0.22s var(--ease-broadcast) both;
+}
+
+.epg-mode-animate {
+  animation: epgModeFade 0.18s var(--ease-broadcast) both;
+}
+
+/* ── GPU Micro-Interactions on Cards & Controls ────────────────────────────── */
+.channel-tile,
+.movie-card,
+.radio-card,
+.score-card,
+.epg-card,
+.btn-primary,
+.btn-secondary,
+.icon-btn,
+.cat-btn {
+  transition: transform 0.16s var(--ease-snappy), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.channel-tile:active,
+.movie-card:active,
+.radio-card:active,
+.score-card:active,
+.epg-card:active,
+.btn-secondary:active,
+.icon-btn:active {
+  transform: scale(0.98);
+}
+
+/* ── Player Overlay, Quick Drawer & Settings Modal Transitions ─────────────── */
+.player-overlay {
+  opacity: 0;
+  transform: scale(0.98);
+  transition: opacity 0.22s var(--ease-broadcast), transform 0.24s var(--ease-broadcast);
+  will-change: opacity, transform;
+}
+
+.player-overlay.is-open {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.quick-drawer {
+  transform: translate3d(100%, 0, 0);
+  transition: transform 0.24s var(--ease-broadcast);
+  will-change: transform;
+}
+
+.quick-drawer.is-open {
+  transform: translate3d(0, 0, 0);
+}
+
+.modal-backdrop {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.modal-backdrop.is-open {
+  opacity: 1;
+}
+
+.modal-backdrop .modal-card {
+  transform: translate3d(0, 18px, 0) scale(0.98);
+  transition: transform 0.24s var(--ease-broadcast);
+  will-change: transform;
+}
+
+.modal-backdrop.is-open .modal-card {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* ── Full-Viewport Guide Stage Layout (No Double Scroll, True Sticky EPG) ──── */
+.stage.guide-active {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 14px;
+}
+
+.stage.guide-active #view-guide {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+
+.guide-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.guide-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.epg-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.epg-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.epg-mode-btn.active {
+  background: var(--dtv-blue);
+  color: #03131d;
+}
+
+.epg-mobile-timebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.epg-mobile-timebar .btn-secondary {
+  flex: 1;
+  text-align: center;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+/* ── 6-Hour Sticky Scrollable Timeline Grid (Desktop, Tablet & Mobile Grid) ── */
+.dtv-epg-grid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: #0a101b;
+  overflow: hidden;
+}
+
+.dtv-epg-grid.is-cards-mode {
+  border: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.dtv-epg-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.dtv-epg-canvas {
+  width: calc(var(--epg-ch-w) + (var(--epg-slot-w) * var(--epg-slots)));
+  min-width: 100%;
+  position: relative;
+}
+
+.dtv-epg-header {
+  display: grid;
+  grid-template-columns: var(--epg-ch-w) 1fr;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: linear-gradient(180deg, #132136 0%, #0d1727 100%);
+  border-bottom: 1px solid rgba(0, 168, 232, 0.45);
+}
+
+.dtv-epg-date-cell {
+  position: sticky;
+  left: 0;
+  z-index: 30;
+  background: linear-gradient(180deg, #132136 0%, #0d1727 100%);
+  border-right: 1px solid var(--border-strong);
+}
+
+.dtv-epg-slots {
+  display: grid;
+  grid-template-columns: repeat(var(--epg-slots), minmax(var(--epg-slot-w), 1fr));
+  position: relative;
+}
+
+.dtv-epg-slot-label {
+  padding: 9px 10px;
+  border-right: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.dtv-epg-row {
+  display: grid;
+  grid-template-columns: var(--epg-ch-w) 1fr;
+  height: var(--epg-row-h);
+}
+
+.dtv-epg-ch-cell {
+  position: sticky;
+  left: 0;
+  z-index: 15;
+  background: linear-gradient(90deg, #101d32 0%, #0c1524 100%);
+  border-right: 1px solid var(--border-strong);
+  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.35);
+}
+
+.dtv-epg-row:nth-child(even) .dtv-epg-ch-cell {
+  background: linear-gradient(90deg, #132138 0%, #0f192a 100%);
+}
+
+.dtv-epg-row.selected-ch .dtv-epg-ch-cell {
+  background: linear-gradient(90deg, #153152 0%, #112540 100%);
+  border-left: 3px solid var(--dtv-blue);
+}
+
+.dtv-epg-track {
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(var(--epg-slot-w) - 1px),
+    rgba(255, 255, 255, 0.045) calc(var(--epg-slot-w) - 1px),
+    rgba(255, 255, 255, 0.045) var(--epg-slot-w)
+  );
+}
+
+.dtv-epg-prog {
+  padding: 0 11px;
+}
+
+.dtv-epg-prog-title {
+  font-size: 13px;
+}
+
+/* ── YouTube TV / Fubo Mobile Portrait "On Now + Up Next" Cards ────────────── */
+.epg-cards-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+
+.epg-card {
+  background: linear-gradient(180deg, #101929 0%, #0b121e 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.epg-card.is-playing {
+  border-color: rgba(0, 168, 232, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 168, 232, 0.2);
+}
+
+.epg-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.epg-card-chnum {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dtv-blue-bright);
+  background: rgba(0, 168, 232, 0.14);
+  border: 1px solid rgba(0, 168, 232, 0.3);
+  border-radius: 4px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.epg-card-logo {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 4px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.epg-card-logo.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--dtv-blue-bright);
+}
+
+.epg-card-chname {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.epg-card-sched-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 9px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.epg-card-sched-btn:hover {
+  border-color: var(--dtv-blue);
+  color: var(--text-primary);
+}
+
+.epg-card-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px 10px;
+  cursor: pointer;
+}
+
+.epg-card-now-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.epg-card-now-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dtv-blue-bright);
+}
+
+.epg-card-now-cat {
+  color: var(--lead-yellow);
+}
+
+.epg-card-now-title {
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.epg-card-watch-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 5px;
+  background: var(--dtv-blue);
+  color: #03131d;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.epg-card-progress {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 0 12px 9px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.epg-card-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--dtv-blue) 0%, var(--dtv-blue-bright) 100%);
+  border-radius: 2px;
+}
+
+.epg-card-next {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(6, 9, 15, 0.45);
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.epg-card-next-tag {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.epg-card-next-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.epg-card-next-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+/* ── Spring Slide-Up EPG Channel & Full-Day Schedule Bottom Sheet ──────────── */
+.epg-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(3, 6, 12, 0.74);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.epg-sheet-backdrop.is-open {
+  opacity: 1;
+}
+
+.epg-sheet-card {
+  width: 100%;
+  max-width: 600px;
+  max-height: 84dvh;
+  background: linear-gradient(180deg, #121d30 0%, #0a101b 100%);
+  border: 1px solid var(--border-strong);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.7);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.28s var(--ease-broadcast);
+  will-change: transform;
+}
+
+.epg-sheet-backdrop.is-open .epg-sheet-card {
+  transform: translate3d(0, 0, 0);
+}
+
+.epg-sheet-handle {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+}
+
+.epg-sheet-handle span {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.epg-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.epg-sheet-ch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.epg-sheet-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.epg-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.epg-sheet-featured {
+  background: rgba(0, 168, 232, 0.08);
+  border: 1px solid rgba(0, 168, 232, 0.3);
+  border-left: 3px solid var(--dtv-blue);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+
+.epg-sheet-prog-meta {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dtv-blue-bright);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.epg-sheet-prog-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff;
+  margin-top: 3px;
+  line-height: 1.15;
+}
+
+.epg-sheet-prog-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-top: 6px;
+}
+
+.epg-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.epg-sheet-actions .btn-primary {
+  flex: 1 1 140px;
+  width: auto;
+  padding: 10px 14px;
+}
+
+.epg-sheet-actions .btn-secondary {
+  padding: 10px 13px;
+}
+
+.epg-sheet-sched-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.epg-sheet-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.epg-sheet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  width: 100%;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.epg-sheet-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-strong);
+}
+
+.epg-sheet-row.is-airing {
+  border-left: 3px solid var(--dtv-blue);
+  background: rgba(0, 168, 232, 0.1);
+}
+
+.epg-sheet-row.is-selected {
+  border-color: var(--dtv-blue-bright);
+  background: rgba(0, 168, 232, 0.16);
+}
+
+.epg-sheet-row-time {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dtv-blue-bright);
+  width: 72px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.epg-sheet-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.epg-sheet-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.epg-sheet-row-cat {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+@media (min-width: 721px) {
+  .epg-sheet-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .epg-sheet-card {
+    border-radius: 12px;
+    border-bottom: 1px solid var(--border-strong);
+    max-height: 80vh;
+    transform: translate3d(0, 22px, 0) scale(0.97);
+  }
+  .epg-sheet-handle {
+    display: none;
+  }
+}
+
+/* ── Upgraded Mobile Bottom Nav with SVG Icons & Active Pill ───────────────── */
+.mobile-bottom-nav {
+  padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px));
+  gap: 2px;
+}
+
+.mobile-tab-btn {
+  position: relative;
+  padding: 5px 2px 4px;
+  border-top: none;
+  border-radius: 8px;
+  font-size: 10.5px;
+  gap: 3px;
+  transition: color 0.18s ease, background-color 0.18s ease, transform 0.14s var(--ease-snappy);
+}
+
+.mobile-tab-btn:active {
+  transform: scale(0.93);
+}
+
+.mob-tab-ico {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.2s var(--ease-broadcast);
+}
+
+.mobile-tab-btn.active {
+  color: var(--dtv-blue-bright);
+  background: rgba(0, 168, 232, 0.14);
+}
+
+.mobile-tab-btn.active .mob-tab-ico {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.mobile-tab-btn.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--dtv-blue-bright);
+}
+
+/* ── Tablet & Narrow Desktop Breakpoint (721px–1080px) ─────────────────────── */
+@media (max-width: 1080px) {
+  :root {
+    --epg-ch-w: 196px;
+    --epg-slot-w: 165px;
+  }
+  .topbar {
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .topbar-left {
+    gap: 12px;
+  }
+  .nav-tab {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .dtv-epg-banner {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+  .dtv-epg-banner-actions {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar-weather {
+    display: none;
+  }
+  .topbar-status {
+    padding: 0 8px;
+  }
+  .icon-btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+/* ── Mobile Portrait & Small Viewport Polish (<= 720px) ────────────────────── */
+@media (max-width: 720px) {
+  :root {
+    --epg-ch-w: 88px;
+    --epg-slot-w: 152px;
+    --epg-row-h: 58px;
+  }
+
+  .stage.guide-active {
+    padding: 10px 10px 6px;
+  }
+
+  /* Hide bulky top EPG banner on portrait mobile — bottom sheet handles full details */
+  .dtv-epg-banner {
+    display: none !important;
+  }
+
+  .guide-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .guide-toolbar-right {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .guide-search {
+    flex: 1;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  /* Compact pinned left rail on Mobile Grid mode (CH # + Logo, zero clipping) */
+  .dtv-epg-date-cell {
+    padding: 7px 6px;
+    font-size: 11px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
+  .dtv-epg-ch-cell {
+    padding: 4px 6px;
+    gap: 5px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+  }
+
+  .dtv-epg-ch-cell .dtv-epg-ch-name,
+  .dtv-epg-ch-cell .fav-btn {
+    display: none;
+  }
+
+  .dtv-epg-ch-num {
+    width: auto;
+    font-size: 10.5px;
+    line-height: 1;
+    text-align: center;
+  }
+
+  .dtv-epg-ch-logo {
+    width: 28px;
+    height: 24px;
+  }
+
+  /* Never hide slot labels — all 12 slots scroll cleanly! */
+  .dtv-epg-slots {
+    grid-template-columns: repeat(var(--epg-slots), minmax(var(--epg-slot-w), 1fr)) !important;
+  }
+
+  .dtv-epg-slot-label:nth-child(n+4) {
+    display: block !important;
+  }
+
+  /* Home PiP & Cards non-overflowing mobile grids */
+  .pip-overlay {
+    padding: 10px;
+  }
+
+  .pip-live-tag {
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+
+  .pip-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .pip-ch-name {
+    font-size: 19px;
+  }
+
+  .rail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .channel-tile {
+    padding: 9px;
+    gap: 8px;
+  }
+
+  .channel-tile-logo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .movies-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .sports-grid,
+  .radio-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  /* Weather view — zero horizontal overflow on 320px–420px phones */
+  .weather-hero {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .weather-big-temp {
+    font-size: 48px;
+  }
+
+  .weather-metrics {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .weather-metric {
+    padding: 8px 9px;
+  }
+
+  .weather-metric-val {
+    font-size: 16px;
+  }
+
+  .forecast-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+  }
+
+  /* Player OSD compact mobile touch layout */
+  .osd-top {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .osd-bottom {
+    padding: 18px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+
+  .osd-btn-group {
+    gap: 5px;
+  }
+
+  .osd-top .btn-secondary,
+  .osd-bottom .btn-secondary {
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+
+  #osdMultiViewBtn,
+  #osdSleepBtn,
+  #osdSurfBtn {
+    display: none;
+  }
+}
+
+@media (max-width: 440px) {
+  #pipLiveBadge {
+    display: none;
+  }
+  .rail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Accessibility: Respect Reduced Motion ─────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 
 
 
