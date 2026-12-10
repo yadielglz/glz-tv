@@ -23,8 +23,30 @@ data class PlaybackDiagnostics(
     val playbackState: String,
     val lastError: PlaybackErrorCategory?,
     val frameRate: Float? = null,
-    val audioChannels: Int? = null
+    val audioChannels: Int? = null,
+    val videoDecoder: String? = null
 ) {
+    fun isSoftwareVideoDecoder(): Boolean {
+        val name = videoDecoder?.trim()?.lowercase().orEmpty()
+        if (name.isEmpty()) return false
+        return name.startsWith("c2.android.") ||
+            name.startsWith("omx.google.") ||
+            name.contains(".sw.") ||
+            name.contains("dav1d") ||
+            name.contains("gav1") ||
+            name.contains("ffmpeg")
+    }
+
+    fun decoderWarning(): String? {
+        if (!isSoftwareVideoDecoder()) return null
+        val codec = videoCodec?.lowercase().orEmpty()
+        return if (codec.contains("av01") || codec.contains("av1")) {
+            "Software AV1 decode — re-encode to H.264 for smooth TV playback"
+        } else {
+            "Software video decode active (high CPU)"
+        }
+    }
+
     fun videoQualityBadge(): String {
         val height = resolution
             ?.substringAfter("×", "")

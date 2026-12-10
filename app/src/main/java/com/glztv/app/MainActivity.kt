@@ -7054,31 +7054,50 @@ private fun VideoPlayer(
     onStreamUnavailable: (Channel) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val httpFactory = remember {
-        DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    val isVodMovie = channel.id.startsWith("movie:")
+    val httpFactory = remember(isVodMovie) {
+        DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(if (isVodMovie) 15_000 else 10_000)
+            .setReadTimeoutMs(if (isVodMovie) 30_000 else 12_000)
     }
-    val player = remember {
+    val player = remember(isVodMovie) {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                6_000,
-                20_000,
-                1_200,
-                2_500
+                if (isVodMovie) 15_000 else 6_000,
+                if (isVodMovie) 50_000 else 20_000,
+                if (isVodMovie) 2_500 else 1_200,
+                if (isVodMovie) 5_000 else 2_500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        ExoPlayer.Builder(
-            context,
-            DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        )
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
+        ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .build()
     }
+    var activeVideoDecoder by remember(channel.id) { mutableStateOf<String?>(null) }
+    DisposableEffect(player, channel.id) {
+        val analyticsListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeVideoDecoder = decoderName
+            }
+        }
+        player.addAnalyticsListener(analyticsListener)
+        onDispose { player.removeAnalyticsListener(analyticsListener) }
+    }
     LaunchedEffect(player, loop) {
         player.repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
     }
-    val mediaSession = remember(createMediaSession, channel.id) {
+    val mediaSession = remember(createMediaSession, channel.id, player) {
         if (createMediaSession) {
             runCatching {
                 MediaSession.Builder(context, player)
@@ -7369,7 +7388,8 @@ private fun VideoPlayer(
                 playbackState = playbackStateLabel(player.playbackState),
                 lastError = lastPlaybackError,
                 frameRate = video?.frameRate?.takeIf { it > 0f },
-                audioChannels = audio?.channelCount?.takeIf { it > 0 }
+                audioChannels = audio?.channelCount?.takeIf { it > 0 },
+                videoDecoder = activeVideoDecoder
             )
             delay(500)
         }

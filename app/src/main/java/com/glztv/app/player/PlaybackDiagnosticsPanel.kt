@@ -56,6 +56,9 @@ fun PlaybackDiagnosticsPanel(
                     "Protocol" to diagnostics.protocol,
                     "Resolution" to diagnostics.resolution,
                     "Video codec" to diagnostics.videoCodec,
+                    "Decoder" to diagnostics.videoDecoder?.let { dec ->
+                        if (diagnostics.isSoftwareVideoDecoder()) "$dec (SW)" else "$dec (HW)"
+                    },
                     "Audio codec" to diagnostics.audioCodec,
                     "Bitrate" to diagnostics.bitrate?.let { "${it / 1_000} kbps" },
                     "Buffer" to "${diagnostics.bufferDurationMs} ms",
@@ -70,7 +73,26 @@ fun PlaybackDiagnosticsPanel(
                             value ?: "Unavailable",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = if (name == "Decoder" && diagnostics.isSoftwareVideoDecoder()) Color(0xFFFBBF24) else Color.White
+                        )
+                    }
+                }
+
+                diagnostics.decoderWarning()?.let { warning ->
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = Color(0x33F59E0B),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0x88F59E0B))
+                    ) {
+                        Text(
+                            warning,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            color = Color(0xFFFDE68A),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 15.sp
                         )
                     }
                 }

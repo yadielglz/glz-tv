@@ -45,4 +45,27 @@ class PlaybackDiagnosticsTest {
         assertFalse(report.contains("hidden"))
         assertEquals("NETWORK_ERROR|42|News", report)
     }
+
+    @Test fun detectsSoftwareDecodersAndWarnsOnSoftwareAv1() {
+        val swAv1 = PlaybackDiagnostics(
+            channelName = "Reflejos de mi Pais",
+            protocol = "MP4",
+            resolution = "1920 × 1080",
+            videoCodec = "av01.0.14M.08",
+            audioCodec = "mp4a.40.2",
+            bitrate = 1_560_000,
+            bufferDurationMs = 24_000,
+            droppedFrames = 42,
+            networkTransport = "Wi-Fi",
+            playbackState = "Ready",
+            lastError = null,
+            videoDecoder = "c2.android.av1.decoder"
+        )
+        assertEquals(true, swAv1.isSoftwareVideoDecoder())
+        assertEquals(true, swAv1.decoderWarning()?.contains("H.264") == true)
+
+        val hwAvc = swAv1.copy(videoCodec = "avc1.640029", videoDecoder = "OMX.amlogic.avc.decoder.awesome")
+        assertFalse(hwAvc.isSoftwareVideoDecoder())
+        assertEquals(null, hwAvc.decoderWarning())
+    }
 }
