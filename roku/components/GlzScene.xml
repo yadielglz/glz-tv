@@ -4,10 +4,11 @@
   <script type="text/brightscript" uri="pkg:/source/Features.brs" />
   <script type="text/brightscript" uri="pkg:/components/GlzScene.brs" />
   <children>
+    <Group id="underVideoHost">
     <Group id="browser">
-      <Rectangle width="1280" height="720" color="0x06080BFF" />
+      <Rectangle id="browserBg" width="1280" height="720" color="0x06080BFF" />
       <!-- DirecTV HD Top Command Bar -->
-      <Rectangle width="1280" height="76" color="0x0D1118FF" />
+      <Rectangle id="topBarBg" width="1280" height="76" color="0x0D1118FF" />
       <Rectangle translation="[0,76]" width="1280" height="2" color="0x2B3038FF" />
       <Poster id="headerLogo" translation="[28,16]" width="126" height="44" uri="pkg:/images/glztv_logo_horizontal.png" loadDisplayMode="scaleToFit" />
       <Group id="topNavGroup" visible="false">
@@ -84,6 +85,60 @@
           <Rectangle translation="[0,156]" width="280" height="2" color="0x1990FFFF" />
         </Group>
 
+        <!-- Movies & TV Series Featured Hero Spotlight -->
+        <Group id="moviesHero" translation="[36,108]" visible="false">
+          <Rectangle width="1208" height="176" color="0x2B3038FF" />
+          <Rectangle translation="[1,1]" width="1206" height="174" color="0x12161EFF" />
+          <Poster id="moviesHeroBackdrop" translation="[1,1]" width="1206" height="174" loadDisplayMode="scaleToZoom" visible="false" />
+          <Rectangle id="moviesHeroScrim" translation="[1,1]" width="1206" height="174" color="0x06080BCC" visible="true" />
+          <Rectangle width="1208" height="3" color="0x1990FFFF" />
+          <Poster id="moviesHeroPoster" translation="[18,16]" width="98" height="142" loadDisplayMode="scaleToFit" />
+          <Rectangle id="moviesHeroBadgeBg" translation="[134,16]" width="102" height="24" color="0x1990FFFF" />
+          <Label id="moviesHeroBadgeText" translation="[134,16]" width="102" height="24" horizAlign="center" vertAlign="center" text="MOVIE" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+          <Label id="moviesHeroMetaPills" translation="[248,16]" width="680" height="24" vertAlign="center" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
+          <Label id="moviesHeroHint" translation="[936,16]" width="250" height="24" horizAlign="right" vertAlign="center" color="0x10B981FF" font="font:SmallestBoldSystemFont" />
+          <Label id="moviesHeroTitle" translation="[134,46]" width="1052" height="34" color="0xFFFFFFFF" font="font:MediumBoldSystemFont" />
+          <Label id="moviesHeroSynopsis" translation="[134,82]" width="1052" height="64" wrap="true" color="0xCBD5E1FF" font="font:SmallestSystemFont" />
+          <Rectangle id="moviesHeroProgressTrack" translation="[134,154]" width="420" height="5" color="0x2B3038FF" visible="false" />
+          <Rectangle id="moviesHeroProgressFill" translation="[134,154]" width="0" height="5" color="0x1990FFFF" visible="false" />
+          <Rectangle translation="[0,178]" width="1208" height="2" color="0x2B3038FF" />
+          <Rectangle translation="[0,178]" width="260" height="2" color="0x1990FFFF" />
+        </Group>
+
+        <!-- Movies Category / Genre / Season Filter Bar -->
+        <Group id="moviesFilterBar" translation="[36,294]" visible="false">
+          <Rectangle id="moviesChipBg0" translation="[0,0]" width="144" height="34" color="0x1A2638FF" />
+          <Label id="moviesChipLabel0" translation="[4,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="All" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+          <Rectangle id="moviesChipLine0" translation="[0,31]" width="144" height="3" color="0x1990FFFF" visible="true" />
+
+          <Rectangle id="moviesChipBg1" translation="[152,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel1" translation="[156,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine1" translation="[152,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="moviesChipBg2" translation="[304,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel2" translation="[308,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine2" translation="[304,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="moviesChipBg3" translation="[456,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel3" translation="[460,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine3" translation="[456,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="moviesChipBg4" translation="[608,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel4" translation="[612,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine4" translation="[608,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="moviesChipBg5" translation="[760,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel5" translation="[764,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine5" translation="[760,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Rectangle id="moviesChipBg6" translation="[912,0]" width="144" height="34" color="0x12161EFF" visible="false" />
+          <Label id="moviesChipLabel6" translation="[916,0]" width="136" height="31" horizAlign="center" vertAlign="center" text="" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" visible="false" />
+          <Rectangle id="moviesChipLine6" translation="[912,31]" width="144" height="3" color="0x1990FFFF" visible="false" />
+
+          <Label id="moviesFilterSummary" translation="[1064,0]" width="144" height="34" horizAlign="right" vertAlign="center" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
+          <Group id="moviesFilterFocus" focusable="true" />
+        </Group>
+
         <Label id="sectionTitle" translation="[36,110]" width="650" height="32" color="0xFFFFFFFF" text="Home" font="font:SmallBoldSystemFont" />
         <Rectangle id="sectionDivider" translation="[36,146]" width="650" height="2" color="0x2B3038FF" />
         <Rectangle id="sectionDividerAccent" translation="[36,146]" width="140" height="2" color="0x1990FFFF" />
@@ -92,11 +147,21 @@
         <Group id="detailPanel" translation="[706,110]">
           <Rectangle id="detailBorder" width="538" height="530" color="0x2B3038FF" />
           <Rectangle id="detailBg" translation="[1,1]" width="536" height="528" color="0x12161EFF" />
-          <Rectangle width="538" height="3" color="0x1990FFFF" />
-          <Poster id="channelLogo" translation="[119,18]" width="300" height="120" loadDisplayMode="scaleToFit" />
+          <Rectangle id="detailAccentBar" width="538" height="3" color="0x1990FFFF" />
+          <Poster id="channelLogo" translation="[119,16]" width="300" height="114" loadDisplayMode="scaleToFit" />
+          <Group id="epgBadgeBar" translation="[24,136]" visible="false">
+            <Rectangle id="epgPillBg0" translation="[0,0]" width="74" height="22" color="0xEF4444FF" visible="false" />
+            <Label id="epgPillText0" translation="[0,0]" width="74" height="22" horizAlign="center" vertAlign="center" text="" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" visible="false" />
+            <Rectangle id="epgPillBg1" translation="[82,0]" width="74" height="22" color="0x1990FFFF" visible="false" />
+            <Label id="epgPillText1" translation="[82,0]" width="74" height="22" horizAlign="center" vertAlign="center" text="" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" visible="false" />
+            <Rectangle id="epgPillBg2" translation="[164,0]" width="74" height="22" color="0x334155FF" visible="false" />
+            <Label id="epgPillText2" translation="[164,0]" width="74" height="22" horizAlign="center" vertAlign="center" text="" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" visible="false" />
+            <Rectangle id="epgPillBg3" translation="[246,0]" width="144" height="22" color="0x10B981FF" visible="false" />
+            <Label id="epgPillText3" translation="[246,0]" width="144" height="22" horizAlign="center" vertAlign="center" text="" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" visible="false" />
+          </Group>
           <Label id="detailTitle" translation="[24,148]" width="490" height="56" wrap="true" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
           <Label id="detailMeta" translation="[24,206]" width="490" height="26" color="0x4DA8FFFF" font="font:SmallestBoldSystemFont" />
-          <Rectangle translation="[24,238]" width="490" height="1" color="0x2B3038FF" />
+          <Rectangle id="detailDivider" translation="[24,238]" width="490" height="1" color="0x2B3038FF" />
           <Label id="detailGroup" translation="[24,248]" width="490" height="264" wrap="true" color="0xCBD5E1FF" font="font:SmallSystemFont" />
         </Group>
 
@@ -174,6 +239,28 @@
         <Label id="radioMiniTitle" translation="[196,8]" width="672" height="24" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
         <Label id="radioMiniGenre" translation="[196,33]" width="672" height="20" color="0x94A3B8FF" font="font:SmallestSystemFont" />
         <Label id="radioMiniHint" translation="[880,15]" width="308" height="28" horizAlign="right" vertAlign="center" color="0x94A3B8FF" font="font:SmallestSystemFont" text="Play/Pause · * Stop" />
+      </Group>
+    </Group>
+    </Group>
+
+    <!-- Single persistent hardware video decoder (stationary in SceneGraph tree) -->
+    <Video id="player" width="1280" height="720" visible="false" enableUI="false" enableTrickPlay="false" />
+    <Group id="overVideoHost" />
+
+    <!-- Bottom-Right Mini-Player (PiP) Frame & Badge Overlay (1280x720 HD space) -->
+    <Group id="pipOverlay" visible="false">
+      <!-- Electric Blue 2px frame around video (960,500,284,160) + info bar (46px) -->
+      <Rectangle id="pipBorderTop" translation="[958,498]" width="288" height="2" color="0x1990FFFF" />
+      <Rectangle id="pipBorderLeft" translation="[958,498]" width="2" height="210" color="0x1990FFFF" />
+      <Rectangle id="pipBorderRight" translation="[1244,498]" width="2" height="210" color="0x1990FFFF" />
+      <Rectangle id="pipBorderBottom" translation="[958,706]" width="288" height="2" color="0x1990FFFF" />
+      <Group id="pipInfoBar" translation="[960,660]">
+        <Rectangle width="284" height="46" color="0x0A0E14F2" />
+        <Rectangle width="284" height="1" color="0x2B3038FF" />
+        <Rectangle translation="[8,6]" width="44" height="18" color="0xEF4444FF" />
+        <Label translation="[8,6]" width="44" height="18" horizAlign="center" vertAlign="center" text="LIVE" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+        <Label id="pipChannelLabel" translation="[58,5]" width="218" height="20" color="0xFFFFFFFF" font="font:SmallestBoldSystemFont" />
+        <Label id="pipHintLabel" translation="[8,26]" width="268" height="18" text="Press ▶ Fullscreen · * Stop" color="0x94A3B8FF" font="font:SmallestSystemFont" />
       </Group>
     </Group>
 
@@ -266,7 +353,6 @@
     </Group>
 
     <Group id="welcomeFocus" focusable="true" />
-    <Video id="player" width="1280" height="720" visible="false" enableUI="false" enableTrickPlay="false" />
     <Group id="playerFocus" focusable="true" />
 
     <!-- DirecTV HD Top Channel Banner OSD + 8-Button Action Strip -->

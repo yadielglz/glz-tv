@@ -1,7 +1,35 @@
 sub init()
     m.top.backgroundURI = ""
     m.top.backgroundColor = "0x06080BFF"
+    m.underVideoHost = m.top.findNode("underVideoHost")
+    m.overVideoHost = m.top.findNode("overVideoHost")
     m.browser = m.top.findNode("browser")
+    m.browserBg = m.top.findNode("browserBg")
+    m.topBarBg = m.top.findNode("topBarBg")
+    m.pipOverlay = m.top.findNode("pipOverlay")
+    m.pipChannelLabel = m.top.findNode("pipChannelLabel")
+    m.pipHintLabel = m.top.findNode("pipHintLabel")
+    m.moviesHero = m.top.findNode("moviesHero")
+    m.moviesFilterBar = m.top.findNode("moviesFilterBar")
+    m.moviesFilterFocus = m.top.findNode("moviesFilterFocus")
+    m.moviesFilterSummary = m.top.findNode("moviesFilterSummary")
+    m.moviesChipBgs = []
+    m.moviesChipLabels = []
+    m.moviesChipLines = []
+    for i = 0 to 6
+        m.moviesChipBgs.Push(m.top.findNode("moviesChipBg" + i.ToStr()))
+        m.moviesChipLabels.Push(m.top.findNode("moviesChipLabel" + i.ToStr()))
+        m.moviesChipLines.Push(m.top.findNode("moviesChipLine" + i.ToStr()))
+    end for
+    m.detailAccentBar = m.top.findNode("detailAccentBar")
+    m.detailDivider = m.top.findNode("detailDivider")
+    m.epgBadgeBar = m.top.findNode("epgBadgeBar")
+    m.epgPillBgs = []
+    m.epgPillTexts = []
+    for i = 0 to 3
+        m.epgPillBgs.Push(m.top.findNode("epgPillBg" + i.ToStr()))
+        m.epgPillTexts.Push(m.top.findNode("epgPillText" + i.ToStr()))
+    end for
     m.list = m.top.findNode("channelList")
     m.appsView = m.top.findNode("appsView")
     m.appsGrid = m.top.findNode("appsGrid")
@@ -146,12 +174,16 @@ sub init()
     if m.startView <> "guide" and m.startView <> "home" then m.startView = "home"
     m.autoResumePref = m.registry.Read("autoResume")
     m.channels = [] : m.movies = [] : m.rows = [] : m.stations = [] : m.summaries = {} : m.schedule = [] : m.sportsGames = []
+    m.moviesCatalog = GroupMoviesCatalog([], m.vodProgress)
+    m.movieFilters = [] : m.movieFilterIndex = 0 : m.movieActiveFilter = 0
+    m.activeSeries = invalid : m.seriesSeasonFilters = [] : m.seriesSeasonIndex = 0 : m.seriesActiveSeason = 0 : m.moviesReturnFocusIndex = 0
     m.apps = DefaultEntertainmentApps()
     m.config = {} : m.lastChannelUrl = ""
     m.weatherError = "" : m.weather = invalid : m.weatherLocation = "" : m.weatherAge = 15
     m.extraQueue = [] : m.extraId = 0 : m.extraBusy = false : m.guideChannel = invalid : m.focusedIndex = 0
     m.view = m.startView : m.renderedView = "" : m.guideError = "Loading programme guide…"
     m.version = "" : m.refresh = "" : m.playingUrl = "" : m.playingTitle = "" : m.playingChannel = invalid : m.retriedPlayback = false
+    m.liveChannel = invalid : m.playerMode = "off" : m.browserOverVideo = false
     m.radioRow = invalid : m.radioTitle = "" : m.radioFormats = [] : m.radioFormatIndex = 0 : m.radioState = "idle"
     m.radioEqFrame = 0 : m.radioEqRunning = false
     m.optionActions = [] : m.optionFavoriteChannel = invalid
@@ -194,6 +226,7 @@ end sub
 function activeSectionIndex() as Integer
     target = m.view
     if target = "schedule" then target = "guide"
+    if target = "series" then target = "movies"
     for i = 0 to m.views.Count() - 1
         if m.views[i] = target then return i
     end for
@@ -458,9 +491,9 @@ sub startSync(force = false as Boolean, action = "sync" as String)
     if m.radioTitle <> ""
         m.task.activityType = "radio" : m.task.activityLabel = m.radioTitle
     end if
-    if m.video.visible
+    if m.playerMode <> "off" and m.playingChannel <> invalid
         m.task.activityType = "channel"
-        if m.playingChannel <> invalid and m.playingChannel.isMovie = true then m.task.activityType = "movie"
+        if m.playingChannel.isMovie = true then m.task.activityType = "movie"
         m.task.activityLabel = m.playingTitle
     end if
     m.task.lastChannel = m.playingUrl : m.task.lastError = m.lastError
@@ -634,6 +667,7 @@ sub onHubResult()
             end if
         end if
         m.movies = ParseMovies(config.movies, config.requestHeaders)
+        rebuildMoviesCatalog()
         m.apps = ResolveEntertainmentApps(config)
         m.version = result.version : m.refresh = result.refresh
         if result.channels <> invalid
@@ -643,7 +677,7 @@ sub onHubResult()
             for each channel in m.channels
                 if channel.url = m.playingUrl then foundPlaying = true
             end for
-            if not foundPlaying and m.video.visible then closePlayer()
+            if not foundPlaying and m.playerMode <> "off" then closePlayer()
             queueExtra("summary") : queueExtra("radio") : queueExtra("scores")
             if m.view = "schedule" and m.guideChannel <> invalid then queueExtra("guide", m.guideChannel.id)
         else
@@ -755,6 +789,7 @@ sub onSyncStateResult()
             if SerializeVodProgress(mergedVod, 40) <> prevVodJson
                 m.vodProgress = mergedVod
                 saveVodProgress()
+                rebuildMoviesCatalog()
                 needsRefresh = true
             end if
         end if
@@ -763,7 +798,7 @@ sub onSyncStateResult()
             checkDueReminders()
         end if
         if needsRefresh
-            if not m.video.visible then renderRows()
+            if m.playerMode <> "fullscreen" then renderRows()
             if m.osd.visible then refreshOsdContent()
             if m.miniGuide.visible then renderMiniGuide()
         end if
@@ -856,7 +891,8 @@ end sub
 sub openSection(index as Integer)
     if index < 0 or index >= m.views.Count() then return
     m.navIndex = index
-    m.view = m.views[index] : m.guideChannel = invalid : m.focusedIndex = 0
+    m.view = m.views[index] : m.guideChannel = invalid : m.activeSeries = invalid : m.focusedIndex = 0
+    syncBrowsePlayerMode()
     renderRows()
     if m.view = "radio" or (m.view = "home" and m.stations.Count() = 0) then queueExtra("radio")
     if m.view = "guide" or m.view = "home" or m.view = "sports" then queueExtra("summary")
@@ -873,6 +909,17 @@ sub openSection(index as Integer)
             m.sportsFilterFocus.SetFocus(true)
         end if
         renderSportsChips()
+    else if m.view = "movies"
+        m.navFocused = false
+        if m.rows.Count() > 0
+            m.list.SetFocus(true)
+        else if m.movieFilters.Count() > 0
+            m.moviesFilterFocus.SetFocus(true)
+        else
+            m.navFocused = true
+            m.topNavFocus.SetFocus(true)
+        end if
+        renderMoviesChips()
     else if m.view <> "weather" and m.rows.Count() > 0
         m.navFocused = false
         m.list.SetFocus(true)
@@ -929,9 +976,9 @@ function channelTitleWithStar(channel as Dynamic, baseTitle = "" as String) as S
 end function
 
 function focusedLiveChannel() as Dynamic
-    if m.pending or m.video.visible then return invalid
+    if m.pending or m.playerMode = "fullscreen" then return invalid
     if m.view = "schedule" then return m.guideChannel
-    if m.view = "movies" or m.view = "apps" or m.view = "sports" or m.view = "radio" or m.view = "weather" or m.view = "settings" then return invalid
+    if m.view = "movies" or m.view = "series" or m.view = "apps" or m.view = "sports" or m.view = "radio" or m.view = "weather" or m.view = "settings" then return invalid
     index = m.list.itemFocused
     if index < 0 then index = m.focusedIndex
     if index < 0 or index >= m.rows.Count() then return invalid
@@ -960,7 +1007,7 @@ sub toggleFavoriteForChannel(channel as Dynamic)
     else
         m.status.text = "Added ★ " + Text(channel.title, "channel") + " to Favorites"
     end if
-    if not m.video.visible then renderRows()
+    if m.playerMode <> "fullscreen" then renderRows()
     if m.osd.visible then refreshOsdContent()
     if m.miniGuide.visible then renderMiniGuide()
     restoreFocus()
@@ -1263,7 +1310,7 @@ sub buildSportsCards(now as Integer)
 end sub
 
 sub onSportsCardSelected()
-    if m.video.visible then return
+    if m.playerMode = "fullscreen" then return
     idx = m.sportsGrid.itemSelected
     if idx < 0 or idx >= m.sportsFilteredCards.Count() then return
     card = m.sportsFilteredCards[idx]
@@ -1305,13 +1352,389 @@ function handleSportsFilterKey(key as String) as Boolean
     return true
 end function
 
+sub rebuildMoviesCatalog()
+    m.moviesCatalog = GroupMoviesCatalog(m.movies, m.vodProgress)
+    filters = []
+    if type(m.moviesCatalog) = "roAssociativeArray" and type(m.moviesCatalog.sections) = "roArray"
+        for each sec in m.moviesCatalog.sections
+            if filters.Count() >= 7 then exit for
+            filters.Push(sec)
+        end for
+    end if
+    m.movieFilters = filters
+    if m.movieActiveFilter >= m.movieFilters.Count() then m.movieActiveFilter = 0
+    if m.movieFilterIndex >= m.movieFilters.Count() then m.movieFilterIndex = 0
+end sub
+
+sub openSeriesDetail(seriesCard as Object)
+    if type(seriesCard) <> "roAssociativeArray" or type(seriesCard.episodes) <> "roArray" then return
+    m.moviesReturnFocusIndex = m.focusedIndex
+    m.activeSeries = seriesCard
+    seasonFilters = [{ id: "all", title: "All Seasons", season: 0, items: seriesCard.episodes }]
+    seasonMap = {}
+    seasonNums = []
+    for each ep in seriesCard.episodes
+        sn = 1
+        if ep.seasonNumber <> invalid and (type(ep.seasonNumber) = "Integer" or type(ep.seasonNumber) = "roInt") and ep.seasonNumber > 0
+            sn = ep.seasonNumber
+        end if
+        sKey = sn.ToStr()
+        if not seasonMap.DoesExist(sKey)
+            seasonMap[sKey] = []
+            seasonNums.Push(sn)
+        end if
+        seasonMap[sKey].Push(ep)
+    end for
+    for i = 1 to seasonNums.Count() - 1
+        cur = seasonNums[i]
+        j = i - 1
+        while j >= 0 and seasonNums[j] > cur
+            seasonNums[j + 1] = seasonNums[j]
+            j--
+        end while
+        seasonNums[j + 1] = cur
+    end for
+    for each sn in seasonNums
+        if seasonFilters.Count() >= 7 then exit for
+        seasonFilters.Push({ id: "season:" + sn.ToStr(), title: "Season " + sn.ToStr(), season: sn, items: seasonMap[sn.ToStr()] })
+    end for
+    m.seriesSeasonFilters = seasonFilters
+    m.seriesActiveSeason = 0
+    m.seriesSeasonIndex = 0
+    m.view = "series"
+    m.focusedIndex = 0
+    syncBrowsePlayerMode()
+    renderRows()
+    renderTopNav()
+    restoreFocus()
+end sub
+
+sub openChannelSchedule(channel as Object)
+    if type(channel) <> "roAssociativeArray" then return
+    m.guideChannel = channel
+    m.schedule = []
+    m.view = "schedule"
+    m.focusedIndex = 0
+    syncBrowsePlayerMode()
+    queueExtra("guide", Text(channel.id))
+    renderRows()
+    renderTopNav()
+    restoreFocus()
+end sub
+
+function activeMoviesFilterList() as Object
+    if m.view = "series" then return m.seriesSeasonFilters
+    return m.movieFilters
+end function
+
+sub renderMoviesChips()
+    filters = activeMoviesFilterList()
+    chipsFocused = (m.moviesFilterFocus <> invalid and m.moviesFilterFocus.HasFocus())
+    activeIdx = m.movieActiveFilter
+    focusIdx = m.movieFilterIndex
+    if m.view = "series"
+        activeIdx = m.seriesActiveSeason
+        focusIdx = m.seriesSeasonIndex
+    end if
+    for i = 0 to 6
+        bg = m.moviesChipBgs[i]
+        lbl = m.moviesChipLabels[i]
+        line = m.moviesChipLines[i]
+        hasChip = (i < filters.Count())
+        if bg <> invalid then bg.visible = hasChip
+        if lbl <> invalid then lbl.visible = hasChip
+        if line <> invalid then line.visible = false
+        if hasChip
+            chipTitle = Text(filters[i].title)
+            if Len(chipTitle) > 15 then chipTitle = Left(chipTitle, 14) + "…"
+            if lbl <> invalid then lbl.text = chipTitle
+            isFocused = (chipsFocused and i = focusIdx)
+            isActive = (i = activeIdx)
+            if bg <> invalid
+                if isFocused
+                    bg.color = "0x1990FFFF"
+                else if isActive
+                    bg.color = "0x1A2638FF"
+                else
+                    bg.color = "0x12161EFF"
+                end if
+            end if
+            if lbl <> invalid
+                if isFocused or isActive
+                    lbl.color = "0xFFFFFFFF"
+                else
+                    lbl.color = "0x94A3B8FF"
+                end if
+            end if
+            if line <> invalid then line.visible = (isFocused or isActive)
+        end if
+    end for
+    if m.moviesFilterSummary <> invalid
+        if m.view = "series" and m.activeSeries <> invalid
+            m.moviesFilterSummary.text = "Back ← Movies"
+        else
+            m.moviesFilterSummary.text = m.rows.Count().ToStr() + " titles"
+        end if
+    end if
+end sub
+
+function handleMoviesFilterKey(key as String) as Boolean
+    filters = activeMoviesFilterList()
+    total = filters.Count()
+    if total <= 0
+        if key = "up" or key = "back"
+            if m.view = "series"
+                m.view = "movies" : m.activeSeries = invalid : m.focusedIndex = m.moviesReturnFocusIndex : renderRows() : restoreFocus() : return true
+            end if
+            focusTopNav()
+        end if
+        return true
+    end if
+    if key = "left"
+        if m.view = "series"
+            m.seriesSeasonIndex = (m.seriesSeasonIndex - 1 + total) mod total
+            m.seriesActiveSeason = m.seriesSeasonIndex
+        else
+            m.movieFilterIndex = (m.movieFilterIndex - 1 + total) mod total
+            m.movieActiveFilter = m.movieFilterIndex
+        end if
+        m.focusedIndex = 0
+        renderRows()
+        m.moviesFilterFocus.SetFocus(true)
+        renderMoviesChips()
+        return true
+    else if key = "right"
+        if m.view = "series"
+            m.seriesSeasonIndex = (m.seriesSeasonIndex + 1) mod total
+            m.seriesActiveSeason = m.seriesSeasonIndex
+        else
+            m.movieFilterIndex = (m.movieFilterIndex + 1) mod total
+            m.movieActiveFilter = m.movieFilterIndex
+        end if
+        m.focusedIndex = 0
+        renderRows()
+        m.moviesFilterFocus.SetFocus(true)
+        renderMoviesChips()
+        return true
+    else if LCase(key) = "ok" or key = "down"
+        if m.rows.Count() > 0
+            m.list.SetFocus(true)
+            renderMoviesChips()
+        end if
+        return true
+    else if key = "back"
+        if m.view = "series"
+            m.view = "movies" : m.activeSeries = invalid : m.focusedIndex = m.moviesReturnFocusIndex : renderRows() : restoreFocus() : return true
+        end if
+        focusTopNav()
+        renderMoviesChips()
+        return true
+    else if key = "up"
+        focusTopNav()
+        renderMoviesChips()
+        return true
+    end if
+    return true
+end function
+
+sub updateMoviesHero(item as Dynamic)
+    backdrop = m.top.findNode("moviesHeroBackdrop")
+    poster = m.top.findNode("moviesHeroPoster")
+    badgeBg = m.top.findNode("moviesHeroBadgeBg")
+    badgeTxt = m.top.findNode("moviesHeroBadgeText")
+    metaPills = m.top.findNode("moviesHeroMetaPills")
+    hintLbl = m.top.findNode("moviesHeroHint")
+    titleLbl = m.top.findNode("moviesHeroTitle")
+    synopsisLbl = m.top.findNode("moviesHeroSynopsis")
+    progTrack = m.top.findNode("moviesHeroProgressTrack")
+    progFill = m.top.findNode("moviesHeroProgressFill")
+    if type(item) <> "roAssociativeArray"
+        if backdrop <> invalid then backdrop.visible = false
+        if poster <> invalid then poster.uri = "pkg:/images/glztv_logo_emblem.png"
+        if badgeBg <> invalid then badgeBg.color = "0x1990FFFF"
+        if badgeTxt <> invalid then badgeTxt.text = "CINEMA"
+        if metaPills <> invalid then metaPills.text = "On-Demand Movies & Series"
+        if hintLbl <> invalid then hintLbl.text = ""
+        if titleLbl <> invalid then titleLbl.text = "Movies On Demand"
+        if synopsisLbl <> invalid then synopsisLbl.text = "Publish movies or TV episodes in GlzHub Movie Studio to stream on demand here."
+        if progTrack <> invalid then progTrack.visible = false
+        if progFill <> invalid then progFill.visible = false
+        return
+    end if
+    artBackdrop = Text(item.backdropUrl).Trim()
+    artPoster = Text(item.logo).Trim()
+    if not IsWebUrl(artBackdrop) and IsWebUrl(artPoster) then artBackdrop = artPoster
+    if backdrop <> invalid
+        if IsWebUrl(artBackdrop)
+            backdrop.uri = artBackdrop
+            backdrop.visible = true
+        else
+            backdrop.uri = "pkg:/images/splash_hd.jpg"
+            backdrop.visible = true
+        end if
+    end if
+    if poster <> invalid
+        if IsWebUrl(artPoster)
+            poster.uri = artPoster
+        else if IsWebUrl(artBackdrop)
+            poster.uri = artBackdrop
+        else
+            poster.uri = "pkg:/images/glztv_logo_emblem.png"
+        end if
+    end if
+    if titleLbl <> invalid then titleLbl.text = Text(item.title, "Movie")
+    if item.isSeriesGroup = true
+        if badgeBg <> invalid then badgeBg.color = "0xA855F7FF"
+        if badgeTxt <> invalid then badgeTxt.text = "TV SERIES"
+        metaParts = []
+        if Text(item.countLabel) <> "" then metaParts.Push(Text(item.countLabel))
+        if item.releaseYear <> invalid and item.releaseYear > 0 then metaParts.Push(item.releaseYear.ToStr())
+        gLbl = MovieGenresLabel(item.genres)
+        if gLbl <> "" then metaParts.Push(gLbl)
+        if metaPills <> invalid then metaPills.text = metaParts.Join("  •  ")
+        if hintLbl <> invalid then hintLbl.text = "OK View Episodes →"
+        if synopsisLbl <> invalid then synopsisLbl.text = Text(item.description, "Select to browse seasons and episodes with per-episode resume.")
+        if progTrack <> invalid then progTrack.visible = false
+        if progFill <> invalid then progFill.visible = false
+        return
+    end if
+    resumePos = VodResumePosition(m.vodProgress, item)
+    epCode = ""
+    if item.seasonNumber <> invalid and item.episodeNumber <> invalid
+        epCode = FormatEpisodeCode(item.seasonNumber, item.episodeNumber)
+    end if
+    if resumePos >= 10
+        if badgeBg <> invalid then badgeBg.color = "0x10B981FF"
+        if badgeTxt <> invalid
+            if epCode <> "" then badgeTxt.text = epCode else badgeTxt.text = "RESUME"
+        end if
+        if hintLbl <> invalid then hintLbl.text = "▶ Resume " + FormatResumeTime(resumePos)
+    else if epCode <> ""
+        if badgeBg <> invalid then badgeBg.color = "0xA855F7FF"
+        if badgeTxt <> invalid then badgeTxt.text = epCode
+        if hintLbl <> invalid then hintLbl.text = "▶ OK Play Episode"
+    else
+        if badgeBg <> invalid then badgeBg.color = "0x1990FFFF"
+        if badgeTxt <> invalid then badgeTxt.text = "MOVIE"
+        if hintLbl <> invalid then hintLbl.text = "▶ OK Play Now"
+    end if
+    metaParts = []
+    if item.releaseYear <> invalid and item.releaseYear > 0 then metaParts.Push(item.releaseYear.ToStr())
+    if item.runtimeMinutes <> invalid and item.runtimeMinutes > 0 then metaParts.Push(item.runtimeMinutes.ToStr() + " min")
+    gLbl = MovieGenresLabel(item.genres)
+    if gLbl <> "" then metaParts.Push(gLbl)
+    if metaParts.Count() = 0 then metaParts.Push(Text(item.group, "On Demand"))
+    if metaPills <> invalid then metaPills.text = metaParts.Join("  •  ")
+    if synopsisLbl <> invalid then synopsisLbl.text = Text(item.description, "Streaming on demand from GlzHub.")
+    if progTrack <> invalid and progFill <> invalid
+        if resumePos >= 10
+            dur = 0
+            mvId = MovieIdFromChannel(item)
+            if mvId <> "" and type(m.vodProgress) = "roAssociativeArray" and m.vodProgress.DoesExist(mvId)
+                dur = ToIntSafe(m.vodProgress[mvId]["durationSec"])
+            end if
+            if dur <= 0 and item.runtimeMinutes <> invalid and item.runtimeMinutes > 0 then dur = item.runtimeMinutes * 60
+            pct = 0.25
+            if dur > 0 then pct = resumePos * 1.0 / dur
+            if pct < 0.05 then pct = 0.05
+            if pct > 1.0 then pct = 1.0
+            progTrack.visible = true
+            progFill.visible = true
+            progFill.width = Int(pct * 420)
+        else
+            progTrack.visible = false
+            progFill.visible = false
+        end if
+    end if
+end sub
+
+sub resetEpgDetailBadges()
+    if m.detailAccentBar <> invalid then m.detailAccentBar.color = "0x1990FFFF"
+    if m.epgBadgeBar <> invalid then m.epgBadgeBar.visible = false
+    for i = 0 to 3
+        if m.epgPillBgs[i] <> invalid then m.epgPillBgs[i].visible = false
+        if m.epgPillTexts[i] <> invalid then m.epgPillTexts[i].visible = false
+    end for
+    detailTitle = m.top.findNode("detailTitle")
+    detailMeta = m.top.findNode("detailMeta")
+    detailGroup = m.top.findNode("detailGroup")
+    if detailTitle <> invalid then detailTitle.translation = [24, 148]
+    if detailMeta <> invalid then detailMeta.translation = [24, 206]
+    if m.detailDivider <> invalid then m.detailDivider.translation = [24, 238]
+    if detailGroup <> invalid then detailGroup.translation = [24, 248]
+end sub
+
+sub renderEpgDetailBadges(programme as Dynamic, channel as Dynamic)
+    info = FormatEpgBadges(programme, channel)
+    accentColor = NormalizeRokuHexColor(info.accentHex, "0x1990FFFF")
+    if m.detailAccentBar <> invalid then m.detailAccentBar.color = accentColor
+    if m.epgBadgeBar = invalid then return
+    badges = info.badges
+    if type(badges) <> "roArray" or badges.Count() = 0
+        resetEpgDetailBadges()
+        if m.detailAccentBar <> invalid then m.detailAccentBar.color = accentColor
+        return
+    end if
+    m.epgBadgeBar.visible = true
+    xPos = 0
+    for i = 0 to 3
+        bg = m.epgPillBgs[i]
+        lbl = m.epgPillTexts[i]
+        if i < badges.Count()
+            tag = Text(badges[i])
+            pillW = Len(tag) * 9 + 20
+            if pillW < 54 then pillW = 54
+            if pillW > 170 then pillW = 170
+            if xPos + pillW > 490 then pillW = 490 - xPos
+            if pillW >= 36
+                pillColor = accentColor
+                if tag = "LIVE"
+                    pillColor = "0xEF4444FF"
+                else if tag = "NEW"
+                    pillColor = "0x1990FFFF"
+                else if tag = "4K"
+                    pillColor = "0xF59E0BFF"
+                else if tag = "HD"
+                    pillColor = "0x334155FF"
+                end if
+                if bg <> invalid
+                    bg.translation = [xPos, 0] : bg.width = pillW : bg.color = pillColor : bg.visible = true
+                end if
+                if lbl <> invalid
+                    lbl.translation = [xPos, 0] : lbl.width = pillW : lbl.text = tag : lbl.visible = true
+                end if
+                xPos += pillW + 8
+            else
+                if bg <> invalid then bg.visible = false
+                if lbl <> invalid then lbl.visible = false
+            end if
+        else
+            if bg <> invalid then bg.visible = false
+            if lbl <> invalid then lbl.visible = false
+        end if
+    end for
+    detailTitle = m.top.findNode("detailTitle")
+    detailMeta = m.top.findNode("detailMeta")
+    detailGroup = m.top.findNode("detailGroup")
+    if detailTitle <> invalid then detailTitle.translation = [24, 166]
+    if detailMeta <> invalid then detailMeta.translation = [24, 224]
+    if m.detailDivider <> invalid then m.detailDivider.translation = [24, 254]
+    if detailGroup <> invalid
+        detailGroup.translation = [24, 264]
+        detailGroup.height = 248
+    end if
+end sub
+
 sub applyViewLayout()
     isHome = m.view = "home"
+    isMovies = (m.view = "movies" or m.view = "series")
     isWeather = m.view = "weather"
     isApps = m.view = "apps"
     isSports = m.view = "sports"
     isFullWidth = isWeather or isApps or isSports
     m.top.findNode("homeHero").visible = isHome
+    if m.moviesHero <> invalid then m.moviesHero.visible = isMovies
+    if m.moviesFilterBar <> invalid then m.moviesFilterBar.visible = isMovies
     m.list.visible = not isFullWidth
     m.top.findNode("detailPanel").visible = not isFullWidth
     m.top.findNode("weatherCard").visible = isWeather
@@ -1338,6 +1761,19 @@ sub applyViewLayout()
         detailBorder.height = 364
         detailBg.height = 362
         detailGroup.height = 102
+    else if isMovies
+        titleNode.translation = [36, 336]
+        titleNode.width = 650
+        divNode.translation = [36, 368]
+        divNode.width = 650
+        divAccent.translation = [36, 368]
+        divAccent.width = 140
+        m.list.translation = [36, 376]
+        m.list.numRows = 4
+        detailPanel.translation = [706, 336]
+        detailBorder.height = 308
+        detailBg.height = 306
+        detailGroup.height = 50
     else
         titleNode.translation = [36, 110]
         if isFullWidth then titleNode.width = 1208 else titleNode.width = 650
@@ -1367,29 +1803,36 @@ sub renderRows()
     isSports = m.view = "sports"
     titles = {
         home: "On Now & Featured · OK Plays Immediately"
-        guide: "Live Channels · OK tunes directly"
+        guide: "Live Channels · OK tunes · Right 24h Schedule"
         sports: "Live Sports Scoreboards · OK Tunes Direct to Channel"
         apps: "Entertainment Apps · Full-Bleed Quick Launch"
-        movies: "Movies On Demand · Instant Cinema"
+        movies: "Movies & TV Series · Instant Cinema"
+        series: "Episodes · Press Back for Movies"
         radio: "Live Radio · Audio continues while browsing"
         weather: "Weather · Forecast location from GlzHub"
         settings: "Settings & Device Diagnostics"
         schedule: "Channel Schedule · Next 24 Hours"
     }
-    m.top.findNode("sectionTitle").text = Text(titles[m.view], "Glz TV")
+    sectionText = Text(titles[m.view], "Glz TV")
+    if m.view = "schedule" and m.guideChannel <> invalid
+        sectionText = Text(m.guideChannel.title, "Channel") + " · Next 24 Hours"
+    end if
     if isWeather
+        m.top.findNode("sectionTitle").text = sectionText
         m.top.findNode("weatherText").text = WeatherLines(m.weather)
         if m.weather = invalid and m.weatherError <> "" then m.top.findNode("weatherText").text = m.weatherError
         m.top.findNode("channelCount").text = "Forecast updates every 15 minutes · Open-Meteo.com"
         updateFooter() : return
     end if
     if isApps
+        m.top.findNode("sectionTitle").text = sectionText
         m.appsGrid.content = buildAppsContent(m.apps, "grid")
         m.top.findNode("channelCount").text = m.apps.Count().ToStr() + " apps · OK Open"
         updateFooter() : return
     end if
     now = CreateObject("roDateTime").AsSeconds()
     if isSports
+        m.top.findNode("sectionTitle").text = sectionText
         buildSportsCards(now)
         renderSportsChips()
         updateFooter() : return
@@ -1399,7 +1842,24 @@ sub renderRows()
     else if m.view = "favorites"
         m.rows = ResolveChannelsByKeys(m.channels, m.favoriteIds)
     else if m.view = "movies"
-        m.rows = m.movies
+        if m.movieFilters.Count() > 0 and m.movieActiveFilter >= 0 and m.movieActiveFilter < m.movieFilters.Count()
+            activeSec = m.movieFilters[m.movieActiveFilter]
+            m.rows = activeSec.items
+            sectionText = Text(activeSec.title, "Movies") + " · " + m.rows.Count().ToStr() + " titles"
+        else
+            m.rows = m.movies
+        end if
+    else if m.view = "series"
+        if m.activeSeries <> invalid
+            if m.seriesSeasonFilters.Count() > 0 and m.seriesActiveSeason >= 0 and m.seriesActiveSeason < m.seriesSeasonFilters.Count()
+                activeSeason = m.seriesSeasonFilters[m.seriesActiveSeason]
+                m.rows = activeSeason.items
+                sectionText = Text(m.activeSeries.title, "Series") + " · " + Text(activeSeason.title)
+            else
+                m.rows = m.activeSeries.episodes
+                sectionText = Text(m.activeSeries.title, "Series") + " · Episodes"
+            end if
+        end if
     else if m.view = "settings"
         m.rows = buildSettingsRows()
     else if m.view = "schedule"
@@ -1415,6 +1875,7 @@ sub renderRows()
             end if
         end for
     end if
+    m.top.findNode("sectionTitle").text = sectionText
     root = CreateObject("roSGNode", "ContentNode")
     for i = 0 to m.rows.Count() - 1
         row = m.rows[i] : item = root.CreateChild("ContentNode")
@@ -1422,13 +1883,48 @@ sub renderRows()
         if IsWebUrl(rowLogo) then item.hdPosterUrl = rowLogo
         if m.view = "schedule"
             item.title = Text(row.title)
-            item.shortDescriptionLine1 = ""
-            item.description = ClockLabel(row.start) + " – " + ClockLabel(row.end)
+            badgeInfo = FormatEpgBadges(row, m.guideChannel)
+            item.shortDescriptionLine2 = NormalizeRokuHexColor(badgeInfo.accentHex, "")
+            primaryTag = ""
+            if badgeInfo.isLive
+                primaryTag = "LIVE"
+            else if badgeInfo.isNew
+                primaryTag = "NEW"
+            else if badgeInfo.quality <> ""
+                primaryTag = badgeInfo.quality
+            else if badgeInfo.bucket = "ENTERTAINMENT"
+                primaryTag = "ENT"
+            else if badgeInfo.bucket <> "GENERAL"
+                primaryTag = badgeInfo.bucket
+            end if
+            item.shortDescriptionLine1 = primaryTag
+            schedLine = ClockLabel(row.start) + " – " + ClockLabel(row.end)
+            if badgeInfo.text <> "" then schedLine += " · " + badgeInfo.text
+            item.description = schedLine
+            progIcon = Text(row.icon).Trim()
+            if IsWebUrl(progIcon)
+                item.hdPosterUrl = progIcon
+            else if m.guideChannel <> invalid and IsWebUrl(Text(m.guideChannel.logo))
+                item.hdPosterUrl = Text(m.guideChannel.logo)
+            end if
+        else if m.view = "series"
+            epCode = FormatEpisodeCode(row.seasonNumber, row.episodeNumber)
+            item.shortDescriptionLine1 = epCode
+            if item.shortDescriptionLine1 = "" then item.shortDescriptionLine1 = "E" + (i + 1).ToStr()
+            epTitle = Text(row.episodeTitle).Trim()
+            if epTitle <> "" then item.title = epTitle else item.title = Text(row.title)
+            item.description = FormatEpisodeResumeHint(m.vodProgress, row)
         else if m.view = "home" or m.view = "settings" or m.view = "movies"
             item.title = Text(row.title)
             item.shortDescriptionLine1 = Text(row.number, (i + 1).ToStr())
             if m.view = "movies"
-                item.description = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
+                if row.isSeriesGroup = true
+                    item.shortDescriptionLine1 = "SERIES"
+                    item.description = Text(row.group, Text(row.countLabel))
+                else
+                    if VodResumePosition(m.vodProgress, row) >= 10 then item.shortDescriptionLine1 = "RESUME"
+                    item.description = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
+                end if
             else
                 item.description = Text(row.description)
             end if
@@ -1442,7 +1938,16 @@ sub renderRows()
                 item.description = row.group
             else
                 item.title = channelTitleWithStar(row)
-                item.description = ResolveChannelShowLine(row, m.summaries, m.sportsGames, now)
+                current = CurrentProgramme(ChannelSummary(m.summaries, row.id), now)
+                badgeInfo = FormatEpgBadges(current, row)
+                item.shortDescriptionLine2 = NormalizeRokuHexColor(badgeInfo.accentHex, "")
+                showLine = ResolveChannelShowLine(row, m.summaries, m.sportsGames, now)
+                if badgeInfo.isLive and Instr(1, UCase(showLine), "LIVE") = 0
+                    showLine = "LIVE · " + showLine
+                else if badgeInfo.isNew
+                    showLine = "NEW · " + showLine
+                end if
+                item.description = showLine
             end if
         end if
     end for
@@ -1450,19 +1955,23 @@ sub renderRows()
     if index >= m.rows.Count() then index = 0
     m.focusedIndex = index
     if m.rows.Count() > 0 then m.list.jumpToItem = index
+    if m.view = "movies" or m.view = "series" then renderMoviesChips()
     m.top.findNode("channelCount").text = m.rows.Count().ToStr() + " items · * Options"
     if m.rows.Count() = 0
         if m.view = "schedule" or m.view = "guide" then m.status.text = "No programme data yet. " + m.guideError
         if m.view = "favorites" then m.status.text = "No favorites yet. Press * on any channel to add ★."
         if m.view = "movies" then m.status.text = "No movies published in GlzHub yet."
+        if m.view = "series" then m.status.text = "No episodes available for this season."
         if m.view = "events" then m.status.text = "No active PPV events in the current lineup."
         if m.view = "radio" then m.status.text = "No radio stations loaded. Manage stations in GlzHub or choose Refresh."
     end if
     if m.view = "guide" or m.view = "schedule"
         if m.guideError <> ""
             m.status.text = m.guideError
+        else if m.playerMode = "guide_backdrop" and m.liveChannel <> invalid
+            m.status.text = "Playing " + Text(m.liveChannel.title) + " · Back or ▶ for Fullscreen · Right for 24h Schedule"
         else
-            m.status.text = "Guide loaded · Select a channel or programme for details"
+            m.status.text = "Guide loaded · OK tunes live · Right opens 24h Schedule"
         end if
     end if
     showDetailsForIndex(index) : updateFooter()
@@ -1486,8 +1995,10 @@ end sub
 
 sub showDetailsForIndex(index as Integer)
     m.top.findNode("detailMeta").text = ""
+    resetEpgDetailBadges()
     if index < 0 or index >= m.rows.Count()
-        if m.view = "movies"
+        if m.view = "movies" or m.view = "series"
+            updateMoviesHero(invalid)
             m.top.findNode("detailTitle").text = "No Movies Available"
             m.top.findNode("detailGroup").text = "Add and publish movies in GlzHub Movie Studio to stream them on demand here."
         else if m.view = "favorites"
@@ -1563,18 +2074,36 @@ sub showDetailsForIndex(index as Integer)
         diag += "EPG Guide: " + epgState
         m.top.findNode("detailGroup").text = diag
         return
-    else if m.view = "movies"
+    else if m.view = "movies" or m.view = "series"
+        updateMoviesHero(row)
         logo = Text(row.logo)
+        if not IsWebUrl(logo) then logo = Text(row.backdropUrl)
         if not IsWebUrl(logo) then logo = ""
         m.top.findNode("channelLogo").uri = logo
-        m.top.findNode("detailTitle").text = row.title
-        m.top.findNode("detailMeta").text = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
-        synopsis = Text(row.description, "Streaming on demand from GlzHub.")
-        resumePos = VodResumePosition(m.vodProgress, row)
-        if resumePos >= 10
-            m.top.findNode("detailGroup").text = synopsis + Chr(10) + Chr(10) + "Press OK to resume at " + FormatResumeTime(resumePos) + "."
+        if row.isSeriesGroup = true
+            m.top.findNode("detailTitle").text = Text(row.title)
+            m.top.findNode("detailMeta").text = Text(row.group, Text(row.countLabel))
+            m.top.findNode("detailGroup").text = "Press OK to view seasons & episodes."
+        else if m.view = "series"
+            epTitle = Text(row.episodeTitle).Trim()
+            if epTitle = "" then epTitle = Text(row.title)
+            m.top.findNode("detailTitle").text = epTitle
+            m.top.findNode("detailMeta").text = FormatEpisodeResumeHint(m.vodProgress, row)
+            resumePos = VodResumePosition(m.vodProgress, row)
+            if resumePos >= 10
+                m.top.findNode("detailGroup").text = "Press OK to resume at " + FormatResumeTime(resumePos) + " · Back for Movies"
+            else
+                m.top.findNode("detailGroup").text = "Press OK to play episode · Back for Movies"
+            end if
         else
-            m.top.findNode("detailGroup").text = synopsis + Chr(10) + Chr(10) + "Press OK to play movie."
+            m.top.findNode("detailTitle").text = row.title
+            m.top.findNode("detailMeta").text = MovieResumePrefix(m.vodProgress, row) + Text(row.group)
+            resumePos = VodResumePosition(m.vodProgress, row)
+            if resumePos >= 10
+                m.top.findNode("detailGroup").text = "Press OK to resume at " + FormatResumeTime(resumePos) + "."
+            else
+                m.top.findNode("detailGroup").text = "Press OK to play movie."
+            end if
         end if
         return
     end if
@@ -1583,6 +2112,13 @@ sub showDetailsForIndex(index as Integer)
     if not IsWebUrl(logo) then logo = ""
     m.top.findNode("channelLogo").uri = logo
     if m.view = "schedule"
+        progIcon = Text(row.icon).Trim()
+        if IsWebUrl(progIcon)
+            m.top.findNode("channelLogo").uri = progIcon
+        else if m.guideChannel <> invalid and IsWebUrl(Text(m.guideChannel.logo))
+            m.top.findNode("channelLogo").uri = Text(m.guideChannel.logo)
+        end if
+        renderEpgDetailBadges(row, m.guideChannel)
         m.top.findNode("detailMeta").text = ClockLabel(row.start) + " – " + ClockLabel(row.end)
         m.top.findNode("detailGroup").text = Text(row.description, "Press OK to watch this channel live.")
     else if m.view = "events"
@@ -1607,6 +2143,10 @@ sub showDetailsForIndex(index as Integer)
         summary = ChannelSummary(m.summaries, row.id)
         current = CurrentProgramme(summary, now)
         upcoming = NextProgramme(summary, now)
+        if current <> invalid and IsWebUrl(Text(current.icon))
+            m.top.findNode("channelLogo").uri = Text(current.icon)
+        end if
+        if m.view = "guide" then renderEpgDetailBadges(current, row)
         meta = Text(row.group)
         if IsFavoriteChannel(m.favoriteIds, ChannelKey(row))
             if meta <> "" then meta = "★ Favorite · " + meta else meta = "★ Favorite"
@@ -1651,7 +2191,7 @@ sub handleSettingSelection(row as Object)
 end sub
 
 sub selectRow()
-    if m.video.visible then return
+    if m.playerMode = "fullscreen" then return
     index = m.list.itemSelected
     if index < 0 or index >= m.rows.Count() then return
     m.focusedIndex = index
@@ -1666,6 +2206,14 @@ sub selectRow()
         else if row.target <> invalid
             playItem(row.target)
         end if
+    else if m.view = "movies"
+        if row.isSeriesGroup = true
+            openSeriesDetail(row)
+        else
+            playItem(row)
+        end if
+    else if m.view = "series"
+        playItem(row)
     else if m.view = "settings"
         handleSettingSelection(row)
     else if m.view = "guide"
@@ -1709,8 +2257,113 @@ sub dismissAllPlayerOverlays()
     cancelChannelSurf()
 end sub
 
-sub playItem(row as Object)
-    if m.video.visible and m.playingChannel <> invalid and m.playingChannel.isMovie = true
+sub applyVideoLayout()
+    isMovie = (m.playingChannel <> invalid and m.playingChannel.isMovie = true)
+    layout = ResolveVideoLayout(m.playerMode, isMovie, 1280, 720)
+    m.video.visible = layout.visible
+    if layout.visible
+        m.video.translation = [layout.x, layout.y]
+        m.video.width = layout.width
+        m.video.height = layout.height
+    end if
+    wantBrowserVisible = (m.playerMode <> "fullscreen")
+    m.browser.visible = wantBrowserVisible
+    wantBrowserOverVideo = (m.playerMode = "guide_backdrop" and layout.visible)
+    if wantBrowserOverVideo <> m.browserOverVideo
+        m.browserOverVideo = wantBrowserOverVideo
+        if wantBrowserOverVideo and m.overVideoHost <> invalid
+            m.overVideoHost.appendChild(m.browser)
+        else if m.underVideoHost <> invalid
+            m.underVideoHost.appendChild(m.browser)
+        end if
+    end if
+    if m.browserBg <> invalid
+        if layout.scrimOpacity > 0.0
+            m.browserBg.opacity = layout.scrimOpacity
+        else
+            m.browserBg.opacity = 1.0
+        end if
+    end if
+    if m.topBarBg <> invalid
+        if wantBrowserOverVideo
+            m.topBarBg.color = "0x0D1118E6"
+        else
+            m.topBarBg.color = "0x0D1118FF"
+        end if
+    end if
+    detailBg = m.top.findNode("detailBg")
+    if detailBg <> invalid
+        if wantBrowserOverVideo
+            detailBg.color = "0x12161EE0"
+        else
+            detailBg.color = "0x12161EFF"
+        end if
+    end if
+    if m.pipOverlay <> invalid
+        showPip = (layout.showPipBadge and layout.visible and m.liveChannel <> invalid)
+        m.pipOverlay.visible = showPip
+        if showPip and m.pipChannelLabel <> invalid
+            chText = Text(m.liveChannel.title, "Live TV")
+            chNum = Text(m.liveChannel.number).Trim()
+            if chNum <> "" then chText = chNum + " · " + chText
+            m.pipChannelLabel.text = chText
+        end if
+    end if
+end sub
+
+sub enterFullscreenLive()
+    if m.liveChannel = invalid or m.playerMode = "off" then return
+    dismissAllPlayerOverlays()
+    m.playingChannel = m.liveChannel
+    m.playingUrl = m.liveChannel.url
+    m.playingTitle = m.liveChannel.title
+    m.playerMode = "fullscreen"
+    applyVideoLayout()
+    updateRadioMiniBar()
+    m.playerFocus.SetFocus(true)
+    showOsd()
+end sub
+
+sub minimizePlayerToBrowse(targetView = "" as String)
+    if m.liveChannel = invalid or m.playerMode = "off"
+        closePlayer()
+        if targetView <> "" then openSectionByName(targetView)
+        return
+    end if
+    dismissAllPlayerOverlays()
+    if targetView <> "" and targetView <> m.view
+        m.playerMode = ResolveBrowsePlayerMode(targetView, true)
+        applyVideoLayout()
+        openSectionByName(targetView)
+        return
+    end if
+    m.playerMode = ResolveBrowsePlayerMode(m.view, true)
+    applyVideoLayout()
+    updateRadioMiniBar()
+    if m.view = "guide" or m.view = "schedule" then renderRows()
+    updateFooter()
+    restoreFocus()
+end sub
+
+sub syncBrowsePlayerMode()
+    if m.playerMode = "fullscreen" then return
+    if m.liveChannel <> invalid and m.playerMode <> "off"
+        nextMode = ResolveBrowsePlayerMode(m.view, true)
+        if nextMode <> m.playerMode
+            m.playerMode = nextMode
+            applyVideoLayout()
+            updateFooter()
+        end if
+    end if
+end sub
+
+sub playItem(row as Object, forceReload = false as Boolean)
+    ' Zero-reload fullscreen resume if already playing this exact live channel
+    if not forceReload and row.isMovie <> true and m.liveChannel <> invalid and m.playerMode <> "off" and Text(m.liveChannel.url) = Text(row.url) and m.video.state <> "error"
+        enterFullscreenLive()
+        return
+    end if
+    if m.playerMode <> "off" and m.playingChannel <> invalid and m.playingChannel.isMovie = true
         saveCurrentMovieProgress(false)
     end if
     stopRadio(false)
@@ -1725,12 +2378,15 @@ sub playItem(row as Object)
     m.lastMoviePos = 0 : m.lastMovieDur = 0 : m.lastVodSavePos = -1 : m.vodCompletedSaved = false
     resumePos = 0
     if row.isMovie = true
+        m.liveChannel = invalid
         resumePos = VodResumePosition(m.vodProgress, row)
         if resumePos >= 10
             content.PlayStart = resumePos
             m.lastMoviePos = resumePos
             m.lastVodSavePos = resumePos
         end if
+    else
+        m.liveChannel = row
     end if
     m.playingChannel = row : m.retriedPlayback = false
     m.playingUrl = row.url : m.playingTitle = row.title : m.lastError = ""
@@ -1738,7 +2394,8 @@ sub playItem(row as Object)
         m.lastChannelUrl = row.url
         trackRecentChannel(row)
     end if
-    m.browser.visible = false : m.video.visible = true
+    m.playerMode = "fullscreen"
+    applyVideoLayout()
     updateRadioMiniBar()
     m.video.content = content : m.playerFocus.SetFocus(true) : m.video.control = "play"
     showOsd()
@@ -1747,7 +2404,7 @@ sub playItem(row as Object)
 end sub
 
 sub stepChannel(delta as Integer)
-    if not m.video.visible or m.playingChannel = invalid or m.playingChannel.isMovie = true then return
+    if m.playerMode <> "fullscreen" or m.playingChannel = invalid or m.playingChannel.isMovie = true then return
     if m.channels.Count() <= 1
         showOsd() : return
     end if
@@ -1765,7 +2422,7 @@ function currentPlayingChannelIndex() as Integer
 end function
 
 sub stepChannelSurf(delta as Integer)
-    if not m.video.visible or m.playingChannel = invalid or m.playingChannel.isMovie = true then return
+    if m.playerMode <> "fullscreen" or m.playingChannel = invalid or m.playingChannel.isMovie = true then return
     total = m.channels.Count()
     if total <= 1
         showOsd() : return
@@ -1975,7 +2632,7 @@ sub refreshOsdContent()
 end sub
 
 sub showOsd()
-    if not m.video.visible or m.miniGuide.visible or m.audioPanel.visible or m.appDrawer.visible or m.multiViewOverlay.visible or m.playingChannel = invalid then return
+    if m.playerMode <> "fullscreen" or m.miniGuide.visible or m.audioPanel.visible or m.appDrawer.visible or m.multiViewOverlay.visible or m.playingChannel = invalid then return
     cancelChannelSurf()
     wasVisible = m.osd.visible
     refreshOsdContent()
@@ -2013,7 +2670,7 @@ end sub
 sub onSleepTimerFired()
     m.sleepMinutes = 0
     m.sleepTimer.control = "stop"
-    if m.video.visible
+    if m.playerMode <> "off"
         closePlayer()
         m.status.text = "Sleep timer finished · Playback stopped."
         startSync(false)
@@ -2027,10 +2684,14 @@ sub activateOsdButton(index as Integer)
     if index < 0 or index >= m.osdButtons.Count() then return
     btn = m.osdButtons[index]
     if btn = "Guide"
-        ' Smooth transition directly to EPG Guide
+        ' Smooth transition directly to EPG Guide while live stream continues behind translucent scrim
         hideOsd()
-        closePlayer()
-        openSectionByName("guide")
+        if m.playingChannel <> invalid and m.playingChannel.isMovie <> true
+            minimizePlayerToBrowse("guide")
+        else
+            closePlayer()
+            openSectionByName("guide")
+        end if
     else if btn = "Info"
         m.osdInfoExpanded = not m.osdInfoExpanded
         refreshOsdContent()
@@ -2065,7 +2726,7 @@ sub activateOsdButton(index as Integer)
 end sub
 
 sub showAudioPanel()
-    if not m.video.visible or m.playingChannel = invalid then return
+    if m.playerMode <> "fullscreen" or m.playingChannel = invalid then return
     cancelChannelSurf()
     hideOsd()
     hideMiniGuide()
@@ -2081,7 +2742,7 @@ end sub
 sub hideAudioPanel()
     if not m.audioPanel.visible then return
     m.audioPanel.visible = false
-    if m.video.visible then m.playerFocus.SetFocus(true)
+    if m.playerMode = "fullscreen" then m.playerFocus.SetFocus(true)
 end sub
 
 sub renderAudioPanel()
@@ -2156,7 +2817,7 @@ function handleAudioPanelKey(key as String) as Boolean
         else if m.audioRowIndex = 3
             if m.playingChannel <> invalid
                 hideAudioPanel()
-                playItem(m.playingChannel)
+                playItem(m.playingChannel, true)
             end if
         end if
         return true
@@ -2168,7 +2829,7 @@ function handleAudioPanelKey(key as String) as Boolean
 end function
 
 sub showAppDrawer()
-    if not m.video.visible then return
+    if m.playerMode <> "fullscreen" then return
     cancelChannelSurf()
     hideOsd()
     hideMiniGuide()
@@ -2185,11 +2846,11 @@ end sub
 sub hideAppDrawer()
     if not m.appDrawer.visible then return
     m.appDrawer.visible = false
-    if m.video.visible then m.playerFocus.SetFocus(true)
+    if m.playerMode = "fullscreen" then m.playerFocus.SetFocus(true)
 end sub
 
 sub showMultiView()
-    if not m.video.visible or m.playingChannel = invalid then return
+    if m.playerMode <> "fullscreen" or m.playingChannel = invalid then return
     cancelChannelSurf()
     hideOsd()
     hideMiniGuide()
@@ -2209,7 +2870,7 @@ end sub
 sub hideMultiView()
     if not m.multiViewOverlay.visible then return
     m.multiViewOverlay.visible = false
-    if m.video.visible then m.playerFocus.SetFocus(true)
+    if m.playerMode = "fullscreen" then m.playerFocus.SetFocus(true)
 end sub
 
 sub renderMultiView()
@@ -2303,7 +2964,7 @@ sub renderMiniGuide()
 end sub
 
 sub showMiniGuide()
-    if not m.video.visible or m.channels.Count() = 0 then return
+    if m.playerMode <> "fullscreen" or m.channels.Count() = 0 then return
     cancelChannelSurf()
     hideOsd()
     hideAudioPanel()
@@ -2320,7 +2981,7 @@ sub hideMiniGuide()
     m.miniTimer.control = "stop"
     if not m.miniGuide.visible then return
     m.miniGuide.visible = false
-    if m.video.visible then m.playerFocus.SetFocus(true)
+    if m.playerMode = "fullscreen" then m.playerFocus.SetFocus(true)
 end sub
 
 sub onMiniFocused()
@@ -2413,7 +3074,7 @@ sub setRadioEqBars(heights as Object, active as Boolean)
 end sub
 
 sub tickRadioEq()
-    if m.radioRow = invalid or m.radioState <> "playing" or m.video.visible or m.pending
+    if m.radioRow = invalid or m.radioState <> "playing" or m.playerMode = "fullscreen" or m.pending
         m.radioEqTimer.control = "stop"
         m.radioEqRunning = false
         return
@@ -2429,7 +3090,7 @@ sub tickRadioEq()
 end sub
 
 sub updateRadioMiniBar()
-    show = (m.radioRow <> invalid and m.radioState <> "idle" and m.radioState <> "error" and not m.video.visible and not m.pending)
+    show = (m.radioRow <> invalid and m.radioState <> "idle" and m.radioState <> "error" and m.playerMode <> "fullscreen" and not m.pending)
     m.radioMiniBar.visible = show
     m.footer.visible = not show
     if not show
@@ -2524,7 +3185,18 @@ end sub
 
 sub updateFooter()
     footerText = "Up / Back  Menu   •   OK  Select   •   *  Quick Options / Favorites"
-    if m.radioTitle <> ""
+    if m.view = "movies"
+        footerText = "Up  Filters & Menu   •   OK  Play / Open Series   •   *  Quick Options"
+    else if m.view = "series"
+        footerText = "Up  Seasons   •   OK  Play Episode   •   Back  Return to Movies"
+    else if m.view = "guide"
+        footerText = "OK  Tune Live   •   Right  24h Schedule   •   *  Quick Options / Favorites"
+    end if
+    if m.playerMode = "pip" and m.liveChannel <> invalid
+        footerText = "LIVE PiP: " + Text(m.liveChannel.title) + "   •   ▶ Fullscreen   •   * Stop PiP"
+    else if m.playerMode = "guide_backdrop" and m.liveChannel <> invalid
+        footerText = "LIVE: " + Text(m.liveChannel.title) + "   •   Back / ▶ Fullscreen   •   Right 24h Schedule   •   * Options"
+    else if m.radioTitle <> ""
         stateTag = "Radio"
         if m.radioState = "playing" then stateTag = "LIVE Radio"
         if m.radioState = "buffering" then stateTag = "Buffering"
@@ -2535,7 +3207,7 @@ sub updateFooter()
 end sub
 
 sub onVideoPositionChanged()
-    if not m.video.visible or m.playingChannel = invalid or m.playingChannel.isMovie <> true then return
+    if m.playerMode <> "fullscreen" or m.playingChannel = invalid or m.playingChannel.isMovie <> true then return
     posSec = ToIntSafe(m.video.position)
     dur = ToIntSafe(m.video.duration)
     if posSec > 0 then m.lastMoviePos = posSec
@@ -2557,6 +3229,7 @@ sub saveCurrentMovieProgress(forceCompleted = false as Boolean)
     if res.changed
         m.vodProgress = res.map
         saveVodProgress()
+        rebuildMoviesCatalog()
         m.lastVodSavePos = posSec
         if res.completed then m.vodCompletedSaved = true
         if res.payloadJson <> "" then queueCloudSync("pushSyncState", res.payloadJson)
@@ -2564,16 +3237,20 @@ sub saveCurrentMovieProgress(forceCompleted = false as Boolean)
 end sub
 
 sub closePlayer()
-    if not m.video.visible then return
+    if m.playerMode = "off" and not m.video.visible then return
     if m.playingChannel <> invalid and m.playingChannel.isMovie = true
         saveCurrentMovieProgress(false)
     end if
     dismissAllPlayerOverlays()
-    m.video.visible = false : m.video.control = "stop" : m.browser.visible = true
+    m.video.control = "stop"
+    m.playerMode = "off"
+    m.liveChannel = invalid
     m.playingUrl = "" : m.playingTitle = "" : m.playingChannel = invalid : m.retriedPlayback = false
     m.lastMoviePos = 0 : m.lastMovieDur = 0 : m.lastVodSavePos = -1 : m.vodCompletedSaved = false
+    applyVideoLayout()
     updateRadioMiniBar()
-    if m.view = "home" or m.view = "favorites" or m.view = "movies" then renderRows()
+    if m.view = "home" or m.view = "favorites" or m.view = "movies" or m.view = "series" or m.view = "guide" then renderRows()
+    updateFooter()
     restoreFocus()
 end sub
 
@@ -2658,9 +3335,13 @@ end sub
 sub showOptions()
     dialog = CreateObject("roSGNode", "Dialog")
     dialog.title = "Glz TV Quick Options"
-    dialog.message = "Manage Favorites, refresh content, open Settings, or control background radio."
+    dialog.message = "Manage Favorites, schedule, live playback, refresh content, or Settings."
     buttons = []
     actions = []
+    if m.liveChannel <> invalid and m.playerMode <> "off"
+        buttons.Push("▶ Return to Fullscreen (" + Text(m.liveChannel.title, "Live TV") + ")") : actions.Push("fullscreen_live")
+        buttons.Push("Stop Live TV") : actions.Push("stop_live")
+    end if
     m.optionFavoriteChannel = focusedLiveChannel()
     if m.optionFavoriteChannel <> invalid
         chName = Text(m.optionFavoriteChannel.title, "Channel")
@@ -2670,10 +3351,16 @@ sub showOptions()
             buttons.Push("★ Add " + chName + " to Favorites")
         end if
         actions.Push("toggle_favorite")
+        if m.view = "guide"
+            buttons.Push("View 24-Hour Schedule (" + chName + ")")
+            actions.Push("schedule")
+        end if
     end if
     buttons.Push("Refresh all sections") : actions.Push("refresh")
     buttons.Push("Open Settings") : actions.Push("settings")
-    buttons.Push("Stop radio") : actions.Push("stop_radio")
+    if m.radioTitle <> ""
+        buttons.Push("Stop radio") : actions.Push("stop_radio")
+    end if
     buttons.Push("Pair again") : actions.Push("repair")
     buttons.Push("Cancel") : actions.Push("cancel")
     m.optionActions = actions
@@ -2693,14 +3380,20 @@ sub onOption()
     index = m.top.dialog.buttonSelected : m.top.dialog.close = true
     action = "cancel"
     if index >= 0 and index < m.optionActions.Count() then action = m.optionActions[index]
-    if action = "toggle_favorite"
+    if action = "fullscreen_live"
+        enterFullscreenLive()
+    else if action = "stop_live"
+        closePlayer() : startSync(false)
+    else if action = "toggle_favorite"
         toggleFavoriteForChannel(m.optionFavoriteChannel)
+    else if action = "schedule"
+        if m.optionFavoriteChannel <> invalid then openChannelSchedule(m.optionFavoriteChannel)
     else if action = "refresh"
         m.status.text = "Refreshing from GlzHub…"
         startSync(true) : queueExtra("summary") : queueExtra("radio") : queueExtra("weather") : queueExtra("scores")
         if m.view = "schedule" and m.guideChannel <> invalid then queueExtra("guide", m.guideChannel.id)
     else if action = "settings"
-        closePlayer() : openSectionByName("settings")
+        openSectionByName("settings")
     else if action = "stop_radio"
         stopRadio() : restoreFocus()
     else if action = "repair"
@@ -2724,7 +3417,7 @@ sub restoreFocus()
         m.welcomeFocus.SetFocus(true)
     else if m.pending
         m.top.SetFocus(true)
-    else if m.video.visible
+    else if m.playerMode = "fullscreen"
         if m.multiViewOverlay.visible
             m.multiViewFocus.SetFocus(true)
         else if m.appDrawer.visible
@@ -2749,6 +3442,18 @@ sub restoreFocus()
             m.sportsFilterFocus.SetFocus(true)
         end if
         renderSportsChips()
+    else if m.view = "movies" or m.view = "series"
+        m.navFocused = false
+        renderTopNav()
+        if m.rows.Count() > 0
+            if m.focusedIndex >= 0 and m.focusedIndex < m.rows.Count() then m.list.jumpToItem = m.focusedIndex
+            m.list.SetFocus(true)
+        else if activeMoviesFilterList().Count() > 0
+            m.moviesFilterFocus.SetFocus(true)
+        else
+            focusTopNav()
+        end if
+        renderMoviesChips()
     else if m.view = "weather" or m.rows.Count() = 0
         focusTopNav()
     else
@@ -2762,7 +3467,7 @@ end sub
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
     if m.welcomeVisible then return handleWelcomeKey(key)
-    if m.video.visible
+    if m.playerMode = "fullscreen"
         if m.multiViewOverlay.visible
             return handleMultiViewKey(key)
         end if
@@ -2832,7 +3537,11 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             return true
         end if
         if key = "back"
-            closePlayer() : startSync(false) : return true
+            if m.playingChannel <> invalid and m.playingChannel.isMovie = true
+                closePlayer() : startSync(false) : return true
+            end if
+            ' Never kill live stream while browsing: minimize to guide_backdrop or PiP
+            minimizePlayerToBrowse(m.view) : return true
         else if key = "right"
             showMiniGuide() : return true
         else if key = "left"
@@ -2855,21 +3564,32 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         return false
     end if
     if key = "options"
+        if m.playerMode = "pip" and m.liveChannel <> invalid
+            chName = Text(m.liveChannel.title, "Live TV")
+            closePlayer() : startSync(false)
+            showToast("Stopped " + chName + " · Press * again for Quick Options", 4)
+            return true
+        end if
         showOptions() : return true
     end if
-    if key = "play" and m.radioRow <> invalid
-        if m.audio.state = "paused" or m.radioState = "paused" or m.audio.state = "stopped" or m.audio.state = "none" or m.radioState = "error"
-            m.radioState = "buffering"
-            m.status.text = "Reconnecting to " + m.radioTitle + "…"
-            startRadioAttempt()
-            updateRadioMiniBar() : updateFooter() : showDetails()
-        else
-            m.audio.control = "pause"
-            m.radioState = "paused"
-            m.status.text = "Radio paused: " + m.radioTitle
-            updateRadioMiniBar() : updateFooter() : showDetails()
+    if key = "play"
+        if m.liveChannel <> invalid and m.playerMode <> "off"
+            enterFullscreenLive() : return true
         end if
-        return true
+        if m.radioRow <> invalid
+            if m.audio.state = "paused" or m.radioState = "paused" or m.audio.state = "stopped" or m.audio.state = "none" or m.radioState = "error"
+                m.radioState = "buffering"
+                m.status.text = "Reconnecting to " + m.radioTitle + "…"
+                startRadioAttempt()
+                updateRadioMiniBar() : updateFooter() : showDetails()
+            else
+                m.audio.control = "pause"
+                m.radioState = "paused"
+                m.status.text = "Radio paused: " + m.radioTitle
+                updateRadioMiniBar() : updateFooter() : showDetails()
+            end if
+            return true
+        end if
     end if
     if m.pending then return false
     if m.topNavFocus.HasFocus()
@@ -2887,6 +3607,9 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             openSection(m.navIndex)
             return true
         else if key = "back"
+            if m.liveChannel <> invalid and m.playerMode <> "off"
+                enterFullscreenLive() : return true
+            end if
             return false
         end if
         return true
@@ -2908,6 +3631,24 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             return false
         end if
     end if
+    if m.view = "movies" or m.view = "series"
+        if m.moviesFilterFocus <> invalid and m.moviesFilterFocus.HasFocus()
+            return handleMoviesFilterKey(key)
+        end if
+        if m.list.HasFocus()
+            if key = "up" and m.list.itemFocused <= 0 and activeMoviesFilterList().Count() > 0
+                m.moviesFilterFocus.SetFocus(true)
+                renderMoviesChips()
+                return true
+            else if key = "back"
+                if m.view = "series"
+                    m.view = "movies" : m.activeSeries = invalid : m.focusedIndex = m.moviesReturnFocusIndex
+                    renderRows() : renderTopNav() : restoreFocus() : return true
+                end if
+                focusTopNav() : return true
+            end if
+        end if
+    end if
     if m.view = "apps" and m.appsGrid.HasFocus()
         if key = "back"
             focusTopNav() : return true
@@ -2916,12 +3657,26 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         end if
         return false
     end if
+    if m.view = "guide" and m.list.HasFocus()
+        if key = "right"
+            idx = m.list.itemFocused
+            if idx < 0 then idx = m.focusedIndex
+            if idx >= 0 and idx < m.rows.Count()
+                openChannelSchedule(m.rows[idx]) : return true
+            end if
+        else if key = "back"
+            if m.playerMode = "guide_backdrop" and m.liveChannel <> invalid
+                enterFullscreenLive() : return true
+            end if
+            focusTopNav() : return true
+        end if
+    end if
     if key = "up" or key = "left"
         focusTopNav() : return true
     end if
     if key = "back"
         if m.view = "schedule"
-            m.view = "guide" : m.guideChannel = invalid : renderRows() : restoreFocus() : return true
+            m.view = "guide" : m.guideChannel = invalid : syncBrowsePlayerMode() : renderRows() : restoreFocus() : return true
         end if
         focusTopNav() : return true
     end if

@@ -15,7 +15,66 @@ data class Programme(
     val startMillis: Long,
     val endMillis: Long,
     val title: String,
-    val description: String
+    val description: String,
+    val category: String = "",
+    val iconUrl: String = "",
+    val isNew: Boolean = false,
+    val isLive: Boolean = false,
+    val quality: String = ""
+)
+
+enum class EpgCategoryBucket {
+    SPORTS,
+    MOVIES,
+    NEWS,
+    KIDS,
+    ENTERTAINMENT,
+    GENERAL
+}
+
+fun resolveEpgCategoryBucket(category: String, channelGroup: String = ""): EpgCategoryBucket {
+    fun classify(raw: String): EpgCategoryBucket? {
+        val text = raw.trim().lowercase(Locale.ROOT)
+        if (text.isEmpty()) return null
+        return when {
+            EPG_SPORTS_KEYWORDS.any { text.contains(it) } -> EpgCategoryBucket.SPORTS
+            EPG_MOVIES_KEYWORDS.any { text.contains(it) } -> EpgCategoryBucket.MOVIES
+            EPG_NEWS_KEYWORDS.any { text.contains(it) } -> EpgCategoryBucket.NEWS
+            EPG_KIDS_KEYWORDS.any { text.contains(it) } -> EpgCategoryBucket.KIDS
+            EPG_ENTERTAINMENT_KEYWORDS.any { text.contains(it) } -> EpgCategoryBucket.ENTERTAINMENT
+            else -> null
+        }
+    }
+    return classify(category) ?: classify(channelGroup) ?: EpgCategoryBucket.GENERAL
+}
+
+private val EPG_SPORTS_KEYWORDS = listOf(
+    "sport", "deporte", "football", "basketball", "baseball", "soccer", "fútbol", "futbol",
+    "hockey", "tennis", "golf", "boxing", "ufc", "mma", "wrestling", "wwe", "racing",
+    "nascar", "formula 1", "f1", "mlb", "nba", "nfl", "nhl", "ncaa", "espn", "ppv",
+    "athletic", "olympic", "cricket", "rugby", "volleyball"
+)
+
+private val EPG_MOVIES_KEYWORDS = listOf(
+    "movie", "film", "cinema", "cine", "pelicula", "película", "feature", "theatrical",
+    "blockbuster", "hbo", "cinemax", "starz", "showtime"
+)
+
+private val EPG_NEWS_KEYWORDS = listOf(
+    "news", "noticia", "noticiero", "weather", "tiempo", "business", "finance", "politic",
+    "election", "current affairs", "journalism", "cnn", "cnbc", "msnbc", "fox news"
+)
+
+private val EPG_KIDS_KEYWORDS = listOf(
+    "kid", "child", "family", "cartoon", "animation", "animated", "anime", "disney",
+    "nick", "infantil", "niño", "nino", "teen", "preschool", "toons"
+)
+
+private val EPG_ENTERTAINMENT_KEYWORDS = listOf(
+    "entertainment", "entretenimiento", "comedy", "drama", "reality", "talk", "music",
+    "variety", "sitcom", "series", "soap", "telenovela", "lifestyle", "cooking", "food",
+    "travel", "game show", "sci-fi", "thriller", "crime", "action", "romance", "horror",
+    "mystery", "documentary", "history", "nature", "arts", "culture"
 )
 
 @Immutable
@@ -129,21 +188,25 @@ data class EpgGuide(
                 startMillis = start - 60 * 60_000L,
                 endMillis = start,
                 title = "Pre-Game · $title",
-                description = desc
+                description = desc,
+                category = "Sports"
             ),
             Programme(
                 channelId = cid,
                 startMillis = start,
                 endMillis = end,
                 title = title,
-                description = desc
+                description = desc,
+                category = "Sports",
+                isLive = true
             ),
             Programme(
                 channelId = cid,
                 startMillis = end,
                 endMillis = end + 90 * 60_000L,
                 title = "Post-Game · $title",
-                description = desc
+                description = desc,
+                category = "Sports"
             )
         )
     }
@@ -386,6 +449,11 @@ object EpgParser {
         private var endMillis = 0L
         private var title = ""
         private var description = ""
+        private var category = ""
+        private var iconUrl = ""
+        private var isNew = false
+        private var isLive = false
+        private var quality = ""
         private var activeTextTag: String? = null
         private val text = StringBuilder()
 
@@ -393,9 +461,13 @@ object EpgParser {
             when (qName) {
                 "channel" -> channelId = attributes.getValue("id")
                 "icon" -> {
-                    val src = attributes.getValue("src")
-                    if (!src.isNullOrBlank() && channelId != null) {
-                        channelLogos[channelId!!] = src
+                    val src = attributes.getValue("src")?.trim()
+                    if (!src.isNullOrBlank()) {
+                        if (programmeId != null) {
+                            if (iconUrl.isEmpty()) iconUrl = src
+                        } else if (channelId != null) {
+                            channelLogos[channelId!!] = src
+                        }
                     }
                 }
                 "programme" -> {
@@ -405,8 +477,15 @@ object EpgParser {
                         ?: startMillis + 3_600_000L
                     title = "Live programming"
                     description = ""
+                    category = ""
+                    iconUrl = ""
+                    isNew = false
+                    isLive = false
+                    quality = ""
                 }
-                "display-name", "title", "desc" -> {
+                "new", "premiere" -> if (programmeId != null) isNew = true
+                "live" -> if (programmeId != null) isLive = true
+                "display-name", "title", "desc", "category", "quality" -> {
                     activeTextTag = qName
                     text.setLength(0)
                 }
@@ -428,12 +507,25 @@ object EpgParser {
                 }
                 "title" -> if (programmeId != null && value.isNotEmpty()) title = value
                 "desc" -> if (programmeId != null) description = value
+                "category" -> if (programmeId != null && value.isNotEmpty() && category.isEmpty()) category = value
+                "quality" -> if (programmeId != null && value.isNotEmpty() && quality.isEmpty()) quality = value
                 "channel" -> channelId = null
                 "programme" -> {
                     val id = programmeId
                     if (id != null && startMillis > 0L && endMillis >= cutoffMillis) {
                         programmes.getOrPut(id) { mutableListOf() }.add(
-                            Programme(id, startMillis, endMillis, title, description)
+                            Programme(
+                                channelId = id,
+                                startMillis = startMillis,
+                                endMillis = endMillis,
+                                title = title,
+                                description = description,
+                                category = category,
+                                iconUrl = iconUrl,
+                                isNew = isNew,
+                                isLive = isLive,
+                                quality = quality
+                            )
                         )
                     }
                     programmeId = null

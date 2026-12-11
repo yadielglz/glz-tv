@@ -294,5 +294,84 @@ class EpgParserTest {
         val channel = Channel("music-choice", "Music Choice", "Music", "135", "", "", emptyMap())
         assertEquals("Billboard Top 20", EpgParser.parse(xml).forChannel(channel).single().title)
     }
+
+    @Test
+    fun parsesProgrammeMetadataAndPreservesChannelIcon() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tv>
+              <channel id="espn.us">
+                <display-name>ESPN</display-name>
+                <icon src="https://cdn.example.com/logos/espn.png" />
+              </channel>
+              <programme channel="espn.us" start="20260729200000 +0000" stop="20260729223000 +0000">
+                <title>NBA Finals Game 7</title>
+                <desc>Championship decider live from Boston.</desc>
+                <category>Sports</category>
+                <category>Basketball</category>
+                <icon src="https://cdn.example.com/art/nba-game7.jpg" />
+                <live />
+                <new />
+                <video>
+                  <quality>4K UHD</quality>
+                </video>
+              </programme>
+              <programme channel="espn.us" start="20260729223000 +0000" stop="20260729233000 +0000">
+                <title>SportsCenter Premiere</title>
+                <desc>Post-game highlights.</desc>
+                <category>News</category>
+                <premiere />
+                <quality>HD</quality>
+              </programme>
+            </tv>
+        """.trimIndent()
+
+        val guide = EpgParser.parse(xml)
+        val channel = Channel("espn.us", "ESPN", "Sports", "206", "", "", emptyMap())
+
+        // Channel logo remains strictly the <channel><icon>, unaffected by programme <icon>
+        assertEquals("https://cdn.example.com/logos/espn.png", guide.logoForChannel(channel))
+
+        val programmes = guide.forChannel(channel)
+        assertEquals(2, programmes.size)
+
+        val game = programmes[0]
+        assertEquals("NBA Finals Game 7", game.title)
+        assertEquals("Sports", game.category)
+        assertEquals("https://cdn.example.com/art/nba-game7.jpg", game.iconUrl)
+        assertTrue(game.isLive)
+        assertTrue(game.isNew)
+        assertEquals("4K UHD", game.quality)
+
+        val sc = programmes[1]
+        assertEquals("SportsCenter Premiere", sc.title)
+        assertEquals("News", sc.category)
+        assertEquals("", sc.iconUrl)
+        assertTrue(!sc.isLive)
+        assertTrue(sc.isNew)
+        assertEquals("HD", sc.quality)
+    }
+
+    @Test
+    fun resolvesEpgCategoryBucketsAcrossGenresAndChannelGroups() {
+        assertEquals(EpgCategoryBucket.SPORTS, resolveEpgCategoryBucket("Sports", "General"))
+        assertEquals(EpgCategoryBucket.SPORTS, resolveEpgCategoryBucket("NBA Basketball", ""))
+        assertEquals(EpgCategoryBucket.MOVIES, resolveEpgCategoryBucket("Movie", "Entertainment"))
+        assertEquals(EpgCategoryBucket.MOVIES, resolveEpgCategoryBucket("Feature Film", ""))
+        assertEquals(EpgCategoryBucket.NEWS, resolveEpgCategoryBucket("News", "Local"))
+        assertEquals(EpgCategoryBucket.NEWS, resolveEpgCategoryBucket("Telenoticias", ""))
+        assertEquals(EpgCategoryBucket.KIDS, resolveEpgCategoryBucket("Kids & Family", ""))
+        assertEquals(EpgCategoryBucket.KIDS, resolveEpgCategoryBucket("Animation", ""))
+        assertEquals(EpgCategoryBucket.ENTERTAINMENT, resolveEpgCategoryBucket("Comedy", ""))
+        assertEquals(EpgCategoryBucket.ENTERTAINMENT, resolveEpgCategoryBucket("Drama", ""))
+
+        // Falls back to channel group when programme category is blank or unrecognized
+        assertEquals(EpgCategoryBucket.SPORTS, resolveEpgCategoryBucket("", "Major League Sports"))
+        assertEquals(EpgCategoryBucket.MOVIES, resolveEpgCategoryBucket("Special", "Premium Cinema"))
+        assertEquals(EpgCategoryBucket.NEWS, resolveEpgCategoryBucket("", "24/7 World News"))
+        assertEquals(EpgCategoryBucket.KIDS, resolveEpgCategoryBucket("", "Children"))
+        assertEquals(EpgCategoryBucket.GENERAL, resolveEpgCategoryBucket("", "Local Channels"))
+    }
 }
+
 

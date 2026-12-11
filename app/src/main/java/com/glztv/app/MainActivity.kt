@@ -224,12 +224,15 @@ import com.glztv.app.ui.theme.GoogleTvTokens
 import com.glztv.app.ui.theme.googleTvFocusable
 import com.glztv.app.launcher.LauncherAppsManager
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.ui.zIndex
 import com.glztv.app.ui.navigation.AppSection
 import com.glztv.app.ui.navigation.ExpressiveNavigationRail
 import com.glztv.app.ui.components.SlimHeader
@@ -433,7 +436,15 @@ internal fun TvScreen(
     var guide by remember { mutableStateOf(EpgGuide.Empty) }
     var sportsGames by remember { mutableStateOf<List<SportsGame>>(emptyList()) }
     var selected by remember { mutableStateOf<Channel?>(null) }
+    var liveStreamChannel by remember { mutableStateOf<Channel?>(null) }
+    var livePipMuted by remember { mutableStateOf(false) }
+    var livePipFocused by remember { mutableStateOf(false) }
+    var liveReadyEvent by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var liveUnavailableChannelId by remember { mutableStateOf<String?>(null) }
+    val livePlaybackControls = remember { PlaybackControlState() }
+    val liveTrackPreferences = remember { TrackPreferenceManager(prefs) }
     var selectedMovie by remember { mutableStateOf<Movie?>(null) }
+    var movieRestartOverride by remember { mutableStateOf(false) }
     var managedMovies by remember { mutableStateOf(Movie.fromPreferences(prefs)) }
     var multiViewSecondary by remember { mutableStateOf<Channel?>(null) }
     var playerActive by remember { mutableStateOf(false) }
@@ -556,9 +567,24 @@ internal fun TvScreen(
         }
     }
 
-    fun playRadioStation(station: RadioStation) = radioController.playStation(station)
+    fun stopLiveStream(reportIdle: Boolean = false) {
+        liveStreamChannel = null
+        livePipMuted = false
+        liveUnavailableChannelId = null
+        playerActive = false
+        if (reportIdle) GlzHubManager.reportActivity(prefs, "idle")
+    }
+
+    fun playRadioStation(station: RadioStation) {
+        stopLiveStream()
+        radioController.playStation(station)
+    }
     fun toggleRadioPlayPause() = radioController.togglePlayPause()
     fun stopRadio() = radioController.stop()
+
+    LaunchedEffect(radioPlaying) {
+        if (radioPlaying) stopLiveStream()
+    }
     var osdTimeoutSeconds by remember {
         mutableStateOf(prefs.getInt(OSD_TIMEOUT_SECONDS, 8))
     }
@@ -838,8 +864,9 @@ internal fun TvScreen(
             if (remainingMs <= 0L) {
                 sleepTimerEndMillis = null
                 sleepTimerRemainingMin = null
-                playerActive = false
+                stopLiveStream()
                 selectedMovie = null
+                movieRestartOverride = false
                 multiViewSecondary = null
                 stopRadio()
                 GlzHubManager.reportActivity(prefs, "idle")
@@ -1277,7 +1304,11 @@ internal fun TvScreen(
     LaunchedEffect(deepLinkChannelId, channels.size) {
         if (!deepLinkChannelId.isNullOrBlank() && channels.isNotEmpty()) {
             channels.firstOrNull { it.id == deepLinkChannelId }?.let {
+                stopRadio()
                 selected = it
+                liveStreamChannel = it
+                livePipMuted = false
+                liveUnavailableChannelId = null
                 playerActive = true
                 GlzHubManager.reportActivity(prefs, "channel", it.name)
                 section = AppSection.Live
@@ -1303,6 +1334,9 @@ internal fun TvScreen(
             recentRevision++
         }
         selected = it
+        liveStreamChannel = it
+        livePipMuted = false
+        liveUnavailableChannelId = null
         playerActive = true
         GlzHubManager.reportActivity(prefs, "channel", it.name)
         prefs.edit().putString(LAST_CHANNEL_ID, it.id).apply()
@@ -1316,7 +1350,8 @@ internal fun TvScreen(
         }
     }
 
-    val isVideoPlaybackActive = immersive || playerActive || selectedMovie != null || multiViewSecondary != null || section == AppSection.SportsBarKiosk
+    val isVideoPlaybackActive = immersive || playerActive || liveStreamChannel != null ||
+        selectedMovie != null || multiViewSecondary != null || section == AppSection.SportsBarKiosk
     LaunchedEffect(isVideoPlaybackActive) {
         if (isVideoPlaybackActive) {
             showScreensaver = false
@@ -1352,7 +1387,11 @@ internal fun TvScreen(
 
     val isHomeLauncherActive = isFamilyChannel && LauncherAppsManager.isHomeLauncherAliasEnabled(context)
     BackHandler(enabled = !showSettings && !showWeatherModal && !showYouModal && !immersive) {
-        if (section != AppSection.Home) {
+        if (section == AppSection.Live && liveStreamChannel != null) {
+            livePipMuted = false
+            selected = liveStreamChannel
+            playerActive = true
+        } else if (section != AppSection.Home) {
             section = AppSection.Home
         } else if (!isHomeLauncherActive) {
             (context as? Activity)?.finishAndRemoveTask()
@@ -1461,7 +1500,113 @@ internal fun TvScreen(
                 }
             )
         } else {
+        val persistentLiveChannel = liveStreamChannel?.takeIf {
+            selectedMovie == null &&
+                !radioPlaying &&
+                multiViewSecondary == null &&
+                section != AppSection.SportsBarKiosk &&
+                !showScreensaver &&
+                !showFirstRunSetup
+        }
+        val isLiveFullscreen = persistentLiveChannel != null &&
+            immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
+        val isLiveGuideBackdrop = persistentLiveChannel != null &&
+            !immersive && section == AppSection.Live
+        val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop
+
+        if (persistentLiveChannel != null) {
+            val pipShape = RoundedCornerShape(12.dp)
+            val pipAlign = if (showSettings) Alignment.BottomStart else Alignment.BottomEnd
+            Box(
+                modifier = if (isLivePip) {
+                    Modifier
+                        .align(pipAlign)
+                        .zIndex(5f)
+                        .padding(
+                            start = if (showSettings) 24.dp else 0.dp,
+                            end = if (showSettings) 0.dp else 24.dp,
+                            bottom = 22.dp
+                        )
+                        .size(width = 264.dp, height = 148.dp)
+                        .clip(pipShape)
+                        .background(Color(0xFF060910))
+                        .border(
+                            width = if (livePipFocused) 2.dp else 1.25.dp,
+                            color = if (livePipFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlueSoft.copy(alpha = 0.60f),
+                            shape = pipShape
+                        )
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .zIndex(0f)
+                        .background(Color.Black)
+                }
+            ) {
+                VideoPlayer(
+                    channel = persistentLiveChannel,
+                    captionsEnabled = if (isLiveFullscreen) captionsEnabled else false,
+                    captionLanguage = captionLanguage,
+                    modifier = Modifier.fillMaxSize(),
+                    muted = isLivePip && livePipMuted,
+                    createMediaSession = true,
+                    keepScreenOn = isLiveFullscreen || isLiveGuideBackdrop,
+                    cropVideo = isLivePip,
+                    useTextureView = true,
+                    controlState = livePlaybackControls,
+                    preferredAudioLanguage = liveTrackPreferences.audioLanguage,
+                    onAudioLanguageChanged = { liveTrackPreferences.audioLanguage = it },
+                    onSubtitleChanged = { enabled, language ->
+                        liveTrackPreferences.subtitlesEnabled = enabled
+                        liveTrackPreferences.subtitleLanguage = language
+                        captionsEnabled = enabled
+                        captionLanguage = language ?: captionLanguage
+                        prefs.edit()
+                            .putBoolean(CAPTIONS_ENABLED, enabled)
+                            .putString(CAPTION_LANGUAGE, captionLanguage)
+                            .apply()
+                    },
+                    onPlaybackError = { category ->
+                        val report = PlaybackErrorCategorizer.sanitizedReport(
+                            category, persistentLiveChannel.name, System.currentTimeMillis()
+                        )
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { GlzHubManager.heartbeat(prefs, client, lastError = report) }
+                        }
+                    },
+                    onPlaybackReady = { readyChannelId ->
+                        if (readyChannelId == persistentLiveChannel.id) {
+                            liveUnavailableChannelId = null
+                            liveReadyEvent = readyChannelId to System.currentTimeMillis()
+                            streamHealth.markHealthy(persistentLiveChannel)
+                        }
+                    },
+                    onStreamUnavailable = { failedChannel ->
+                        if (failedChannel.id == persistentLiveChannel.id) {
+                            liveUnavailableChannelId = failedChannel.id
+                        }
+                        streamHealth.markUnavailable(failedChannel)
+                    }
+                )
+                if (isLivePip) {
+                    LiveMiniPlayerOverlay(
+                        channel = persistentLiveChannel,
+                        muted = livePipMuted,
+                        onFocusChanged = { livePipFocused = it },
+                        onExpand = {
+                            livePipMuted = false
+                            selected = persistentLiveChannel
+                            section = AppSection.Live
+                            playerActive = true
+                        },
+                        onToggleMute = { livePipMuted = !livePipMuted },
+                        onClose = { stopLiveStream(reportIdle = true) }
+                    )
+                }
+            }
+        }
+
         Scaffold(
+            modifier = Modifier.zIndex(1f),
             containerColor = Color.Transparent,
         topBar = {
             val isDtvFullScreenSection = section == AppSection.Home ||
@@ -1480,7 +1625,10 @@ internal fun TvScreen(
                     onWeatherClick = { section = AppSection.Weather },
                     onRefresh = { scope.launch { loadSources(forceRefresh = true) } },
                     onSettings = { showSettings = true },
-                    onScreensaver = { showScreensaver = true },
+                    onScreensaver = {
+                        stopLiveStream()
+                        showScreensaver = true
+                    },
                     hasUpdate = availableUpdate != null,
                     onOpenUpdate = { showUpdateModal = true },
                     minimal = false
@@ -1515,7 +1663,10 @@ internal fun TvScreen(
                 sportsBarKioskEnabled = sportsBarKioskEnabled,
                 onSelectTab = { tab ->
                     when (tab) {
-                        DtvNavTab.Home -> section = AppSection.Home
+                        DtvNavTab.Home -> {
+                            playerActive = false
+                            section = AppSection.Home
+                        }
                         DtvNavTab.Guide -> {
                             stopRadio()
                             playerActive = false
@@ -1525,11 +1676,26 @@ internal fun TvScreen(
                             playerActive = false
                             section = AppSection.Sports
                         }
-                        DtvNavTab.Apps -> section = AppSection.Apps
-                        DtvNavTab.Movies -> section = AppSection.Movies
-                        DtvNavTab.Radio -> section = AppSection.Radio
-                        DtvNavTab.Weather -> section = AppSection.Weather
-                        DtvNavTab.SportsBar -> section = AppSection.SportsBarKiosk
+                        DtvNavTab.Apps -> {
+                            playerActive = false
+                            section = AppSection.Apps
+                        }
+                        DtvNavTab.Movies -> {
+                            playerActive = false
+                            section = AppSection.Movies
+                        }
+                        DtvNavTab.Radio -> {
+                            playerActive = false
+                            section = AppSection.Radio
+                        }
+                        DtvNavTab.Weather -> {
+                            playerActive = false
+                            section = AppSection.Weather
+                        }
+                        DtvNavTab.SportsBar -> {
+                            stopLiveStream()
+                            section = AppSection.SportsBarKiosk
+                        }
                     }
                 },
                 onOpenUpdate = { showUpdateModal = true },
@@ -1546,8 +1712,9 @@ internal fun TvScreen(
                 val activeChannel = selected
                 val activeMultiSecondary = multiViewSecondary
                 if (activeMovie != null) {
-                    val savedSec = remember(activeMovie.id) {
-                        vodProgress[activeMovie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
+                    val savedSec = remember(activeMovie.id, movieRestartOverride) {
+                        if (movieRestartOverride) 0
+                        else vodProgress[activeMovie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
                     }
                     MoviePlaybackScreen(
                         movie = activeMovie,
@@ -1567,6 +1734,7 @@ internal fun TvScreen(
                         },
                         onExit = {
                             selectedMovie = null
+                            movieRestartOverride = false
                             GlzHubManager.reportActivity(prefs, "idle")
                         }
                     )
@@ -1616,6 +1784,11 @@ internal fun TvScreen(
                     guide = guide,
                     captionsEnabled = captionsEnabled,
                     captionLanguage = captionLanguage,
+                    playbackControls = livePlaybackControls,
+                    trackPreferences = liveTrackPreferences,
+                    liveReadyEvent = liveReadyEvent,
+                    isStreamUnavailable = liveUnavailableChannelId == activeChannel.id,
+                    onClearStreamUnavailable = { liveUnavailableChannelId = null },
                     speedTestResult = lastSpeedTestResult,
                     onRunSpeedTest = { url ->
                         speedTestTargetUrl = url
@@ -1657,8 +1830,8 @@ internal fun TvScreen(
                     onStreamHealthy = { streamHealth.markHealthy(it) },
                     onTune = tuneChannel,
                     onExit = {
+                        // Keep liveStreamChannel running seamlessly underneath the translucent EPG overlay!
                         playerActive = false
-                        GlzHubManager.reportActivity(prefs, "idle")
                         section = AppSection.Live
                     }
                 )
@@ -1667,32 +1840,23 @@ internal fun TvScreen(
                     channels = ordered,
                     guide = guide,
                     sportsGames = sportsGames,
-                    activeTunedChannel = selected ?: ordered.firstOrNull(),
+                    activeTunedChannel = liveStreamChannel ?: selected ?: ordered.firstOrNull(),
                     favorites = favorites,
                     onToggleFavorite = ::handleToggleFavorite,
                     onWatchChannel = { ch ->
-                        tuneChannel(ch)
-                        playerActive = true
+                        val activeLive = liveStreamChannel
+                        if (activeLive != null && activeLive.id == ch.id && activeLive.streamUrl == ch.streamUrl) {
+                            livePipMuted = false
+                            selected = ch
+                            playerActive = true
+                        } else {
+                            tuneChannel(ch)
+                        }
                     },
                     reminders = reminders,
                     onToggleReminder = ::handleToggleReminder,
-                    previewContent = {
-                        val overlayActive = showScreensaver || showSettings || showWeatherModal || showYouModal || showFirstRunSetup
-                        val previewCh = selected ?: ordered.firstOrNull()
-                        if (!overlayActive && previewCh != null) {
-                            VideoPlayer(
-                                channel = previewCh,
-                                captionsEnabled = false,
-                                captionLanguage = captionLanguage,
-                                modifier = Modifier.fillMaxSize(),
-                                muted = false,
-                                createMediaSession = false,
-                                keepScreenOn = false,
-                                cropVideo = true,
-                                useTextureView = true
-                            )
-                        }
-                    },
+                    previewContent = null,
+                    liveBackdropActive = isLiveGuideBackdrop,
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1708,7 +1872,6 @@ internal fun TvScreen(
                         stopRadio()
                         section = AppSection.Live
                         tuneChannel(ch)
-                        playerActive = true
                     },
                     onRefresh = {
                         scope.launch {
@@ -1725,6 +1888,15 @@ internal fun TvScreen(
                     vodProgress = vodProgress,
                     onWatchMovie = { movie ->
                         stopRadio()
+                        stopLiveStream()
+                        movieRestartOverride = false
+                        selectedMovie = movie
+                        GlzHubManager.reportActivity(prefs, "movie", movie.title)
+                    },
+                    onRestartMovie = { movie ->
+                        stopRadio()
+                        stopLiveStream()
+                        movieRestartOverride = true
                         selectedMovie = movie
                         GlzHubManager.reportActivity(prefs, "movie", movie.title)
                     },
@@ -1755,6 +1927,7 @@ internal fun TvScreen(
                     entertainmentApps = managedEntertainmentApps,
                     isFamilyChannel = isFamilyChannel,
                     onLaunchApp = { app ->
+                        stopLiveStream()
                         if (radioPlaying) toggleRadioPlayPause()
                         val launched = LauncherAppsManager.launchApp(context, app.packageName)
                         if (!launched) {
@@ -1825,6 +1998,8 @@ internal fun TvScreen(
                     },
                     onWatchMovie = { movie ->
                         stopRadio()
+                        stopLiveStream()
+                        movieRestartOverride = false
                         selectedMovie = movie
                         GlzHubManager.reportActivity(prefs, "movie", movie.title)
                     },
@@ -1837,18 +2012,18 @@ internal fun TvScreen(
                         stopRadio()
                         section = AppSection.Live
                         tuneChannel(channel)
-                        playerActive = true
                     },
                     onToggleFavorite = ::handleToggleFavorite,
-                    onOpenGuide = { stopRadio(); section = AppSection.Live },
-                    onOpenSports = { section = AppSection.Sports },
-                    onOpenMovies = { section = AppSection.Movies },
-                    onOpenRadio = { section = AppSection.Radio },
-                    onOpenApps = { section = AppSection.Apps },
-                    onOpenWeather = { section = AppSection.Weather },
+                    onOpenGuide = { stopRadio(); playerActive = false; section = AppSection.Live },
+                    onOpenSports = { playerActive = false; section = AppSection.Sports },
+                    onOpenMovies = { playerActive = false; section = AppSection.Movies },
+                    onOpenRadio = { playerActive = false; section = AppSection.Radio },
+                    onOpenApps = { playerActive = false; section = AppSection.Apps },
+                    onOpenWeather = { playerActive = false; section = AppSection.Weather },
                     onOpenSettings = { showSettings = true },
                     onOpenWelcome = { showYouModal = true },
                     onLaunchApp = { app ->
+                        stopLiveStream()
                         if (radioPlaying) toggleRadioPlayPause()
                         val launched = LauncherAppsManager.launchApp(context, app.packageName)
                         if (!launched) {
@@ -1856,11 +2031,14 @@ internal fun TvScreen(
                         }
                     },
                     sportsBarKioskEnabled = sportsBarKioskEnabled,
-                    onStartSportsBarKiosk = { section = AppSection.SportsBarKiosk },
+                    onStartSportsBarKiosk = {
+                        stopLiveStream()
+                        section = AppSection.SportsBarKiosk
+                    },
                     previewContent = if (glzHubPreviewChannel != null) {
                         {
                             val overlayActive = showScreensaver || showSettings || showWeatherModal || showYouModal || showFirstRunSetup
-                            if (!radioPlaying && !overlayActive) {
+                            if (!radioPlaying && !overlayActive && persistentLiveChannel == null) {
                                 VideoPlayer(
                                     channel = glzHubPreviewChannel,
                                     captionsEnabled = false,
@@ -1938,7 +2116,6 @@ internal fun TvScreen(
                             if (it == AppSection.Live) {
                                 stopRadio()
                                 playerActive = false
-                                GlzHubManager.reportActivity(prefs, "idle")
                             }
                             section = it
                         }
@@ -1986,6 +2163,7 @@ internal fun TvScreen(
         Box(
             Modifier
                 .fillMaxSize()
+                .zIndex(3f)
                 .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = viewport.safeHorizontal, vertical = viewport.safeVertical)
                 .focusRequester(weatherModalFocus)
@@ -2022,11 +2200,14 @@ internal fun TvScreen(
             guestName = guestName,
             experience = guestExperience,
             onClose = { showYouModal = false },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(3f)
         )
     }
 
     if (showSettings) {
+        Box(Modifier.fillMaxSize().zIndex(3f)) {
         SettingsDialog(
             playlist = prefs.getString(PLAYLIST_URL, DEFAULT_PLAYLIST_URL)
                 .orEmpty().ifBlank { DEFAULT_PLAYLIST_URL },
@@ -2117,18 +2298,22 @@ internal fun TvScreen(
                 scope.launch { loadSources() }
             }
         )
+        }
     }
 
     if (showSpeedTestDialog) {
+        Box(Modifier.fillMaxSize().zIndex(10f)) {
         StreamSpeedTestDialog(
             client = client,
             targetUrl = speedTestTargetUrl,
             onResult = { lastSpeedTestResult = it },
             onDismiss = { showSpeedTestDialog = false }
         )
+        }
     }
 
     if (showFirstRunSetup) {
+        Box(Modifier.fillMaxSize().zIndex(10f)) {
         com.glztv.app.ui.screens.FirstRunSetupScreen(
             appLanguage = appLanguage,
             isAlreadyEnrolled = GlzHubManager.isEnrolled(prefs),
@@ -2157,10 +2342,12 @@ internal fun TvScreen(
                 showFirstRunSetup = false
             }
         )
+        }
     }
 
     AnimatedVisibility(
         visible = showScreensaver,
+        modifier = Modifier.zIndex(10f),
         enter = fadeIn(tween(400)),
         exit = fadeOut(tween(300))
     ) {
@@ -2211,6 +2398,7 @@ internal fun TvScreen(
 
     AnimatedVisibility(
         visible = showSplash,
+        modifier = Modifier.zIndex(10f),
         enter = fadeIn(tween(120)),
         exit = fadeOut(tween(380))
     ) {
@@ -2222,6 +2410,7 @@ internal fun TvScreen(
     if ((showUpdateModal || isForceUpdate) && availableUpdate != null) {
         val update = availableUpdate!!
         val channel = GithubUpdateManager.UpdateChannel.from(currentUpdateChannel)
+        Box(Modifier.fillMaxSize().zIndex(10f)) {
         UpdateModalDialog(
             update = update,
             channel = channel,
@@ -2257,6 +2446,7 @@ internal fun TvScreen(
                 }
             }
         )
+        }
     }
 
     AnimatedVisibility(
@@ -2265,6 +2455,7 @@ internal fun TvScreen(
         exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 2 },
         modifier = Modifier
             .align(Alignment.TopEnd)
+            .zIndex(10f)
             .padding(top = 56.dp, end = 24.dp)
     ) {
         val alert = activeReminderAlert
@@ -5127,12 +5318,210 @@ private fun TvOptionButton(
 }
 
 @Composable
+private fun LiveMiniPlayerOverlay(
+    channel: Channel,
+    muted: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    onExpand: () -> Unit,
+    onToggleMute: () -> Unit,
+    onClose: () -> Unit
+) {
+    var expandFocused by remember { mutableStateOf(false) }
+    var muteFocused by remember { mutableStateOf(false) }
+    var closeFocused by remember { mutableStateOf(false) }
+    val anyFocused = expandFocused || muteFocused || closeFocused
+    LaunchedEffect(anyFocused) { onFocusChanged(anyFocused) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(onExpand) {
+                detectTapGestures(onTap = { onExpand() })
+            }
+    ) {
+        // Subtle top gradient + LIVE badge
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xB8050810), Color.Transparent)
+                    )
+                )
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD9090D16))
+                    .border(0.75.dp, DtvChrome.ElectricBlueSoft.copy(alpha = 0.50f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(DtvChrome.LiveRed)
+                )
+                Text(
+                    text = "LIVE",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.7.sp
+                )
+            }
+            if (channel.number.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC090D16))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = channel.number,
+                        color = DtvChrome.ElectricBlueSoft,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Bottom overlay bar: Channel title + unobtrusive Expand / Mute / Close actions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xE8050810))
+                    )
+                )
+                .padding(start = 8.dp, end = 6.dp, top = 12.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = channel.name,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (muted) "Muted · Watch Fullscreen" else "Watch Fullscreen",
+                    color = DtvChrome.ElectricBlueSoft.copy(alpha = 0.90f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+            PipActionIconButton(
+                icon = Icons.Default.Fullscreen,
+                contentDescription = "Expand to fullscreen",
+                focused = expandFocused,
+                onFocusChanged = { expandFocused = it },
+                onClick = onExpand
+            )
+            PipActionIconButton(
+                icon = if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = if (muted) "Unmute" else "Mute",
+                focused = muteFocused,
+                active = muted,
+                onFocusChanged = { muteFocused = it },
+                onClick = onToggleMute
+            )
+            PipActionIconButton(
+                icon = Icons.Default.Close,
+                contentDescription = "Close live mini-player",
+                focused = closeFocused,
+                onFocusChanged = { closeFocused = it },
+                onClick = onClose
+            )
+        }
+    }
+}
+
+@Composable
+private fun PipActionIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    focused: Boolean,
+    active: Boolean = false,
+    onFocusChanged: (Boolean) -> Unit,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    focused -> DtvChrome.ElectricBlue
+                    active -> Color(0xCC3B1D26)
+                    else -> Color(0xCC111724)
+                }
+            )
+            .border(
+                width = if (focused) 1.5.dp else 0.75.dp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.22f),
+                shape = CircleShape
+            )
+            .onFocusChanged { onFocusChanged(it.isFocused) }
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onClick()
+                            return@onKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+@Composable
 private fun ImmersivePlayerScreen(
     channel: Channel,
     channels: List<Channel>,
     guide: EpgGuide,
     captionsEnabled: Boolean,
     captionLanguage: String,
+    playbackControls: PlaybackControlState,
+    trackPreferences: TrackPreferenceManager,
+    liveReadyEvent: Pair<String, Long>? = null,
+    isStreamUnavailable: Boolean = false,
+    onClearStreamUnavailable: () -> Unit = {},
     onCaptionsChanged: (Boolean, String) -> Unit,
     osdTimeoutSeconds: Int = 8,
     entertainmentApps: List<EntertainmentApp>,
@@ -5161,8 +5550,6 @@ private fun ImmersivePlayerScreen(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     }
     val client = remember { createPermissiveOkHttpClient() }
-    val trackPreferences = remember { TrackPreferenceManager(prefs) }
-    val playbackControls = remember { PlaybackControlState() }
     val scope = rememberCoroutineScope()
     var drawer by remember { mutableStateOf(PlayerDrawer.None) }
     var showOsd by remember { mutableStateOf(false) }
@@ -5226,7 +5613,17 @@ private fun ImmersivePlayerScreen(
     var surfIndex by remember { mutableStateOf<Int?>(null) }
     var surfRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
-    var streamUnavailableBanner by remember(channel.id) { mutableStateOf(false) }
+    var streamUnavailableBanner by remember(channel.id, isStreamUnavailable) {
+        mutableStateOf(isStreamUnavailable)
+    }
+    LaunchedEffect(liveReadyEvent) {
+        val ready = liveReadyEvent ?: return@LaunchedEffect
+        if (ready.first == channel.id) {
+            now = System.currentTimeMillis()
+            streamUnavailableBanner = false
+            showOsd = true
+        }
+    }
     var nyePreviewSec by remember { mutableStateOf<Int?>(null) }
     var nyeNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -5381,7 +5778,7 @@ private fun ImmersivePlayerScreen(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color.Transparent)
             .focusRequester(playerFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -5555,10 +5952,7 @@ private fun ImmersivePlayerScreen(
                 }
             }
     ) {
-        VideoPlayer(
-            channel,
-            captionsEnabled,
-            captionLanguage,
+        Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(drawer, showOsd) {
@@ -5570,37 +5964,7 @@ private fun ImmersivePlayerScreen(
                             showOsd = !showOsd
                         }
                     })
-                },
-            controlState = playbackControls,
-            preferredAudioLanguage = trackPreferences.audioLanguage,
-            onAudioLanguageChanged = { trackPreferences.audioLanguage = it },
-            onSubtitleChanged = { enabled, language ->
-                trackPreferences.subtitlesEnabled = enabled
-                trackPreferences.subtitleLanguage = language
-                onCaptionsChanged(enabled, language ?: captionLanguage)
-            },
-            onPlaybackError = { category ->
-                val report = PlaybackErrorCategorizer.sanitizedReport(
-                    category, channel.name, System.currentTimeMillis()
-                )
-                scope.launch(Dispatchers.IO) {
-                    runCatching { GlzHubManager.heartbeat(prefs, client, lastError = report) }
                 }
-            },
-            onPlaybackReady = { readyChannelId ->
-                if (readyChannelId == channel.id) {
-                    now = System.currentTimeMillis()
-                    streamUnavailableBanner = false
-                    showOsd = true
-                    onStreamHealthy?.invoke(channel)
-                }
-            },
-            onStreamUnavailable = { failedChannel ->
-                if (failedChannel.id == channel.id) {
-                    streamUnavailableBanner = true
-                }
-                onStreamUnavailable?.invoke(failedChannel)
-            }
         )
 
         AnimatedVisibility(
@@ -5747,6 +6111,7 @@ private fun ImmersivePlayerScreen(
                     Button(
                         onClick = {
                             streamUnavailableBanner = false
+                            onClearStreamUnavailable()
                             onTune(nextWorking)
                         },
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
@@ -7807,7 +8172,7 @@ private fun VideoPlayer(
                         controllerAutoShow = false
                         isFocusable = false
                         isFocusableInTouchMode = false
-                        subtitleView?.visibility = android.view.View.GONE
+                        subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
                     }
                 },
                 update = {
@@ -7815,6 +8180,7 @@ private fun VideoPlayer(
                     it.keepScreenOn = keepScreenOn
                     it.resizeMode = if (cropVideo) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    it.subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
                 },
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()

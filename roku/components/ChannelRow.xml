@@ -8,6 +8,7 @@
   <children>
     <Rectangle id="rowBackground" width="650" height="68" color="0x12161EFF" />
     <Rectangle id="rowDivider" translation="[0,67]" width="650" height="1" color="0x2B3038FF" />
+    <Rectangle id="categoryStripe" width="4" height="68" color="0x1990FFFF" visible="false" />
     <Rectangle id="focusLeft" width="4" height="68" color="0x1990FFFF" visible="false" />
     <Rectangle id="focusTop" width="650" height="2" color="0x1990FFFF" visible="false" />
     <Rectangle id="focusBottom" translation="[0,66]" width="650" height="2" color="0x1990FFFF" visible="false" />

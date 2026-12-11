@@ -99,3 +99,26 @@ test('short prefixes like ESPN do not false-match ESPN2 or ESPNU while quality s
  assert.equal(guide.summaries['lineup-espn'].now,null);
  assert.equal(guide.summaries['lineup-espn2'].now.title,'ESPN2 Show');
 });
+test('projectGuide extracts optional category, icon, isNew, isLive, and quality metadata',()=>{
+ const list=[{id:'espn.us',title:'ESPN',eventTitle:'',league:'',start:0,end:0}];
+ const feed=`<tv>
+  <channel id="espn.us"><display-name>ESPN</display-name></channel>
+  <programme channel="espn.us" start="20261027190000 +0000" stop="20261027210000 +0000">
+   <title>NBA Countdown</title>
+   <desc>Pregame analysis</desc>
+   <category>Sports</category>
+   <icon src="https://img.example/nba.jpg"/>
+   <new/>
+   <live/>
+   <video><quality>4K</quality></video>
+  </programme>
+ </tv>`;
+ const guide=projectGuide(feed,list,now,'espn.us');
+ const p=guide.summaries['espn.us'].now;
+ assert.equal(p.category,'Sports');
+ assert.equal(p.icon,'https://img.example/nba.jpg');
+ assert.equal(p.isNew,true);
+ assert.equal(p.isLive,true);
+ assert.equal(p.quality,'4K');
+});
+

@@ -12,7 +12,12 @@ import {
   stepSurferIndex,
   findBestSpatialCandidate,
   canonicalChannelKey,
-  formatResumeTime
+  formatResumeTime,
+  resolveEpgCategoryBucket,
+  getEpgBadges,
+  parseSeriesMetadata,
+  groupMoviesCatalog,
+  resolveLivePresentation
 } from "../public/tv/tv.js";
 
 test("resolveEffectiveLocation lets GlzHub always override local location", () => {
@@ -184,13 +189,13 @@ test("projectProgramsToTimeline projects a full 6-hour (12 x 30m) scrollable EPG
   assert.equal(projected[2].widthPct, 25);   // clipped 90 / 360
 });
 
-test("v1.50.5.11 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI, Hub icon & pairing playlist are wired", () => {
+test("v1.50.6.01 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI, Hub icon & pairing playlist are wired", () => {
   const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
   assert.ok(tvHtml.includes('id="epgModeToggle"'), "index.html should include Cards | Grid toggle");
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.50.5.11"), "index.html should bust CSS/JS caches for 1.50.5.11");
+  assert.ok(tvHtml.includes("?v=1.50.6.01"), "index.html should bust CSS/JS caches for 1.50.6.01");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -228,6 +233,88 @@ test("canonicalChannelKey and formatResumeTime normalize cross-platform sync key
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].key, "p1:1");
 });
+
+test("resolveLivePresentation keeps live stream alive as Guide backdrop or floating PiP across tabs", () => {
+  assert.equal(resolveLivePresentation({ playerOpen: true, liveStreamActive: true, activeTab: "guide" }), "fullscreen");
+  assert.equal(resolveLivePresentation({ playerOpen: false, liveStreamActive: true, activeTab: "guide" }), "backdrop");
+  assert.equal(resolveLivePresentation({ playerOpen: false, liveStreamActive: true, activeTab: "home" }), "pip");
+  assert.equal(resolveLivePresentation({ playerOpen: false, liveStreamActive: true, activeTab: "movies" }), "pip");
+  assert.equal(resolveLivePresentation({ playerOpen: false, liveStreamActive: true, activeTab: "sports" }), "pip");
+  assert.equal(resolveLivePresentation({ playerOpen: false, liveStreamActive: false, activeTab: "guide" }), "hidden");
+});
+
+test("resolveEpgCategoryBucket and getEpgBadges classify broadcast categories and LIVE/NEW/HD/4K pills", () => {
+  assert.equal(resolveEpgCategoryBucket("NBA Basketball", "Sports"), "sports");
+  assert.equal(resolveEpgCategoryBucket("Feature Film", "HBO"), "movies");
+  assert.equal(resolveEpgCategoryBucket("Breaking News", "CNN"), "news");
+  assert.equal(resolveEpgCategoryBucket("Animated", "Kids"), "kids");
+  assert.equal(resolveEpgCategoryBucket("Comedy", "Local"), "entertainment");
+  assert.equal(resolveEpgCategoryBucket("", ""), "general");
+
+  const badges = getEpgBadges(
+    { title: "NBA Finals 4K", category: "Sports", isNew: true, isLive: true, start: Date.now() - 1000, stop: Date.now() + 60_000 },
+    { title: "ESPN HD", group: "Sports" }
+  );
+  assert.equal(badges.bucket, "sports");
+  assert.equal(badges.isLive, true);
+  assert.equal(badges.isNew, true);
+  assert.equal(badges.quality, "4K");
+});
+
+test("parseSeriesMetadata and groupMoviesCatalog organize Hero, Continue Watching, Series seasons/episodes, and Genre rails", () => {
+  const sxe = parseSeriesMetadata({ title: "Andor S01E03 - Reckoning" });
+  assert.equal(sxe.isEpisode, true);
+  assert.equal(sxe.seriesTitle, "Andor");
+  assert.equal(sxe.season, 1);
+  assert.equal(sxe.episode, 3);
+  assert.equal(sxe.episodeTitle, "Reckoning");
+
+  const verbose = parseSeriesMetadata({ title: "The Bear - Season 2 Episode 6 - Fishes" });
+  assert.equal(verbose.isEpisode, true);
+  assert.equal(verbose.seriesTitle, "The Bear");
+  assert.equal(verbose.season, 2);
+  assert.equal(verbose.episode, 6);
+
+  const catalog = groupMoviesCatalog([
+    { id: "m1", title: "Dune", genres: ["Sci-Fi", "Action"], backdrop_url: "https://img.example/dune.jpg", release_year: 2024 },
+    { id: "m2", title: "Heat", genres: ["Action"], release_year: 1995 },
+    { id: "e1", title: "Andor S01E01 - Kassa", genres: ["Sci-Fi"] },
+    { id: "e2", title: "Andor S01E02 - That Would Be Me", genres: ["Sci-Fi"] },
+    { id: "e3", title: "Andor S02E01 - Premiere", genres: ["Sci-Fi"] }
+  ], {
+    m2: { positionSec: 420, durationSec: 3600, updatedAt: 9000 }
+  });
+
+  assert.equal(catalog.featured?.id, "m1");
+  assert.equal(catalog.continueWatching.length, 1);
+  assert.equal(catalog.continueWatching[0].id, "m2");
+  assert.equal(catalog.series.length, 1);
+  assert.equal(catalog.series[0].title, "Andor");
+  assert.equal(catalog.series[0].seasonCount, 2);
+  assert.equal(catalog.series[0].episodeCount, 3);
+  assert.ok(catalog.allGenres.includes("SERIES"));
+  assert.ok(catalog.genreRails.some((r) => r.genre === "Action" && r.items.length === 2));
+});
+
+test("Continuous live playback, Color-Coded EPG, and Movies Hero/Series markup & CSS are wired", () => {
+  const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
+  assert.ok(tvHtml.includes('id="miniPipChrome"'));
+  assert.ok(tvHtml.includes('id="osdGuideViewBtn"'));
+  assert.ok(tvHtml.includes('id="epgReturnLiveBtn"'));
+  assert.ok(tvHtml.includes('id="epgBannerArt"'));
+  assert.ok(tvHtml.includes('id="epgSheetArt"'));
+  assert.ok(tvHtml.includes('id="moviesHero"'));
+  assert.ok(tvHtml.includes('id="moviesRails"'));
+  assert.ok(tvHtml.includes('id="seriesModal"'));
+
+  const tvCss = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
+  assert.ok(tvCss.includes(".player-overlay.is-backdrop"));
+  assert.ok(tvCss.includes(".player-overlay.is-pip"));
+  assert.ok(tvCss.includes('data-epg-cat="sports"'));
+  assert.ok(tvCss.includes(".movies-hero"));
+  assert.ok(tvCss.includes(".series-modal-card"));
+});
+
 
 
 

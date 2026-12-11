@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.50.5.11">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.50.6.01">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -169,19 +169,22 @@
       <section id="view-guide" class="view-section hidden">
         <div id="epgInfoBanner" class="dtv-epg-banner">
           <div class="dtv-epg-banner-left">
+            <img id="epgBannerArt" class="epg-banner-art hidden" alt="">
             <img id="epgBannerLogo" class="dtv-epg-banner-logo hidden" alt="">
             <div style="min-width:0;flex:1;">
               <div class="dtv-epg-banner-meta">
                 <span id="epgBannerCh">CH --</span>
                 <span id="epgBannerTime" style="color:var(--text-secondary);"></span>
-                <span id="epgBannerCat" style="color:var(--lead-yellow);"></span>
+                <span id="epgBannerCat" class="epg-cat-chip"></span>
+                <span id="epgBannerBadges" class="epg-badges-inline"></span>
               </div>
               <div id="epgBannerTitle" class="dtv-epg-banner-title">Select a channel or program</div>
-              <div id="epgBannerDesc" class="dtv-epg-banner-desc">Hover or click any program in the DirecTV HD Guide below to view details, or click a channel to watch live.</div>
+              <div id="epgBannerDesc" class="dtv-epg-banner-desc">Hover or click any program in the Guide below to view details, or click a channel to watch live.</div>
             </div>
           </div>
           <div class="dtv-epg-banner-actions">
             <div class="osd-btn-group">
+              <button id="epgReturnLiveBtn" class="btn-live-return hidden" type="button">● Return to Live</button>
               <button id="epgWatchBtn" class="btn-primary" style="width:auto;padding:7px 16px;" type="button">▶ Watch Live</button>
               <button id="epgBannerRemindBtn" class="btn-secondary hidden" type="button">🔔 Remind Me</button>
               <button id="epgBannerFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
@@ -236,11 +239,13 @@
 
       <!-- MOVIES VIEW -->
       <section id="view-movies" class="view-section hidden">
-        <div class="section-header">
-          <span class="section-title">On Demand Movies</span>
+        <div id="moviesHero" class="movies-hero hidden"></div>
+        <div class="movies-toolbar">
+          <div id="moviesGenreStrip" class="cat-strip"></div>
           <span id="moviesCountMeta" class="section-meta">0 Titles</span>
         </div>
-        <div id="moviesGrid" class="movies-grid"></div>
+        <div id="moviesRails" class="movies-rails"></div>
+        <div id="moviesGrid" class="movies-grid hidden"></div>
       </section>
 
       <!-- RADIO VIEW -->
@@ -350,11 +355,28 @@
         </div>
       </div>
 
+      <!-- Floating Mini-Player PiP Chrome (visible when playerOverlay is docked in PiP mode) -->
+      <div id="miniPipChrome" class="mini-pip-chrome" aria-label="Live Mini-Player">
+        <div class="mini-pip-top">
+          <span class="mini-pip-live"><span class="live-dot"></span> LIVE</span>
+          <div class="mini-pip-actions">
+            <button id="miniPipMuteBtn" class="mini-pip-btn" type="button" title="Mute / Unmute" aria-label="Mute or Unmute">🔊</button>
+            <button id="miniPipExpandBtn" class="mini-pip-btn" type="button" title="Expand to Fullscreen" aria-label="Expand to Fullscreen">⤢</button>
+            <button id="miniPipCloseBtn" class="mini-pip-btn" type="button" title="Stop Live Stream" aria-label="Stop Live Stream">✕</button>
+          </div>
+        </div>
+        <div id="miniPipMeta" class="mini-pip-bottom" role="button" tabindex="0" title="Return to Fullscreen">
+          <span id="miniPipTitle" class="mini-pip-title">Live TV</span>
+          <span id="miniPipSub" class="mini-pip-sub">Tap to expand</span>
+        </div>
+      </div>
+
       <!-- DirecTV HD On-Screen Display -->
       <div id="playerOsd" class="player-osd">
         <div class="osd-top">
           <div class="osd-btn-group">
             <button id="osdBackBtn" class="btn-secondary" type="button">← Back</button>
+            <button id="osdGuideViewBtn" class="btn-secondary" type="button" title="Browse Guide over live video">Guide</button>
             <button id="osdMultiViewBtn" class="btn-secondary" type="button">Multi-View</button>
             <button id="osdSwapPaneBBtn" class="btn-secondary hidden" type="button">Change Pane B</button>
             <button id="osdSleepBtn" class="btn-secondary" type="button">Sleep: Off</button>
@@ -542,6 +564,7 @@
       </div>
       <div class="epg-sheet-body">
         <div id="epgSheetFeatured" class="epg-sheet-featured">
+          <img id="epgSheetArt" class="epg-sheet-art hidden" alt="">
           <div id="epgSheetProgMeta" class="epg-sheet-prog-meta"></div>
           <div id="epgSheetProgTitle" class="epg-sheet-prog-title">Live Broadcast</div>
           <p id="epgSheetProgDesc" class="epg-sheet-prog-desc"></p>
@@ -557,6 +580,24 @@
           <span id="epgSheetSchedCount" class="section-meta"></span>
         </div>
         <div id="epgSheetSchedule" class="epg-sheet-schedule"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TV Series Seasons & Episodes Modal -->
+  <div id="seriesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seriesModalTitle">
+    <div class="modal-card series-modal-card">
+      <div id="seriesModalHero" class="series-modal-hero">
+        <button id="closeSeriesModalBtn" class="icon-btn series-modal-close" type="button" aria-label="Close series">✕</button>
+        <div class="series-modal-hero-body">
+          <div id="seriesModalMeta" class="series-modal-meta">TV SERIES</div>
+          <h2 id="seriesModalTitle" class="series-modal-title">Series Title</h2>
+          <p id="seriesModalDesc" class="series-modal-desc"></p>
+        </div>
+      </div>
+      <div class="series-modal-body">
+        <div id="seriesSeasonTabs" class="cat-strip"></div>
+        <div id="seriesEpisodeList" class="series-episode-list"></div>
       </div>
     </div>
   </div>
@@ -580,6 +621,6 @@
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
 
-  <script type="module" src="/tv/tv.js?v=1.50.5.11"></script>
+  <script type="module" src="/tv/tv.js?v=1.50.6.01"></script>
 </body>
 </html>

@@ -296,6 +296,152 @@ function parseXmltvDate(raw) {
   return Number.isFinite(t) ? t : 0;
 }
 
+export function resolveEpgCategoryBucket(category = "", channelGroup = "") {
+  const hay = `${String(category || "")} ${String(channelGroup || "")}`.toLowerCase();
+  if (/\b(sport|sports|nba|nfl|mlb|nhl|ncaa|soccer|football|baseball|basketball|boxing|ufc|mma|golf|tennis|racing|f1|espn|ppv|live event)\b/.test(hay)) return "sports";
+  if (/\b(movie|movies|film|cinema|thriller|action|sci-fi|horror|romcom|feature|hbo|showtime|starz|cinemax)\b/.test(hay)) return "movies";
+  if (/\b(news|weather|business|politics|headline|cnn|msnbc|fox news|cnbc|bbc|noticias)\b/.test(hay)) return "news";
+  if (/\b(kid|kids|children|family|animation|cartoon|disney|nick|pbs kids|juvenil|infantil)\b/.test(hay)) return "kids";
+  if (/\b(entertainment|comedy|drama|reality|talk|variety|music|documentary|lifestyle|series|sitcom|local|network)\b/.test(hay)) return "entertainment";
+  return "general";
+}
+
+export function getEpgBadges(prog = null, ch = null) {
+  const now = Date.now();
+  const bucket = resolveEpgCategoryBucket(prog?.category, ch?.group);
+  const isLive = Boolean(prog?.isLive || ch?.isLiveEvent || (prog && prog.start <= now && prog.stop > now && bucket === "sports"));
+  const isNew = Boolean(prog?.isNew);
+  const rawQuality = String(prog?.quality || "").trim().toUpperCase();
+  const titleHint = `${ch?.title || ""} ${prog?.title || ""}`;
+  const quality = rawQuality || (/\b(4k|uhd)\b/i.test(titleHint) ? "4K" : /\b(hd|fhd|1080p|720p)\b/i.test(titleHint) ? "HD" : "");
+  const categoryLabel = String(prog?.category || ch?.group || (quality || "TV")).trim();
+  return { isLive, isNew, quality, bucket, categoryLabel };
+}
+
+export function parseSeriesMetadata(movie = {}) {
+  const title = String(movie?.title || "").trim();
+  const explicitSeries = String(movie?.series_title || movie?.seriesTitle || "").trim();
+  const explicitSeason = Number(movie?.season_number ?? movie?.seasonNumber ?? 0);
+  const explicitEpisode = Number(movie?.episode_number ?? movie?.episodeNumber ?? 0);
+  if (explicitSeries) {
+    return {
+      isEpisode: true,
+      seriesTitle: explicitSeries,
+      season: explicitSeason > 0 ? explicitSeason : 1,
+      episode: explicitEpisode > 0 ? explicitEpisode : 1,
+      episodeTitle: title
+    };
+  }
+  const sxe = title.match(/^(.+?)\s*[-–:|]?\s*S(\d{1,2})\s*E(\d{1,3})(?:\s*[-–:|]\s*(.*))?$/i);
+  if (sxe) {
+    return {
+      isEpisode: true,
+      seriesTitle: sxe[1].trim(),
+      season: Math.max(1, Number(sxe[2])),
+      episode: Math.max(1, Number(sxe[3])),
+      episodeTitle: (sxe[4] || "").trim() || `Episode ${Number(sxe[3])}`
+    };
+  }
+  const verbose = title.match(/^(.+?)\s*[-–:|]?\s*Season\s+(\d{1,2})\s*(?:Episode|Ep\.?)\s+(\d{1,3})(?:\s*[-–:|]\s*(.*))?$/i);
+  if (verbose) {
+    return {
+      isEpisode: true,
+      seriesTitle: verbose[1].trim(),
+      season: Math.max(1, Number(verbose[2])),
+      episode: Math.max(1, Number(verbose[3])),
+      episodeTitle: (verbose[4] || "").trim() || `Episode ${Number(verbose[3])}`
+    };
+  }
+  return { isEpisode: false, seriesTitle: "", season: 0, episode: 0, episodeTitle: title };
+}
+
+export function groupMoviesCatalog(movies = [], vodProgress = {}) {
+  const seriesMap = new Map();
+  const standalone = [];
+
+  for (const mv of movies) {
+    const parsed = parseSeriesMetadata(mv);
+    if (parsed.isEpisode && parsed.seriesTitle) {
+      const key = parsed.seriesTitle.toLowerCase();
+      if (!seriesMap.has(key)) {
+        seriesMap.set(key, {
+          id: `series:${key.replace(/[^a-z0-9]+/g, "-")}`,
+          title: parsed.seriesTitle,
+          poster_url: mv.poster_url || "",
+          backdrop_url: mv.backdrop_url || "",
+          description: mv.description || "",
+          release_year: mv.release_year || null,
+          genres: Array.isArray(mv.genres) ? [...mv.genres] : [],
+          episodes: []
+        });
+      }
+      const entry = seriesMap.get(key);
+      if (!entry.poster_url && mv.poster_url) entry.poster_url = mv.poster_url;
+      if (!entry.backdrop_url && mv.backdrop_url) entry.backdrop_url = mv.backdrop_url;
+      if (!entry.description && mv.description) entry.description = mv.description;
+      entry.episodes.push({ ...mv, _season: parsed.season, _episode: parsed.episode, _episodeTitle: parsed.episodeTitle });
+    } else {
+      standalone.push(mv);
+    }
+  }
+
+  const series = [];
+  for (const s of seriesMap.values()) {
+    s.episodes.sort((a, b) => a._season - b._season || a._episode - b._episode);
+    const seasons = new Map();
+    for (const ep of s.episodes) {
+      if (!seasons.has(ep._season)) seasons.set(ep._season, []);
+      seasons.get(ep._season).push(ep);
+    }
+    s.seasons = seasons;
+    s.seasonCount = seasons.size;
+    s.episodeCount = s.episodes.length;
+    series.push(s);
+  }
+
+  const continueWatching = movies
+    .map((m) => ({ movie: m, prog: vodProgress?.[String(m.id)] }))
+    .filter(({ prog }) => prog && !prog.completed && Number(prog.positionSec || 0) >= 10)
+    .sort((a, b) => Number(b.prog.updatedAt || 0) - Number(a.prog.updatedAt || 0))
+    .map((x) => x.movie);
+
+  const recentlyAdded = [...standalone].sort((a, b) => {
+    const ta = Date.parse(a.created_at || "") || 0;
+    const tb = Date.parse(b.created_at || "") || 0;
+    if (ta !== tb) return tb - ta;
+    return Number(b.release_year || 0) - Number(a.release_year || 0);
+  });
+
+  const genreMap = new Map();
+  for (const m of standalone) {
+    const list = Array.isArray(m.genres) && m.genres.length ? m.genres : [];
+    for (const g of list) {
+      const clean = String(g || "").trim();
+      if (!clean) continue;
+      if (!genreMap.has(clean)) genreMap.set(clean, []);
+      genreMap.get(clean).push(m);
+    }
+  }
+  const genreRails = [...genreMap.entries()].map(([genre, items]) => ({ genre, items }));
+  const allGenres = ["ALL", ...(series.length ? ["SERIES"] : []), ...genreMap.keys()];
+
+  const featured =
+    continueWatching.find((m) => m.backdrop_url) ||
+    recentlyAdded.find((m) => m.backdrop_url) ||
+    continueWatching[0] ||
+    recentlyAdded[0] ||
+    movies[0] ||
+    null;
+
+  return { featured, continueWatching, recentlyAdded, standalone, series, genreRails, allGenres };
+}
+
+export function resolveLivePresentation({ playerOpen = false, liveStreamActive = false, activeTab = "home" } = {}) {
+  if (playerOpen) return "fullscreen";
+  if (!liveStreamActive) return "hidden";
+  return activeTab === "guide" ? "backdrop" : "pip";
+}
+
 function detectDeviceLabel() {
   const ua = navigator.userAgent || "";
   if (/iPhone/i.test(ua)) return "iPhone · Safari";
@@ -343,6 +489,7 @@ if (typeof document !== "undefined") {
     pipChannel: null,
     pipHls: null,
     playerOpen: false,
+    liveStreamActive: false,
     multiView: false,
     paneAChannel: null,
     paneBChannel: null,
@@ -372,7 +519,11 @@ if (typeof document !== "undefined") {
     firedReminderIds: new Set(),
     vodSaveTimer: null,
     activeReminderChannelKey: null,
-    reminderCheckTimer: null
+    reminderCheckTimer: null,
+    moviesGenre: "ALL",
+    moviesHeroId: null,
+    activeSeriesId: null,
+    activeSeriesSeason: 1
   };
 
   function isOverlayOpen(el) {
@@ -816,6 +967,9 @@ if (typeof document !== "undefined") {
   function stopAllVideo() {
     stopPipVideo();
     stopPlayerVideos();
+    state.playerOpen = false;
+    state.liveStreamActive = false;
+    if (typeof syncLivePlayerPresentation === "function") syncLivePlayerPresentation();
   }
 
   // ── EPG Lookup ─────────────────────────────────────────────────────────────
@@ -866,8 +1020,13 @@ if (typeof document !== "undefined") {
         if (!title) continue;
         const desc = el.querySelector("desc")?.textContent?.trim() || "";
         const category = el.querySelector("category")?.textContent?.trim() || "";
+        const rawIcon = el.querySelector("icon")?.getAttribute("src")?.trim() || "";
+        const icon = /^https?:\/\//i.test(rawIcon) ? rawIcon : "";
+        const isNew = Boolean(el.querySelector("new") || el.querySelector("premiere"));
+        const isLive = Boolean(el.querySelector("live"));
+        const quality = (el.querySelector("video > quality")?.textContent || el.querySelector("quality")?.textContent || "").trim().toUpperCase();
         if (!map.has(chId)) map.set(chId, []);
-        map.get(chId).push({ title, desc, category, start, stop });
+        map.get(chId).push({ title, desc, category, icon, isNew, isLive, quality, start, stop });
       }
       for (const list of map.values()) {
         list.sort((a, b) => a.start - b.start);
@@ -1294,22 +1453,55 @@ if (typeof document !== "undefined") {
     return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
 
+  function renderEpgBadgesHtml(badges) {
+    if (!badges) return "";
+    return [
+      badges.isLive ? `<span class="epg-pill is-live">LIVE</span>` : "",
+      badges.isNew ? `<span class="epg-pill is-new">NEW</span>` : "",
+      badges.quality ? `<span class="epg-pill is-hd">${escapeHtml(badges.quality)}</span>` : ""
+    ].filter(Boolean).join("");
+  }
+
   function updateEpgInfoBanner(ch, prog) {
     if (!ch) return;
     state.selectedGuideChannelKey = ch.key;
     state.selectedGuideProg = prog || null;
 
+    const badges = getEpgBadges(prog, ch);
+    const art = $("epgBannerArt");
     const logo = $("epgBannerLogo");
+    if (art) {
+      if (prog?.icon) {
+        art.src = prog.icon;
+        art.onerror = () => art.classList.add("hidden");
+        art.classList.remove("hidden");
+      } else {
+        art.classList.add("hidden");
+      }
+    }
     if (logo) {
-      if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
+      if (ch.logo && !prog?.icon) { logo.src = ch.logo; logo.classList.remove("hidden"); }
       else logo.classList.add("hidden");
     }
 
     $("epgBannerCh").textContent = `CH ${ch.channelNum} · ${ch.title}`;
     $("epgBannerTime").textContent = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "LIVE NOW";
-    $("epgBannerCat").textContent = prog?.category || ch.group || "HD";
+    const catEl = $("epgBannerCat");
+    if (catEl) {
+      catEl.textContent = badges.categoryLabel;
+      catEl.dataset.epgCat = badges.bucket;
+    }
+    const badgesEl = $("epgBannerBadges");
+    if (badgesEl) badgesEl.innerHTML = renderEpgBadgesHtml(badges);
     $("epgBannerTitle").textContent = prog ? prog.title : `${ch.title} — Live Broadcast`;
     $("epgBannerDesc").textContent = prog?.desc || (ch.group ? `${ch.group} live broadcast stream on CH ${ch.channelNum}.` : "Live HD broadcast stream.");
+
+    const retBtn = $("epgReturnLiveBtn");
+    if (retBtn) {
+      const showReturn = Boolean(state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie);
+      retBtn.classList.toggle("hidden", !showReturn);
+      if (showReturn) retBtn.textContent = `● Return to ${state.paneAChannel.title}`;
+    }
 
     const isFav = isChannelFavorite(ch);
     $("epgBannerFavBtn").textContent = isFav ? "★ Favorited" : "☆ Favorite";
@@ -1373,14 +1565,26 @@ if (typeof document !== "undefined") {
     const descEl = $("epgSheetProgDesc");
     if (!metaEl || !titleEl || !descEl) return;
 
+    const badges = getEpgBadges(prog, ch);
+    const sheetArt = $("epgSheetArt");
+    if (sheetArt) {
+      if (prog?.icon) {
+        sheetArt.src = prog.icon;
+        sheetArt.onerror = () => sheetArt.classList.add("hidden");
+        sheetArt.classList.remove("hidden");
+      } else {
+        sheetArt.classList.add("hidden");
+      }
+    }
+
     const timeText = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "LIVE NOW";
-    const catText = prog?.category || ch.group || "HD";
     metaEl.innerHTML = `
       ${isAiring || !prog ? '<span class="live-dot"></span><span>ON NOW</span>' : "<span>UPCOMING</span>"}
       <span>·</span>
       <span>${escapeHtml(timeText)}</span>
       <span>·</span>
-      <span style="color:var(--lead-yellow);">${escapeHtml(catText)}</span>
+      <span class="epg-cat-chip" data-epg-cat="${escapeHtml(badges.bucket)}">${escapeHtml(badges.categoryLabel)}</span>
+      ${renderEpgBadgesHtml(badges)}
     `;
     titleEl.textContent = prog ? prog.title : `${ch.title} — Live Broadcast`;
     descEl.textContent = prog?.desc || (ch.group
@@ -1581,10 +1785,10 @@ if (typeof document !== "undefined") {
         const timeRange = nowProg
           ? `${formatSlotTime(nowProg.start)} – ${formatSlotTime(nowProg.stop)}`
           : "LIVE NOW";
-        const catLabel = nowProg?.category || ch.group || "HD";
+        const badges = getEpgBadges(nowProg, ch);
 
         return `
-          <article class="epg-card ${isPlaying ? "is-playing" : ""}" data-card-ch="${escapeHtml(ch.key)}">
+          <article class="epg-card ${isPlaying ? "is-playing" : ""}" data-card-ch="${escapeHtml(ch.key)}" data-epg-cat="${escapeHtml(badges.bucket)}">
             <div class="epg-card-head">
               <span class="epg-card-chnum">CH ${escapeHtml(ch.channelNum)}</span>
               ${channelLogoHtml(ch, "epg-card-logo")}
@@ -1597,11 +1801,12 @@ if (typeof document !== "undefined") {
                 <div class="epg-card-now-meta">
                   <span class="live-dot"></span>
                   <span>${escapeHtml(timeRange)}</span>
-                  <span class="epg-card-now-cat">${escapeHtml(catLabel)}</span>
+                  <span class="epg-card-now-cat epg-cat-chip" data-epg-cat="${escapeHtml(badges.bucket)}">${escapeHtml(badges.categoryLabel)}</span>
+                  ${renderEpgBadgesHtml(badges)}
                 </div>
                 <div class="epg-card-now-title">${escapeHtml(nowProg ? nowProg.title : `${ch.title} — Live Broadcast`)}</div>
               </div>
-              <span class="epg-card-watch-cta">▶ Watch</span>
+              <span class="epg-card-watch-cta">${isPlaying ? "● Live" : "▶ Watch"}</span>
             </div>
             ${nowProg ? `<div class="epg-card-progress"><div class="epg-card-progress-fill" style="width:${pct}%"></div></div>` : ""}
             <div class="epg-card-next" data-sheet-next="${escapeHtml(ch.key)}" role="button" tabindex="0">
@@ -1673,17 +1878,28 @@ if (typeof document !== "undefined") {
       const isSelectedCh = state.selectedGuideChannelKey === ch.key;
       const programs = projectProgramsToTimeline(getChannelPrograms(ch), windowStart, windowEnd);
       progCache.set(ch.key, programs);
+      const fallbackBucket = resolveEpgCategoryBucket("", ch.group);
 
       const cellsHtml = programs.length
         ? programs.map((p, idx) => {
             const isAiring = p.start <= now && p.stop > now;
             const pct = isAiring ? Math.max(0, Math.min(100, Math.round(((now - p.start) / Math.max(1, p.stop - p.start)) * 100))) : 0;
             const isSel = isSelectedCh && state.selectedGuideProg?.start === p.start && state.selectedGuideProg?.title === p.title;
+            const badges = getEpgBadges(p, ch);
+            const inlinePills = [
+              badges.isLive ? `<span class="epg-pill is-live">LIVE</span>` : "",
+              badges.isNew ? `<span class="epg-pill is-new">NEW</span>` : "",
+              badges.quality === "4K" ? `<span class="epg-pill is-hd">4K</span>` : ""
+            ].filter(Boolean).join("");
             return `
               <div class="dtv-epg-prog ${isAiring ? "is-airing" : ""} ${isSel ? "is-selected" : ""}" tabindex="0"
+                   data-epg-cat="${escapeHtml(badges.bucket)}"
                    style="left:${p.leftPct.toFixed(2)}%;width:calc(${p.widthPct.toFixed(2)}% - 2px);"
                    data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="${idx}" data-epg-airing="${isAiring ? "1" : "0"}">
-                <div class="dtv-epg-prog-title">${escapeHtml(p.title)}</div>
+                <div class="dtv-epg-prog-head">
+                  <div class="dtv-epg-prog-title">${escapeHtml(p.title)}</div>
+                  ${inlinePills}
+                </div>
                 <div class="dtv-epg-prog-sub">${escapeHtml(formatSlotTime(p.start))}${p.category ? ` · ${escapeHtml(p.category)}` : ""}</div>
                 ${isAiring ? `<div class="dtv-epg-prog-bar"><div class="dtv-epg-prog-bar-fill" style="width:${pct}%"></div></div>` : ""}
               </div>
@@ -1691,6 +1907,7 @@ if (typeof document !== "undefined") {
           }).join("")
         : `
           <div class="dtv-epg-prog is-airing ${isSelectedCh ? "is-selected" : ""}" tabindex="0"
+               data-epg-cat="${escapeHtml(fallbackBucket)}"
                style="left:0;width:calc(100% - 2px);"
                data-epg-ch="${escapeHtml(ch.key)}" data-epg-idx="-1" data-epg-airing="1">
             <div class="dtv-epg-prog-title">${escapeHtml(ch.title)} · Live Broadcast</div>
@@ -1867,32 +2084,227 @@ if (typeof document !== "undefined") {
     `;
   }
 
+  function playMovieRecord(mv, { restart = false } = {}) {
+    if (!mv?.stream_url) return;
+    if (restart) {
+      const mid = String(mv.id);
+      delete state.vodProgress[mid];
+      saveVodProgressLocal();
+    }
+    if (isOverlayOpen($("seriesModal"))) closeSeriesModal();
+    openPlayer({
+      key: `movie:${mv.id}`,
+      movieId: String(mv.id),
+      title: mv.title,
+      channelNum: "VOD",
+      group: (mv.genres || []).join(" · ") || "On Demand",
+      media_url: mv.stream_url,
+      logo: mv.poster_url || "",
+      isMovie: true,
+      _restartFromZero: restart
+    });
+  }
+
   function bindMovieClicks(root) {
     root.querySelectorAll("[data-movie-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mv = state.movies.find((m) => String(m.id) === String(btn.dataset.movieId));
-        if (mv?.stream_url) {
-          openPlayer({
-            key: `movie:${mv.id}`,
-            movieId: String(mv.id),
-            title: mv.title,
-            channelNum: "VOD",
-            group: (mv.genres || []).join(" · ") || "On Demand",
-            media_url: mv.stream_url,
-            logo: mv.poster_url || "",
-            isMovie: true
-          });
-        }
+        if (mv) playMovieRecord(mv);
+      });
+    });
+    root.querySelectorAll("[data-series-id]").forEach((btn) => {
+      btn.addEventListener("click", () => openSeriesModal(btn.dataset.seriesId));
+    });
+  }
+
+  function renderSeriesCard(series) {
+    const meta = [
+      series.release_year || "",
+      `${series.seasonCount} ${series.seasonCount === 1 ? "Season" : "Seasons"}`,
+      `${series.episodeCount} ${series.episodeCount === 1 ? "Ep" : "Eps"}`
+    ].filter(Boolean).join(" · ");
+    return `
+      <button type="button" class="movie-card" data-series-id="${escapeHtml(series.id)}">
+        <div class="movie-poster-wrap">
+          ${series.poster_url ? `<img class="movie-poster" src="${escapeHtml(series.poster_url)}" alt="${escapeHtml(series.title)}" loading="lazy">` : `<div class="movie-poster-empty">${escapeHtml(series.title)}</div>`}
+          <span class="series-card-badge">Series · ${series.seasonCount}S</span>
+        </div>
+        <div class="movie-info">
+          <div class="movie-title">${escapeHtml(series.title)}</div>
+          <div class="movie-meta">${escapeHtml(meta)}</div>
+        </div>
+      </button>
+    `;
+  }
+
+  function closeSeriesModal() {
+    state.activeSeriesId = null;
+    closeAnimatedOverlay($("seriesModal"), 180);
+  }
+
+  function renderSeriesModalSeason(series, seasonNum) {
+    const seasonNums = [...series.seasons.keys()].sort((a, b) => a - b);
+    const activeSeason = series.seasons.has(seasonNum) ? seasonNum : (seasonNums[0] || 1);
+    state.activeSeriesSeason = activeSeason;
+
+    $("seriesSeasonTabs").innerHTML = seasonNums.map((s) => `
+      <button type="button" class="cat-btn ${s === activeSeason ? "active" : ""}" data-season-num="${s}">Season ${s}</button>
+    `).join("");
+    $("seriesSeasonTabs").querySelectorAll("[data-season-num]").forEach((btn) => {
+      btn.addEventListener("click", () => renderSeriesModalSeason(series, Number(btn.dataset.seasonNum)));
+    });
+
+    const episodes = series.seasons.get(activeSeason) || [];
+    $("seriesEpisodeList").innerHTML = episodes.map((ep) => {
+      const prog = state.vodProgress?.[String(ep.id)];
+      const hasResume = Boolean(prog && !prog.completed && Number(prog.positionSec || 0) >= 10);
+      const epMeta = [
+        ep.runtime_minutes ? `${ep.runtime_minutes} min` : "",
+        hasResume ? `Resume at ${formatResumeTime(prog.positionSec)}` : ""
+      ].filter(Boolean).join(" · ") || "Play Episode";
+      return `
+        <button type="button" class="series-episode-row" data-series-ep="${escapeHtml(ep.id)}">
+          <span class="series-ep-num">S${ep._season}E${ep._episode}</span>
+          <div class="series-ep-info">
+            <div class="series-ep-title">${escapeHtml(ep._episodeTitle || ep.title)}</div>
+            <div class="series-ep-meta">${escapeHtml(epMeta)}</div>
+          </div>
+          <span class="epg-card-watch-cta">${hasResume ? "▶ Resume" : "▶ Play"}</span>
+        </button>
+      `;
+    }).join("");
+
+    $("seriesEpisodeList").querySelectorAll("[data-series-ep]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ep = state.movies.find((m) => String(m.id) === String(btn.dataset.seriesEp));
+        if (ep) playMovieRecord(ep);
       });
     });
   }
 
+  function openSeriesModal(seriesId) {
+    const catalog = groupMoviesCatalog(state.movies, state.vodProgress);
+    const series = catalog.series.find((s) => s.id === seriesId);
+    if (!series) return;
+    state.activeSeriesId = series.id;
+
+    const hero = $("seriesModalHero");
+    const art = series.backdrop_url || series.poster_url || "";
+    if (hero) hero.style.backgroundImage = art ? `url("${art.replace(/"/g, '\\"')}")` : "";
+    $("seriesModalMeta").textContent = `TV SERIES · ${series.seasonCount} ${series.seasonCount === 1 ? "SEASON" : "SEASONS"} · ${series.episodeCount} EPISODES`;
+    $("seriesModalTitle").textContent = series.title;
+    $("seriesModalDesc").textContent = series.description || "Select a season and episode below to start watching.";
+    renderSeriesModalSeason(series, 1);
+    openAnimatedOverlay($("seriesModal"));
+  }
+
   function renderMovies() {
-    $("moviesCountMeta").textContent = `${state.movies.length} TITLES`;
-    $("moviesGrid").innerHTML = state.movies.length
-      ? state.movies.map(renderMovieCard).join("")
-      : `<div class="broadcast-panel welcome-sub">No movies published in GLZ Hub yet.</div>`;
-    if (state.movies.length) bindMovieClicks($("moviesGrid"));
+    const catalog = groupMoviesCatalog(state.movies, state.vodProgress);
+    $("moviesCountMeta").textContent = `${state.movies.length} ${state.movies.length === 1 ? "TITLE" : "TITLES"}`;
+
+    const heroEl = $("moviesHero");
+    const railsEl = $("moviesRails");
+    const gridEl = $("moviesGrid");
+    const stripEl = $("moviesGenreStrip");
+
+    if (!state.movies.length) {
+      heroEl?.classList.add("hidden");
+      if (stripEl) stripEl.innerHTML = "";
+      if (railsEl) railsEl.innerHTML = `<div class="broadcast-panel welcome-sub">No movies published in GLZ Hub yet.</div>`;
+      gridEl?.classList.add("hidden");
+      return;
+    }
+
+    if (!catalog.allGenres.includes(state.moviesGenre)) state.moviesGenre = "ALL";
+    if (stripEl) {
+      stripEl.innerHTML = catalog.allGenres.map((g) => {
+        const label = g === "ALL" ? "All" : (g === "SERIES" ? `TV Series (${catalog.series.length})` : g);
+        return `<button type="button" class="cat-btn ${state.moviesGenre === g ? "active" : ""}" data-mgenre="${escapeHtml(g)}">${escapeHtml(label)}</button>`;
+      }).join("");
+      stripEl.querySelectorAll("[data-mgenre]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.moviesGenre = btn.dataset.mgenre;
+          renderMovies();
+        });
+      });
+    }
+
+    const heroMovie = state.movies.find((m) => String(m.id) === String(state.moviesHeroId)) || catalog.featured;
+    if (heroEl && heroMovie) {
+      const prog = state.vodProgress?.[String(heroMovie.id)];
+      const hasResume = Boolean(prog && !prog.completed && Number(prog.positionSec || 0) >= 10);
+      const heroArt = heroMovie.backdrop_url || heroMovie.poster_url || "";
+      const pills = [
+        heroMovie.release_year ? String(heroMovie.release_year) : "",
+        heroMovie.runtime_minutes ? `${heroMovie.runtime_minutes} min` : "",
+        ...(heroMovie.genres || []).slice(0, 3)
+      ].filter(Boolean);
+      heroEl.classList.remove("hidden");
+      heroEl.innerHTML = `
+        ${heroArt ? `<img class="movies-hero-bg" src="${escapeHtml(heroArt)}" alt="">` : ""}
+        <div class="movies-hero-scrim"></div>
+        <div class="movies-hero-content">
+          <div class="movies-hero-kicker">${hasResume ? "● CONTINUE WATCHING" : "★ FEATURED ON DEMAND"}</div>
+          <h2 class="movies-hero-title">${escapeHtml(heroMovie.title)}</h2>
+          ${pills.length ? `<div class="movies-hero-pills">${pills.map((p) => `<span class="movies-meta-pill">${escapeHtml(p)}</span>`).join("")}</div>` : ""}
+          ${heroMovie.description ? `<p class="movies-hero-desc">${escapeHtml(heroMovie.description)}</p>` : ""}
+          <div class="movies-hero-actions">
+            <button id="moviesHeroPlayBtn" class="btn-primary" style="width:auto;padding:10px 22px;" type="button">
+              ${hasResume ? `▶ Resume (${escapeHtml(formatResumeTime(prog.positionSec))})` : "▶ Play Movie"}
+            </button>
+            ${hasResume ? `<button id="moviesHeroRestartBtn" class="btn-secondary" type="button">↺ Restart</button>` : ""}
+          </div>
+        </div>
+      `;
+      $("moviesHeroPlayBtn")?.addEventListener("click", () => playMovieRecord(heroMovie));
+      $("moviesHeroRestartBtn")?.addEventListener("click", () => playMovieRecord(heroMovie, { restart: true }));
+    } else {
+      heroEl?.classList.add("hidden");
+    }
+
+    if (state.moviesGenre === "ALL") {
+      gridEl?.classList.add("hidden");
+      railsEl?.classList.remove("hidden");
+      const rails = [];
+      if (catalog.continueWatching.length) {
+        rails.push({ title: "Continue Watching", meta: `${catalog.continueWatching.length} In Progress`, html: catalog.continueWatching.map(renderMovieCard).join("") });
+      }
+      if (catalog.series.length) {
+        rails.push({ title: "TV Series", meta: `${catalog.series.length} ${catalog.series.length === 1 ? "Show" : "Shows"}`, html: catalog.series.map(renderSeriesCard).join("") });
+      }
+      if (catalog.recentlyAdded.length) {
+        rails.push({ title: "Recently Added", meta: `${catalog.recentlyAdded.length} Movies`, html: catalog.recentlyAdded.map(renderMovieCard).join("") });
+      }
+      for (const rail of catalog.genreRails) {
+        rails.push({ title: rail.genre, meta: `${rail.items.length} ${rail.items.length === 1 ? "Title" : "Titles"}`, html: rail.items.map(renderMovieCard).join("") });
+      }
+      if (!rails.length) {
+        rails.push({ title: "On Demand Library", meta: `${state.movies.length} Titles`, html: state.movies.map(renderMovieCard).join("") });
+      }
+      railsEl.innerHTML = rails.map((r) => `
+        <div class="movies-rail">
+          <div class="section-header">
+            <span class="section-title">${escapeHtml(r.title)}</span>
+            <span class="section-meta">${escapeHtml(r.meta)}</span>
+          </div>
+          <div class="movies-rail-row">${r.html}</div>
+        </div>
+      `).join("");
+      bindMovieClicks(railsEl);
+    } else if (state.moviesGenre === "SERIES") {
+      railsEl?.classList.add("hidden");
+      gridEl?.classList.remove("hidden");
+      gridEl.innerHTML = catalog.series.map(renderSeriesCard).join("");
+      bindMovieClicks(gridEl);
+    } else {
+      railsEl?.classList.add("hidden");
+      gridEl?.classList.remove("hidden");
+      const filtered = catalog.standalone.filter((m) => (m.genres || []).some((g) => String(g).toLowerCase() === state.moviesGenre.toLowerCase()));
+      gridEl.innerHTML = filtered.length
+        ? filtered.map(renderMovieCard).join("")
+        : `<div class="broadcast-panel welcome-sub">No titles found in ${escapeHtml(state.moviesGenre)}.</div>`;
+      if (filtered.length) bindMovieClicks(gridEl);
+    }
   }
 
   function renderRadio() {
@@ -1925,6 +2337,7 @@ if (typeof document !== "undefined") {
   function playRadio(station) {
     const audio = $("radioAudio");
     stopPipVideo();
+    if (state.liveStreamActive) stopLiveStream();
     state.radioStation = station;
     state.currentActivity = `Radio: ${station.name}`;
     audio.src = buildStreamPlaybackUrl(station.stream_url, state.sessionToken);
@@ -1955,6 +2368,66 @@ if (typeof document !== "undefined") {
     $("radioDockToggle").textContent = state.radioPlaying ? "Pause" : "Resume";
   }
 
+  function syncLivePlayerPresentation() {
+    const overlay = $("playerOverlay");
+    if (!overlay) return;
+    const mode = resolveLivePresentation({
+      playerOpen: state.playerOpen,
+      liveStreamActive: state.liveStreamActive,
+      activeTab: state.activeTab
+    });
+
+    document.body.classList.toggle("live-backdrop-active", mode === "backdrop");
+    overlay.classList.toggle("is-backdrop", mode === "backdrop");
+    overlay.classList.toggle("is-pip", mode === "pip");
+
+    if (mode === "fullscreen") {
+      clearTimeout(overlay._closeTimer);
+      overlay._closing = false;
+      overlay.classList.remove("hidden");
+      overlay.classList.add("is-open");
+    } else if (mode === "backdrop" || mode === "pip") {
+      clearTimeout(overlay._closeTimer);
+      overlay._closing = false;
+      overlay.classList.remove("hidden", "is-open");
+      const ch = state.paneAChannel;
+      if (ch) {
+        const prog = getCurrentProgram(ch);
+        if ($("miniPipTitle")) $("miniPipTitle").textContent = `CH ${ch.channelNum} · ${ch.title}`;
+        if ($("miniPipSub")) $("miniPipSub").textContent = prog ? prog.title : "Tap to return to fullscreen";
+        const vA = $("playerVideoA");
+        if ($("miniPipMuteBtn") && vA) $("miniPipMuteBtn").textContent = vA.muted ? "🔇" : "🔊";
+      }
+    } else {
+      overlay.classList.remove("is-open", "is-backdrop", "is-pip");
+      overlay.classList.add("hidden");
+    }
+
+    const retBtn = $("epgReturnLiveBtn");
+    if (retBtn) {
+      const showReturn = Boolean(state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie && !state.playerOpen);
+      retBtn.classList.toggle("hidden", !showReturn);
+      if (showReturn) retBtn.textContent = `● Return to ${state.paneAChannel.title}`;
+    }
+  }
+
+  function stopLiveStream() {
+    clearInterval(state.vodSaveTimer);
+    state.vodSaveTimer = null;
+    stopPlayerVideos();
+    state.playerOpen = false;
+    state.liveStreamActive = false;
+    state.multiView = false;
+    state.drawerMode = null;
+    forceHideOverlay($("quickDrawer"));
+    syncLivePlayerPresentation();
+    if (state.activeTab === "home") {
+      if (state.ambientHeroOnly) setAmbientHeroLoop();
+      else if (state.pipChannel) setPipChannel(state.pipChannel, true);
+    }
+    renderCurrentView();
+  }
+
   function renderCurrentView() {
     if (state.activeTab === "home") renderHome();
     else if (state.activeTab === "guide") renderGuide();
@@ -1975,7 +2448,9 @@ if (typeof document !== "undefined") {
 
     state.activeTab = tab;
     state.lastTabIndex = nextIdx >= 0 ? nextIdx : 0;
-    state.currentActivity = `Browsing ${tab.toUpperCase()}`;
+    state.currentActivity = state.liveStreamActive && state.paneAChannel
+      ? `Watching ${state.paneAChannel.title}`
+      : `Browsing ${tab.toUpperCase()}`;
     document.querySelectorAll(".nav-tab, .mobile-tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $("tvStage")?.classList.toggle("guide-active", tab === "guide");
     document.querySelectorAll(".view-section").forEach((s) => {
@@ -1988,7 +2463,10 @@ if (typeof document !== "undefined") {
       }
     });
     requestAnimationFrame(updateNavIndicator);
-    if (tab === "home" && !state.playerOpen) {
+    if (state.liveStreamActive) {
+      stopPipVideo();
+      syncLivePlayerPresentation();
+    } else if (tab === "home" && !state.playerOpen) {
       if (state.ambientHeroOnly) setAmbientHeroLoop();
       else if (state.pipChannel) setPipChannel(state.pipChannel, true);
     } else if (tab !== "home") {
@@ -2013,7 +2491,7 @@ if (typeof document !== "undefined") {
     updateOsdMeta();
   }
 
-  // ── Fullscreen Player & 2-Screen Multi-View ────────────────────────────────
+  // ── Fullscreen Player & 2-Screen Multi-View (Continuous Live Playback) ────
   function openPlayer(primary, secondary = null) {
     if (!primary) return;
     if (state.playerOpen && state.paneAChannel?.isMovie) saveCurrentVodProgress(true);
@@ -2026,8 +2504,24 @@ if (typeof document !== "undefined") {
 
     const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
     const useMv = Boolean(secondary) && allowMv;
+    const vA = $("playerVideoA");
+    const sameLiveStreamAlreadyPlaying = Boolean(
+      !primary.isMovie &&
+      state.liveStreamActive &&
+      state.paneAChannel?.key === primary.key &&
+      state.paneAChannel?.media_url === primary.media_url &&
+      vA &&
+      (state.hlsA || vA.currentSrc) &&
+      !vA.ended
+    );
+
+    if (primary.isMovie && state.liveStreamActive) {
+      stopPlayerVideos();
+      state.liveStreamActive = false;
+    }
 
     state.playerOpen = true;
+    state.liveStreamActive = !primary.isMovie;
     state.paneAChannel = primary;
     state.multiView = useMv;
     state.paneBChannel = useMv ? secondary : null;
@@ -2035,19 +2529,22 @@ if (typeof document !== "undefined") {
     state.currentActivity = `Watching ${primary.title}`;
     if (!primary.isMovie) pushRecent(primary.key);
 
-    openAnimatedOverlay($("playerOverlay"));
+    syncLivePlayerPresentation();
     applyMultiViewLayout();
 
-    const vA = $("playerVideoA");
     vA.muted = false;
-    state.hlsA = attachStream(vA, primary.media_url, state.hlsA, syncCaptions);
+    if (!sameLiveStreamAlreadyPlaying) {
+      state.hlsA = attachStream(vA, primary.media_url, state.hlsA, syncCaptions);
+    } else if (vA.paused) {
+      vA.play().catch(() => {});
+    }
     // Show AirPlay button on Safari/iOS when supported
     $("osdAirPlayBtn").classList.toggle("hidden", typeof vA.webkitShowPlaybackTargetPicker !== "function");
 
     // VOD Resume: auto-seek to saved cloud/local position if >= 10s
     if (primary.isMovie) {
       const movieId = String(primary.movieId || primary.key || "").replace(/^movie:/, "").trim();
-      const saved = movieId ? state.vodProgress?.[movieId] : null;
+      const saved = movieId && !primary._restartFromZero ? state.vodProgress?.[movieId] : null;
       const resumeSec = saved && !saved.completed ? Number(saved.positionSec || 0) : 0;
       if (resumeSec >= 10) {
         let seeked = false;
@@ -2071,6 +2568,11 @@ if (typeof document !== "undefined") {
       const vB = $("playerVideoB");
       vB.muted = true;
       state.hlsB = attachStream(vB, secondary.media_url, state.hlsB);
+    } else if (state.hlsB) {
+      state.hlsB.destroy();
+      state.hlsB = null;
+      const vB = $("playerVideoB");
+      if (vB) { vB.pause(); vB.removeAttribute("src"); vB.load(); }
     }
 
     updateOsdMeta();
@@ -2078,23 +2580,53 @@ if (typeof document !== "undefined") {
     renderTickerInto($("playerTickerBar"));
   }
 
-  function closePlayer() {
-    if (state.paneAChannel?.isMovie) saveCurrentVodProgress(true);
+  function closePlayer({ targetTab = null, forceStop = false } = {}) {
+    const wasMovie = Boolean(state.paneAChannel?.isMovie);
+    if (wasMovie) saveCurrentVodProgress(true);
     clearInterval(state.vodSaveTimer);
     state.vodSaveTimer = null;
-    stopPlayerVideos();
+
     state.playerOpen = false;
     state.multiView = false;
     state.drawerMode = null;
-    state.currentActivity = `Browsing ${state.activeTab.toUpperCase()}`;
     forceHideOverlay($("quickDrawer"));
-    closeAnimatedOverlay($("playerOverlay"), 220);
+    dismissSurfer();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    if (state.activeTab === "home") {
-      if (state.ambientHeroOnly) setAmbientHeroLoop();
-      else if (state.paneAChannel && !state.paneAChannel.isMovie) setPipChannel(state.paneAChannel, true);
+
+    // Tear down Pane B if multi-view was active
+    if (state.hlsB) {
+      state.hlsB.destroy();
+      state.hlsB = null;
     }
-    renderCurrentView();
+    const vB = $("playerVideoB");
+    if (vB) { vB.pause(); vB.removeAttribute("src"); vB.load(); }
+
+    if (wasMovie || forceStop || !state.paneAChannel) {
+      stopPlayerVideos();
+      state.liveStreamActive = false;
+      state.currentActivity = `Browsing ${state.activeTab.toUpperCase()}`;
+      syncLivePlayerPresentation();
+      if (targetTab) {
+        switchTab(targetTab);
+        return;
+      }
+      if (state.activeTab === "home") {
+        if (state.ambientHeroOnly) setAmbientHeroLoop();
+        else if (state.pipChannel) setPipChannel(state.pipChannel, true);
+      }
+      renderCurrentView();
+      return;
+    }
+
+    // Live TV: NEVER kill the stream — dock seamlessly into Guide translucent backdrop or corner PiP!
+    state.liveStreamActive = true;
+    state.pipChannel = state.paneAChannel;
+    if (targetTab && targetTab !== state.activeTab) {
+      switchTab(targetTab);
+    } else {
+      syncLivePlayerPresentation();
+      renderCurrentView();
+    }
   }
 
   function applyMultiViewLayout() {
@@ -2750,6 +3282,10 @@ if (typeof document !== "undefined") {
     // Player OSD & iOS AirPlay / PiP
     $("playerStage").addEventListener("mousemove", showOsd);
     $("paneA").addEventListener("click", () => {
+      if (!state.playerOpen && state.liveStreamActive && state.paneAChannel) {
+        openPlayer(state.paneAChannel);
+        return;
+      }
       if (state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
       else {
         const hidden = $("playerOsd").classList.contains("osd-hidden");
@@ -2761,7 +3297,36 @@ if (typeof document !== "undefined") {
       if (!state.paneBChannel) openQuickDrawer("paneB");
       else { state.focusedPane = "B"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
     });
-    $("osdBackBtn").addEventListener("click", closePlayer);
+    $("osdBackBtn").addEventListener("click", () => closePlayer());
+    $("osdGuideViewBtn")?.addEventListener("click", () => closePlayer({ targetTab: "guide" }));
+    $("epgReturnLiveBtn")?.addEventListener("click", () => {
+      if (state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) {
+        openPlayer(state.paneAChannel);
+      }
+    });
+    $("miniPipExpandBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.paneAChannel) openPlayer(state.paneAChannel);
+    });
+    $("miniPipMeta")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.paneAChannel) openPlayer(state.paneAChannel);
+    });
+    $("miniPipMuteBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const vA = $("playerVideoA");
+      if (!vA) return;
+      vA.muted = !vA.muted;
+      $("miniPipMuteBtn").textContent = vA.muted ? "🔇" : "🔊";
+    });
+    $("miniPipCloseBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stopLiveStream();
+    });
+    $("closeSeriesModalBtn")?.addEventListener("click", closeSeriesModal);
+    $("seriesModal")?.addEventListener("click", (e) => {
+      if (e.target === $("seriesModal")) closeSeriesModal();
+    });
     $("osdPrevChBtn").addEventListener("click", () => surfChannel(-1));
     $("osdNextChBtn").addEventListener("click", () => surfChannel(1));
     $("osdSleepBtn").addEventListener("click", cycleSleepTimer);
@@ -3054,7 +3619,9 @@ if (typeof document !== "undefined") {
       if (now - lastNavEventAt < 170) return;
       lastNavEventAt = now;
 
-      if (isOverlayOpen($("epgDetailSheet"))) {
+      if (isOverlayOpen($("seriesModal"))) {
+        closeSeriesModal();
+      } else if (isOverlayOpen($("epgDetailSheet"))) {
         closeEpgDetailSheet();
       } else if (isOverlayOpen($("settingsModal"))) {
         closeAnimatedOverlay($("settingsModal"));
@@ -3066,6 +3633,8 @@ if (typeof document !== "undefined") {
         $("playerOsd").classList.add("osd-hidden");
       } else if (state.playerOpen) {
         closePlayer();
+      } else if (state.activeTab === "guide" && state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) {
+        openPlayer(state.paneAChannel);
       } else if (state.activeTab !== "home") {
         switchTab("home");
       }

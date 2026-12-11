@@ -69,10 +69,12 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import com.glztv.app.Channel
+import com.glztv.app.EpgCategoryBucket
 import com.glztv.app.EpgGuide
 import com.glztv.app.GlzHubManager
 import com.glztv.app.Programme
 import com.glztv.app.R
+import com.glztv.app.resolveEpgCategoryBucket
 import com.glztv.app.ui.components.GoogleTvChannelLogo
 import com.glztv.app.ui.components.resolveLiveEventSportDrawable
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
@@ -82,15 +84,75 @@ import com.glztv.app.ui.theme.DtvSegmentedStripBar
 import com.glztv.app.ui.theme.LocalTvViewport
 import com.glztv.app.ui.theme.formatDtvCompactTime
 import kotlinx.coroutines.delay
+import java.util.Locale
+
+private data class EpgBucketStyle(
+    val label: String,
+    val accent: Color,
+    val cellBg: Color,
+    val liveCellBg: Color
+)
+
+private fun epgBucketStyle(bucket: EpgCategoryBucket): EpgBucketStyle = when (bucket) {
+    EpgCategoryBucket.SPORTS -> EpgBucketStyle(
+        label = "SPORTS",
+        accent = Color(0xFF22C55E),
+        cellBg = Color(0xFF0E1C16),
+        liveCellBg = Color(0xFF13281F)
+    )
+    EpgCategoryBucket.MOVIES -> EpgBucketStyle(
+        label = "MOVIES",
+        accent = Color(0xFFA855F7),
+        cellBg = Color(0xFF191224),
+        liveCellBg = Color(0xFF221732)
+    )
+    EpgCategoryBucket.NEWS -> EpgBucketStyle(
+        label = "NEWS",
+        accent = Color(0xFF38BDF8),
+        cellBg = Color(0xFF0D1924),
+        liveCellBg = Color(0xFF122333)
+    )
+    EpgCategoryBucket.KIDS -> EpgBucketStyle(
+        label = "KIDS",
+        accent = Color(0xFFF59E0B),
+        cellBg = Color(0xFF1F190E),
+        liveCellBg = Color(0xFF2B2212)
+    )
+    EpgCategoryBucket.ENTERTAINMENT -> EpgBucketStyle(
+        label = "ENTERTAINMENT",
+        accent = Color(0xFFEC4899),
+        cellBg = Color(0xFF1E121B),
+        liveCellBg = Color(0xFF291725)
+    )
+    EpgCategoryBucket.GENERAL -> EpgBucketStyle(
+        label = "GENERAL",
+        accent = DtvChrome.ElectricBlue,
+        cellBg = Color(0xFF0E1116),
+        liveCellBg = Color(0xFF171C24)
+    )
+}
+
+internal fun normalizeEpgQualityBadge(quality: String): String? {
+    val q = quality.trim().uppercase(Locale.ROOT)
+    if (q.isEmpty()) return null
+    return when {
+        q.contains("4K") || q.contains("UHD") || q.contains("2160") -> "4K"
+        q.contains("HD") || q.contains("1080") || q.contains("720") -> "HD"
+        q.contains("SD") -> "SD"
+        q.length <= 4 -> q
+        else -> null
+    }
+}
 
 /**
  * Authentic DirecTV HD Live Program Guide.
  *
  * Features:
  * - Shared DirecTV HD Top Command Bar (`Guide` tab active).
- * - DirecTV Segmented Category Strip (ALL | FAVORITES | LIVE EVENTS | RECENT | Groups).
- * - Split-Top Program Info Banner + Framed 16:9 TextureView Live Preview + Upcoming Show Reminders.
- * - Crisp Rectangular 1dp-Bordered EPG Grid with Sticky Channel Column,
+ * - Optional translucent overlay mode (`liveBackdropActive`) floating smoothly over persistent live playback.
+ * - Split-Top Program Info Banner with Programme Artwork (fallback to channel logo),
+ *   category accent & LIVE/NEW/HD/4K badges, and Upcoming Show Reminders.
+ * - Color-coded Rectangular 1dp-Bordered EPG Grid with Sticky Channel Column,
  *   Synchronized Time-Window Stepper, and Electric-Blue Vertical "NOW" Line.
  */
 @Composable
@@ -102,7 +164,8 @@ fun GoogleTvGuideScreen(
     favorites: Set<String>,
     onToggleFavorite: (String) -> Unit,
     onWatchChannel: (Channel) -> Unit,
-    previewContent: @Composable () -> Unit,
+    previewContent: (@Composable () -> Unit)? = null,
+    liveBackdropActive: Boolean = false,
     reminders: List<GlzHubManager.ProgramReminder> = emptyList(),
     onToggleReminder: ((Channel, Programme) -> Unit)? = null,
     topBar: (@Composable () -> Unit)? = null,
@@ -183,10 +246,38 @@ fun GoogleTvGuideScreen(
     val timelineEnd = timelineStart + visibleSlots * halfHour
     val channelColumnWidth = viewport.guideChannelColWidth.coerceAtLeast(188.dp)
 
+    val displayActiveProg = displayChannel?.let { ch ->
+        focusedProgramme ?: remember(ch.id, guide, now) {
+            guide.nowProgrammeForChannel(ch, now)
+        }
+    }
+    val screenRootBg = if (liveBackdropActive) Color(0xB8070B14) else DtvChrome.ScreenBg
+    val bannerBgBrush = if (liveBackdropActive) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xCC0D131F),
+                0.55f to Color(0xA6080D17),
+                1.00f to Color(0x8A060A12)
+            )
+        )
+    } else {
+        DtvChrome.BannerGradient
+    }
+    val timelineHeaderBrush = if (liveBackdropActive) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xC4161C28),
+                1.00f to Color(0xB20D121B)
+            )
+        )
+    } else {
+        DtvChrome.StripGradient
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DtvChrome.ScreenBg)
+            .background(screenRootBg)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                     keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
@@ -199,13 +290,13 @@ fun GoogleTvGuideScreen(
         // 1. Shared DirecTV HD Top Command Bar
         topBar?.invoke()
 
-        // 2. Classic DirecTV Split-Top Info Banner + Framed 16:9 Live Preview
-        val bannerHeight = if (viewport.isCompactHeight) 136.dp else 154.dp
+        // 2. Classic DirecTV Split-Top Info Banner + Programme Artwork (or optional previewContent)
+        val bannerHeight = if (viewport.isCompactHeight) 136.dp else 156.dp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(bannerHeight)
-                .background(DtvChrome.BannerGradient)
+                .background(bannerBgBrush)
         ) {
             if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
                 com.glztv.app.ui.components.HolidaySnowfallOverlay(
@@ -220,7 +311,7 @@ fun GoogleTvGuideScreen(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: Selected Channel + Show Synopsis
+                // Left: Selected Channel + Show Synopsis + Metadata Badges
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -228,11 +319,15 @@ fun GoogleTvGuideScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     if (displayChannel != null) {
-                        val activeProg = focusedProgramme
-                            ?: remember(displayChannel.id, guide, now) {
-                                guide.nowProgrammeForChannel(displayChannel, now)
-                            }
+                        val activeProg = displayActiveProg
                         val isFav = displayChannel.id in favorites
+                        val bucket = remember(activeProg?.category, displayChannel.group) {
+                            resolveEpgCategoryBucket(activeProg?.category.orEmpty(), displayChannel.group)
+                        }
+                        val bucketStyle = remember(bucket) { epgBucketStyle(bucket) }
+                        val qualityBadge = remember(activeProg?.quality) {
+                            normalizeEpgQualityBadge(activeProg?.quality.orEmpty())
+                        }
                         val progProgress = activeProg?.let {
                             ((now - it.startMillis).toFloat() / (it.endMillis - it.startMillis).coerceAtLeast(1L))
                                 .coerceIn(0f, 1f)
@@ -241,7 +336,7 @@ fun GoogleTvGuideScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 GoogleTvChannelLogo(
                                     channel = displayChannel,
@@ -264,6 +359,35 @@ fun GoogleTvGuideScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (bucket != EpgCategoryBucket.GENERAL) {
+                                    EpgMetaPill(
+                                        text = bucketStyle.label,
+                                        bg = bucketStyle.accent.copy(alpha = 0.22f),
+                                        fg = bucketStyle.accent,
+                                        borderColor = bucketStyle.accent.copy(alpha = 0.65f)
+                                    )
+                                }
+                                if (activeProg?.isLive == true) {
+                                    EpgMetaPill(
+                                        text = "LIVE",
+                                        bg = DtvChrome.LiveRed,
+                                        fg = Color.White
+                                    )
+                                }
+                                if (activeProg?.isNew == true) {
+                                    EpgMetaPill(
+                                        text = "NEW",
+                                        bg = Color(0xFFF59E0B),
+                                        fg = Color(0xFF0A0D12)
+                                    )
+                                }
+                                if (qualityBadge != null) {
+                                    EpgMetaPill(
+                                        text = qualityBadge,
+                                        bg = if (qualityBadge == "4K") Color(0xFF7C3AED) else Color(0xFF1D4ED8),
+                                        fg = Color.White
+                                    )
+                                }
                                 DtvGuideFavPill(
                                     isFavorite = isFav,
                                     onClick = { onToggleFavorite(displayChannel.id) }
@@ -305,8 +429,9 @@ fun GoogleTvGuideScreen(
                             Text(
                                 text = buildList {
                                     add(timeRange)
-                                    if (displayChannel.group.isNotBlank()) add(displayChannel.group)
-                                }.joinToString(", "),
+                                    activeProg?.category?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        ?: displayChannel.group.takeIf { it.isNotBlank() }?.let { add(it) }
+                                }.joinToString("  ·  "),
                                 color = DtvChrome.SecondaryText,
                                 fontSize = 12.sp,
                                 maxLines = 1
@@ -315,7 +440,7 @@ fun GoogleTvGuideScreen(
                             activeProg?.description?.takeIf { it.isNotBlank() }?.let { desc ->
                                 Text(
                                     text = desc,
-                                    color = DtvChrome.PrimaryText.copy(alpha = 0.80f),
+                                    color = DtvChrome.PrimaryText.copy(alpha = 0.84f),
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     maxLines = 2,
@@ -324,23 +449,49 @@ fun GoogleTvGuideScreen(
                             }
                         }
 
-                        if (activeProg != null && now in activeProg.startMillis..activeProg.endMillis) {
-                            DtvProgressBar(progress = progProgress, modifier = Modifier.width(240.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (activeProg != null && now in activeProg.startMillis..activeProg.endMillis) {
+                                DtvProgressBar(progress = progProgress, modifier = Modifier.width(240.dp))
+                            }
+                            if (liveBackdropActive && activeTunedChannel != null) {
+                                Text(
+                                    text = "LIVE: ${activeTunedChannel.name} · BACK TO FULLSCREEN",
+                                    color = DtvChrome.ElectricBlueSoft,
+                                    fontSize = 10.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.6.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
-                // Right: Framed 16:9 Live Preview Window
+                // Right: Framed 16:9 Programme Artwork (falling back to Channel Logo) or optional previewContent
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(4.dp))
                         .clipToBounds()
-                        .background(Color.Black)
-                        .border(1.dp, DtvChrome.Divider, RoundedCornerShape(3.dp))
+                        .background(if (liveBackdropActive) Color(0x99080D16) else Color(0xFF0A0E14))
+                        .border(1.dp, DtvChrome.Divider, RoundedCornerShape(4.dp))
                 ) {
-                    previewContent()
+                    if (previewContent != null) {
+                        previewContent()
+                    } else if (displayChannel != null) {
+                        DtvGuideBannerArtwork(
+                            channel = displayChannel,
+                            programme = displayActiveProg,
+                            guide = guide,
+                            liveBackdropActive = liveBackdropActive
+                        )
+                    }
                 }
             }
 
@@ -359,6 +510,7 @@ fun GoogleTvGuideScreen(
             channelCount = filteredChannels.size,
             expanded = categoriesExpanded,
             horizontalPad = horizontalPad,
+            translucent = liveBackdropActive,
             onToggle = { categoriesExpanded = !categoriesExpanded }
         )
         AnimatedVisibility(
@@ -393,7 +545,7 @@ fun GoogleTvGuideScreen(
                     Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .background(DtvChrome.StripGradient),
+                        .background(timelineHeaderBrush),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Left Channel Column Header with Time Stepper
@@ -503,6 +655,7 @@ fun GoogleTvGuideScreen(
                                     timelineEnd = timelineEnd,
                                     channelColumnWidth = channelColumnWidth,
                                     timelineWidth = availableTimelineWidth,
+                                    translucent = liveBackdropActive,
                                     reminderIds = reminderIds,
                                     firstCellFocusRequester = if (index == 0) topChannelFocusRequester else null,
                                     onFocusCell = { prog ->
@@ -539,6 +692,158 @@ fun GoogleTvGuideScreen(
 }
 
 @Composable
+private fun DtvGuideBannerArtwork(
+    channel: Channel,
+    programme: Programme?,
+    guide: EpgGuide,
+    liveBackdropActive: Boolean
+) {
+    val context = LocalContext.current
+    val progIconUrl = programme?.iconUrl?.trim()?.takeIf { it.isNotBlank() }
+    val channelLogoUrl = remember(channel.id, channel.logoUrl, guide) {
+        channel.logoUrl.takeIf { it.isNotBlank() } ?: guide.logoForChannel(channel)
+    }
+    val sportBadgeRes = remember(channel.id, channel.name, channel.group, channel.eventTitle) {
+        if (channel.isLiveEvent()) resolveLiveEventSportDrawable(channel) else null
+    }
+    var progArtLoaded by remember(progIconUrl) { mutableStateOf(false) }
+    var progArtFailed by remember(progIconUrl) { mutableStateOf(false) }
+
+    val bucket = remember(programme?.category, channel.group) {
+        resolveEpgCategoryBucket(programme?.category.orEmpty(), channel.group)
+    }
+    val style = remember(bucket) { epgBucketStyle(bucket) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        style.liveCellBg.copy(alpha = if (liveBackdropActive) 0.88f else 1f),
+                        Color(0xFF0A0E16)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (progIconUrl != null && !progArtFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(progIconUrl)
+                    .build(),
+                contentDescription = programme?.title ?: channel.name,
+                contentScale = ContentScale.Crop,
+                onSuccess = { progArtLoaded = true },
+                onError = { progArtFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (progIconUrl == null || progArtFailed || !progArtLoaded) {
+            if (sportBadgeRes != null) {
+                Image(
+                    painter = painterResource(id = sportBadgeRes),
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (!channelLogoUrl.isNullOrBlank()) {
+                GoogleTvChannelLogo(
+                    channel = channel,
+                    size = 76.dp,
+                    guide = guide,
+                    shape = RoundedCornerShape(6.dp)
+                )
+            } else {
+                Text(
+                    text = channel.monogram.ifBlank { channel.name.take(3).uppercase(Locale.ROOT) },
+                    color = DtvChrome.PrimaryText,
+                    fontSize = 24.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        // Subtle bottom scrim + channel number pill
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.62f to Color.Transparent,
+                            1.0f to Color(0xCC06090F)
+                        )
+                    )
+                )
+        )
+        if (liveBackdropActive) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xCC06090F))
+                    .border(0.75.dp, DtvChrome.ElectricBlueSoft.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(DtvChrome.LiveRed)
+                )
+                Text(
+                    text = "LIVE",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgMetaPill(
+    text: String,
+    bg: Color,
+    fg: Color,
+    borderColor: Color = Color.Transparent,
+    compact: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(bg)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(0.75.dp, borderColor, RoundedCornerShape(3.dp))
+                } else Modifier
+            )
+            .padding(
+                horizontal = if (compact) 4.dp else 6.dp,
+                vertical = if (compact) 1.dp else 2.dp
+            )
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = if (compact) 8.5.sp else 9.5.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun DtvGuideChannelRow(
     channel: Channel,
     programmes: List<Programme>,
@@ -550,6 +855,7 @@ private fun DtvGuideChannelRow(
     timelineEnd: Long,
     channelColumnWidth: Dp,
     timelineWidth: Dp,
+    translucent: Boolean = false,
     reminderIds: Set<String> = emptySet(),
     firstCellFocusRequester: FocusRequester?,
     onFocusCell: (Programme?) -> Unit,
@@ -560,6 +866,9 @@ private fun DtvGuideChannelRow(
     val totalDuration = (timelineEnd - timelineStart).coerceAtLeast(1L).toFloat()
     val canonicalChKey = remember(channel.id, channel.name) {
         GlzHubManager.canonicalChannelKey(channel.id.ifBlank { channel.name })
+    }
+    val fallbackBucket = remember(channel.group) {
+        resolveEpgCategoryBucket("", channel.group)
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -575,6 +884,7 @@ private fun DtvGuideChannelRow(
                 guide = guide,
                 isTuned = isTuned,
                 isFavorite = isFavorite,
+                translucent = translucent,
                 width = channelColumnWidth
             )
 
@@ -591,6 +901,8 @@ private fun DtvGuideChannelRow(
                         title = channel.eventTitle ?: channel.name,
                         subtitle = "Live Broadcast",
                         isLiveNow = true,
+                        bucket = fallbackBucket,
+                        translucent = translucent,
                         width = timelineWidth,
                         focusRequester = firstCellFocusRequester,
                         onFocus = { onFocusCell(null) },
@@ -611,6 +923,8 @@ private fun DtvGuideChannelRow(
                                 title = channel.name,
                                 subtitle = "",
                                 isLiveNow = false,
+                                bucket = fallbackBucket,
+                                translucent = translucent,
                                 width = gapWidth,
                                 focusRequester = if (!firstAttached) { firstAttached = true; firstCellFocusRequester } else null,
                                 onFocus = { onFocusCell(null) },
@@ -628,12 +942,19 @@ private fun DtvGuideChannelRow(
                                 .coerceIn(0f, 1f)
                         } else 0f
                         val sub = "${formatDtvCompactTime(prog.startMillis)} - ${formatDtvCompactTime(prog.endMillis)}"
+                        val bucket = resolveEpgCategoryBucket(prog.category, channel.group)
+                        val qualityBadge = normalizeEpgQualityBadge(prog.quality)
                         DtvGuideProgrammeCell(
                             title = prog.title,
                             subtitle = sub,
                             isLiveNow = isLiveNow,
                             isReminded = isReminded,
                             progress = progFrac,
+                            bucket = bucket,
+                            isLiveBadge = prog.isLive,
+                            isNewBadge = prog.isNew,
+                            qualityBadge = qualityBadge,
+                            translucent = translucent,
                             width = cellWidth,
                             focusRequester = if (!firstAttached) { firstAttached = true; firstCellFocusRequester } else null,
                             onFocus = { onFocusCell(prog) },
@@ -654,6 +975,8 @@ private fun DtvGuideChannelRow(
                             title = "Programming TBA",
                             subtitle = "",
                             isLiveNow = false,
+                            bucket = fallbackBucket,
+                            translucent = translucent,
                             width = remWidth,
                             focusRequester = null,
                             onFocus = { onFocusCell(null) },
@@ -677,16 +1000,24 @@ private fun DtvGuideProgrammeCell(
     onFocus: () -> Unit,
     onClick: () -> Unit,
     isReminded: Boolean = false,
-    progress: Float = 0f
+    progress: Float = 0f,
+    bucket: EpgCategoryBucket = EpgCategoryBucket.GENERAL,
+    isLiveBadge: Boolean = false,
+    isNewBadge: Boolean = false,
+    qualityBadge: String? = null,
+    translucent: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
-    val bg = when {
-        isFocused -> Color.Black
-        isLiveNow -> Color(0xFF171C24)
+    val style = remember(bucket) { epgBucketStyle(bucket) }
+    val baseBg = when {
+        isFocused -> Color(0xFF05080F)
         isReminded -> Color(0xFF131D2B)
-        else -> Color(0xFF0E1116)
+        isLiveNow -> style.liveCellBg
+        else -> style.cellBg
     }
+    val bg = if (translucent && !isFocused) baseBg.copy(alpha = 0.80f) else baseBg
+    val showBadges = width >= 96.dp && (isLiveBadge || isNewBadge || qualityBadge != null)
 
     Box(
         modifier = Modifier
@@ -722,10 +1053,21 @@ private fun DtvGuideProgrammeCell(
                 onClick = onClick
             )
     ) {
+        // Subtle category color accent stripe along left edge
+        if (bucket != EpgCategoryBucket.GENERAL && !isFocused) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(style.accent.copy(alpha = if (isLiveNow) 0.90f else 0.58f))
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
             verticalArrangement = Arrangement.Center
         ) {
             Row(
@@ -746,8 +1088,35 @@ private fun DtvGuideProgrammeCell(
                     fontSize = 13.sp,
                     fontWeight = if (isFocused || isLiveNow) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (showBadges) {
+                    if (isLiveBadge) {
+                        EpgMetaPill(
+                            text = "LIVE",
+                            bg = DtvChrome.LiveRed,
+                            fg = Color.White,
+                            compact = true
+                        )
+                    }
+                    if (isNewBadge && width >= 120.dp) {
+                        EpgMetaPill(
+                            text = "NEW",
+                            bg = Color(0xFFF59E0B),
+                            fg = Color(0xFF0A0D12),
+                            compact = true
+                        )
+                    }
+                    if (qualityBadge != null && width >= 140.dp) {
+                        EpgMetaPill(
+                            text = qualityBadge,
+                            bg = if (qualityBadge == "4K") Color(0xFF7C3AED) else Color(0xFF1D4ED8),
+                            fg = Color.White,
+                            compact = true
+                        )
+                    }
+                }
             }
             if (subtitle.isNotBlank()) {
                 Text(
@@ -771,7 +1140,7 @@ private fun DtvGuideProgrammeCell(
                     modifier = Modifier
                         .fillMaxWidth(progress)
                         .fillMaxHeight()
-                        .background(DtvChrome.ElectricBlue)
+                        .background(if (bucket != EpgCategoryBucket.GENERAL) style.accent else DtvChrome.ElectricBlue)
                 )
             }
         }
@@ -946,16 +1315,22 @@ private fun DtvGuideCategoryToggleBar(
     channelCount: Int,
     expanded: Boolean,
     horizontalPad: Dp,
+    translucent: Boolean = false,
     onToggle: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val barBg = when {
+        isFocused -> Color.Black
+        translucent -> Color(0xB80E1420)
+        else -> Color(0xFF10141C)
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(30.dp)
-                .background(if (isFocused) Color.Black else Color(0xFF10141C))
+                .background(barBg)
                 .onFocusChanged { isFocused = it.isFocused }
                 .onKeyEvent { keyEvent ->
                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -1081,9 +1456,11 @@ private fun DtvGuideChannelIdentityCell(
     guide: EpgGuide,
     isTuned: Boolean,
     isFavorite: Boolean,
-    width: Dp
+    width: Dp,
+    translucent: Boolean = false
 ) {
-    val cellBg = if (isTuned) Color(0xFF102033) else Color(0xFF101318)
+    val baseCellBg = if (isTuned) Color(0xFF102033) else Color(0xFF101318)
+    val cellBg = if (translucent) baseCellBg.copy(alpha = 0.84f) else baseCellBg
     val context = LocalContext.current
     val sportBadgeRes = remember(channel.id, channel.name, channel.group, channel.eventTitle) {
         if (channel.isLiveEvent()) resolveLiveEventSportDrawable(channel) else null

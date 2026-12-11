@@ -1470,3 +1470,528 @@ function FormatReminderToast(reminder as Dynamic) as String
     if ch <> "" then return "Starting Now: " + prog + " on " + ch
     return "Starting Now: " + prog
 end function
+
+' Continuous Live Playback layout helpers
+function ResolveVideoLayout(playerMode as Dynamic, isMovie = false as Boolean, screenWidth = 1280 as Integer, screenHeight = 720 as Integer) as Object
+    mode = LCase(Text(playerMode).Trim())
+    if screenWidth <= 0 then screenWidth = 1280
+    if screenHeight <= 0 then screenHeight = 720
+    if mode = "fullscreen"
+        return {
+            visible: true
+            x: 0
+            y: 0
+            width: screenWidth
+            height: screenHeight
+            scrimOpacity: 0.0
+            showPipBadge: false
+        }
+    end if
+    if isMovie = true
+        return {
+            visible: false
+            x: 0
+            y: 0
+            width: 0
+            height: 0
+            scrimOpacity: 0.0
+            showPipBadge: false
+        }
+    end if
+    if mode = "guide_backdrop"
+        return {
+            visible: true
+            x: 0
+            y: 0
+            width: screenWidth
+            height: screenHeight
+            scrimOpacity: 0.72
+            showPipBadge: false
+        }
+    end if
+    if mode = "pip"
+        if screenWidth = 1280 and screenHeight = 720
+            return {
+                visible: true
+                x: 960
+                y: 500
+                width: 284
+                height: 160
+                scrimOpacity: 0.0
+                showPipBadge: true
+            }
+        end if
+        pipW = Int(screenWidth * 424.0 / 1920.0 + 0.5)
+        pipH = Int(screenHeight * 238.0 / 1080.0 + 0.5)
+        pipX = Int(screenWidth * 1448.0 / 1920.0 + 0.5)
+        pipY = Int(screenHeight * 768.0 / 1080.0 + 0.5)
+        return {
+            visible: true
+            x: pipX
+            y: pipY
+            width: pipW
+            height: pipH
+            scrimOpacity: 0.0
+            showPipBadge: true
+        }
+    end if
+    return {
+        visible: false
+        x: 0
+        y: 0
+        width: 0
+        height: 0
+        scrimOpacity: 0.0
+        showPipBadge: false
+    }
+end function
+
+function ResolveBrowsePlayerMode(view as Dynamic, hasLiveChannel as Boolean) as String
+    if not hasLiveChannel then return "off"
+    v = LCase(Text(view).Trim())
+    if v = "guide" or v = "schedule" then return "guide_backdrop"
+    return "pip"
+end function
+
+' Movies & TV Series parsing and catalog grouping helpers
+function CleanSeriesFragment(raw as String, trimLeading as Boolean, trimTrailing as Boolean) as String
+    s = raw.Trim()
+    if s = "" then return ""
+    if trimLeading
+        while Len(s) > 0
+            ch = Left(s, 1)
+            if ch = "-" or ch = ":" or ch = "|" or ch = "." or ch = "," or ch = " " or ch = "_" or ch = "·"
+                s = Mid(s, 2).Trim()
+            else
+                exit while
+            end if
+        end while
+    end if
+    if trimTrailing
+        while Len(s) > 0
+            ch = Right(s, 1)
+            if ch = "-" or ch = ":" or ch = "|" or ch = "." or ch = "," or ch = " " or ch = "_" or ch = "(" or ch = "[" or ch = "·"
+                s = Left(s, Len(s) - 1).Trim()
+            else
+                exit while
+            end if
+        end while
+    end if
+    return s
+end function
+
+function ParseSeriesMetadata(title as Dynamic) as Object
+    empty = { isSeries: false, seriesTitle: "", seasonNumber: 0, episodeNumber: 0, episodeTitle: "" }
+    raw = Text(title).Trim()
+    if raw = "" then return empty
+    patterns = [
+        "^(.*?)\bS(\d{1,2})\s*E(\d{1,3})\b(.*)$"
+        "^(.*?)\bSeason\s*(\d{1,2})[\s,\-:]*Ep(?:isode)?\.?\s*(\d{1,3})\b(.*)$"
+        "^(.*?)\b(\d{1,2})x(\d{2,3})\b(.*)$"
+    ]
+    for each pat in patterns
+        re = CreateObject("roRegex", pat, "i")
+        mArr = re.Match(raw)
+        if type(mArr) = "roArray" and mArr.Count() >= 4
+            sPart = CleanSeriesFragment(Text(mArr[1]), false, true)
+            seasonNum = Int(Val(Text(mArr[2])))
+            epNum = Int(Val(Text(mArr[3])))
+            epPart = ""
+            if mArr.Count() >= 5 then epPart = CleanSeriesFragment(Text(mArr[4]), true, false)
+            if sPart <> "" and seasonNum > 0 and epNum > 0
+                if Instr(1, sPart, " ") = 0
+                    if Instr(1, sPart, ".") > 0 then sPart = sPart.Replace(".", " ").Trim()
+                    if Instr(1, sPart, "_") > 0 then sPart = sPart.Replace("_", " ").Trim()
+                end if
+                return {
+                    isSeries: true
+                    seriesTitle: sPart
+                    seasonNumber: seasonNum
+                    episodeNumber: epNum
+                    episodeTitle: epPart
+                }
+            end if
+        end if
+    end for
+    return empty
+end function
+
+function FormatEpisodeCode(seasonNumber as Integer, episodeNumber as Integer) as String
+    if seasonNumber > 0 and episodeNumber > 0
+        return "S" + seasonNumber.ToStr() + "E" + episodeNumber.ToStr()
+    else if episodeNumber > 0
+        return "E" + episodeNumber.ToStr()
+    end if
+    return ""
+end function
+
+function FormatSeriesCountLabel(seasonCount as Integer, episodeCount as Integer) as String
+    sCount = seasonCount
+    if sCount <= 0 then sCount = 1
+    eCount = episodeCount
+    if eCount < 0 then eCount = 0
+    sWord = "Seasons"
+    if sCount = 1 then sWord = "Season"
+    eWord = "Episodes"
+    if eCount = 1 then eWord = "Episode"
+    return sCount.ToStr() + " " + sWord + " · " + eCount.ToStr() + " " + eWord
+end function
+
+function FormatEpisodeResumeHint(vodProgress as Dynamic, ep as Dynamic) as String
+    if type(ep) <> "roAssociativeArray" then return ""
+    sNum = 0
+    if ep.seasonNumber <> invalid and (type(ep.seasonNumber) = "Integer" or type(ep.seasonNumber) = "roInt") then sNum = ep.seasonNumber
+    epNum = 0
+    if ep.episodeNumber <> invalid and (type(ep.episodeNumber) = "Integer" or type(ep.episodeNumber) = "roInt") then epNum = ep.episodeNumber
+    code = FormatEpisodeCode(sNum, epNum)
+    posSec = VodResumePosition(vodProgress, ep)
+    if posSec >= 10
+        if code <> "" then return "Resume " + FormatResumeTime(posSec) + " · " + code
+        return "Resume " + FormatResumeTime(posSec)
+    end if
+    parts = []
+    if code <> "" then parts.Push(code)
+    if ep.runtimeMinutes <> invalid and (type(ep.runtimeMinutes) = "Integer" or type(ep.runtimeMinutes) = "roInt") and ep.runtimeMinutes > 0
+        parts.Push(ep.runtimeMinutes.ToStr() + " min")
+    end if
+    if parts.Count() > 0 then return parts.Join(" · ")
+    return Text(ep.group, "Episode")
+end function
+
+function VodUpdatedAtForMovie(vodProgress as Dynamic, movie as Dynamic) as Double
+    if type(vodProgress) <> "roAssociativeArray" or type(movie) <> "roAssociativeArray" then return 0.0#
+    movieId = MovieIdFromChannel(movie)
+    if movieId = "" then return 0.0#
+    if vodProgress.DoesExist(movieId) and type(vodProgress[movieId]) = "roAssociativeArray"
+        return ToDouble(vodProgress[movieId]["updatedAt"])
+    end if
+    lowerTarget = LCase(movieId)
+    for each k in vodProgress
+        if LCase(CleanVodMovieId(k)) = lowerTarget and type(vodProgress[k]) = "roAssociativeArray"
+            return ToDouble(vodProgress[k]["updatedAt"])
+        end if
+    end for
+    return 0.0#
+end function
+
+function SortEpisodesAscending(episodes as Object) as Object
+    sorted = []
+    if type(episodes) <> "roArray" then return sorted
+    for each ep in episodes
+        sorted.Push(ep)
+    end for
+    for i = 1 to sorted.Count() - 1
+        cur = sorted[i]
+        curS = 0
+        if cur.seasonNumber <> invalid then curS = cur.seasonNumber
+        curE = 0
+        if cur.episodeNumber <> invalid then curE = cur.episodeNumber
+        curT = LCase(Text(cur.title))
+        j = i - 1
+        while j >= 0
+            prev = sorted[j]
+            prevS = 0
+            if prev.seasonNumber <> invalid then prevS = prev.seasonNumber
+            prevE = 0
+            if prev.episodeNumber <> invalid then prevE = prev.episodeNumber
+            prevT = LCase(Text(prev.title))
+            swap = false
+            if prevS > curS
+                swap = true
+            else if prevS = curS and prevE > curE
+                swap = true
+            else if prevS = curS and prevE = curE and prevT > curT
+                swap = true
+            end if
+            if not swap then exit while
+            sorted[j + 1] = sorted[j]
+            j--
+        end while
+        sorted[j + 1] = cur
+    end for
+    return sorted
+end function
+
+function GroupMoviesCatalog(movies as Dynamic, vodProgress = {} as Dynamic) as Object
+    emptyRes = { sections: [], allItems: [], series: [], continueWatching: [], genres: [] }
+    if type(movies) <> "roArray" or movies.Count() = 0 then return emptyRes
+
+    cwPairs = []
+    seriesOrder = []
+    seriesMap = {}
+    standalone = []
+
+    for each mv in movies
+        if type(mv) = "roAssociativeArray"
+            if VodResumePosition(vodProgress, mv) >= 10
+                cwPairs.Push({ item: mv, updatedAt: VodUpdatedAtForMovie(vodProgress, mv) })
+            end if
+            sTitle = Text(mv.seriesTitle).Trim()
+            if sTitle = ""
+                parsed = ParseSeriesMetadata(Text(mv.title))
+                if parsed.isSeries then sTitle = parsed.seriesTitle
+            end if
+            if sTitle <> ""
+                sKey = LCase(sTitle)
+                if not seriesMap.DoesExist(sKey)
+                    seriesMap[sKey] = { title: sTitle, episodes: [] }
+                    seriesOrder.Push(sKey)
+                end if
+                seriesMap[sKey].episodes.Push(mv)
+            else
+                standalone.Push(mv)
+            end if
+        end if
+    end for
+
+    ' Sort Continue Watching descending by updatedAt
+    for i = 1 to cwPairs.Count() - 1
+        cur = cwPairs[i]
+        j = i - 1
+        while j >= 0 and cwPairs[j].updatedAt < cur.updatedAt
+            cwPairs[j + 1] = cwPairs[j]
+            j--
+        end while
+        cwPairs[j + 1] = cur
+    end for
+    cwItems = []
+    for each pair in cwPairs
+        cwItems.Push(pair.item)
+    end for
+
+    ' Build grouped Series cards
+    seriesCards = []
+    for each sKey in seriesOrder
+        bucket = seriesMap[sKey]
+        eps = SortEpisodesAscending(bucket.episodes)
+        seasonsSeen = {}
+        genresSeen = {}
+        genresArr = []
+        bestLogo = ""
+        bestBackdrop = ""
+        bestDesc = ""
+        bestYear = 0
+        for each ep in eps
+            sn = 1
+            if ep.seasonNumber <> invalid and (type(ep.seasonNumber) = "Integer" or type(ep.seasonNumber) = "roInt") and ep.seasonNumber > 0
+                sn = ep.seasonNumber
+            end if
+            seasonsSeen[sn.ToStr()] = true
+            if bestLogo = "" and IsWebUrl(Text(ep.logo)) then bestLogo = Text(ep.logo)
+            if bestBackdrop = "" and IsWebUrl(Text(ep.backdropUrl)) then bestBackdrop = Text(ep.backdropUrl)
+            if bestDesc = "" and Text(ep.description).Trim() <> "" then bestDesc = Text(ep.description).Trim()
+            if ep.releaseYear <> invalid and (type(ep.releaseYear) = "Integer" or type(ep.releaseYear) = "roInt") and ep.releaseYear > bestYear
+                bestYear = ep.releaseYear
+            end if
+            if type(ep.genres) = "roArray"
+                for each g in ep.genres
+                    gClean = Text(g).Trim()
+                    gLow = LCase(gClean)
+                    if gClean <> "" and not genresSeen.DoesExist(gLow)
+                        genresSeen[gLow] = true
+                        genresArr.Push(gClean)
+                    end if
+                end for
+            end if
+        end for
+        sCount = seasonsSeen.Count()
+        if sCount <= 0 then sCount = 1
+        eCount = eps.Count()
+        countLabel = FormatSeriesCountLabel(sCount, eCount)
+        gLabel = MovieGenresLabel(genresArr)
+        groupLine = countLabel
+        if gLabel <> "" then groupLine += " · " + gLabel
+        seriesCards.Push({
+            id: "series:" + sKey
+            isSeriesGroup: true
+            isMovie: false
+            title: bucket.title
+            seriesTitle: bucket.title
+            number: "SERIES"
+            logo: bestLogo
+            backdropUrl: bestBackdrop
+            releaseYear: bestYear
+            runtimeMinutes: 0
+            genres: genresArr
+            countLabel: countLabel
+            group: groupLine
+            description: bestDesc
+            seasonCount: sCount
+            episodeCount: eCount
+            episodes: eps
+        })
+    end for
+
+    ' Top-level catalog items (standalone movies + grouped series cards)
+    allTop = []
+    for each mv in standalone
+        allTop.Push(mv)
+    end for
+    for each sc in seriesCards
+        allTop.Push(sc)
+    end for
+
+    ' Build categorized sections
+    sections = []
+    if cwItems.Count() > 0
+        sections.Push({ id: "continue", title: "Continue Watching", items: cwItems })
+    end if
+    if allTop.Count() > 0
+        sections.Push({ id: "recent", title: "Recently Added", items: allTop })
+    end if
+    if seriesCards.Count() > 0
+        sections.Push({ id: "series", title: "TV Series", items: seriesCards })
+    end if
+
+    ' Build Genre sections across standalone movies & grouped series
+    genreItems = {}
+    genreDisplay = {}
+    genreKeys = []
+    for each entry in allTop
+        if type(entry.genres) = "roArray"
+            for each g in entry.genres
+                gClean = Text(g).Trim()
+                gLow = LCase(gClean)
+                if gClean <> ""
+                    if not genreItems.DoesExist(gLow)
+                        genreItems[gLow] = []
+                        genreDisplay[gLow] = gClean
+                        genreKeys.Push(gLow)
+                    end if
+                    genreItems[gLow].Push(entry)
+                end if
+            end for
+        end if
+    end for
+    ' Sort genre keys alphabetically
+    for i = 1 to genreKeys.Count() - 1
+        cur = genreKeys[i]
+        j = i - 1
+        while j >= 0 and genreKeys[j] > cur
+            genreKeys[j + 1] = genreKeys[j]
+            j--
+        end while
+        genreKeys[j + 1] = cur
+    end for
+    genreNames = []
+    for each gLow in genreKeys
+        gTitle = genreDisplay[gLow]
+        genreNames.Push(gTitle)
+        sections.Push({ id: "genre:" + gLow, title: gTitle, items: genreItems[gLow] })
+    end for
+
+    return {
+        sections: sections
+        allItems: allTop
+        series: seriesCards
+        continueWatching: cwItems
+        genres: genreNames
+    }
+end function
+
+' Color-Coded EPG category, accent hex, and badge helpers
+function ClassifyEpgCategoryText(rawUpper as String) as String
+    if rawUpper = "" then return ""
+    for each kw in ["SPORT", "FOOTBALL", "BASKETBALL", "BASEBALL", "HOCKEY", "SOCCER", "TENNIS", "GOLF", "BOXING", "UFC", "MMA", "WRESTL", "RACING", "NASCAR", "NBA", "NFL", "MLB", "NHL", "NCAA", "ESPN", "PPV", "ATHLET", "DEPORT"]
+        if Instr(1, rawUpper, kw) > 0 then return "SPORTS"
+    end for
+    for each kw in ["MOVIE", "FILM", "CINEMA", "FEATURE", "THRILLER", "HORROR", "SCI-FI", "ACTION", "ROMANCE", "WESTERN", "HBO", "SHOWTIME", "STARZ", "CINEMAX", "PELICULA"]
+        if Instr(1, rawUpper, kw) > 0 then return "MOVIES"
+    end for
+    for each kw in ["NEWS", "WEATHER", "FINANC", "BUSINESS", "POLITIC", "CURRENT AFFAIRS", "DOCUMENTARY", "CNN", "MSNBC", "CNBC", "BLOOMBERG", "NOTICIA", "INFO"]
+        if Instr(1, rawUpper, kw) > 0 then return "NEWS"
+    end for
+    for each kw in ["KID", "CHILD", "CARTOON", "ANIMAT", "FAMILY", "DISNEY", "NICK", "JUNIOR", "TOON", "INFANTIL", "TEEN"]
+        if Instr(1, rawUpper, kw) > 0 then return "KIDS"
+    end for
+    for each kw in ["ENTERTAIN", "COMEDY", "DRAMA", "SERIES", "SHOW", "REALITY", "MUSIC", "VARIETY", "TALK", "LIFESTYLE", "COOK", "FOOD", "TRAVEL", "SITCOM", "SOAP", "NOVELA", "CRIME", "MYSTERY"]
+        if Instr(1, rawUpper, kw) > 0 then return "ENTERTAINMENT"
+    end for
+    return ""
+end function
+
+function EpgCategoryBucket(category as Dynamic, channelGroup = "" as Dynamic) as String
+    catUpper = UCase(Text(category).Trim())
+    hit = ClassifyEpgCategoryText(catUpper)
+    if hit <> "" then return hit
+    grpUpper = UCase(Text(channelGroup).Trim())
+    hit = ClassifyEpgCategoryText(grpUpper)
+    if hit <> "" then return hit
+    return "GENERAL"
+end function
+
+function EpgCategoryAccentHex(bucket as Dynamic) as String
+    b = UCase(Text(bucket).Trim())
+    if b = "SPORTS" then return "#10B981"
+    if b = "MOVIES" then return "#F59E0B"
+    if b = "NEWS" then return "#EF4444"
+    if b = "KIDS" then return "#A855F7"
+    if b = "ENTERTAINMENT" then return "#38BDF8"
+    return "#64748B"
+end function
+
+function FormatEpgBadges(programme as Dynamic, channel = invalid as Dynamic) as Object
+    progCat = ""
+    isLive = false
+    isNew = false
+    quality = ""
+    if type(programme) = "roAssociativeArray"
+        progCat = Text(programme.category).Trim()
+        if programme.isLive = true then isLive = true
+        if programme.isNew = true then isNew = true
+        rawQ = UCase(Text(programme.quality).Trim())
+        if rawQ = "UHD" or rawQ = "4K" or Instr(1, rawQ, "4K") > 0 or Instr(1, rawQ, "UHD") > 0
+            quality = "4K"
+        else if rawQ = "HD" or rawQ = "FHD" or rawQ = "1080P" or rawQ = "720P" or Instr(1, rawQ, "HD") > 0
+            quality = "HD"
+        else if rawQ <> ""
+            quality = rawQ
+        end if
+    end if
+    chGroup = ""
+    if type(channel) = "roAssociativeArray"
+        chGroup = Text(channel.group).Trim()
+        if Text(channel.eventTitle).Trim() <> "" then isLive = true
+        if quality = ""
+            chTitleUp = UCase(Text(channel.title))
+            if SportsWordContains(chTitleUp, "4K") or SportsWordContains(chTitleUp, "UHD")
+                quality = "4K"
+            else if SportsWordContains(chTitleUp, "FHD") or SportsWordContains(chTitleUp, "HD")
+                quality = "HD"
+            end if
+        end if
+    end if
+    bucket = EpgCategoryBucket(progCat, chGroup)
+    accentHex = EpgCategoryAccentHex(bucket)
+    catLabel = ""
+    if progCat <> ""
+        catLabel = Left(UCase(progCat), 18)
+    else if bucket <> "GENERAL"
+        catLabel = bucket
+    end if
+    badges = []
+    seen = {}
+    if isLive
+        badges.Push("LIVE") : seen["LIVE"] = true
+    end if
+    if isNew and not seen.DoesExist("NEW")
+        badges.Push("NEW") : seen["NEW"] = true
+    end if
+    if quality <> "" and not seen.DoesExist(quality)
+        badges.Push(quality) : seen[quality] = true
+    end if
+    if catLabel <> "" and not seen.DoesExist(catLabel)
+        badges.Push(catLabel) : seen[catLabel] = true
+    end if
+    return {
+        badges: badges
+        text: badges.Join(" · ")
+        isLive: isLive
+        isNew: isNew
+        quality: quality
+        category: catLabel
+        bucket: bucket
+        accentHex: accentHex
+    }
+end function
+

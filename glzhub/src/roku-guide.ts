@@ -1,6 +1,16 @@
 /** Small, bounded XMLTV projections for memory-constrained Roku clients. */
 export type GuideChannel = { id: string; title: string; eventTitle: string; league: string; start: number; end: number };
-export type Programme = { title: string; description: string; start: number; end: number };
+export type Programme = {
+  title: string;
+  description: string;
+  start: number;
+  end: number;
+  category?: string;
+  icon?: string;
+  isNew?: boolean;
+  isLive?: boolean;
+  quality?: string;
+};
 // Match the Android EpgGuide's name cleanup and normalization.
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const cleanName = (s: string) => s.replace(/^(?:ch\s*)?\d+\s*[·.\-:|\s]\s*/i, '').trim();
@@ -113,11 +123,26 @@ export function projectGuide(xml: string, channels: GuideChannel[], now: number,
     const keys=ids.get(attr(m[1],'channel')); if (!keys) continue;
     matchedProgrammes++;
     if (end<=now || start>now+86400) continue;
-    const title=xmlText(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(m[2])?.[1] || 'Programme').slice(0,200);
-    const description=xmlText(/<desc\b[^>]*>([\s\S]*?)<\/desc>/i.exec(m[2])?.[1] || '').slice(0,selected?1200:200);
-    for (const key of keys) insert(key,{title,description,start,end});
+    const body = m[2];
+    const title=xmlText(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(body)?.[1] || 'Programme').slice(0,200);
+    const description=xmlText(/<desc\b[^>]*>([\s\S]*?)<\/desc>/i.exec(body)?.[1] || '').slice(0,selected?1200:200);
+    const category=xmlText(/<category\b[^>]*>([\s\S]*?)<\/category>/i.exec(body)?.[1] || '').slice(0,60);
+    const iconTag=/<icon\b([^>]*)\/?>/i.exec(body)?.[1] || '';
+    const rawIcon=iconTag ? attr(iconTag,'src') : '';
+    const icon=/^https?:\/\//i.test(rawIcon) ? rawIcon.slice(0,500) : '';
+    const isNew=/<new\b/i.test(body) || /<premiere\b/i.test(body);
+    const isLive=/<live\b/i.test(body);
+    const rawQuality=xmlText(/<quality\b[^>]*>([\s\S]*?)<\/quality>/i.exec(body)?.[1] || '').trim().toUpperCase().slice(0,12);
+    const quality=rawQuality || (/\b(4k|uhd)\b/i.test(title) ? '4K' : '');
+    const prog: Programme = { title, description, start, end };
+    if (category) prog.category = category;
+    if (icon) prog.icon = icon;
+    if (isNew) prog.isNew = true;
+    if (isLive) prog.isLive = true;
+    if (quality) prog.quality = quality;
+    for (const key of keys) insert(key, prog);
   }
-  for (const c of channels) if (c.eventTitle) insert(c.id,{title:c.eventTitle,description:`${c.league || 'Sports'} live event`,start:c.start,end:c.end});
+  for (const c of channels) if (c.eventTitle) insert(c.id,{title:c.eventTitle,description:`${c.league || 'Sports'} live event`,start:c.start,end:c.end,category:'Sports',isLive:true});
   const summaries: Record<string,{now:Programme|null;next:Programme|null}> = Object.create(null);
   for (const [id,list] of rows) summaries[id]={now:list.filter(p=>p.start<=now && p.end>now).at(-1)||null,next:list.find(p=>p.start>now)||null};
   const hasListings = Object.values(summaries).some(s => s.now || s.next);

@@ -269,6 +269,91 @@ sub Main()
     fired["rem-now"] = true
     Assert(FindDueReminders(rems, fired, baseMs + 30000.0#).Count() = 0, "FindDueReminders does not re-fire already fired reminder")
 
+    ' Continuous Live Playback layout & mode helpers
+    layOff = ResolveVideoLayout("off", false)
+    Assert(layOff.visible = false and layOff.width = 0 and layOff.showPipBadge = false, "ResolveVideoLayout off hides video")
+    layFull = ResolveVideoLayout("fullscreen", false)
+    Assert(layFull.visible = true and layFull.x = 0 and layFull.y = 0 and layFull.width = 1280 and layFull.height = 720 and layFull.scrimOpacity = 0.0 and layFull.showPipBadge = false, "ResolveVideoLayout fullscreen fills HD 1280x720 canvas with no scrim")
+    layGuide = ResolveVideoLayout("guide_backdrop", false)
+    Assert(layGuide.visible = true and layGuide.x = 0 and layGuide.y = 0 and layGuide.width = 1280 and layGuide.height = 720 and layGuide.scrimOpacity > 0.71 and layGuide.scrimOpacity < 0.73 and layGuide.showPipBadge = false, "ResolveVideoLayout guide_backdrop keeps video full-screen behind 0.72 scrim")
+    layPipHd = ResolveVideoLayout("pip", false)
+    Assert(layPipHd.visible = true and layPipHd.x = 960 and layPipHd.y = 500 and layPipHd.width = 284 and layPipHd.height = 160 and layPipHd.scrimOpacity = 0.0 and layPipHd.showPipBadge = true, "ResolveVideoLayout pip positions bottom-right mini-player cleanly in HD 1280x720 space")
+    layPipFhd = ResolveVideoLayout("pip", false, 1920, 1080)
+    Assert(layPipFhd.visible = true and layPipFhd.x = 1448 and layPipFhd.y = 768 and layPipFhd.width = 424 and layPipFhd.height = 238 and layPipFhd.showPipBadge = true, "ResolveVideoLayout pip matches exact FHD 1920x1080 coordinates when FHD dimensions are supplied")
+    layMoviePip = ResolveVideoLayout("pip", true)
+    layMovieGuide = ResolveVideoLayout("guide_backdrop", true)
+    layMovieFull = ResolveVideoLayout("fullscreen", true)
+    Assert(layMoviePip.visible = false and layMovieGuide.visible = false and layMovieFull.visible = true, "ResolveVideoLayout keeps movies fullscreen-only and disables backdrop/PiP for VOD")
+    Assert(ResolveBrowsePlayerMode("guide", true) = "guide_backdrop" and ResolveBrowsePlayerMode("schedule", true) = "guide_backdrop", "ResolveBrowsePlayerMode uses guide_backdrop on Guide and Schedule")
+    Assert(ResolveBrowsePlayerMode("home", true) = "pip" and ResolveBrowsePlayerMode("movies", true) = "pip" and ResolveBrowsePlayerMode("sports", true) = "pip", "ResolveBrowsePlayerMode uses pip on Home, Movies, and Sports")
+    Assert(ResolveBrowsePlayerMode("guide", false) = "off", "ResolveBrowsePlayerMode returns off when no live channel is active")
+
+    ' Movies & Series Metadata Parsing + Catalog Grouping
+    s1 = ParseSeriesMetadata("Breaking Bad S01E02")
+    Assert(s1.isSeries = true and s1.seriesTitle = "Breaking Bad" and s1.seasonNumber = 1 and s1.episodeNumber = 2, "ParseSeriesMetadata extracts S01E02 format")
+    s2 = ParseSeriesMetadata("The Bear - S02E07 - Forks")
+    Assert(s2.isSeries = true and s2.seriesTitle = "The Bear" and s2.seasonNumber = 2 and s2.episodeNumber = 7 and s2.episodeTitle = "Forks", "ParseSeriesMetadata extracts show, season, episode, and episode title")
+    s3 = ParseSeriesMetadata("Stranger Things - Season 1 Episode 2")
+    Assert(s3.isSeries = true and s3.seriesTitle = "Stranger Things" and s3.seasonNumber = 1 and s3.episodeNumber = 2, "ParseSeriesMetadata extracts Season X Episode Y format")
+    s4 = ParseSeriesMetadata("The.Office.S03E10")
+    Assert(s4.isSeries = true and s4.seriesTitle = "The Office" and s4.seasonNumber = 3 and s4.episodeNumber = 10, "ParseSeriesMetadata cleans dot-separated show names")
+    sMovie = ParseSeriesMetadata("Dune: Part Two")
+    Assert(sMovie.isSeries = false and sMovie.seriesTitle = "" and sMovie.seasonNumber = 0, "ParseSeriesMetadata leaves standalone movies as non-series")
+
+    rawCatalogMovies = [
+        { id: "m1", title: "Dune: Part Two", streamUrl: "https://cdn.example/dune.mp4", posterUrl: "https://cdn.example/dune.jpg", backdropUrl: "https://cdn.example/dune-bg.jpg", description: "Sci-fi epic", releaseYear: 2024, runtimeMinutes: 166, genres: ["Sci-Fi", "Action"] }
+        { id: "ep2", title: "The Bear S01E02 - Hands", streamUrl: "https://cdn.example/bear102.mp4", posterUrl: "https://cdn.example/bear.jpg", backdropUrl: "https://cdn.example/bear-bg.jpg", description: "Kitchen drama", releaseYear: 2022, runtimeMinutes: 32, genres: ["Drama"] }
+        { id: "ep1", title: "The Bear S01E01 - System", streamUrl: "https://cdn.example/bear101.mp4", posterUrl: "https://cdn.example/bear.jpg", releaseYear: 2022, runtimeMinutes: 30, genres: ["Drama"] }
+        { id: "ep3", title: "The Bear - Season 2 Episode 1", streamUrl: "https://cdn.example/bear201.mp4", posterUrl: "https://cdn.example/bear.jpg", releaseYear: 2023, runtimeMinutes: 35, genres: ["Drama"] }
+    ]
+    parsedVod = ParseMovies(rawCatalogMovies, {})
+    Assert(parsedVod.Count() = 4 and parsedVod[0].backdropUrl = "https://cdn.example/dune-bg.jpg" and parsedVod[0].releaseYear = 2024 and parsedVod[0].runtimeMinutes = 166 and parsedVod[0].genres.Count() = 2, "ParseMovies preserves backdropUrl, releaseYear, runtimeMinutes, and genres array")
+    Assert(parsedVod[1].seriesTitle = "The Bear" and parsedVod[1].seasonNumber = 1 and parsedVod[1].episodeNumber = 2, "ParseMovies populates series metadata via ParseSeriesMetadata fallback")
+
+    vodProgMap = {
+        "ep2": { "positionSec": 754, "durationSec": 1920, "updatedAt": 1733000090000.0# }
+        "m1": { "positionSec": 1200, "durationSec": 9960, "updatedAt": 1733000050000.0# }
+    }
+    grouped = GroupMoviesCatalog(parsedVod, vodProgMap)
+    Assert(grouped.continueWatching.Count() = 2 and grouped.continueWatching[0].id = "movie:ep2" and grouped.continueWatching[1].id = "movie:m1", "GroupMoviesCatalog orders Continue Watching by most recent updatedAt")
+    Assert(grouped.series.Count() = 1 and grouped.series[0].title = "The Bear" and grouped.series[0].countLabel = "2 Seasons · 3 Episodes", "GroupMoviesCatalog groups series episodes with X Seasons · Y Episodes badge")
+    Assert(grouped.series[0].episodes[0].id = "movie:ep1" and grouped.series[0].episodes[1].id = "movie:ep2" and grouped.series[0].episodes[2].id = "movie:ep3", "GroupMoviesCatalog sorts series episodes ascending by season and episode")
+    Assert(FormatEpisodeResumeHint(vodProgMap, grouped.series[0].episodes[1]) = "Resume 12:34 · S1E2", "FormatEpisodeResumeHint formats Resume MM:SS · S1E2")
+    Assert(FormatEpisodeResumeHint(vodProgMap, grouped.series[0].episodes[0]) = "S1E1 · 30 min", "FormatEpisodeResumeHint formats unstarted episode code and runtime")
+    hasCwSec = false : hasRecentSec = false : hasSeriesSec = false : hasSciFiSec = false : hasDramaSec = false
+    for each sec in grouped.sections
+        if sec.title = "Continue Watching" then hasCwSec = true
+        if sec.title = "Recently Added" then hasRecentSec = true
+        if sec.title = "TV Series" then hasSeriesSec = true
+        if sec.title = "Sci-Fi" then hasSciFiSec = true
+        if sec.title = "Drama" then hasDramaSec = true
+    end for
+    Assert(hasCwSec and hasRecentSec and hasSeriesSec and hasSciFiSec and hasDramaSec, "GroupMoviesCatalog produces Continue Watching, Recently Added, TV Series, and Genre sections")
+
+    ' Color-Coded EPG category bucket, accent hex, and badge formatting
+    Assert(EpgCategoryBucket("Basketball", "Entertainment") = "SPORTS", "EpgCategoryBucket classifies programme sports category ahead of channel group")
+    Assert(EpgCategoryBucket("Feature Film", "General") = "MOVIES", "EpgCategoryBucket classifies movies category")
+    Assert(EpgCategoryBucket("", "Cable News") = "NEWS", "EpgCategoryBucket falls back to channel group when category is empty")
+    Assert(EpgCategoryBucket("Animated Family", "") = "KIDS", "EpgCategoryBucket classifies kids/family category")
+    Assert(EpgCategoryBucket("Comedy Series", "") = "ENTERTAINMENT", "EpgCategoryBucket classifies entertainment category")
+    Assert(EpgCategoryBucket("", "") = "GENERAL", "EpgCategoryBucket defaults to GENERAL")
+
+    Assert(EpgCategoryAccentHex("SPORTS") = "#10B981", "EpgCategoryAccentHex Sports emerald")
+    Assert(EpgCategoryAccentHex("MOVIES") = "#F59E0B", "EpgCategoryAccentHex Movies amber")
+    Assert(EpgCategoryAccentHex("NEWS") = "#EF4444", "EpgCategoryAccentHex News red")
+    Assert(EpgCategoryAccentHex("KIDS") = "#A855F7", "EpgCategoryAccentHex Kids violet")
+    Assert(EpgCategoryAccentHex("ENTERTAINMENT") = "#38BDF8", "EpgCategoryAccentHex Entertainment sky blue")
+    Assert(EpgCategoryAccentHex("GENERAL") = "#64748B" and EpgCategoryAccentHex("UNKNOWN") = "#64748B", "EpgCategoryAccentHex General/fallback slate")
+
+    sportProg = { title: "NBA Finals", category: "Sports", isLive: true, isNew: true, quality: "4K", icon: "https://cdn.example/nba.jpg" }
+    sportBadges = FormatEpgBadges(sportProg, { title: "ESPN 4K", group: "Sports" })
+    Assert(sportBadges.bucket = "SPORTS" and sportBadges.accentHex = "#10B981", "FormatEpgBadges resolves bucket and accent color")
+    Assert(sportBadges.badges.Count() = 4 and sportBadges.badges[0] = "LIVE" and sportBadges.badges[1] = "NEW" and sportBadges.badges[2] = "4K" and sportBadges.badges[3] = "SPORTS", "FormatEpgBadges emits LIVE, NEW, 4K, and category in order")
+    Assert(sportBadges.text = "LIVE · NEW · 4K · SPORTS", "FormatEpgBadges formats crisp badge summary string")
+
+    hdFallback = FormatEpgBadges({ title: "Evening News", category: "News", isNew: true }, { title: "CNN HD", group: "News" })
+    Assert(hdFallback.quality = "HD" and hdFallback.accentHex = "#EF4444" and hdFallback.text = "NEW · HD · NEWS", "FormatEpgBadges infers HD quality from channel title when programme quality is omitted")
+
     if m.failed > 0 then print "FAILURES: "; m.failed else print "ALL FEATURE TESTS PASSED"
 end sub
 sub Assert(condition as Boolean, label as String)

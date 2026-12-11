@@ -171,15 +171,53 @@ function ParseMovies(rawMovies as Dynamic, defaultHeaders = {} as Dynamic) as Ob
                 if type(item.runtimeMinutes) = "Integer" or type(item.runtimeMinutes) = "roInt"
                     if item.runtimeMinutes > 0 then runtime = item.runtimeMinutes
                 end if
-                genres = MovieGenresLabel(item.genres)
+                genresList = []
+                if type(item.genres) = "roArray"
+                    for each g in item.genres
+                        gName = Text(g).Trim()
+                        if gName <> "" then genresList.Push(gName)
+                    end for
+                end if
+                genres = MovieGenresLabel(genresList)
                 meta = MovieMetaLine(year, runtime, genres)
+                backdropUrl = Text(item.backdropUrl).Trim()
+                if not IsWebUrl(backdropUrl) then backdropUrl = ""
                 logo = Text(item.posterUrl).Trim()
-                if not IsWebUrl(logo) then logo = Text(item.backdropUrl).Trim()
+                if not IsWebUrl(logo) then logo = backdropUrl
                 headers = CopyHeaders(defaultHeaders)
                 movieHeaders = CopyHeaders(item.requestHeaders)
                 for each key in movieHeaders
                     headers[key] = movieHeaders[key]
                 end for
+                seriesTitle = Text(item.seriesTitle, Text(item.series_title)).Trim()
+                seasonNum = 0
+                rawSeason = item.seasonNumber
+                if rawSeason = invalid then rawSeason = item.season_number
+                if type(rawSeason) = "Integer" or type(rawSeason) = "roInt"
+                    if rawSeason > 0 then seasonNum = rawSeason
+                else if rawSeason <> invalid
+                    sv = Int(Val(Text(rawSeason)))
+                    if sv > 0 then seasonNum = sv
+                end if
+                episodeNum = 0
+                rawEp = item.episodeNumber
+                if rawEp = invalid then rawEp = item.episode_number
+                if type(rawEp) = "Integer" or type(rawEp) = "roInt"
+                    if rawEp > 0 then episodeNum = rawEp
+                else if rawEp <> invalid
+                    ev = Int(Val(Text(rawEp)))
+                    if ev > 0 then episodeNum = ev
+                end if
+                episodeTitle = Text(item.episodeTitle, Text(item.episode_title)).Trim()
+                if seriesTitle = "" or seasonNum = 0 or episodeNum = 0
+                    parsedSeries = ParseSeriesMetadata(title)
+                    if parsedSeries.isSeries
+                        if seriesTitle = "" then seriesTitle = parsedSeries.seriesTitle
+                        if seasonNum = 0 then seasonNum = parsedSeries.seasonNumber
+                        if episodeNum = 0 then episodeNum = parsedSeries.episodeNumber
+                        if episodeTitle = "" then episodeTitle = parsedSeries.episodeTitle
+                    end if
+                end if
                 badge = "VOD"
                 if year > 0 then badge = year.ToStr()
                 movie = {
@@ -187,6 +225,14 @@ function ParseMovies(rawMovies as Dynamic, defaultHeaders = {} as Dynamic) as Ob
                     title: title
                     url: url
                     logo: logo
+                    backdropUrl: backdropUrl
+                    releaseYear: year
+                    runtimeMinutes: runtime
+                    genres: genresList
+                    seriesTitle: seriesTitle
+                    seasonNumber: seasonNum
+                    episodeNumber: episodeNum
+                    episodeTitle: episodeTitle
                     group: meta
                     description: Text(item.description).Trim()
                     number: badge

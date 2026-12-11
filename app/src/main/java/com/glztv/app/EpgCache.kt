@@ -13,7 +13,7 @@ object EpgCache {
         if (!file.isFile) return null
         DataInputStream(BufferedInputStream(file.inputStream(), 65536)).use { input ->
             val version = input.readInt()
-            if ((version != 1 && version != 2) || input.readString() != sourceUrl) return null
+            if ((version != 1 && version != 2 && version != 3) || input.readString() != sourceUrl) return null
             input.readLong() // Saved timestamp is informational; retain last-known-good data.
             val names = buildMap {
                 repeat(input.readInt()) { put(input.readString(), input.readString()) }
@@ -28,15 +28,36 @@ object EpgCache {
                     val channelId = input.readString()
                     put(channelId, buildList {
                         repeat(input.readInt()) {
-                            add(
-                                Programme(
-                                    channelId = channelId,
-                                    startMillis = input.readLong(),
-                                    endMillis = input.readLong(),
-                                    title = input.readString(),
-                                    description = input.readString()
+                            val startMillis = input.readLong()
+                            val endMillis = input.readLong()
+                            val title = input.readString()
+                            val description = input.readString()
+                            if (version >= 3) {
+                                add(
+                                    Programme(
+                                        channelId = channelId,
+                                        startMillis = startMillis,
+                                        endMillis = endMillis,
+                                        title = title,
+                                        description = description,
+                                        category = input.readString(),
+                                        iconUrl = input.readString(),
+                                        isNew = input.readBoolean(),
+                                        isLive = input.readBoolean(),
+                                        quality = input.readString()
+                                    )
                                 )
-                            )
+                            } else {
+                                add(
+                                    Programme(
+                                        channelId = channelId,
+                                        startMillis = startMillis,
+                                        endMillis = endMillis,
+                                        title = title,
+                                        description = description
+                                    )
+                                )
+                            }
                         }
                     })
                 }
@@ -56,7 +77,7 @@ object EpgCache {
             val target = context.cacheDir.resolve(EPG_CACHE_FILE)
             val temporary = context.cacheDir.resolve("$EPG_CACHE_FILE.tmp")
             DataOutputStream(BufferedOutputStream(temporary.outputStream(), 65536)).use { output ->
-                output.writeInt(2)
+                output.writeInt(3)
                 output.writeString(sourceUrl)
                 output.writeLong(System.currentTimeMillis())
                 output.writeInt(guide.channelNames.size)
@@ -78,6 +99,11 @@ object EpgCache {
                         output.writeLong(it.endMillis)
                         output.writeString(it.title)
                         output.writeString(it.description)
+                        output.writeString(it.category)
+                        output.writeString(it.iconUrl)
+                        output.writeBoolean(it.isNew)
+                        output.writeBoolean(it.isLive)
+                        output.writeString(it.quality)
                     }
                 }
             }
