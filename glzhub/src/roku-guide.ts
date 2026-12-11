@@ -153,3 +153,99 @@ export function projectGuide(xml: string, channels: GuideChannel[], now: number,
   else if (programmeCount && channels.length && !hasListings) guideError = "The EPG has no listings for this lineup in the next 24 hours. Update its XMLTV source in GlzHub.";
   return { generatedAt:now, summaries, programmes: selected ? rows.get(selected)||[] : [], guideError };
 }
+
+export interface AutoEpgPlaylistRecord {
+  id: string;
+  owner_id: string;
+  title?: string | null;
+  epg_url?: string | null;
+  updated_at?: string | null;
+  channelCount: number;
+}
+
+export interface AutoEpgGuideRecord {
+  id?: string;
+  playlist_id: string;
+  owner_id?: string | null;
+  source_url?: string | null;
+  updated_at?: string | null;
+  refresh_started_at?: string | null;
+  programme_count?: number | null;
+}
+
+export type AutoEpgReason = "missing" | "unlinked" | "empty_guide" | "playlist_updated" | "stale";
+
+export interface AutoEpgCandidate {
+  playlist: AutoEpgPlaylistRecord;
+  guide: AutoEpgGuideRecord | null;
+  priority: 1 | 2 | 3;
+  reason: AutoEpgReason;
+  sortTimestamp: number;
+}
+
+export const EPG_STALE_MS = 6 * 60 * 60_000;
+export const EPG_LOCK_MS = 10 * 60_000;
+export const EPG_EDIT_COOLDOWN_MS = 2 * 60_000;
+
+function toEpochMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ts = Date.parse(String(iso));
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+export function isOwnManagedGuideUrl(playlistId: string, epgUrl: string | null | undefined): boolean {
+  if (!epgUrl) return false;
+  const needle = `/api/v1/guides/${playlistId}.xml`;
+  return String(epgUrl).toLowerCase().includes(needle.toLowerCase());
+}
+
+export function evaluatePlaylistEpgNeed(
+  playlist: AutoEpgPlaylistRecord,
+  guide: AutoEpgGuideRecord | null,
+  nowMs = Date.now()
+): AutoEpgCandidate | null {
+  if (!playlist.id || !playlist.owner_id || playlist.channelCount <= 0) return null;
+  if (guide?.refresh_started_at) {
+    const lockTs = toEpochMs(guide.refresh_started_at);
+    if (lockTs > 0 && nowMs - lockTs < EPG_LOCK_MS) return null;
+  }
+  if (!guide) {
+    return { playlist, guide: null, priority: 1, reason: "missing", sortTimestamp: toEpochMs(playlist.updated_at) };
+  }
+  const guideUpdatedMs = toEpochMs(guide.updated_at);
+  const programmeCount = Number(guide.programme_count ?? 0);
+  if (!Number.isFinite(programmeCount) || programmeCount <= 0) {
+    if (guideUpdatedMs > 0 && nowMs - guideUpdatedMs < 30 * 60_000) return null;
+    return { playlist, guide, priority: 1, reason: "empty_guide", sortTimestamp: guideUpdatedMs };
+  }
+  if (!isOwnManagedGuideUrl(playlist.id, playlist.epg_url)) {
+    return { playlist, guide, priority: 1, reason: "unlinked", sortTimestamp: guideUpdatedMs };
+  }
+  const playlistUpdatedMs = toEpochMs(playlist.updated_at);
+  if (playlistUpdatedMs > guideUpdatedMs + 5_000 && (guideUpdatedMs === 0 || nowMs - guideUpdatedMs >= EPG_EDIT_COOLDOWN_MS)) {
+    return { playlist, guide, priority: 2, reason: "playlist_updated", sortTimestamp: guideUpdatedMs };
+  }
+  if (guideUpdatedMs === 0 || nowMs - guideUpdatedMs >= EPG_STALE_MS) {
+    return { playlist, guide, priority: 3, reason: "stale", sortTimestamp: guideUpdatedMs };
+  }
+  return null;
+}
+
+export function selectPlaylistsNeedingEpgPublish(
+  playlists: AutoEpgPlaylistRecord[],
+  guides: AutoEpgGuideRecord[],
+  nowMs = Date.now(),
+  maxPerTick = 1
+): AutoEpgCandidate[] {
+  const guideByPlaylist = new Map<string, AutoEpgGuideRecord>();
+  for (const g of guides) {
+    if (g?.playlist_id) guideByPlaylist.set(String(g.playlist_id), g);
+  }
+  const candidates: AutoEpgCandidate[] = [];
+  for (const pl of playlists) {
+    const need = evaluatePlaylistEpgNeed(pl, guideByPlaylist.get(pl.id) ?? null, nowMs);
+    if (need) candidates.push(need);
+  }
+  candidates.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.sortTimestamp - b.sortTimestamp));
+  return candidates.slice(0, Math.max(0, maxPerTick));
+}

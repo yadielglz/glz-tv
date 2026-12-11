@@ -179,7 +179,8 @@ test('POST /api/v1/admin/channel-pool/add-to-playlists skips duplicates and queu
   assert.equal(data.totalAdded, 3); // 1 new in A (ESPN skipped as duplicate) + 2 new in B
   assert.equal(data.totalSkipped, 1);
   assert.equal(data.epgQueued, true);
-  assert.equal(waitUntilCalls, 2);
+  // All affected playlists rebuild sequentially inside a single waitUntil task to avoid Worker OOM
+  assert.equal(waitUntilCalls, 1);
   assert.equal(inserted.length, 3);
   assert.equal(inserted.find((r) => r.playlist_id === PLAYLIST_A).title, 'WAPA TV');
   assert.equal(inserted.find((r) => r.playlist_id === PLAYLIST_A).position, 2);

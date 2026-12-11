@@ -2631,6 +2631,7 @@ function renderPlaylists() {
             <button type="button" class="add-from-playlist" data-id="${pl.id}">Add from Another Playlist…</button>
             <button type="button" class="add-from-pool" data-id="${pl.id}">Add from Channel Pool…</button>
             <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG from Big Sources</button>
+            <button type="button" class="publish-all-epg">Publish EPG for All Playlists</button>
             <button type="button" class="duplicate-playlist" data-id="${pl.id}">Copy / Duplicate Playlist</button>
             <button type="button" class="import-playlist" data-id="${pl.id}">Import M3U File</button>
             <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
@@ -2821,6 +2822,79 @@ function renderPlaylists() {
       await loadPlaylists();
     } catch (error) {
       showToast(error.message || "Failed to sync EPG from Big Sources.", "error");
+    }
+  }));
+  $$(".publish-all-epg").forEach((btn) => btn.addEventListener("click", async () => {
+    closeMenus();
+    const targets = (state.playlists || []).filter((p) => Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
+    if (!targets.length) {
+      showToast("No playlists with channels found to publish EPG.", "error");
+      return;
+    }
+    showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
+    try {
+      if (typeof DecompressionStream !== "undefined") {
+        const poolRes = await api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] }));
+        const baseUrls = [];
+        for (const src of poolRes?.sources || []) {
+          if (src.enabled !== false && Array.isArray(src.epgUrls)) {
+            for (const u of src.epgUrls) {
+              const t = String(u || "").trim();
+              if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/") && !baseUrls.includes(t)) baseUrls.push(t);
+            }
+          }
+        }
+        if (!baseUrls.length) {
+          for (const u of DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/)) {
+            const t = u.trim();
+            if (/^https:\/\//i.test(t) && !baseUrls.includes(t)) baseUrls.push(t);
+          }
+        }
+        let okCount = 0;
+        let totalMatched = 0;
+        let totalItems = 0;
+        for (let i = 0; i < targets.length; i++) {
+          const pl = targets[i];
+          const items = pl.playlist_items || [];
+          showToast(`Publishing EPG (${i + 1}/${targets.length}): ${pl.title}…`, "info");
+          try {
+            const guideRes = await api(`/api/v1/admin/playlists/${pl.id}/guide`).catch(() => ({ guide: null }));
+            const urlSet = new Set();
+            if (guideRes?.guide?.source_url) {
+              for (const u of String(guideRes.guide.source_url).split(/[\r\n]+/)) {
+                const t = u.trim();
+                if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
+              }
+            }
+            for (const u of baseUrls) urlSet.add(u);
+            const epgUrls = [...urlSet].slice(0, 6);
+            const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
+            await api(`/api/v1/admin/playlists/${pl.id}/guide`, {
+              method: "PUT",
+              body: JSON.stringify({
+                name: `${pl.title || "GLZ TV"} Guide`,
+                sourceUrl: epgUrls.join("\n"),
+                xml: filtered.xml
+              })
+            });
+            await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" }).catch(() => {});
+            okCount++;
+            totalMatched += filtered.matchedItemCount;
+            totalItems += filtered.totalItems;
+          } catch (plErr) {
+            console.error("Failed publishing EPG for playlist", pl.title, plErr);
+          }
+        }
+        showToast(`Published EPG for ${okCount}/${targets.length} playlists (${totalMatched}/${totalItems} channels matched).`, okCount > 0 ? "success" : "error");
+        await loadPlaylists();
+        return;
+      }
+
+      const res = await api("/api/v1/admin/epg/publish-all", { method: "POST", body: JSON.stringify({}) });
+      showToast(`Published EPG for ${res.publishedCount}/${res.totalPlaylists} playlists.`, res.publishedCount > 0 ? "success" : "error");
+      await loadPlaylists();
+    } catch (error) {
+      showToast(error.message || "Failed to publish EPG for all playlists.", "error");
     }
   }));
   $$(".add-channel-item").forEach((btn) => btn.addEventListener("click", () => {
@@ -3783,7 +3857,7 @@ if ($("#copyFromPlaylistDialog")) {
           playlistIds: targetIds,
           channels: channelsPayload,
           skipDuplicates,
-          autoSyncEpg: false
+          autoSyncEpg: true
         })
       });
 

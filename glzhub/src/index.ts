@@ -1,4 +1,11 @@
-import { lineupChannels, projectGuide } from "./roku-guide";
+import {
+  evaluatePlaylistEpgNeed,
+  lineupChannels,
+  projectGuide,
+  selectPlaylistsNeedingEpgPublish,
+  type AutoEpgGuideRecord,
+  type AutoEpgPlaylistRecord
+} from "./roku-guide";
 import {
   readSubscriberSyncState,
   upsertSubscriberSyncState
@@ -1772,9 +1779,10 @@ async function createPlaylist(request: Request, env: Env): Promise<Response> {
   return json({ playlist: playlists[0] }, 201);
 }
 
-async function duplicatePlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
+async function duplicatePlaylist(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request).catch(() => ({} as Record<string, unknown>));
+  const origin = new URL(request.url).origin;
 
   const sources = await supabaseJson(
     env,
@@ -1794,6 +1802,10 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
     : (typeof source.category === "string" && source.category.trim() ? source.category : "general");
   const isPublished = typeof input.is_published === "boolean" ? input.is_published : true;
 
+  // Never point a duplicated playlist at another playlist's managed /api/v1/guides/<oldId> URL
+  const rawSourceEpg = typeof source.epg_url === "string" ? source.epg_url.trim() : "";
+  const initialEpgUrl = rawSourceEpg && !rawSourceEpg.includes("/api/v1/guides/") ? rawSourceEpg : null;
+
   const createdList = await supabaseJson(env, "/rest/v1/playlists?select=*", {
     method: "POST",
     headers: { prefer: "return=representation" },
@@ -1802,7 +1814,7 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
       title,
       description,
       artwork_url: typeof source.artwork_url === "string" ? source.artwork_url : null,
-      epg_url: typeof source.epg_url === "string" ? source.epg_url : null,
+      epg_url: initialEpgUrl,
       category,
       target_app: typeof source.target_app === "string" && source.target_app ? source.target_app : "tv",
       is_published: isPublished
@@ -1841,10 +1853,68 @@ async function duplicatePlaylist(request: Request, env: Env, playlistId: string)
     insertedItems.push(...createdChunk);
   }
 
+  let epgPublished = false;
+  const newPlaylistId = String(created.id);
+  if (insertedItems.length > 0) {
+    // Fast-path: instantly clone source playlist's managed EPG if present in R2/DB
+    try {
+      const srcGuides = await supabaseJson(
+        env,
+        `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=source_url,object_key,xml_content,channel_count,programme_count`
+      ) as Record<string, unknown>[];
+      const sg = srcGuides[0];
+      if (sg && Number(sg.programme_count || 0) > 0) {
+        let xmlPayload = "";
+        if (sg.object_key) {
+          const obj = await env.EPG_BUCKET.get(String(sg.object_key));
+          if (obj) xmlPayload = await new Response(obj.body).text();
+        } else if (typeof sg.xml_content === "string") {
+          xmlPayload = sg.xml_content;
+        }
+        if (xmlPayload.includes("<programme")) {
+          const newKey = managedGuideObjectKey(newPlaylistId);
+          await env.EPG_BUCKET.put(newKey, xmlPayload, {
+            httpMetadata: { contentType: "application/xml; charset=utf-8" }
+          });
+          await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id", {
+            method: "POST",
+            headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify({
+              owner_id: user.id,
+              playlist_id: newPlaylistId,
+              name: `${title} Guide`,
+              source_url: sg.source_url ?? null,
+              xml_content: null,
+              object_key: newKey,
+              channel_count: Number(sg.channel_count || 0),
+              programme_count: Number(sg.programme_count || 0),
+              updated_at: new Date().toISOString(),
+              refresh_started_at: null,
+              refresh_error: null
+            })
+          });
+          const newGuideUrl = `${origin}/api/v1/guides/${newPlaylistId}.xml.gz`;
+          await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(newPlaylistId)}&owner_id=eq.${user.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ epg_url: newGuideUrl, updated_at: new Date().toISOString() })
+          });
+          created.epg_url = newGuideUrl;
+          epgPublished = true;
+        }
+      }
+    } catch { /* fall back to async auto-rebuild below */ }
+
+    if (!epgPublished) {
+      queuePlaylistAutoEpgRebuild(env, ctx, user.id, [newPlaylistId], origin);
+    }
+  }
+
   return json(
     {
       playlist: { ...created, playlist_items: insertedItems },
-      copiedItems: insertedItems.length
+      copiedItems: insertedItems.length,
+      epgPublished,
+      epgQueued: insertedItems.length > 0 && !epgPublished
     },
     201
   );
@@ -1888,7 +1958,7 @@ async function deletePlaylist(request: Request, env: Env, playlistId: string): P
   return json({ ok: true });
 }
 
-async function addPlaylistItem(request: Request, env: Env, playlistId: string): Promise<Response> {
+async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
   const playlists = await supabaseJson(
@@ -1919,12 +1989,18 @@ async function addPlaylistItem(request: Request, env: Env, playlistId: string): 
       metadata
     })
   }) as Record<string, unknown>[];
+  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ updated_at: new Date().toISOString() })
+  }).catch(() => undefined);
+  queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
   return json({ item: items[0] }, 201);
 }
 
 async function updatePlaylistItem(
   request: Request,
   env: Env,
+  ctx: ExecutionContext,
   playlistId: string,
   itemId: string
 ): Promise<Response> {
@@ -1955,6 +2031,13 @@ async function updatePlaylistItem(
     { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(patch) }
   ) as Record<string, unknown>[];
   if (!items[0]) return json({ error: "Channel not found." }, 404);
+  if (patch.title !== undefined || patch.metadata !== undefined) {
+    await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ updated_at: new Date().toISOString() })
+    }).catch(() => undefined);
+    queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+  }
   return json({ item: items[0] });
 }
 
@@ -1982,7 +2065,7 @@ function importedPlaylistItem(value: unknown, position: number): ImportedPlaylis
   };
 }
 
-async function importPlaylistItems(request: Request, env: Env, playlistId: string): Promise<Response> {
+async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
   if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 2000) {
@@ -1998,19 +2081,26 @@ async function importPlaylistItems(request: Request, env: Env, playlistId: strin
     ...importedPlaylistItem(item, index + 1)
   }));
 
+  let count = 0;
   if (input.replace === true) {
-    const inserted = await supabaseJson(env, "/rest/v1/rpc/replace_playlist_items", {
+    count = await supabaseJson(env, "/rest/v1/rpc/replace_playlist_items", {
       method: "POST",
       body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_items: imported })
     }) as number;
-    return json({ imported: inserted }, 201);
+  } else {
+    const created = await supabaseJson(env, "/rest/v1/playlist_items?select=*", {
+      method: "POST",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify(imported)
+    }) as Record<string, unknown>[];
+    count = created.length;
   }
-  const created = await supabaseJson(env, "/rest/v1/playlist_items?select=*", {
-    method: "POST",
-    headers: { prefer: "return=representation" },
-    body: JSON.stringify(imported)
-  }) as Record<string, unknown>[];
-  return json({ imported: created.length }, 201);
+  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ updated_at: new Date().toISOString() })
+  }).catch(() => undefined);
+  queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+  return json({ imported: count, epgQueued: true }, 201);
 }
 
 async function reorderPlaylistItems(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -3474,6 +3564,7 @@ async function addPoolChannelsToPlaylistsHandler(
 
   const origin = new URL(request.url).origin;
   const summary: { playlistId: string; title: string; added: number; skippedDuplicates: number }[] = [];
+  const playlistsToRebuild: string[] = [];
 
   for (const playlistId of playlistIds) {
     const rows = await supabaseJson(
@@ -3583,15 +3674,7 @@ async function addPoolChannelsToPlaylistsHandler(
       }).catch(() => undefined);
 
       if (autoSyncEpg) {
-        ctx.waitUntil(
-          rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin).catch((err) => {
-            console.error(JSON.stringify({
-              event: "pool_auto_epg_rebuild_failed",
-              playlistId,
-              error: err instanceof Error ? err.message : String(err)
-            }));
-          })
-        );
+        playlistsToRebuild.push(playlistId);
       }
     }
 
@@ -3603,15 +3686,186 @@ async function addPoolChannelsToPlaylistsHandler(
     });
   }
 
+  if (playlistsToRebuild.length > 0) {
+    queuePlaylistAutoEpgRebuild(env, ctx, user.id, playlistsToRebuild, origin);
+  }
+
   const totalAdded = summary.reduce((s, r) => s + r.added, 0);
   const totalSkipped = summary.reduce((s, r) => s + r.skippedDuplicates, 0);
   return json({
     ok: true,
     totalAdded,
     totalSkipped,
-    epgQueued: autoSyncEpg && totalAdded > 0,
+    epgQueued: autoSyncEpg && playlistsToRebuild.length > 0,
     results: summary
   }, 201);
+}
+
+function queuePlaylistAutoEpgRebuild(
+  env: Env,
+  ctx: ExecutionContext,
+  ownerId: string,
+  playlistIds: string[],
+  origin: string
+): void {
+  const uniqueIds = [...new Set(playlistIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  if (!uniqueIds.length) return;
+  ctx.waitUntil((async () => {
+    for (const pid of uniqueIds) {
+      try {
+        await rebuildFilteredPlaylistGuide(env, ownerId, pid, origin);
+      } catch (err) {
+        console.error(JSON.stringify({
+          event: "playlist_auto_epg_rebuild_failed",
+          playlistId: pid,
+          error: err instanceof Error ? err.message : String(err)
+        }));
+      }
+    }
+  })());
+}
+
+async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glztech.com"): Promise<void> {
+  try {
+    const [rawPlaylists, rawGuides] = await Promise.all([
+      supabaseJson(
+        env,
+        `/rest/v1/playlists?target_app=in.(tv,both)&select=id,owner_id,title,epg_url,updated_at,playlist_items(id)`
+      ) as Promise<Record<string, unknown>[]>,
+      supabaseJson(
+        env,
+        `/rest/v1/epg_guides?select=id,playlist_id,owner_id,source_url,updated_at,refresh_started_at,programme_count`
+      ) as Promise<Record<string, unknown>[]>
+    ]);
+
+    const playlists: AutoEpgPlaylistRecord[] = (rawPlaylists || []).map((p) => ({
+      id: String(p.id || ""),
+      owner_id: String(p.owner_id || ""),
+      title: typeof p.title === "string" ? p.title : null,
+      epg_url: typeof p.epg_url === "string" ? p.epg_url : null,
+      updated_at: typeof p.updated_at === "string" ? p.updated_at : null,
+      channelCount: Array.isArray(p.playlist_items) ? p.playlist_items.length : 0
+    }));
+
+    const guides: AutoEpgGuideRecord[] = (rawGuides || []).map((g) => ({
+      id: typeof g.id === "string" ? g.id : undefined,
+      playlist_id: String(g.playlist_id || ""),
+      owner_id: typeof g.owner_id === "string" ? g.owner_id : null,
+      source_url: typeof g.source_url === "string" ? g.source_url : null,
+      updated_at: typeof g.updated_at === "string" ? g.updated_at : null,
+      refresh_started_at: typeof g.refresh_started_at === "string" ? g.refresh_started_at : null,
+      programme_count: typeof g.programme_count === "number" ? g.programme_count : Number(g.programme_count || 0)
+    }));
+
+    // Process 1 playlist per 15-minute cron tick to stay comfortably under Worker CPU limits
+    const due = selectPlaylistsNeedingEpgPublish(playlists, guides, Date.now(), 1);
+    if (!due.length) return;
+
+    for (const candidate of due) {
+      const { playlist, guide, reason } = candidate;
+      // Fast-path: if the guide exists with programmes but playlist.epg_url was merely unlinked, link it directly
+      if (reason === "unlinked" && guide && Number(guide.programme_count || 0) > 0) {
+        const publicUrl = `${origin}/api/v1/guides/${playlist.id}.xml.gz`;
+        await supabaseJson(
+          env,
+          `/rest/v1/playlists?id=eq.${encodeURIComponent(playlist.id)}&owner_id=eq.${encodeURIComponent(playlist.owner_id)}`,
+          { method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true }) }
+        ).catch(() => undefined);
+        console.log(JSON.stringify({
+          event: "auto_epg_sweep_relinked",
+          playlistId: playlist.id,
+          title: playlist.title
+        }));
+        continue;
+      }
+
+      if (guide?.id) {
+        await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ refresh_started_at: new Date().toISOString() })
+        }).catch(() => undefined);
+      }
+
+      try {
+        const result = await rebuildFilteredPlaylistGuide(env, playlist.owner_id, playlist.id, origin);
+        console.log(JSON.stringify({
+          event: "auto_epg_sweep_published",
+          playlistId: playlist.id,
+          title: playlist.title,
+          reason,
+          matchedItems: result.matchedItemCount,
+          totalItems: result.totalItems,
+          programmes: result.programmeCount
+        }));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (guide?.id) {
+          await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ refresh_started_at: null, refresh_error: message.slice(0, 500) })
+          }).catch(() => undefined);
+        }
+        console.error(JSON.stringify({
+          event: "auto_epg_sweep_failed",
+          playlistId: playlist.id,
+          reason,
+          error: message
+        }));
+      }
+    }
+  } catch (err) {
+    console.error(JSON.stringify({
+      event: "auto_epg_sweep_error",
+      error: err instanceof Error ? err.message : String(err)
+    }));
+  }
+}
+
+async function publishAllPlaylistsEpgHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const origin = new URL(request.url).origin;
+  const playlists = await supabaseJson(
+    env,
+    `/rest/v1/playlists?owner_id=eq.${encodeURIComponent(user.id)}&target_app=in.(tv,both)&select=id,title,playlist_items(id)&order=created_at.asc`
+  ) as Record<string, unknown>[];
+
+  const results: {
+    playlistId: string;
+    title: string;
+    ok: boolean;
+    matchedItemCount?: number;
+    totalItems?: number;
+    programmeCount?: number;
+    error?: string;
+  }[] = [];
+
+  for (const pl of playlists || []) {
+    const pid = String(pl.id || "");
+    const title = String(pl.title || "Playlist");
+    const count = Array.isArray(pl.playlist_items) ? pl.playlist_items.length : 0;
+    if (!pid || count === 0) continue;
+    try {
+      const rebuilt = await rebuildFilteredPlaylistGuide(env, user.id, pid, origin);
+      results.push({
+        playlistId: pid,
+        title,
+        ok: true,
+        matchedItemCount: rebuilt.matchedItemCount,
+        totalItems: rebuilt.totalItems,
+        programmeCount: rebuilt.programmeCount
+      });
+    } catch (err) {
+      results.push({
+        playlistId: pid,
+        title,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  const publishedCount = results.filter((r) => r.ok).length;
+  return json({ ok: true, publishedCount, totalPlaylists: results.length, results });
 }
 
 async function syncPlaylistPoolEpgHandler(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -4130,8 +4384,58 @@ async function exportManagedGuide(
   return response;
 }
 
-async function pushPlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
+async function pushPlaylist(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const { user } = await ownedPlaylist(request, env, playlistId);
+  const origin = new URL(request.url).origin;
+
+  // Ensure this playlist has a published, linked, and fresh managed EPG when pushing to TVs
+  let epgQueued = false;
+  try {
+    const [plRows, guideRows] = await Promise.all([
+      supabaseJson(
+        env,
+        `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,owner_id,title,epg_url,updated_at,playlist_items(id)`
+      ).catch(() => []) as Promise<Record<string, unknown>[]>,
+      supabaseJson(
+        env,
+        `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_id,owner_id,source_url,updated_at,refresh_started_at,programme_count`
+      ).catch(() => []) as Promise<Record<string, unknown>[]>
+    ]);
+    const pl = plRows[0];
+    if (pl) {
+      const record: AutoEpgPlaylistRecord = {
+        id: String(pl.id || playlistId),
+        owner_id: String(pl.owner_id || user.id),
+        title: typeof pl.title === "string" ? pl.title : null,
+        epg_url: typeof pl.epg_url === "string" ? pl.epg_url : null,
+        updated_at: typeof pl.updated_at === "string" ? pl.updated_at : null,
+        channelCount: Array.isArray(pl.playlist_items) ? pl.playlist_items.length : 0
+      };
+      const guide: AutoEpgGuideRecord | null = guideRows[0]
+        ? {
+            id: typeof guideRows[0].id === "string" ? guideRows[0].id : undefined,
+            playlist_id: String(guideRows[0].playlist_id || playlistId),
+            owner_id: typeof guideRows[0].owner_id === "string" ? guideRows[0].owner_id : null,
+            source_url: typeof guideRows[0].source_url === "string" ? guideRows[0].source_url : null,
+            updated_at: typeof guideRows[0].updated_at === "string" ? guideRows[0].updated_at : null,
+            refresh_started_at: typeof guideRows[0].refresh_started_at === "string" ? guideRows[0].refresh_started_at : null,
+            programme_count: Number(guideRows[0].programme_count || 0)
+          }
+        : null;
+      const need = evaluatePlaylistEpgNeed(record, guide);
+      if (need?.reason === "unlinked" && guide && Number(guide.programme_count || 0) > 0) {
+        const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
+        await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ epg_url: publicUrl, is_published: true })
+        }).catch(() => undefined);
+      } else if (need) {
+        queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], origin);
+        epgQueued = true;
+      }
+    }
+  } catch { /* never block playlist push */ }
+
   const token = crypto.randomUUID();
   const groups = await supabaseJson(env,
     `/rest/v1/box_groups?owner_id=eq.${user.id}&playlist_id=eq.${encodeURIComponent(playlistId)}&select=id`
@@ -4165,7 +4469,7 @@ async function pushPlaylist(request: Request, env: Env, playlistId: string): Pro
       }) }
     );
   }));
-  return json({ ok: true, pushedDevices: devices.length, onlineDevices: onlineCount, totalDevices: devices.length });
+  return json({ ok: true, pushedDevices: devices.length, onlineDevices: onlineCount, totalDevices: devices.length, epgQueued });
 }
 
 interface ParsedEventChannel {
@@ -5876,17 +6180,18 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/admin/playlists" && request.method === "GET") return listPlaylists(request, env);
   if (path === "/api/v1/admin/epg/fetch" && request.method === "GET") return fetchGuidePreview(request, env);
   if (path === "/api/v1/admin/epg/proxy" && request.method === "GET") return proxyRawEpgStream(request, env);
+  if (path === "/api/v1/admin/epg/publish-all" && request.method === "POST") return publishAllPlaylistsEpgHandler(request, env);
   if (path === "/api/v1/admin/playlists" && request.method === "POST") return createPlaylist(request, env);
   const adminPlaylist = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)$/i);
   if (adminPlaylist && request.method === "GET") return getPlaylist(request, env, adminPlaylist[1]);
   if (adminPlaylist && request.method === "PATCH") return updatePlaylist(request, env, adminPlaylist[1]);
   if (adminPlaylist && request.method === "DELETE") return deletePlaylist(request, env, adminPlaylist[1]);
   const playlistDuplicate = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/duplicate$/i);
-  if (playlistDuplicate && request.method === "POST") return duplicatePlaylist(request, env, playlistDuplicate[1]);
+  if (playlistDuplicate && request.method === "POST") return duplicatePlaylist(request, env, ctx, playlistDuplicate[1]);
   const playlistItems = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items$/i);
-  if (playlistItems && request.method === "POST") return addPlaylistItem(request, env, playlistItems[1]);
+  if (playlistItems && request.method === "POST") return addPlaylistItem(request, env, ctx, playlistItems[1]);
   const playlistImport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/import$/i);
-  if (playlistImport && request.method === "POST") return importPlaylistItems(request, env, playlistImport[1]);
+  if (playlistImport && request.method === "POST") return importPlaylistItems(request, env, ctx, playlistImport[1]);
   const playlistReorder = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/reorder$/i);
   if (playlistReorder && request.method === "PATCH") return reorderPlaylistItems(request, env, playlistReorder[1]);
   const playlistGuide = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/guide$/i);
@@ -5895,11 +6200,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const playlistGuideExport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/guide\.xml(\.gz)?$/i);
   if (playlistGuideExport && request.method === "GET") return exportManagedGuide(request, env, ctx, playlistGuideExport[1], Boolean(playlistGuideExport[2]), true);
   const playlistPush = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/push$/i);
-  if (playlistPush && request.method === "POST") return pushPlaylist(request, env, playlistPush[1]);
+  if (playlistPush && request.method === "POST") return pushPlaylist(request, env, ctx, playlistPush[1]);
   const playlistSyncPoolEpg = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/sync-pool-epg$/i);
   if (playlistSyncPoolEpg && request.method === "POST") return syncPlaylistPoolEpgHandler(request, env, playlistSyncPoolEpg[1]);
   const playlistItemDelete = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items\/([0-9a-f-]+)$/i);
-  if (playlistItemDelete && request.method === "PATCH") return updatePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
+  if (playlistItemDelete && request.method === "PATCH") return updatePlaylistItem(request, env, ctx, playlistItemDelete[1], playlistItemDelete[2]);
   if (playlistItemDelete && request.method === "DELETE") return deletePlaylistItem(request, env, playlistItemDelete[1], playlistItemDelete[2]);
 
   if (path === "/api/v1/admin/channel-pool/sources" && request.method === "GET") return listPoolSourcesHandler(request, env);
@@ -6111,8 +6416,9 @@ export default {
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil((async () => {
-      console.log("Running 15-minute scheduled event sync & stream health check...");
+      console.log("Running 15-minute scheduled event sync, stream health check & auto EPG publish sweep...");
       await performAutoIngestAndHealthCheck(env);
+      await performAutoEpgPublishSweep(env);
     })());
   }
 } satisfies ExportedHandler<Env>;
