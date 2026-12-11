@@ -5,7 +5,7 @@ import GlzTVCore
 @MainActor
 final class AppState: ObservableObject {
     static let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.50.6.03"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.50.6.04"
     }()
 
     let client = GlzHubClient()
@@ -31,6 +31,7 @@ final class AppState: ObservableObject {
     @Published var movies: [MovieItem] = []
     @Published var radioStations: [RadioStation] = []
     @Published var guideSummaries: [String: GuideSummary] = [:]
+    @Published var epgMatchedCount: Int = 0
     @Published var guideError: String?
     @Published var selectedChannelSchedule: [Programme] = []
     @Published var sportsGames: [SportsGame] = []
@@ -50,6 +51,10 @@ final class AppState: ObservableObject {
 
     private var deviceToken: String?
     private var defaultHeaders: [String: String] = [:]
+    private var configuredEpgUrl: String?
+    private var m3uEpgUrl: String?
+    private var normalizedGuideLookup: [String: GuideSummary] = [:]
+    private var localXmltvSchedules: [String: [Programme]] = [:]
     private var pairingTask: Task<Void, Never>?
     private var backgroundLoopTask: Task<Void, Never>?
     private var firedReminderIds = Set<String>()
@@ -148,6 +153,12 @@ final class AppState: ObservableObject {
         movies = []
         radioStations = []
         guideSummaries = [:]
+        normalizedGuideLookup = [:]
+        localXmltvSchedules = [:]
+        epgMatchedCount = 0
+        guideError = nil
+        configuredEpgUrl = nil
+        m3uEpgUrl = nil
         isPaired = false
         Task { await startPairingFlow() }
     }
@@ -179,6 +190,7 @@ final class AppState: ObservableObject {
         deviceName = config.deviceName ?? "Apple TV"
         viewerName = config.guestName ?? "Viewer"
         defaultHeaders = config.requestHeaders ?? [:]
+        configuredEpgUrl = config.epgUrl
         movies = config.movies ?? []
         branding = config.guestExperience
         if let loc = config.weatherLocation, !loc.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -189,20 +201,18 @@ final class AppState: ObservableObject {
 
         if let playlistUrl = config.playlistUrl, !playlistUrl.isEmpty {
             if let m3u = try? await client.fetchPlaylist(urlString: playlistUrl, token: token, headers: defaultHeaders) {
+                m3uEpgUrl = M3UParser.extractEpgUrl(m3u)
                 channels = M3UParser.parse(m3u, defaultHeaders: defaultHeaders)
             }
         }
 
-        async let guideResult = try? client.fetchGuide(token: token)
+        async let epgTask: Void = loadEpgForCurrentLineup(token: token)
         async let radioResult = try? client.fetchRadioStations(token: token)
         async let cloudSyncResult = try? client.fetchSyncState(token: token)
         async let sportsResult = client.fetchSportsScoreboard()
         async let weatherResult = client.fetchWeather(location: weatherLocation)
 
-        if let guide = await guideResult {
-            guideSummaries = guide.summaries ?? [:]
-            guideError = guide.guideError
-        }
+        await epgTask
         if let stations = await radioResult {
             radioStations = stations
         }
@@ -220,13 +230,142 @@ final class AppState: ObservableObject {
             activityLabel: activeLiveChannel?.title,
             syncStatus: "complete",
             syncProgress: 100,
-            syncMessage: "Apple TV synced \(channels.count) channels"
+            syncMessage: "Apple TV synced \(channels.count) channels (\(epgMatchedCount) EPG)"
         )
     }
 
+    private func loadEpgForCurrentLineup(token: String) async {
+        let lineup = channels
+        var serverError: String?
+
+        // Layer 1: Try GLZ Hub server-projected EPG (/api/v1/devices/guide)
+        do {
+            let guide = try await client.fetchGuide(token: token)
+            let rawSummaries = guide.summaries ?? [:]
+            let lookup = buildNormalizedSummaryLookup(from: rawSummaries)
+            let matched = lineup.reduce(into: 0) { count, ch in
+                if resolveGuideSummary(for: ch, summaries: rawSummaries, normalizedLookup: lookup) != nil {
+                    count += 1
+                }
+            }
+            if matched > 0 {
+                guideSummaries = rawSummaries
+                normalizedGuideLookup = lookup
+                localXmltvSchedules = [:]
+                epgMatchedCount = matched
+                guideError = guide.guideError
+                return
+            }
+            serverError = guide.guideError ?? (lineup.isEmpty ? nil : "Guide API returned 0 matching channels.")
+        } catch {
+            serverError = error.localizedDescription
+        }
+
+        guard !lineup.isEmpty else {
+            guideSummaries = [:]
+            normalizedGuideLookup = [:]
+            localXmltvSchedules = [:]
+            epgMatchedCount = 0
+            guideError = serverError
+            return
+        }
+
+        // Layer 2: Direct XMLTV (.xml / .xml.gz) fallback parsed natively on Apple TV
+        let candidateUrls = collectCandidateEpgUrls()
+        var mergedSummaries: [String: GuideSummary] = [:]
+        var mergedSchedules: [String: [Programme]] = [:]
+        var lastDirectError: String?
+
+        for url in candidateUrls.prefix(4) {
+            do {
+                let xmlData = try await client.fetchDirectXmltv(urlString: url, token: token, headers: defaultHeaders)
+                let parsed = await Task.detached(priority: .utility) {
+                    XMLTVParser.parse(data: xmlData, channels: lineup)
+                }.value
+                for (k, v) in parsed.summaries where mergedSummaries[k] == nil {
+                    mergedSummaries[k] = v
+                }
+                for (cid, list) in parsed.schedulesByChannelId where mergedSchedules[cid] == nil {
+                    mergedSchedules[cid] = list
+                }
+                let lookupNow = buildNormalizedSummaryLookup(from: mergedSummaries)
+                let matchedNow = lineup.reduce(into: 0) { count, ch in
+                    if resolveGuideSummary(for: ch, summaries: mergedSummaries, normalizedLookup: lookupNow) != nil {
+                        count += 1
+                    }
+                }
+                if matchedNow > 0 {
+                    guideSummaries = mergedSummaries
+                    normalizedGuideLookup = lookupNow
+                    localXmltvSchedules = mergedSchedules
+                    epgMatchedCount = matchedNow
+                    guideError = nil
+                    if matchedNow >= max(1, (lineup.count * 3) / 4) {
+                        return
+                    }
+                }
+            } catch {
+                lastDirectError = error.localizedDescription
+            }
+        }
+
+        if epgMatchedCount == 0 {
+            let finalLookup = buildNormalizedSummaryLookup(from: mergedSummaries)
+            let finalMatched = lineup.reduce(into: 0) { count, ch in
+                if resolveGuideSummary(for: ch, summaries: mergedSummaries, normalizedLookup: finalLookup) != nil {
+                    count += 1
+                }
+            }
+            if finalMatched > 0 {
+                guideSummaries = mergedSummaries
+                normalizedGuideLookup = finalLookup
+                localXmltvSchedules = mergedSchedules
+                epgMatchedCount = finalMatched
+                guideError = nil
+            } else {
+                guideError = serverError ?? lastDirectError ?? "No EPG programmes available for this playlist."
+            }
+        }
+    }
+
+    private func collectCandidateEpgUrls() -> [String] {
+        var urls: [String] = []
+        func appendSplit(_ raw: String?) {
+            guard let raw, !raw.isEmpty else { return }
+            let parts = raw
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .components(separatedBy: CharacterSet(charactersIn: "\n,"))
+            for part in parts {
+                let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                if (trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://")),
+                   !urls.contains(trimmed) {
+                    urls.append(trimmed)
+                }
+            }
+        }
+        appendSplit(configuredEpgUrl)
+        appendSplit(m3uEpgUrl)
+        let fallback = "https://play.glztech.com/epg.xml.gz"
+        if !urls.contains(fallback) {
+            urls.append(fallback)
+        }
+        return urls
+    }
+
     func loadChannelSchedule(_ channel: Channel) async {
+        if let localList = localXmltvSchedules[channel.id], !localList.isEmpty {
+            let now = Date().timeIntervalSince1970
+            selectedChannelSchedule = localList.filter { $0.end > now }
+            return
+        }
+        selectedChannelSchedule = []
         guard let token = deviceToken else { return }
-        if let resp = try? await client.fetchGuide(token: token, channelId: channel.id) {
+        let queryId = channel.tvgId.isEmpty ? channel.title : channel.tvgId
+        if let resp = try? await client.fetchGuide(token: token, channelId: queryId),
+           let progs = resp.programmes, !progs.isEmpty {
+            selectedChannelSchedule = progs
+        } else if queryId != channel.id,
+                  let resp = try? await client.fetchGuide(token: token, channelId: channel.id) {
             selectedChannelSchedule = resp.programmes ?? []
         }
     }
@@ -250,10 +389,7 @@ final class AppState: ObservableObject {
                     await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: actType, activityLabel: actLabel)
                 }
                 if tickCount % 20 == 0, let token = deviceToken {
-                    if let guide = try? await client.fetchGuide(token: token) {
-                        guideSummaries = guide.summaries ?? guideSummaries
-                        guideError = guide.guideError
-                    }
+                    await loadEpgForCurrentLineup(token: token)
                     sportsGames = await client.fetchSportsScoreboard()
                 }
             }
@@ -555,6 +691,6 @@ final class AppState: ObservableObject {
     }
 
     func summary(for channel: Channel) -> GuideSummary? {
-        guideSummaries[channel.id] ?? guideSummaries[channel.tvgId]
+        resolveGuideSummary(for: channel, summaries: guideSummaries, normalizedLookup: normalizedGuideLookup)
     }
 }

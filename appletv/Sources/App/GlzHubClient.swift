@@ -1,5 +1,6 @@
 import Foundation
 import GlzTVCore
+import zlib
 
 enum GlzHubError: LocalizedError {
     case unauthorized
@@ -24,8 +25,8 @@ final class GlzHubClient {
     init(baseURLString: String = "https://glzhub.glztech.com") {
         self.baseURL = URL(string: baseURLString) ?? URL(string: "https://glzhub.glztech.com")!
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 45
+        config.timeoutIntervalForRequest = 35
+        config.timeoutIntervalForResource = 75
         self.session = URLSession(configuration: config)
     }
 
@@ -74,6 +75,68 @@ final class GlzHubClient {
         }
         let data = try await send(path: path, method: "GET", token: token)
         return try decoder.decode(GuideResponse.self, from: data)
+    }
+
+    func fetchDirectXmltv(urlString: String, token: String, headers: [String: String]) async throws -> Data {
+        guard let url = URL(string: urlString) else { throw GlzHubError.invalidURL }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("application/xml,text/xml,application/gzip,*/*", forHTTPHeaderField: "Accept")
+        if url.host == baseURL.host {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else {
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        }
+        let (rawData, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw GlzHubError.httpStatus(0, "No HTTP response") }
+        guard (200...299).contains(http.statusCode) else {
+            throw GlzHubError.httpStatus(http.statusCode, "EPG fetch failed (\(http.statusCode))")
+        }
+        return Self.gunzipIfNeeded(rawData)
+    }
+
+    private static func gunzipIfNeeded(_ data: Data) -> Data {
+        guard data.count >= 2, data[data.startIndex] == 0x1f, data[data.index(after: data.startIndex)] == 0x8b else {
+            return data
+        }
+        let maxDecompressedBytes = 55 * 1024 * 1024
+        var stream = z_stream()
+        let initStatus = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard initStatus == Z_OK else { return data }
+        defer { inflateEnd(&stream) }
+
+        var output = Data()
+        output.reserveCapacity(min(data.count * 6, 4 * 1024 * 1024))
+        let chunkSize = 65_536
+        var chunk = [UInt8](repeating: 0, count: chunkSize)
+
+        let success: Bool = data.withUnsafeBytes { rawBuf in
+            guard let srcBase = rawBuf.bindMemory(to: Bytef.self).baseAddress else { return false }
+            stream.next_in = UnsafeMutablePointer(mutating: srcBase)
+            stream.avail_in = uInt(data.count)
+
+            while true {
+                let status: Int32 = chunk.withUnsafeMutableBytes { outBuf in
+                    guard let dstBase = outBuf.bindMemory(to: Bytef.self).baseAddress else { return Z_MEM_ERROR }
+                    stream.next_out = dstBase
+                    stream.avail_out = uInt(chunkSize)
+                    return inflate(&stream, Z_NO_FLUSH)
+                }
+                let produced = chunkSize - Int(stream.avail_out)
+                if produced > 0 {
+                    output.append(chunk, count: produced)
+                    if output.count > maxDecompressedBytes { return true }
+                }
+                if status == Z_STREAM_END {
+                    return true
+                }
+                if status != Z_OK {
+                    return !output.isEmpty
+                }
+            }
+        }
+        return success && !output.isEmpty ? output : data
     }
 
     func fetchRadioStations(token: String) async throws -> [RadioStation] {

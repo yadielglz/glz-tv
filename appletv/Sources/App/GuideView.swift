@@ -54,6 +54,35 @@ struct GuideView: View {
             }
             .safeScrollClipDisabled()
 
+            if !filteredChannels.isEmpty && app.epgMatchedCount == 0 && (app.guideError != nil || app.isSyncing) {
+                HStack(spacing: 14) {
+                    Image(systemName: app.isSyncing ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(app.isSyncing ? GlzTheme.accent : GlzTheme.gold)
+                    Text(app.isSyncing ? "Loading TV Guide listings…" : (app.guideError ?? "No EPG listings matched."))
+                        .font(.system(size: 17, weight: .medium, design: .rounded))
+                        .foregroundColor(.white.opacity(0.9))
+                        .lineLimit(1)
+                    Spacer()
+                    if !app.isSyncing {
+                        Button {
+                            Task { await app.syncNow() }
+                        } label: {
+                            Label("Retry EPG", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                )
+                .padding(.horizontal, GlzTheme.horizontalMargin)
+            }
+
             if filteredChannels.isEmpty {
                 Spacer()
                 Text(app.guideError ?? "No channels in this category.")

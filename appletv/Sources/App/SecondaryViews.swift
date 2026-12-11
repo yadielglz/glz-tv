@@ -363,6 +363,8 @@ struct SettingsView: View {
                     Divider().background(Color.white.opacity(0.08))
                     settingRow("Live Channels", value: "\(app.channels.count)")
                     Divider().background(Color.white.opacity(0.08))
+                    settingRow("EPG Guide", value: epgStatusText)
+                    Divider().background(Color.white.opacity(0.08))
                     settingRow("Movies & Series", value: "\(app.movies.count)")
                     Divider().background(Color.white.opacity(0.08))
                     settingRow("Cloud Favorites", value: "\(app.syncState.favorites.count)")
@@ -404,6 +406,16 @@ struct SettingsView: View {
         }
     }
 
+    private var epgStatusText: String {
+        if app.epgMatchedCount > 0 {
+            return "\(app.epgMatchedCount) / \(app.channels.count) matched"
+        }
+        if let err = app.guideError, !err.isEmpty {
+            return "0 matched (\(err))"
+        }
+        return app.channels.isEmpty ? "No playlist" : "0 / \(app.channels.count) matched"
+    }
+
     private func settingRow(_ label: String, value: String) -> some View {
         HStack {
             Text(label)
@@ -413,6 +425,7 @@ struct SettingsView: View {
             Text(value)
                 .font(.system(size: 22, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
+                .lineLimit(1)
         }
         .padding(.vertical, 18)
     }

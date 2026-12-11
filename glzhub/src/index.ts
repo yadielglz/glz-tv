@@ -5632,28 +5632,37 @@ async function getRokuGuide(request: Request, env: Env, ctx: ExecutionContext): 
   const m3uText = await (await getDeviceM3UPlaylist(request, env)).text();
   const lineup = lineupChannels(m3uText);
   const selected = new URL(request.url).searchParams.get("channel") || "";
-  if (selected && !lineup.some(c => c.id === selected)) return json({ error: "Channel not assigned to this Roku." }, 404);
-  const { epgUrl } = await deviceSources(request, env, device);
+  if (selected && !lineup.some(c => c.id === selected || c.id.toLowerCase() === selected.toLowerCase())) {
+    return json({ error: "Channel not assigned to this device." }, 404);
+  }
+  const canonicalSelected = selected
+    ? (lineup.find(c => c.id === selected || c.id.toLowerCase() === selected.toLowerCase())?.id || selected)
+    : "";
+  const { epgUrl, effectivePlaylistId } = await deviceSources(request, env, device);
   const m3uEpgUrl = /#EXTM3U[^\r\n]*?\bx-tvg-url=["']([^"']+)["']/i.exec(m3uText)?.[1]?.trim() || "";
-  // Android uses this same config value, then its built-in default when unset.
+  const origin = new URL(request.url).origin;
   const sourceUrl = typeof epgUrl === "string" && epgUrl.trim()
     ? epgUrl.trim()
-    : (m3uEpgUrl || "https://play.glztech.com/epg.xml.gz");
-  const urls = [...new Set(sourceUrl.split(",").map(u => u.trim()).filter(u => /^https?:\/\//i.test(u)))].slice(0, 4);
+    : (m3uEpgUrl || "");
+  const urls = parseEpgSourceUrls(sourceUrl).slice(0, 4);
+  if (!urls.length && effectivePlaylistId) {
+    urls.push(`${origin}/api/v1/guides/${effectivePlaylistId}.xml`);
+  }
   if (!urls.length) urls.push("https://play.glztech.com/epg.xml.gz");
+
   let xml = "", failures = 0;
   // Cache decompressed guides briefly; no device bearer token is sent upstream.
   const sourceHeaders = device.request_headers && typeof device.request_headers === "object" ? device.request_headers as Record<string,string> : {};
   for (const url of urls) {
     const cacheId = await sha256(url + JSON.stringify(sourceHeaders));
-    const cacheKey = new Request(`${new URL(request.url).origin}/__internal/roku-guide/${cacheId}`);
+    const cacheKey = new Request(`${origin}/__internal/roku-guide/${cacheId}`);
     try {
       const cached = await caches.default.match(cacheKey);
       let part = "";
       if (cached) {
         part = await cached.text();
       } else {
-        const local = new URL(url).origin === new URL(request.url).origin ? new URL(url).pathname.match(/^\/api\/v1\/guides\/([0-9a-f-]+)\.xml(?:\.gz)?$/i) : null;
+        const local = new URL(url).origin === origin ? new URL(url).pathname.match(/^\/api\/v1\/guides\/([0-9a-f-]+)\.xml(?:\.gz)?$/i) : null;
         const source = local ? await exportManagedGuide(request, env, ctx, local[1], false, false, String(device.owner_id || "")) : await fetch(url, { headers: { ...sourceHeaders, "user-agent":"GlzHub-RokuGuide/1.0", accept:"application/xml,text/xml,application/gzip,*/*" }, signal: AbortSignal.timeout(15000) });
         if (!source.ok) throw new Error("Guide unavailable");
         part = await xmlTextFromResponse(source);
@@ -5664,7 +5673,43 @@ async function getRokuGuide(request: Request, env: Env, ctx: ExecutionContext): 
       xml += part;
     } catch { failures++; }
   }
-  const guide = projectGuide(xml,lineup,Math.floor(Date.now()/1000),selected);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  let guide = projectGuide(xml, lineup, nowSec, canonicalSelected);
+  const hasAnyListings = (g: ReturnType<typeof projectGuide>) =>
+    Object.values(g.summaries).some((s) => Boolean(s.now || s.next));
+
+  // Fallback to owner's saved managed epg_guides row if configured URL(s) failed or yielded no active listings
+  if (!hasAnyListings(guide) && device.owner_id) {
+    try {
+      const ownerId = String(device.owner_id);
+      const tryIds: string[] = [];
+      if (effectivePlaylistId) tryIds.push(effectivePlaylistId);
+      const ownerGuides = (await supabaseJson(
+        env,
+        `/rest/v1/epg_guides?owner_id=eq.${encodeURIComponent(ownerId)}&order=updated_at.desc&limit=1&select=playlist_id`
+      ).catch(() => [])) as Record<string, unknown>[];
+      if (ownerGuides[0]?.playlist_id) {
+        const fid = String(ownerGuides[0].playlist_id);
+        if (!tryIds.includes(fid)) tryIds.push(fid);
+      }
+      for (const pid of tryIds) {
+        const fallbackResp = await exportManagedGuide(request, env, ctx, pid, false, false, ownerId);
+        if (fallbackResp.ok) {
+          const part = await xmlTextFromResponse(fallbackResp);
+          if (part.includes("<programme") && part.length <= MAX_XMLTV_BYTES) {
+            const candidate = projectGuide(part, lineup, nowSec, canonicalSelected);
+            if (hasAnyListings(candidate)) {
+              guide = candidate;
+              failures = 0;
+              break;
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
   const guideError = [guide.guideError, failures ? "Some EPG sources could not load. Check the playlist's guide URL and try Refresh." : null].filter(Boolean).join(" ") || null;
   return json({ ...guide, guideError });
 }

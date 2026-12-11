@@ -184,6 +184,19 @@ public struct Programme: Identifiable, Hashable, Codable, Sendable {
         self.quality = quality
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Live Programming"
+        self.description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        self.start = try c.decode(Double.self, forKey: .start)
+        self.end = try c.decode(Double.self, forKey: .end)
+        self.category = try c.decodeIfPresent(String.self, forKey: .category)
+        self.icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        self.isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew)
+        self.isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
+        self.quality = try c.decodeIfPresent(String.self, forKey: .quality)
+    }
+
     public func progress(at nowSeconds: Double = Date().timeIntervalSince1970) -> Double {
         let duration = max(1, end - start)
         return min(1, max(0, (nowSeconds - start) / duration))

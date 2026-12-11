@@ -361,6 +361,48 @@ public func findDirectChannelForGame(game: SportsGame, channels: [Channel]) -> C
     return nil
 }
 
+public func buildNormalizedSummaryLookup(from summaries: [String: GuideSummary]) -> [String: GuideSummary] {
+    var out: [String: GuideSummary] = [:]
+    for (rawKey, summary) in summaries {
+        guard summary.now != nil || summary.next != nil else { continue }
+        let lower = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !lower.isEmpty, out[lower] == nil {
+            out[lower] = summary
+        }
+        let norm = XMLTVParser.normalizeAlphaNum(rawKey)
+        if !norm.isEmpty, out["norm:\(norm)"] == nil {
+            out["norm:\(norm)"] = summary
+        }
+        let core = XMLTVParser.coreChannelName(rawKey)
+        if core.count >= 2, out["core:\(core)"] == nil {
+            out["core:\(core)"] = summary
+        }
+    }
+    return out
+}
+
+public func resolveGuideSummary(
+    for channel: Channel,
+    summaries: [String: GuideSummary],
+    normalizedLookup: [String: GuideSummary]? = nil
+) -> GuideSummary? {
+    for exact in [channel.id, channel.tvgId, channel.title] where !exact.isEmpty {
+        if let hit = summaries[exact], hit.now != nil || hit.next != nil {
+            return hit
+        }
+    }
+    let lookup = normalizedLookup ?? buildNormalizedSummaryLookup(from: summaries)
+    for raw in [channel.tvgId, channel.id, channel.title, channel.canonicalKey] where !raw.isEmpty {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let hit = lookup[lower] { return hit }
+        let norm = XMLTVParser.normalizeAlphaNum(raw)
+        if let hit = lookup["norm:\(norm)"] { return hit }
+        let core = XMLTVParser.coreChannelName(raw)
+        if core.count >= 2, let hit = lookup["core:\(core)"] { return hit }
+    }
+    return nil
+}
+
 private func firstRegexMatch(_ pattern: String, in text: String) -> [String]? {
     guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
     let range = NSRange(text.startIndex..., in: text)

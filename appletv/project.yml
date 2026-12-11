@@ -11,8 +11,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.50.6.03"
-    CURRENT_PROJECT_VERSION: "150603"
+    MARKETING_VERSION: "1.50.6.04"
+    CURRENT_PROJECT_VERSION: "150604"
     GENERATE_INFOPLIST_FILE: NO
 targets:
   GlzTV:
@@ -26,6 +26,7 @@ targets:
       path: Resources/Info.plist
     dependencies:
       - package: GlzTVCore
+      - sdk: libz.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.glztv.appletv

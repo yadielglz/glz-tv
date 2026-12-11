@@ -100,4 +100,81 @@ final class GlzTVCoreTests: XCTestCase {
         XCTAssertEqual(merged.favorites, ["espn.us", "cnn.us"])
         XCTAssertEqual(merged.vodProgress["m1"]?.positionSec, 900)
     }
+
+    func testM3UParserExtractsEpgUrlAndDecodesEntities() {
+        let m3u = """
+        #EXTM3U x-tvg-url="https://glzhub.glztech.com/api/v1/guides/abc-123.xml.gz"
+        #EXTINF:-1 tvg-id="ae.us" tvg-chno="118" group-title="Arts &amp; Culture",A&amp;E HD
+        https://stream.example/ae.m3u8
+        """
+        XCTAssertEqual(M3UParser.extractEpgUrl(m3u), "https://glzhub.glztech.com/api/v1/guides/abc-123.xml.gz")
+        let channels = M3UParser.parse(m3u)
+        XCTAssertEqual(channels.count, 1)
+        XCTAssertEqual(channels[0].title, "A&E HD")
+        XCTAssertEqual(channels[0].group, "Arts & Culture")
+    }
+
+    func testXmltvParserMatchesExactCaseInsensitiveAndCoreNames() {
+        let now = XMLTVParser.parseXmltvDate("20261211183000 +0000")!
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <tv>
+          <channel id="ESPN.us"><display-name>ESPN</display-name></channel>
+          <channel id="ae_feed"><display-name>A&amp;E Network</display-name></channel>
+          <programme start="20261211180000 +0000" stop="20261211190000 +0000" channel="ESPN.us">
+            <title>SportsCenter Live</title>
+            <desc>Top highlights from around the league.</desc>
+            <category>Sports</category>
+            <icon src="https://img.example/sc.jpg"/>
+            <live/>
+            <new/>
+            <quality>4K</quality>
+          </programme>
+          <programme start="20261211190000 +0000" stop="20261211200000 +0000" channel="ESPN.us">
+            <title>NBA Countdown</title>
+            <desc>Pregame coverage.</desc>
+            <category>Sports</category>
+          </programme>
+          <programme start="20261211130000 -0500" stop="20261211140000 -0500" channel="ae_feed">
+            <title>First 48</title>
+            <desc>Crime documentary.</desc>
+            <category>Documentary</category>
+          </programme>
+        </tv>
+        """
+        let channels = [
+            Channel(id: "espn.us", tvgId: "espn.us", number: "206", title: "ESPN HD", group: "Sports", streamUrl: "https://s.example/espn.m3u8"),
+            Channel(id: "118:A&E HD", tvgId: "", number: "118", title: "A&E HD", group: "Entertainment", streamUrl: "https://s.example/ae.m3u8")
+        ]
+        let parsed = XMLTVParser.parse(data: Data(xml.utf8), channels: channels, nowSeconds: now)
+        XCTAssertEqual(parsed.totalProgrammes, 3)
+        XCTAssertEqual(parsed.matchedChannels, 2)
+
+        let lookup = buildNormalizedSummaryLookup(from: parsed.summaries)
+        let espn = resolveGuideSummary(for: channels[0], summaries: parsed.summaries, normalizedLookup: lookup)
+        XCTAssertEqual(espn?.now?.title, "SportsCenter Live")
+        XCTAssertEqual(espn?.now?.isLive, true)
+        XCTAssertEqual(espn?.now?.isNew, true)
+        XCTAssertEqual(espn?.now?.quality, "4K")
+        XCTAssertEqual(espn?.now?.icon, "https://img.example/sc.jpg")
+        XCTAssertEqual(espn?.next?.title, "NBA Countdown")
+
+        let ae = resolveGuideSummary(for: channels[1], summaries: parsed.summaries, normalizedLookup: lookup)
+        XCTAssertEqual(ae?.now?.title, "First 48")
+    }
+
+    func testResolveGuideSummaryHandlesEmptyTvgIdAndCaseMismatch() {
+        let now: Double = 1_700_000_000
+        let prog = Programme(title: "Evening News", description: "Top stories", start: now - 300, end: now + 1500)
+        // Server roku-guide keys by title when tvg-id is absent, or different case for tvg-id
+        let summaries: [String: GuideSummary] = [
+            "WAPA TV": GuideSummary(now: prog, next: nil),
+            "CNN.US": GuideSummary(now: prog, next: nil)
+        ]
+        let lookup = buildNormalizedSummaryLookup(from: summaries)
+        let wapa = Channel(id: "4:WAPA TV", tvgId: "", number: "4", title: "WAPA TV", group: "Local", streamUrl: "https://s.example/wapa.m3u8")
+        let cnn = Channel(id: "cnn.us", tvgId: "cnn.us", number: "202", title: "CNN HD", group: "News", streamUrl: "https://s.example/cnn.m3u8")
+        XCTAssertEqual(resolveGuideSummary(for: wapa, summaries: summaries, normalizedLookup: lookup)?.now?.title, "Evening News")
+        XCTAssertEqual(resolveGuideSummary(for: cnn, summaries: summaries, normalizedLookup: lookup)?.now?.title, "Evening News")
+    }
 }

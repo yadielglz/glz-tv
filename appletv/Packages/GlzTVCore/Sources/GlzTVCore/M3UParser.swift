@@ -1,6 +1,18 @@
 import Foundation
 
 public enum M3UParser {
+    public static func extractEpgUrl(_ text: String) -> String? {
+        for rawLine in text.components(separatedBy: .newlines).prefix(5) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("#EXTM3U") {
+                let first = attribute("x-tvg-url", in: line)
+                let url = first.isEmpty ? attribute("url-tvg", in: line) : first
+                if !url.isEmpty { return url }
+            }
+        }
+        return nil
+    }
+
     public static func parse(_ text: String, defaultHeaders: [String: String] = [:]) -> [Channel] {
         var channels: [Channel] = []
         var pendingInfo: String?
@@ -32,14 +44,14 @@ public enum M3UParser {
                 if attribute("radio", in: info).lowercased() == "true" {
                     continue
                 }
-                let rawTitle = extractTitle(from: info)
+                let rawTitle = decodeEntities(extractTitle(from: info))
                 let title = rawTitle.isEmpty ? "Live Channel \(autoNumber)" : rawTitle
-                let tvgId = attribute("tvg-id", in: info)
-                let logo = attribute("tvg-logo", in: info)
-                let group = attribute("group-title", in: info)
-                let chNo = attribute("tvg-chno", in: info)
-                let eventTitle = attribute("x-event-title", in: info)
-                let eventLeague = attribute("x-event-league", in: info)
+                let tvgId = decodeEntities(attribute("tvg-id", in: info))
+                let logo = decodeEntities(attribute("tvg-logo", in: info))
+                let group = decodeEntities(attribute("group-title", in: info))
+                let chNo = decodeEntities(attribute("tvg-chno", in: info))
+                let eventTitle = decodeEntities(attribute("x-event-title", in: info))
+                let eventLeague = decodeEntities(attribute("x-event-league", in: info))
                 let isEvent = !eventTitle.isEmpty || group.lowercased().contains("live event")
 
                 let number = chNo.isEmpty ? "\(autoNumber)" : chNo
@@ -64,8 +76,17 @@ public enum M3UParser {
         return channels
     }
 
+    private static func decodeEntities(_ s: String) -> String {
+        s.replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+    }
+
     private static func attribute(_ key: String, in line: String) -> String {
-        let pattern = "(?:^|\\s)" + NSRegularExpression.escapedPattern(for: key) + "=\"([^\"]*)\""
+        let pattern = "(?:^|\\s)" + NSRegularExpression.escapedPattern(for: key) + "=[\"']([^\"']*)[\"']"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return ""
         }
