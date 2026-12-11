@@ -189,13 +189,13 @@ test("projectProgramsToTimeline projects a full 6-hour (12 x 30m) scrollable EPG
   assert.equal(projected[2].widthPct, 25);   // clipped 90 / 360
 });
 
-test("v1.50.6.02 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI, Hub icon & pairing playlist are wired", () => {
+test("v1.50.6.03 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI, Hub icon & pairing playlist are wired", () => {
   const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
   assert.ok(tvHtml.includes('id="epgModeToggle"'), "index.html should include Cards | Grid toggle");
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.50.6.02"), "index.html should bust CSS/JS caches for 1.50.6.02");
+  assert.ok(tvHtml.includes("?v=1.50.6.03"), "index.html should bust CSS/JS caches for 1.50.6.03");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
