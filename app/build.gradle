@@ -11,8 +11,8 @@ android {
         applicationId "glz.tv.app"
         minSdk 24
         targetSdk 36
-        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(150604)
-        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.50.6.04")
+        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(150605)
+        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.50.6.05")
         def isMobileBuild = providers.gradleProperty("mobileBuild").map { it.toBoolean() }.getOrElse(false)
         buildConfigField "boolean", "IS_MOBILE", isMobileBuild.toString()
     }

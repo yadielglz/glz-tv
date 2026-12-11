@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       attach_release_tag:
-        description: Optional existing GitHub Release tag to attach the .ipa to (e.g. v1.50.6.04)
+        description: Optional existing GitHub Release tag to attach the .ipa to (e.g. v1.50.6.05)
         required: false
         type: string
   push:
@@ -54,12 +54,12 @@ jobs:
           elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$GITHUB_REF_NAME" == v* ]]; then
             ver="$ref_ver"
           else
-            ver="${default_ver:-1.50.6.04}"
+            ver="${default_ver:-1.50.6.05}"
           fi
           if [[ "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
             code=$((10#${BASH_REMATCH[1]} * 100000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]} * 100 + 10#${BASH_REMATCH[4]}))
           else
-            code=150604
+            code=150605
           fi
           echo "name=$ver" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
