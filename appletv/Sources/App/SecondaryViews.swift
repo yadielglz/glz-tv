@@ -1,20 +1,17 @@
 import SwiftUI
 import GlzTVCore
 
-// MARK: - Live Sports View
+// MARK: - Live Sports View (NBA, NFL, MLB, NHL, NCAA, Soccer + Live Events)
 
 struct SportsView: View {
     @EnvironmentObject var app: AppState
     @State private var selectedLeague: String = "ALL"
 
-    private let leagues = ["ALL", "LIVE", "NBA", "NFL", "MLB", "NHL"]
+    private let leagues = ["ALL", "LIVE", "EVENTS", "NBA", "NFL", "MLB", "NHL", "NCAA", "SOCCER"]
 
     private var filteredGames: [SportsGame] {
-        app.sportsGames.filter { game in
-            if selectedLeague == "ALL" { return true }
-            if selectedLeague == "LIVE" { return game.isLive }
-            return game.league == selectedLeague
-        }
+        if selectedLeague == "EVENTS" { return [] }
+        return app.sportsGames.filter { matchesSportsFilter(game: $0, filter: selectedLeague) }
     }
 
     private let columns = [
@@ -23,83 +20,149 @@ struct SportsView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            HStack(spacing: 14) {
-                ForEach(leagues, id: \.self) { league in
-                    Button(league) { selectedLeague = league }
-                        .buttonStyle(GlzFilterPillStyle(isSelected: selectedLeague == league))
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 12) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(leagues, id: \.self) { league in
+                            let label = league == "EVENTS"
+                                ? "Events (\(app.liveEventChannels.count))"
+                                : league
+                            Button(label) {
+                                selectedLeague = league
+                                app.touchUserInteraction()
+                            }
+                            .buttonStyle(GlzFilterPillStyle(isSelected: selectedLeague == league))
+                        }
+                    }
+                    .padding(.vertical, 6)
                 }
-                Spacer()
+                .safeScrollClipDisabled()
+
                 Button {
                     Task { await app.refreshSports() }
                 } label: {
-                    Label("Refresh Scores", systemImage: "arrow.clockwise")
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
             }
             .padding(.horizontal, GlzTheme.horizontalMargin)
-            .padding(.top, 16)
+            .padding(.top, 14)
 
-            if filteredGames.isEmpty {
-                Spacer()
-                Text("No games scheduled right now.")
-                    .font(.system(size: 24, weight: .medium, design: .rounded))
-                    .foregroundColor(GlzTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                Spacer()
-            } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: columns, spacing: 30) {
-                        ForEach(filteredGames) { game in
-                            let directCh = findDirectChannelForGame(game: game, channels: app.channels)
-                            Button {
-                                if let directCh {
-                                    app.watchChannel(directCh)
-                                } else {
-                                    app.showToast("No direct channel matched for \(game.broadcast.isEmpty ? game.league : game.broadcast)")
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 16) {
-                                    HStack {
-                                        EpgPillView(text: game.league, tint: GlzTheme.emerald)
-                                        if game.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
-                                        Spacer()
-                                        Text(game.statusText)
-                                            .font(.system(size: 18, weight: .bold, design: .rounded))
-                                            .foregroundColor(game.isLive ? GlzTheme.liveRed : GlzTheme.textSecondary)
-                                    }
-
-                                    teamRow(game.away)
-                                    teamRow(game.home)
-
-                                    Divider().background(Color.white.opacity(0.10))
-
-                                    HStack {
-                                        Text(directCh != nil ? "▶ Watch on \(directCh!.title)" : (game.broadcast.isEmpty ? "Live Scoreboard" : "Broadcast: \(game.broadcast)"))
-                                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                                            .foregroundColor(directCh != nil ? GlzTheme.accent : GlzTheme.textTertiary)
-                                        Spacer()
-                                    }
-                                }
-                                .padding(26)
-                                .background(
-                                    ZStack {
-                                        GlzTheme.surface
-                                        if game.isLive {
-                                            GlzTheme.emerald.opacity(0.06)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 34) {
+                    // Dedicated Live Event Channels Rail (from GLZ Hub playlist)
+                    if !app.liveEventChannels.isEmpty && (selectedLeague == "ALL" || selectedLeague == "LIVE" || selectedLeague == "EVENTS") {
+                        VStack(alignment: .leading, spacing: 18) {
+                            GlzSectionHeader(title: "Live Event Channels", subtitle: "\(app.liveEventChannels.count) Active Streams")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 24) {
+                                    ForEach(app.liveEventChannels) { ch in
+                                        Button {
+                                            app.watchChannel(ch)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 10) {
+                                                HStack {
+                                                    EpgPillView(text: ch.eventLeague.isEmpty ? "EVENT" : ch.eventLeague, tint: GlzTheme.liveRed)
+                                                    Spacer()
+                                                    Text("CH \(ch.number)")
+                                                        .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                                        .foregroundColor(GlzTheme.accent)
+                                                }
+                                                Text(ch.title)
+                                                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                                                    .foregroundColor(.white)
+                                                    .lineLimit(2)
+                                                Text("▶ Tune Live Event")
+                                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                                    .foregroundColor(GlzTheme.emerald)
+                                            }
+                                            .padding(22)
+                                            .frame(width: 390, height: 168, alignment: .leading)
+                                            .background(
+                                                LinearGradient(
+                                                    colors: [GlzTheme.liveRed.opacity(0.18), GlzTheme.surface],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                )
+                                            )
                                         }
+                                        .buttonStyle(GlzFocusCardStyle(cornerRadius: 18, scaleAmount: 1.05))
                                     }
-                                )
+                                }
+                                .padding(.vertical, 12)
                             }
-                            .buttonStyle(GlzFocusCardStyle(cornerRadius: 20, scaleAmount: 1.04))
+                            .safeScrollClipDisabled()
                         }
                     }
-                    .padding(.horizontal, GlzTheme.horizontalMargin)
-                    .padding(.vertical, 16)
-                    .padding(.bottom, 56)
+
+                    if selectedLeague == "EVENTS" && app.liveEventChannels.isEmpty {
+                        Text("No active live event streams scheduled right now.")
+                            .font(.system(size: 24, weight: .medium, design: .rounded))
+                            .foregroundColor(GlzTheme.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 120)
+                    } else if selectedLeague != "EVENTS" {
+                        if filteredGames.isEmpty {
+                            Text("No games scheduled right now for \(selectedLeague).")
+                                .font(.system(size: 24, weight: .medium, design: .rounded))
+                                .foregroundColor(GlzTheme.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 120)
+                        } else {
+                            LazyVGrid(columns: columns, spacing: 30) {
+                                ForEach(filteredGames) { game in
+                                    let directCh = findDirectChannelForGame(game: game, channels: app.channels)
+                                    Button {
+                                        if let directCh {
+                                            app.watchChannel(directCh)
+                                        } else {
+                                            app.showToast("No direct channel matched for \(game.broadcast.isEmpty ? game.league : game.broadcast)")
+                                        }
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 16) {
+                                            HStack {
+                                                EpgPillView(text: game.league, tint: GlzTheme.emerald)
+                                                if game.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
+                                                Spacer()
+                                                Text(game.statusText)
+                                                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                                                    .foregroundColor(game.isLive ? GlzTheme.liveRed : GlzTheme.textSecondary)
+                                            }
+
+                                            teamRow(game.away)
+                                            teamRow(game.home)
+
+                                            Divider().background(Color.white.opacity(0.10))
+
+                                            HStack {
+                                                Text(directCh != nil ? "▶ Watch on \(directCh!.title)" : (game.broadcast.isEmpty ? "Live Scoreboard" : "Broadcast: \(game.broadcast)"))
+                                                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                                                    .foregroundColor(directCh != nil ? GlzTheme.accent : GlzTheme.textTertiary)
+                                                Spacer()
+                                            }
+                                        }
+                                        .padding(26)
+                                        .background(
+                                            ZStack {
+                                                GlzTheme.surface
+                                                if game.isLive {
+                                                    GlzTheme.emerald.opacity(0.06)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .buttonStyle(GlzFocusCardStyle(cornerRadius: 20, scaleAmount: 1.04))
+                                }
+                            }
+                        }
+                    }
                 }
-                .safeScrollClipDisabled()
+                .padding(.horizontal, GlzTheme.horizontalMargin)
+                .padding(.vertical, 12)
+                .padding(.bottom, 64)
             }
+            .safeScrollClipDisabled()
         }
     }
 
@@ -348,16 +411,17 @@ struct WeatherView: View {
     }
 }
 
-// MARK: - Apple tvOS Grouped Settings View
+// MARK: - Full Apple tvOS Grouped Settings & Reminders Manager
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 34) {
                 GlzSectionHeader(title: "Settings", subtitle: "Apple TV  ·  v\(AppState.appVersion)")
 
+                // Device & Hub Status Card
                 VStack(spacing: 0) {
                     settingRow("Device Name", value: app.deviceName)
                     Divider().background(Color.white.opacity(0.08))
@@ -368,27 +432,142 @@ struct SettingsView: View {
                     settingRow("Movies & Series", value: "\(app.movies.count)")
                     Divider().background(Color.white.opacity(0.08))
                     settingRow("Cloud Favorites", value: "\(app.syncState.favorites.count)")
-                    Divider().background(Color.white.opacity(0.08))
-                    settingRow("Active Reminders", value: "\(app.syncState.reminders.count)")
+                    if !app.hubForcedSummary.isEmpty {
+                        Divider().background(Color.white.opacity(0.08))
+                        settingRow("GLZ Hub Synced Defaults", value: app.hubForcedSummary)
+                    }
                 }
                 .padding(.horizontal, 32)
-                .padding(.vertical, 12)
+                .padding(.vertical, 10)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
 
+                // Interactive Playback & Display Preferences
+                GlzSectionHeader(title: "Playback & Display", subtitle: "Local Preferences")
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 22), GridItem(.flexible(), spacing: 22)], spacing: 18) {
+                    preferenceButton(
+                        title: "Default Guide Layout",
+                        value: app.guideViewMode.label,
+                        icon: "rectangle.split.3x3"
+                    ) {
+                        app.setGuideViewMode(app.guideViewMode == .grid ? .list : .grid)
+                    }
+
+                    preferenceButton(
+                        title: "Video Aspect Ratio",
+                        value: app.aspectMode.label,
+                        icon: "aspectratio"
+                    ) {
+                        app.cycleAspectMode()
+                    }
+
+                    preferenceButton(
+                        title: "Player OSD Auto-Hide",
+                        value: "\(app.osdTimeoutSeconds) seconds",
+                        icon: "timer"
+                    ) {
+                        app.cycleOsdTimeout()
+                    }
+
+                    preferenceButton(
+                        title: "Resume Last Channel",
+                        value: app.resumeLastChannel ? "ON" : "OFF",
+                        icon: "play.circle"
+                    ) {
+                        app.toggleResumeLastChannel()
+                    }
+
+                    preferenceButton(
+                        title: "Sleep Timer",
+                        value: app.sleepTimerRemainingSec > 0
+                            ? "Active (\(formatSleepCountdown(remainingSeconds: app.sleepTimerRemainingSec)))"
+                            : app.sleepTimerOption.label,
+                        icon: "moon.zzz"
+                    ) {
+                        app.cycleSleepTimer()
+                    }
+
+                    preferenceButton(
+                        title: "Ambient Screensaver",
+                        value: app.screensaverTimeout.label,
+                        icon: "sparkles.tv"
+                    ) {
+                        app.cycleScreensaverTimeout()
+                    }
+
+                    preferenceButton(
+                        title: "Closed Captions",
+                        value: app.captionsEnabled ? "ON" : "OFF",
+                        icon: "captions.bubble"
+                    ) {
+                        app.toggleCaptions()
+                    }
+
+                    preferenceButton(
+                        title: "Captions Language",
+                        value: app.captionsLanguage.uppercased(),
+                        icon: "globe"
+                    ) {
+                        app.cycleCaptionsLanguage()
+                    }
+                }
+
+                // Active Reminders Manager
+                GlzSectionHeader(title: "Scheduled Reminders", subtitle: "\(app.syncState.reminders.count) Cloud-Synced")
+
+                if app.syncState.reminders.isEmpty {
+                    Text("No upcoming show reminders. Click any future show in the Guide Time-Grid to set a reminder.")
+                        .font(.system(size: 19, weight: .medium, design: .rounded))
+                        .foregroundColor(GlzTheme.textSecondary)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(app.syncState.reminders) { rem in
+                            HStack(spacing: 18) {
+                                Image(systemName: "bell.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(GlzTheme.gold)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(rem.programTitle)
+                                        .font(.system(size: 21, weight: .bold, design: .rounded))
+                                        .foregroundColor(.white)
+                                    Text("CH \(rem.channelNum ?? "--") · \(rem.channelTitle) · \(formatReminderStart(rem.startMs))")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(GlzTheme.textSecondary)
+                                }
+                                Spacer()
+                                Button {
+                                    app.removeReminder(id: rem.id)
+                                } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                                .buttonStyle(GlzGlassButtonStyle(compact: true))
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 16)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                        }
+                    }
+                }
+
+                // Actions Bar
                 HStack(spacing: 22) {
                     Button {
                         Task { await app.syncNow() }
                     } label: {
-                        Label(app.isSyncing ? "Syncing…" : "Sync Playlist, EPG & Cloud", systemImage: "arrow.triangle.2.circlepath")
+                        Label(app.isSyncing ? "Syncing…" : "Force Sync Playlist, EPG & Cloud", systemImage: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(GlzGlassButtonStyle(prominent: true))
                     .disabled(app.isSyncing)
 
                     Button {
-                        app.toggleCaptions()
+                        app.isScreensaverActive = true
                     } label: {
-                        Label(app.captionsEnabled ? "Captions: ON" : "Captions: OFF", systemImage: "captions.bubble")
+                        Label("Preview Ambient Mode", systemImage: "sparkles.tv")
                     }
                     .buttonStyle(GlzGlassButtonStyle())
 
@@ -399,16 +578,50 @@ struct SettingsView: View {
                     }
                     .buttonStyle(GlzGlassButtonStyle(prominent: true, tint: GlzTheme.liveRed))
                 }
-                .padding(.top, 6)
+                .padding(.top, 8)
+                .padding(.bottom, 56)
             }
             .padding(.horizontal, GlzTheme.horizontalMargin)
             .padding(.vertical, 32)
         }
     }
 
+    private func preferenceButton(title: String, value: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: icon)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(GlzTheme.accent)
+                    .frame(width: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 18, weight: .medium, design: .rounded))
+                        .foregroundColor(GlzTheme.textSecondary)
+                    Text(value)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(GlzTheme.textTertiary)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+        }
+        .buttonStyle(GlzFocusRowStyle(accent: GlzTheme.accent, isActive: false, translucent: false))
+    }
+
+    private func formatReminderStart(_ startMs: Int64) -> String {
+        let df = DateFormatter()
+        df.dateStyle = .short
+        df.timeStyle = .short
+        return df.string(from: Date(timeIntervalSince1970: Double(startMs) / 1000.0))
+    }
+
     private var epgStatusText: String {
         if app.epgMatchedCount > 0 {
-            return "\(app.epgMatchedCount) / \(app.channels.count) matched"
+            return "\(app.epgMatchedCount) / \(app.channels.count) matched (\(app.epgSchedulesByChannelId.count) full schedules)"
         }
         if let err = app.guideError, !err.isEmpty {
             return "0 matched (\(err))"
@@ -427,6 +640,6 @@ struct SettingsView: View {
                 .foregroundColor(.white)
                 .lineLimit(1)
         }
-        .padding(.vertical, 18)
+        .padding(.vertical, 16)
     }
 }

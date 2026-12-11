@@ -5,7 +5,7 @@ import GlzTVCore
 @MainActor
 final class AppState: ObservableObject {
     static let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.50.6.04"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.50.6.05"
     }()
 
     let client = GlzHubClient()
@@ -19,9 +19,15 @@ final class AppState: ObservableObject {
     @Published var viewerName: String = "Viewer"
 
     // MARK: - Navigation & Continuous Live State
-    @Published var activeTab: AppTab = .home
-    @Published var playerFullscreen: Bool = false
+    @Published var activeTab: AppTab = .home {
+        didSet { touchUserInteraction() }
+    }
+    @Published var playerFullscreen: Bool = false {
+        didSet { touchUserInteraction() }
+    }
     @Published var activeLiveChannel: Channel?
+    @Published var previousLiveChannel: Channel?
+    @Published var surfBannerChannel: Channel?
     @Published var activeMovie: MovieItem?
     @Published var activeRadioStation: RadioStation?
     @Published var isRadioPlaying: Bool = false
@@ -31,6 +37,7 @@ final class AppState: ObservableObject {
     @Published var movies: [MovieItem] = []
     @Published var radioStations: [RadioStation] = []
     @Published var guideSummaries: [String: GuideSummary] = [:]
+    @Published var epgSchedulesByChannelId: [String: [Programme]] = [:]
     @Published var epgMatchedCount: Int = 0
     @Published var guideError: String?
     @Published var selectedChannelSchedule: [Programme] = []
@@ -39,34 +46,60 @@ final class AppState: ObservableObject {
     @Published var weatherLocation: String = "San Juan"
     @Published var branding: HomeBrandingProfile?
 
-    // MARK: - Subscriber Cloud Sync
+    // MARK: - Subscriber Cloud Sync & Notifications
     @Published var syncState = SubscriberSyncState()
     @Published var activeReminderBanner: ProgramReminder?
     @Published var toastMessage: String?
 
-    // MARK: - Preferences
+    // MARK: - Preferences, Timers & Hub Sync
+    @Published var guideViewMode: GuideViewMode = .grid
+    @Published var aspectMode: VideoAspectMode = .fit
+    @Published var osdTimeoutSeconds: Int = 7
+    @Published var resumeLastChannel: Bool = true
+    @Published var screensaverTimeout: ScreensaverTimeout = .m5
+    @Published var isScreensaverActive: Bool = false
+    @Published var sleepTimerOption: SleepTimerOption = .off
+    @Published var sleepTimerRemainingSec: Int = 0
     @Published var captionsEnabled: Bool = false
     @Published var captionsLanguage: String = "en"
     @Published var isSyncing: Bool = false
+    @Published var lastConfigVersion: Int?
+    @Published var hubForcedSummary: String = ""
+    @Published var currentClockText: String = ""
 
     private var deviceToken: String?
     private var defaultHeaders: [String: String] = [:]
     private var configuredEpgUrl: String?
     private var m3uEpgUrl: String?
+    private var lastForceRefreshToken: String?
+    private var homePreviewChannelId: String?
+    private var hasAppliedInitialLaunchPolicy: Bool = false
     private var normalizedGuideLookup: [String: GuideSummary] = [:]
-    private var localXmltvSchedules: [String: [Programme]] = [:]
     private var pairingTask: Task<Void, Never>?
     private var backgroundLoopTask: Task<Void, Never>?
+    private var sleepTimerTask: Task<Void, Never>?
+    private var surfBannerTask: Task<Void, Never>?
     private var firedReminderIds = Set<String>()
     private var lastVodSyncEpoch: TimeInterval = 0
+    private var lastInteractionDate: Date = Date()
     private var toastTask: Task<Void, Never>?
 
     var liveStreamActive: Bool {
         activeLiveChannel != nil && activeMovie == nil
     }
 
+    var liveEventChannels: [Channel] {
+        channels.filter { $0.isLiveEvent }
+    }
+
+    /// On Home tab, live video renders inside the Home Hero backdrop instead of a duplicate corner PiP!
+    var isHomeHeroLiveActive: Bool {
+        liveStreamActive && !playerFullscreen && activeTab == .home
+    }
+
     var livePresentation: LivePresentationMode {
         if activeMovie != nil && playerFullscreen { return .fullscreen }
+        if isHomeHeroLiveActive { return .hidden }
         return resolveLivePresentation(
             playerFullscreen: playerFullscreen,
             liveStreamActive: liveStreamActive,
@@ -79,7 +112,10 @@ final class AppState: ObservableObject {
     }
 
     init() {
+        loadLocalPreferences()
         loadLocalSyncCache()
+        updateClockText()
+        player.aspectMode = aspectMode
         player.onVodTimeTick = { [weak self] sec, dur in
             self?.handleVodProgressTick(positionSec: sec, durationSec: dur)
         }
@@ -92,6 +128,123 @@ final class AppState: ObservableObject {
             Task { await bootstrapPairedSession() }
         } else {
             Task { await startPairingFlow() }
+        }
+    }
+
+    // MARK: - User Preferences Persistence
+
+    private func loadLocalPreferences() {
+        let d = UserDefaults.standard
+        if let rawGuide = d.string(forKey: "glz_pref_guide_mode"), let mode = GuideViewMode(rawValue: rawGuide) {
+            guideViewMode = mode
+        }
+        if let rawAspect = d.string(forKey: "glz_pref_aspect"), let mode = VideoAspectMode(rawValue: rawAspect) {
+            aspectMode = mode
+        }
+        let savedOsd = d.integer(forKey: "glz_pref_osd_timeout")
+        if [5, 7, 10, 15].contains(savedOsd) {
+            osdTimeoutSeconds = savedOsd
+        }
+        if d.object(forKey: "glz_pref_resume_last") != nil {
+            resumeLastChannel = d.bool(forKey: "glz_pref_resume_last")
+        }
+        if d.object(forKey: "glz_pref_screensaver") != nil,
+           let ss = ScreensaverTimeout(rawValue: d.integer(forKey: "glz_pref_screensaver")) {
+            screensaverTimeout = ss
+        }
+        if d.object(forKey: "glz_pref_captions") != nil {
+            captionsEnabled = d.bool(forKey: "glz_pref_captions")
+        }
+        if let lang = d.string(forKey: "glz_pref_captions_lang"), !lang.isEmpty {
+            captionsLanguage = lang
+        }
+    }
+
+    func setGuideViewMode(_ mode: GuideViewMode) {
+        guideViewMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "glz_pref_guide_mode")
+        touchUserInteraction()
+    }
+
+    func cycleAspectMode() {
+        aspectMode = aspectMode.next
+        player.aspectMode = aspectMode
+        UserDefaults.standard.set(aspectMode.rawValue, forKey: "glz_pref_aspect")
+        showToast("Aspect Ratio: \(aspectMode.label)")
+        touchUserInteraction()
+    }
+
+    func cycleOsdTimeout() {
+        let steps = [5, 7, 10, 15]
+        let idx = steps.firstIndex(of: osdTimeoutSeconds) ?? 1
+        osdTimeoutSeconds = steps[(idx + 1) % steps.count]
+        UserDefaults.standard.set(osdTimeoutSeconds, forKey: "glz_pref_osd_timeout")
+        touchUserInteraction()
+    }
+
+    func toggleResumeLastChannel() {
+        resumeLastChannel.toggle()
+        UserDefaults.standard.set(resumeLastChannel, forKey: "glz_pref_resume_last")
+        touchUserInteraction()
+    }
+
+    func cycleScreensaverTimeout() {
+        screensaverTimeout = screensaverTimeout.next
+        UserDefaults.standard.set(screensaverTimeout.rawValue, forKey: "glz_pref_screensaver")
+        touchUserInteraction()
+    }
+
+    func cycleCaptionsLanguage() {
+        let langs = ["en", "es", "fr"]
+        let idx = langs.firstIndex(of: captionsLanguage.lowercased()) ?? 0
+        captionsLanguage = langs[(idx + 1) % langs.count]
+        UserDefaults.standard.set(captionsLanguage, forKey: "glz_pref_captions_lang")
+        player.applyCaptions(enabled: captionsEnabled, language: captionsLanguage)
+        showToast("Captions Language: \(captionsLanguage.uppercased())")
+        touchUserInteraction()
+    }
+
+    func touchUserInteraction() {
+        lastInteractionDate = Date()
+        if isScreensaverActive {
+            isScreensaverActive = false
+        }
+    }
+
+    // MARK: - Sleep Timer
+
+    func cycleSleepTimer() {
+        setSleepTimer(sleepTimerOption.next)
+    }
+
+    func setSleepTimer(_ option: SleepTimerOption) {
+        sleepTimerTask?.cancel()
+        sleepTimerOption = option
+        if option == .off {
+            sleepTimerRemainingSec = 0
+            showToast("Sleep Timer: Off")
+            return
+        }
+        sleepTimerRemainingSec = option.rawValue * 60
+        showToast("Sleep Timer set for \(option.label)")
+        sleepTimerTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { break }
+                await MainActor.run {
+                    if self.sleepTimerRemainingSec <= 1 {
+                        self.sleepTimerRemainingSec = 0
+                        self.sleepTimerOption = .off
+                        self.sleepTimerTask?.cancel()
+                        self.stopLivePlayback()
+                        self.stopRadio()
+                        self.activeTab = .home
+                        self.showToast("Sleep Timer expired — playback stopped")
+                    } else {
+                        self.sleepTimerRemainingSec -= 1
+                    }
+                }
+            }
         }
     }
 
@@ -130,7 +283,7 @@ final class AppState: ObservableObject {
                         self.isPaired = true
                         self.pairingCode = ""
                     }
-                    await applyConfigAndRefresh(config: config, token: token)
+                    await applyConfigAndRefresh(config: config, token: token, isSilentPush: false)
                     startBackgroundTimers()
                     break
                 } catch GlzHubError.unauthorized {
@@ -145,6 +298,7 @@ final class AppState: ObservableObject {
     func unpairDevice() {
         pairingTask?.cancel()
         backgroundLoopTask?.cancel()
+        sleepTimerTask?.cancel()
         stopLivePlayback()
         stopRadio()
         KeychainStore.set(nil, forKey: "device_token")
@@ -153,12 +307,15 @@ final class AppState: ObservableObject {
         movies = []
         radioStations = []
         guideSummaries = [:]
+        epgSchedulesByChannelId = [:]
         normalizedGuideLookup = [:]
-        localXmltvSchedules = [:]
         epgMatchedCount = 0
         guideError = nil
         configuredEpgUrl = nil
         m3uEpgUrl = nil
+        lastConfigVersion = nil
+        lastForceRefreshToken = nil
+        hasAppliedInitialLaunchPolicy = false
         isPaired = false
         Task { await startPairingFlow() }
     }
@@ -171,33 +328,61 @@ final class AppState: ObservableObject {
         startBackgroundTimers()
     }
 
-    func syncNow() async {
+    func syncNow(isSilentPush: Bool = false) async {
         guard let token = deviceToken, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
             let config = try await client.fetchConfig(token: token)
-            await applyConfigAndRefresh(config: config, token: token)
+            await applyConfigAndRefresh(config: config, token: token, isSilentPush: isSilentPush)
         } catch GlzHubError.unauthorized {
             showToast("Device unpaired in GLZ Hub — generating new code")
             unpairDevice()
         } catch {
-            showToast("Sync error: \(error.localizedDescription)")
+            if !isSilentPush {
+                showToast("Sync error: \(error.localizedDescription)")
+            }
         }
     }
 
-    private func applyConfigAndRefresh(config: DeviceConfigResponse, token: String) async {
+    private func applyConfigAndRefresh(config: DeviceConfigResponse, token: String, isSilentPush: Bool) async {
         deviceName = config.deviceName ?? "Apple TV"
         viewerName = config.guestName ?? "Viewer"
         defaultHeaders = config.requestHeaders ?? [:]
         configuredEpgUrl = config.epgUrl
+        homePreviewChannelId = config.homePreviewChannelId
         movies = config.movies ?? []
         branding = config.guestExperience
+        lastConfigVersion = config.version ?? lastConfigVersion
+        lastForceRefreshToken = config.forceRefreshToken ?? lastForceRefreshToken
+
+        var forcedParts: [String] = []
         if let loc = config.weatherLocation, !loc.trimmingCharacters(in: .whitespaces).isEmpty {
             weatherLocation = loc
+            forcedParts.append("Weather: \(loc)")
         }
-        if let cap = config.captionsEnabled { captionsEnabled = cap }
-        if let lang = config.captionsLanguage, !lang.isEmpty { captionsLanguage = lang }
+        if let cap = config.captionsEnabled {
+            captionsEnabled = cap
+            UserDefaults.standard.set(cap, forKey: "glz_pref_captions")
+            player.applyCaptions(enabled: captionsEnabled, language: captionsLanguage)
+        }
+        if let lang = config.captionsLanguage, !lang.isEmpty {
+            captionsLanguage = lang
+            UserDefaults.standard.set(lang, forKey: "glz_pref_captions_lang")
+            player.applyCaptions(enabled: captionsEnabled, language: captionsLanguage)
+        }
+        if let osdSec = config.osdTimeoutSeconds, osdSec >= 3 && osdSec <= 30 {
+            osdTimeoutSeconds = osdSec
+            forcedParts.append("OSD: \(osdSec)s")
+        }
+        if let resLast = config.resumeLastChannel {
+            resumeLastChannel = resLast
+            forcedParts.append(resLast ? "Resume Last CH" : "Start Home")
+        }
+        if let dest = config.startDestination, !dest.isEmpty {
+            forcedParts.append("Start: \(dest.capitalized)")
+        }
+        hubForcedSummary = forcedParts.joined(separator: " · ")
 
         if let playlistUrl = config.playlistUrl, !playlistUrl.isEmpty {
             if let m3u = try? await client.fetchPlaylist(urlString: playlistUrl, token: token, headers: defaultHeaders) {
@@ -223,22 +408,112 @@ final class AppState: ObservableObject {
         sportsGames = await sportsResult
         weather = await weatherResult
 
-        await client.sendHeartbeat(
+        // Execute inline GLZ Hub remote commands cleanly without breaking playback
+        if let commands = config.commands, !commands.isEmpty {
+            handleRemoteCommands(commands)
+        }
+
+        // Apply launch policy once on initial session bootstrap
+        if !hasAppliedInitialLaunchPolicy {
+            hasAppliedInitialLaunchPolicy = true
+            applyInitialLaunchPolicy(config: config)
+        } else if isSilentPush {
+            showToast("Updated from GLZ Hub (\(channels.count) channels)")
+        }
+
+        _ = await client.sendHeartbeat(
             token: token,
             appVersion: Self.appVersion,
-            activityType: activeLiveChannel != nil ? "channel" : "idle",
-            activityLabel: activeLiveChannel?.title,
+            activityType: activeLiveChannel != nil ? "channel" : (activeMovie != nil ? "movie" : (isRadioPlaying ? "radio" : "idle")),
+            activityLabel: activeMovie?.title ?? activeLiveChannel?.title ?? activeRadioStation?.name,
             syncStatus: "complete",
             syncProgress: 100,
             syncMessage: "Apple TV synced \(channels.count) channels (\(epgMatchedCount) EPG)"
         )
     }
 
+    private func applyInitialLaunchPolicy(config: DeviceConfigResponse) {
+        guard !channels.isEmpty else { return }
+
+        // 1. Honor Resume Last Watched Channel if enabled and we have a saved channel
+        if resumeLastChannel,
+           let savedKey = UserDefaults.standard.string(forKey: "glz_last_channel_key"),
+           !savedKey.isEmpty,
+           let lastCh = channels.first(where: { $0.canonicalKey == savedKey || $0.id == savedKey }) {
+            watchChannel(lastCh)
+            return
+        }
+
+        // 2. Honor Start Destination from GLZ Hub
+        let destRaw = (config.startDestination ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if destRaw == "live", let first = channels.first {
+            watchChannel(first)
+            return
+        }
+        let targetTab = resolveStartTab(startDestination: config.startDestination)
+        activeTab = targetTab
+
+        // 3. On Home tab, auto-start Home Hero Live Preview channel if configured in GLZ Hub
+        if targetTab == .home {
+            startHomeHeroPreviewIfConfigured()
+        }
+    }
+
+    private func startHomeHeroPreviewIfConfigured() {
+        guard activeLiveChannel == nil, activeMovie == nil, !isRadioPlaying, !channels.isEmpty else { return }
+        if let previewId = homePreviewChannelId?.trimmingCharacters(in: .whitespacesAndNewlines), !previewId.isEmpty {
+            let match = channels.first {
+                $0.id.caseInsensitiveCompare(previewId) == .orderedSame ||
+                $0.tvgId.caseInsensitiveCompare(previewId) == .orderedSame ||
+                $0.number == previewId ||
+                $0.title.caseInsensitiveCompare(previewId) == .orderedSame
+            }
+            if let ch = match {
+                activeLiveChannel = ch
+                playerFullscreen = false
+                player.playVideo(
+                    urlString: ch.streamUrl,
+                    headers: ch.headers,
+                    captionsEnabled: captionsEnabled,
+                    captionsLanguage: captionsLanguage,
+                    isLive: true
+                )
+            }
+        }
+    }
+
+    private func handleRemoteCommands(_ commands: [DeviceCommand]) {
+        for cmd in commands {
+            let name = cmd.command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            switch name {
+            case "tune_channel", "play_channel":
+                if let target = cmd.payload?["channel"] ?? cmd.payload?["channelId"] ?? cmd.payload?["tvgId"],
+                   let ch = channels.first(where: {
+                       $0.id.caseInsensitiveCompare(target) == .orderedSame ||
+                       $0.tvgId.caseInsensitiveCompare(target) == .orderedSame ||
+                       $0.number == target ||
+                       $0.title.caseInsensitiveCompare(target) == .orderedSame
+                   }) {
+                    watchChannel(ch)
+                    showToast("Tuned to \(ch.title) from GLZ Hub")
+                }
+            case "refresh_epg":
+                if let token = deviceToken {
+                    Task { await loadEpgForCurrentLineup(token: token) }
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    // MARK: - Two-Layer Resilient EPG + Full Timeline Hydration
+
     private func loadEpgForCurrentLineup(token: String) async {
         let lineup = channels
         var serverError: String?
 
-        // Layer 1: Try GLZ Hub server-projected EPG (/api/v1/devices/guide)
+        // Layer 1: Fast GLZ Hub server-projected Now/Next summaries (/api/v1/devices/guide)
         do {
             let guide = try await client.fetchGuide(token: token)
             let rawSummaries = guide.summaries ?? [:]
@@ -251,9 +526,10 @@ final class AppState: ObservableObject {
             if matched > 0 {
                 guideSummaries = rawSummaries
                 normalizedGuideLookup = lookup
-                localXmltvSchedules = [:]
                 epgMatchedCount = matched
                 guideError = guide.guideError
+                // Hydrate full 6-24h schedules in background so Horizontal Time-Grid is rich!
+                Task { await hydrateFullXmltvSchedules(token: token, lineup: lineup, overwriteSummariesIfEmpty: false) }
                 return
             }
             serverError = guide.guideError ?? (lineup.isEmpty ? nil : "Guide API returned 0 matching channels.")
@@ -264,15 +540,27 @@ final class AppState: ObservableObject {
         guard !lineup.isEmpty else {
             guideSummaries = [:]
             normalizedGuideLookup = [:]
-            localXmltvSchedules = [:]
+            epgSchedulesByChannelId = [:]
             epgMatchedCount = 0
             guideError = serverError
             return
         }
 
         // Layer 2: Direct XMLTV (.xml / .xml.gz) fallback parsed natively on Apple TV
+        let directErr = await hydrateFullXmltvSchedules(token: token, lineup: lineup, overwriteSummariesIfEmpty: true)
+        if epgMatchedCount == 0 {
+            guideError = serverError ?? directErr ?? "No EPG programmes available for this playlist."
+        }
+    }
+
+    @discardableResult
+    private func hydrateFullXmltvSchedules(
+        token: String,
+        lineup: [Channel],
+        overwriteSummariesIfEmpty: Bool
+    ) async -> String? {
         let candidateUrls = collectCandidateEpgUrls()
-        var mergedSummaries: [String: GuideSummary] = [:]
+        var mergedSummaries: [String: GuideSummary] = overwriteSummariesIfEmpty ? [:] : guideSummaries
         var mergedSchedules: [String: [Programme]] = [:]
         var lastDirectError: String?
 
@@ -288,6 +576,9 @@ final class AppState: ObservableObject {
                 for (cid, list) in parsed.schedulesByChannelId where mergedSchedules[cid] == nil {
                     mergedSchedules[cid] = list
                 }
+                if !mergedSchedules.isEmpty {
+                    epgSchedulesByChannelId = mergedSchedules
+                }
                 let lookupNow = buildNormalizedSummaryLookup(from: mergedSummaries)
                 let matchedNow = lineup.reduce(into: 0) { count, ch in
                     if resolveGuideSummary(for: ch, summaries: mergedSummaries, normalizedLookup: lookupNow) != nil {
@@ -297,35 +588,17 @@ final class AppState: ObservableObject {
                 if matchedNow > 0 {
                     guideSummaries = mergedSummaries
                     normalizedGuideLookup = lookupNow
-                    localXmltvSchedules = mergedSchedules
                     epgMatchedCount = matchedNow
                     guideError = nil
-                    if matchedNow >= max(1, (lineup.count * 3) / 4) {
-                        return
+                    if mergedSchedules.count >= max(1, (lineup.count * 3) / 4) {
+                        return nil
                     }
                 }
             } catch {
                 lastDirectError = error.localizedDescription
             }
         }
-
-        if epgMatchedCount == 0 {
-            let finalLookup = buildNormalizedSummaryLookup(from: mergedSummaries)
-            let finalMatched = lineup.reduce(into: 0) { count, ch in
-                if resolveGuideSummary(for: ch, summaries: mergedSummaries, normalizedLookup: finalLookup) != nil {
-                    count += 1
-                }
-            }
-            if finalMatched > 0 {
-                guideSummaries = mergedSummaries
-                normalizedGuideLookup = finalLookup
-                localXmltvSchedules = mergedSchedules
-                epgMatchedCount = finalMatched
-                guideError = nil
-            } else {
-                guideError = serverError ?? lastDirectError ?? "No EPG programmes available for this playlist."
-            }
-        }
+        return lastDirectError
     }
 
     private func collectCandidateEpgUrls() -> [String] {
@@ -352,8 +625,12 @@ final class AppState: ObservableObject {
         return urls
     }
 
+    func programmes(for channel: Channel) -> [Programme] {
+        epgSchedulesByChannelId[channel.id] ?? []
+    }
+
     func loadChannelSchedule(_ channel: Channel) async {
-        if let localList = localXmltvSchedules[channel.id], !localList.isEmpty {
+        if let localList = epgSchedulesByChannelId[channel.id], !localList.isEmpty {
             let now = Date().timeIntervalSince1970
             selectedChannelSchedule = localList.filter { $0.end > now }
             return
@@ -374,6 +651,14 @@ final class AppState: ObservableObject {
         sportsGames = await client.fetchSportsScoreboard()
     }
 
+    // MARK: - Background Timers (Clock, 30s Hub Push Poll, Reminders, Idle Screensaver)
+
+    private func updateClockText() {
+        let df = DateFormatter()
+        df.timeStyle = .short
+        currentClockText = df.string(from: Date())
+    }
+
     private func startBackgroundTimers() {
         backgroundLoopTask?.cancel()
         backgroundLoopTask = Task {
@@ -382,58 +667,100 @@ final class AppState: ObservableObject {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled { break }
                 tickCount += 1
+                updateClockText()
                 checkDueReminders()
-                if tickCount % 8 == 0, let token = deviceToken {
+                checkIdleScreensaver()
+
+                // Every 30s: send heartbeat AND check if GLZ Hub pushed a config/playlist/EPG update or command
+                if tickCount % 2 == 0, let token = deviceToken {
                     let actType: String = activeMovie != nil ? "movie" : (activeLiveChannel != nil ? "channel" : (isRadioPlaying ? "radio" : "idle"))
                     let actLabel = activeMovie?.title ?? activeLiveChannel?.title ?? activeRadioStation?.name
-                    await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: actType, activityLabel: actLabel)
+                    if let hb = await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: actType, activityLabel: actLabel) {
+                        if shouldTriggerRemoteConfigSync(lastConfigVersion: lastConfigVersion, heartbeat: hb) {
+                            await syncNow(isSilentPush: true)
+                        } else if let remoteVer = hb.configVersion, lastConfigVersion == nil {
+                            lastConfigVersion = remoteVer
+                        }
+                    }
                 }
+
+                // Every 5 min: refresh EPG + Sports + Weather silently
                 if tickCount % 20 == 0, let token = deviceToken {
                     await loadEpgForCurrentLineup(token: token)
                     sportsGames = await client.fetchSportsScoreboard()
+                    weather = await client.fetchWeather(location: weatherLocation)
                 }
             }
+        }
+    }
+
+    private func checkIdleScreensaver() {
+        guard screensaverTimeout != .off,
+              isPaired,
+              !playerFullscreen,
+              !isScreensaverActive else { return }
+        let elapsed = Date().timeIntervalSince(lastInteractionDate)
+        if elapsed >= Double(screensaverTimeout.rawValue * 60) {
+            isScreensaverActive = true
         }
     }
 
     // MARK: - Continuous Live & VOD Playback
 
     func watchChannel(_ channel: Channel) {
+        touchUserInteraction()
         if activeMovie != nil {
             saveCurrentVodProgress(forcePush: true)
             activeMovie = nil
         }
         stopRadio()
+        if let cur = activeLiveChannel, cur.id != channel.id {
+            previousLiveChannel = cur
+        }
         activeLiveChannel = channel
         playerFullscreen = true
+        UserDefaults.standard.set(channel.canonicalKey, forKey: "glz_last_channel_key")
         player.playVideo(
             urlString: channel.streamUrl,
             headers: channel.headers,
             captionsEnabled: captionsEnabled,
-            captionsLanguage: captionsLanguage
+            captionsLanguage: captionsLanguage,
+            isLive: true
         )
         Task {
             if let token = deviceToken {
-                await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "channel", activityLabel: channel.title)
+                _ = await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "channel", activityLabel: channel.title)
             }
         }
     }
 
+    func recallPreviousChannel() {
+        guard let prev = previousLiveChannel else {
+            showToast("No previous channel yet")
+            return
+        }
+        watchChannel(prev)
+    }
+
     func returnToFullscreenLive() {
         guard let ch = activeLiveChannel else { return }
+        touchUserInteraction()
         activeMovie = nil
         playerFullscreen = true
         player.playVideo(
             urlString: ch.streamUrl,
             headers: ch.headers,
             captionsEnabled: captionsEnabled,
-            captionsLanguage: captionsLanguage
+            captionsLanguage: captionsLanguage,
+            isLive: true
         )
     }
 
     /// Never kills live playback! Transitions seamlessly from Fullscreen Live into
-    /// either Translucent Guide Backdrop (on Guide) or Floating Corner PiP (all other tabs).
+    /// either Translucent Guide Backdrop (on Guide), Home Hero Live Preview (on Home),
+    /// or Floating Corner PiP (all other tabs).
     func exitFullscreen(toTab targetTab: AppTab? = nil) {
+        touchUserInteraction()
         if activeMovie != nil {
             saveCurrentVodProgress(forcePush: true)
             activeMovie = nil
@@ -458,14 +785,25 @@ final class AppState: ObservableObject {
         player.stopVideo()
     }
 
-    func surfChannel(delta: Int) {
+    func surfChannel(delta: Int, showQuickBanner: Bool = false) {
         guard !channels.isEmpty else { return }
         let idx = channels.firstIndex(where: { $0.id == activeLiveChannel?.id }) ?? 0
         let next = channels[(idx + delta + channels.count) % channels.count]
         watchChannel(next)
+        if showQuickBanner {
+            surfBannerTask?.cancel()
+            surfBannerChannel = next
+            surfBannerTask = Task {
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                if !Task.isCancelled {
+                    await MainActor.run { self.surfBannerChannel = nil }
+                }
+            }
+        }
     }
 
     func watchMovie(_ movie: MovieItem, restart: Bool = false) {
+        touchUserInteraction()
         if activeLiveChannel != nil {
             activeLiveChannel = nil
         }
@@ -486,31 +824,34 @@ final class AppState: ObservableObject {
             headers: movie.requestHeaders ?? defaultHeaders,
             captionsEnabled: captionsEnabled,
             captionsLanguage: captionsLanguage,
-            seekToSeconds: resumeSec
+            seekToSeconds: resumeSec,
+            isLive: false
         )
         Task {
             if let token = deviceToken {
-                await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "movie", activityLabel: movie.title)
+                _ = await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "movie", activityLabel: movie.title)
             }
         }
     }
 
     func toggleCaptions() {
         captionsEnabled.toggle()
+        UserDefaults.standard.set(captionsEnabled, forKey: "glz_pref_captions")
         player.applyCaptions(enabled: captionsEnabled, language: captionsLanguage)
-        showToast(captionsEnabled ? "Captions ON" : "Captions OFF")
+        showToast(captionsEnabled ? "Captions ON (\(captionsLanguage.uppercased()))" : "Captions OFF")
     }
 
     // MARK: - Radio
 
     func playRadio(_ station: RadioStation) {
+        touchUserInteraction()
         if activeLiveChannel != nil { stopLivePlayback() }
         activeRadioStation = station
         isRadioPlaying = true
         player.playRadio(station: station)
         Task {
             if let token = deviceToken {
-                await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "radio", activityLabel: station.name)
+                _ = await client.sendHeartbeat(token: token, appVersion: Self.appVersion, activityType: "radio", activityLabel: station.name)
             }
         }
     }
@@ -571,6 +912,16 @@ final class AppState: ObservableObject {
             syncState.reminders.sort { $0.startMs < $1.startMs }
             showToast("Reminder set for \(programme.title)")
         }
+        syncRemindersToCloud()
+    }
+
+    func removeReminder(id: String) {
+        syncState.reminders.removeAll { $0.id == id }
+        showToast("Reminder removed")
+        syncRemindersToCloud()
+    }
+
+    private func syncRemindersToCloud() {
         saveLocalSyncCache()
         let encoded = syncState.reminders.map { r -> [String: Any] in
             [

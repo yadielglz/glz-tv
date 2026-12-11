@@ -45,6 +45,124 @@ public enum LivePresentationMode: Equatable, Sendable {
     case pip
 }
 
+public enum GuideViewMode: String, CaseIterable, Codable, Sendable {
+    case grid
+    case list
+
+    public var label: String {
+        switch self {
+        case .grid: return "Time Grid"
+        case .list: return "Compact List"
+        }
+    }
+}
+
+public enum VideoAspectMode: String, CaseIterable, Codable, Sendable {
+    case fit
+    case fill
+    case stretch
+
+    public var label: String {
+        switch self {
+        case .fit: return "Fit"
+        case .fill: return "Fill"
+        case .stretch: return "Stretch"
+        }
+    }
+
+    public var next: VideoAspectMode {
+        switch self {
+        case .fit: return .fill
+        case .fill: return .stretch
+        case .stretch: return .fit
+        }
+    }
+}
+
+public enum SleepTimerOption: Int, CaseIterable, Codable, Sendable {
+    case off = 0
+    case m15 = 15
+    case m30 = 30
+    case m60 = 60
+    case m90 = 90
+    case m120 = 120
+
+    public var label: String {
+        self == .off ? "Off" : "\(rawValue)m"
+    }
+
+    public var next: SleepTimerOption {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .off }
+        return all[(idx + 1) % all.count]
+    }
+}
+
+public enum ScreensaverTimeout: Int, CaseIterable, Codable, Sendable {
+    case off = 0
+    case m3 = 3
+    case m5 = 5
+    case m10 = 10
+
+    public var label: String {
+        self == .off ? "Off (Apple Aerials)" : "\(rawValue) min"
+    }
+
+    public var next: ScreensaverTimeout {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .off }
+        return all[(idx + 1) % all.count]
+    }
+}
+
+public struct MediaTrackOption: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let languageCode: String
+    public let isSelected: Bool
+
+    public init(id: String, title: String, languageCode: String = "", isSelected: Bool = false) {
+        self.id = id
+        self.title = title
+        self.languageCode = languageCode
+        self.isSelected = isSelected
+    }
+}
+
+public struct TimelineBlock: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let channelId: String
+    public let programme: Programme?
+    public let title: String
+    public let start: Double
+    public let end: Double
+    public let widthFraction: Double
+    public let isAiring: Bool
+    public let isFallback: Bool
+
+    public init(
+        id: String,
+        channelId: String,
+        programme: Programme?,
+        title: String,
+        start: Double,
+        end: Double,
+        widthFraction: Double,
+        isAiring: Bool,
+        isFallback: Bool
+    ) {
+        self.id = id
+        self.channelId = channelId
+        self.programme = programme
+        self.title = title
+        self.start = start
+        self.end = end
+        self.widthFraction = widthFraction
+        self.isAiring = isAiring
+        self.isFallback = isFallback
+    }
+}
+
 // MARK: - Enrollment & Config
 
 public struct EnrollmentRequest: Codable, Sendable {
@@ -68,6 +186,51 @@ public struct EnrollmentResponse: Codable, Sendable {
     public let pairUrl: String?
 }
 
+public struct HeartbeatResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let configVersion: Int?
+    public let pendingCommandsCount: Int?
+
+    public init(ok: Bool? = true, configVersion: Int? = nil, pendingCommandsCount: Int? = nil) {
+        self.ok = ok
+        self.configVersion = configVersion
+        self.pendingCommandsCount = pendingCommandsCount
+    }
+}
+
+public struct DeviceCommand: Codable, Sendable, Identifiable {
+    public let id: String
+    public let command: String
+    public let payload: [String: String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, command, type, payload
+    }
+
+    public init(id: String, command: String, payload: [String: String]? = nil) {
+        self.id = id
+        self.command = command
+        self.payload = payload
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        let cmd = try c.decodeIfPresent(String.self, forKey: .command)
+            ?? (try c.decodeIfPresent(String.self, forKey: .type))
+            ?? ""
+        self.command = cmd
+        self.payload = try? c.decodeIfPresent([String: String].self, forKey: .payload)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(command, forKey: .command)
+        try c.encodeIfPresent(payload, forKey: .payload)
+    }
+}
+
 public struct DeviceConfigResponse: Codable, Sendable {
     public let version: Int?
     public let playlistRevision: String?
@@ -84,9 +247,11 @@ public struct DeviceConfigResponse: Codable, Sendable {
     public let captionsLanguage: String?
     public let appLanguage: String?
     public let resumeLastChannel: Bool?
+    public let keepAwakeHome: Bool?
     public let homePreviewChannelId: String?
     public let osdTimeoutSeconds: Int?
     public let forceRefreshToken: String?
+    public let commands: [DeviceCommand]?
     public let movies: [MovieItem]?
     public let guestExperience: HomeBrandingProfile?
 }

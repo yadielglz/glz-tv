@@ -158,6 +158,7 @@ final class GlzHubClient {
         return env.syncState
     }
 
+    @discardableResult
     func sendHeartbeat(
         token: String,
         appVersion: String,
@@ -166,7 +167,7 @@ final class GlzHubClient {
         syncStatus: String? = nil,
         syncProgress: Int? = nil,
         syncMessage: String? = nil
-    ) async {
+    ) async -> HeartbeatResponse? {
         var payload: [String: Any] = [
             "appVersion": appVersion,
             "activity": [
@@ -181,8 +182,11 @@ final class GlzHubClient {
                 "message": syncMessage ?? ""
             ]
         }
-        guard let body = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
-        _ = try? await send(path: "/api/v1/devices/heartbeat", method: "POST", token: token, body: body)
+        guard let body = try? JSONSerialization.data(withJSONObject: payload, options: []),
+              let data = try? await send(path: "/api/v1/devices/heartbeat", method: "POST", token: token, body: body) else {
+            return nil
+        }
+        return try? decoder.decode(HeartbeatResponse.self, from: data)
     }
 
     // MARK: - Live Sports (ESPN)
@@ -192,7 +196,12 @@ final class GlzHubClient {
             ("NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
             ("NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
             ("MLB", "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"),
-            ("NHL", "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard")
+            ("NHL", "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"),
+            ("NCAAF", "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard"),
+            ("NCAAB", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard"),
+            ("MLS", "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard"),
+            ("EPL", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"),
+            ("UCL", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard")
         ]
         var allGames: [SportsGame] = []
         await withTaskGroup(of: [SportsGame].self) { group in

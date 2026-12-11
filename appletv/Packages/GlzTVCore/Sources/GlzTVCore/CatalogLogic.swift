@@ -417,3 +417,163 @@ private func firstRegexMatch(_ pattern: String, in text: String) -> [String]? {
     }
     return out
 }
+
+// MARK: - Horizontal EPG Timeline Projection
+
+public func floorToHalfHour(_ epochSeconds: Double) -> Double {
+    let slotSec: Double = 1800
+    return floor(epochSeconds / slotSec) * slotSec
+}
+
+public func buildTimelineSlots(windowStart: Double, windowMinutes: Int = 180) -> [Double] {
+    let slotCount = max(1, windowMinutes / 30)
+    return (0..<slotCount).map { windowStart + Double($0) * 1800.0 }
+}
+
+public func projectChannelToTimeline(
+    channel: Channel,
+    programmes: [Programme],
+    summary: GuideSummary?,
+    windowStart: Double,
+    windowMinutes: Int = 180,
+    nowSeconds: Double = Date().timeIntervalSince1970
+) -> [TimelineBlock] {
+    let windowSec = Double(max(30, windowMinutes)) * 60.0
+    let windowEnd = windowStart + windowSec
+
+    // Merge full schedule + summary fallback so channels always render cleanly even before full XMLTV hydrates
+    var sourceList = programmes
+    if sourceList.isEmpty, let summary {
+        if let n = summary.now { sourceList.append(n) }
+        if let nx = summary.next { sourceList.append(nx) }
+    }
+
+    let overlapping = sourceList
+        .filter { $0.end > windowStart && $0.start < windowEnd && $0.end > $0.start }
+        .sorted { $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start }
+
+    guard !overlapping.isEmpty else {
+        return [
+            TimelineBlock(
+                id: "\(channel.id):fallback:\(Int(windowStart))",
+                channelId: channel.id,
+                programme: nil,
+                title: "\(channel.title) — Live Broadcast",
+                start: windowStart,
+                end: windowEnd,
+                widthFraction: 1.0,
+                isAiring: windowStart <= nowSeconds && windowEnd > nowSeconds,
+                isFallback: true
+            )
+        ]
+    }
+
+    var blocks: [TimelineBlock] = []
+    var cursor = windowStart
+
+    for (idx, prog) in overlapping.enumerated() {
+        let clampedStart = max(cursor, max(windowStart, prog.start))
+        let clampedEnd = min(windowEnd, prog.end)
+        if clampedEnd <= clampedStart { continue }
+
+        // Fill meaningful gaps (> 2 min) with a subtle Live Broadcast filler so columns align to the time header
+        if clampedStart - cursor >= 120 {
+            let gapFrac = (clampedStart - cursor) / windowSec
+            blocks.append(
+                TimelineBlock(
+                    id: "\(channel.id):gap:\(Int(cursor))",
+                    channelId: channel.id,
+                    programme: nil,
+                    title: "Live Broadcast",
+                    start: cursor,
+                    end: clampedStart,
+                    widthFraction: gapFrac,
+                    isAiring: cursor <= nowSeconds && clampedStart > nowSeconds,
+                    isFallback: true
+                )
+            )
+        }
+
+        let frac = (clampedEnd - clampedStart) / windowSec
+        blocks.append(
+            TimelineBlock(
+                id: "\(channel.id):\(idx):\(Int(prog.start))",
+                channelId: channel.id,
+                programme: prog,
+                title: prog.title,
+                start: prog.start,
+                end: prog.end,
+                widthFraction: frac,
+                isAiring: prog.start <= nowSeconds && prog.end > nowSeconds,
+                isFallback: false
+            )
+        )
+        cursor = clampedEnd
+    }
+
+    if windowEnd - cursor >= 120 {
+        let tailFrac = (windowEnd - cursor) / windowSec
+        blocks.append(
+            TimelineBlock(
+                id: "\(channel.id):tail:\(Int(cursor))",
+                channelId: channel.id,
+                programme: nil,
+                title: "Live Programming",
+                start: cursor,
+                end: windowEnd,
+                widthFraction: tailFrac,
+                isAiring: cursor <= nowSeconds && windowEnd > nowSeconds,
+                isFallback: true
+            )
+        )
+    }
+
+    return blocks
+}
+
+// MARK: - Remote Hub Sync, Launch Policy & Expanded Sports Filtering
+
+public func shouldTriggerRemoteConfigSync(
+    lastConfigVersion: Int?,
+    heartbeat: HeartbeatResponse
+) -> Bool {
+    if (heartbeat.pendingCommandsCount ?? 0) > 0 {
+        return true
+    }
+    if let remoteVer = heartbeat.configVersion, let localVer = lastConfigVersion, remoteVer != localVer {
+        return true
+    }
+    return false
+}
+
+public func resolveStartTab(startDestination: String?) -> AppTab {
+    switch (startDestination ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "guide", "epg", "tv", "live": return .guide
+    case "movies", "vod": return .movies
+    case "sports": return .sports
+    case "radio": return .radio
+    case "weather": return .weather
+    case "settings": return .settings
+    default: return .home
+    }
+}
+
+public func matchesSportsFilter(game: SportsGame, filter: String) -> Bool {
+    switch filter.uppercased() {
+    case "ALL": return true
+    case "LIVE": return game.isLive
+    case "NCAA": return game.league == "NCAAF" || game.league == "NCAAB" || game.league == "NCAA"
+    case "SOCCER": return game.league == "MLS" || game.league == "EPL" || game.league == "UCL" || game.league == "SOCCER"
+    default: return game.league.uppercased() == filter.uppercased()
+    }
+}
+
+public func formatSleepCountdown(remainingSeconds: Int) -> String {
+    let clamped = max(0, remainingSeconds)
+    let mins = clamped / 60
+    let secs = clamped % 60
+    if mins >= 60 {
+        return String(format: "%dh %02dm", mins / 60, mins % 60)
+    }
+    return String(format: "%d:%02d", mins, secs)
+}

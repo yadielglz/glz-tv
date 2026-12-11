@@ -47,9 +47,18 @@ struct RootView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
                 .zIndex(95)
             }
+
+            // Optional In-App Ambient Screensaver (only on browse tabs when idle)
+            if app.isScreensaverActive {
+                AmbientScreensaverView()
+                    .environmentObject(app)
+                    .transition(.opacity)
+                    .zIndex(100)
+            }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: app.livePresentation)
         .animation(.easeOut(duration: 0.22), value: app.toastMessage)
+        .animation(.easeInOut(duration: 0.45), value: app.isScreensaverActive)
     }
 
     private var pairedShell: some View {
@@ -61,7 +70,7 @@ struct RootView: View {
             if mode == .fullscreen || mode == .guideBackdrop {
                 PersistentVideoSurfaceView(
                     player: app.player.player,
-                    videoGravity: .resizeAspect
+                    videoGravity: mode == .fullscreen ? app.player.avVideoGravity : .resizeAspect
                 )
                 .ignoresSafeArea()
                 .zIndex(0)
@@ -69,9 +78,8 @@ struct RootView: View {
 
             // LAYER 1: Native Apple tvOS Top Floating Glass TabView
             if mode != .fullscreen {
-                ZStack {
+                ZStack(alignment: .topTrailing) {
                     if isGuideBackdrop {
-                        // Subtle broadcast dimming vignette so live video stays legible behind frosted Guide
                         LinearGradient(
                             colors: [
                                 Color.black.opacity(0.72),
@@ -115,9 +123,16 @@ struct RootView: View {
                             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                             .tag(AppTab.settings)
                     }
+
+                    // Compact Apple-Glass Top-Right Clock + Weather + Sleep Countdown Pill
+                    topRightStatusPill
+                        .padding(.top, 36)
+                        .padding(.trailing, 64)
+                        .allowsHitTesting(false)
                 }
                 .zIndex(10)
                 .onExitCommand {
+                    app.touchUserInteraction()
                     if app.activeTab == .guide && app.liveStreamActive {
                         app.returnToFullscreenLive()
                     } else if app.activeTab != .home {
@@ -126,7 +141,7 @@ struct RootView: View {
                 }
             }
 
-            // LAYER 2: Apple-Style Floating Corner Mini-Player (PiP) on non-Guide tabs
+            // LAYER 2A: Apple-Style Floating Corner Mini-Player (PiP) on non-Guide/non-Home tabs
             if mode == .pip, let liveCh = app.activeLiveChannel {
                 floatingCornerPip(channel: liveCh)
                     .padding(.trailing, 56)
@@ -135,13 +150,106 @@ struct RootView: View {
                     .zIndex(40)
             }
 
-            // LAYER 3: Fullscreen Live / VOD Player with Apple Glass OSD
+            // LAYER 2B: Floating Corner Mini-Radio Pill when listening to Radio on other tabs
+            if mode != .fullscreen && mode != .pip && app.activeTab != .radio,
+               let station = app.activeRadioStation {
+                floatingMiniRadioBar(station: station)
+                    .padding(.trailing, 56)
+                    .padding(.bottom, 44)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    .zIndex(40)
+            }
+
+            // LAYER 3: Fullscreen Live / VOD Player with Apple Glass OSD & Siri Remote Controls
             if mode == .fullscreen {
                 FullscreenPlayerOverlay()
                     .transition(.opacity)
                     .zIndex(60)
             }
         }
+    }
+
+    private var topRightStatusPill: some View {
+        HStack(spacing: 14) {
+            if app.sleepTimerRemainingSec > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "moon.zzz.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(GlzTheme.gold)
+                    Text(formatSleepCountdown(remainingSeconds: app.sleepTimerRemainingSec))
+                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .foregroundColor(GlzTheme.gold)
+                }
+                Divider().frame(height: 16).background(Color.white.opacity(0.22))
+            }
+
+            if let w = app.weather {
+                HStack(spacing: 6) {
+                    Image(systemName: weatherStatusSymbol(w.code))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(GlzTheme.accent)
+                    Text("\(w.tempF)°")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                }
+                Divider().frame(height: 16).background(Color.white.opacity(0.22))
+            }
+
+            if !app.currentClockText.isEmpty {
+                Text(app.currentClockText)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.92))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+    }
+
+    private func floatingMiniRadioBar(station: RadioStation) -> some View {
+        HStack(spacing: 14) {
+            RemoteImageView(urlString: station.logoUrl, contentMode: .fit)
+                .frame(width: 54, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Circle().fill(app.isRadioPlaying ? GlzTheme.accent : GlzTheme.textTertiary).frame(width: 7, height: 7)
+                    Text(app.isRadioPlaying ? "LIVE RADIO" : "PAUSED")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundColor(GlzTheme.accent)
+                }
+                Text(station.name)
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: 190, alignment: .leading)
+
+            Button {
+                app.toggleRadioPlayPause()
+            } label: {
+                Image(systemName: app.isRadioPlaying ? "pause.fill" : "play.fill")
+            }
+            .buttonStyle(GlzGlassIconButtonStyle(size: 42))
+
+            Button {
+                app.stopRadio()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(GlzGlassIconButtonStyle(size: 42))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(GlzTheme.accent.opacity(0.45), lineWidth: 1.5)
+        )
+        .shadow(color: .black.opacity(0.68), radius: 28, y: 14)
     }
 
     private func floatingCornerPip(channel: Channel) -> some View {
@@ -152,7 +260,6 @@ struct RootView: View {
                     .frame(width: 400, height: 225)
                     .clipped()
 
-                // Subtle top scrim & LIVE badge
                 LinearGradient(
                     colors: [Color.black.opacity(0.62), .clear],
                     startPoint: .top,
@@ -263,30 +370,177 @@ struct RootView: View {
         )
         .shadow(color: .black.opacity(0.72), radius: 28, y: 12)
     }
+
+    private func weatherStatusSymbol(_ code: Int) -> String {
+        switch code {
+        case 0: return "sun.max.fill"
+        case 1, 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85...86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.sun.fill"
+        }
+    }
 }
 
-// MARK: - Apple tvOS Glass Fullscreen Player OSD
+// MARK: - Ambient Idle Screensaver
+
+struct AmbientScreensaverView: View {
+    @EnvironmentObject var app: AppState
+    @State private var driftOffset: CGSize = .zero
+    @State private var backdropIndex: Int = 0
+    @State private var driftTask: Task<Void, Never>?
+
+    private var backdrops: [String] {
+        var urls: [String] = []
+        if let hero = app.branding?.heroImageUrl, !hero.isEmpty { urls.append(hero) }
+        for mv in app.movies {
+            if let b = mv.backdropUrl, !b.isEmpty, !urls.contains(b) { urls.append(b) }
+        }
+        return urls
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if !backdrops.isEmpty {
+                let url = backdrops[backdropIndex % backdrops.count]
+                RemoteImageView(urlString: url, contentMode: .fill)
+                    .ignoresSafeArea()
+                    .opacity(0.45)
+                    .animation(.easeInOut(duration: 1.2), value: backdropIndex)
+            } else {
+                RadialGradient(
+                    colors: [GlzTheme.accent.opacity(0.24), GlzTheme.bg],
+                    center: .topTrailing,
+                    startRadius: 80,
+                    endRadius: 1100
+                )
+                .ignoresSafeArea()
+            }
+
+            LinearGradient(
+                colors: [Color.black.opacity(0.4), Color.black.opacity(0.72)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 18) {
+                Image("GlzLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 40)
+                    .opacity(0.9)
+
+                Text(app.currentClockText.isEmpty ? "GLZ TV" : app.currentClockText)
+                    .font(.system(size: 132, weight: .ultraLight, design: .rounded))
+                    .foregroundColor(.white)
+
+                HStack(spacing: 20) {
+                    if let w = app.weather {
+                        Text("\(w.location)  ·  \(w.tempF)°F")
+                            .font(.system(size: 30, weight: .medium, design: .rounded))
+                            .foregroundColor(GlzTheme.textSecondary)
+                    }
+                    if let ch = app.activeLiveChannel {
+                        Text("·  Live: CH \(ch.number) \(ch.title)")
+                            .font(.system(size: 26, weight: .semibold, design: .rounded))
+                            .foregroundColor(GlzTheme.accent)
+                    }
+                }
+
+                Text("Press any button on Siri Remote to wake")
+                    .font(.system(size: 18, weight: .medium, design: .rounded))
+                    .foregroundColor(GlzTheme.textTertiary)
+                    .padding(.top, 12)
+            }
+            .offset(driftOffset)
+            .animation(.easeInOut(duration: 8.0), value: driftOffset)
+        }
+        .focusable(true)
+        .onTapGesture { app.touchUserInteraction() }
+        .onExitCommand { app.touchUserInteraction() }
+        .onPlayPauseCommand { app.touchUserInteraction() }
+        .onMoveCommand { _ in app.touchUserInteraction() }
+        .onAppear {
+            driftTask = Task {
+                let positions: [CGSize] = [
+                    CGSize(width: -60, height: -30),
+                    CGSize(width: 60, height: -20),
+                    CGSize(width: 40, height: 40),
+                    CGSize(width: -50, height: 35)
+                ]
+                var step = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 14_000_000_000)
+                    if Task.isCancelled { break }
+                    step += 1
+                    await MainActor.run {
+                        driftOffset = positions[step % positions.count]
+                        if !backdrops.isEmpty { backdropIndex = step }
+                    }
+                }
+            }
+        }
+        .onDisappear { driftTask?.cancel() }
+    }
+}
+
+// MARK: - Apple tvOS Glass Fullscreen Player OSD, Quick Channel Drawer & Audio/CC Sheet
 
 struct FullscreenPlayerOverlay: View {
     @EnvironmentObject var app: AppState
     @State private var showOsd: Bool = true
+    @State private var showQuickChannels: Bool = false
+    @State private var showTracksSheet: Bool = false
     @State private var hideTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
-            // Focus catcher when OSD is hidden so tapping/moving brings OSD back cleanly
-            if !showOsd {
+            // Focus catcher when OSD & drawer are hidden:
+            // Siri Remote Up/Down surfs CH+/CH- immediately; Select opens full OSD!
+            if !showOsd && !showQuickChannels {
                 Color.clear
                     .contentShape(Rectangle())
                     .focusable(true)
                     .onTapGesture { revealOsd() }
+                    .onMoveCommand { direction in
+                        if app.activeMovie == nil {
+                            switch direction {
+                            case .up:
+                                app.surfChannel(delta: 1, showQuickBanner: true)
+                            case .down:
+                                app.surfChannel(delta: -1, showQuickBanner: true)
+                            default:
+                                revealOsd()
+                            }
+                        } else {
+                            revealOsd()
+                        }
+                    }
             }
 
-            // Buffering Pill
-            if app.player.isBuffering && app.player.errorMessage == nil {
+            // Sleek Auto-Hiding Channel Surf Banner (when surfing via Up/Down while OSD is hidden)
+            if !showOsd && !showQuickChannels, let surfCh = app.surfBannerChannel {
+                VStack {
+                    Spacer()
+                    channelSurfMiniBanner(surfCh)
+                        .padding(.bottom, 56)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Buffering / Auto-Reconnecting Pill
+            if (app.player.isBuffering || app.player.isReconnecting) && app.player.errorMessage == nil {
                 HStack(spacing: 14) {
                     ProgressView()
-                    Text("Tuning Stream…")
+                    Text(app.player.isReconnecting
+                        ? "Reconnecting Stream (\(app.player.reconnectAttempt)/3)…"
+                        : "Tuning Stream…")
                         .font(.system(size: 20, weight: .semibold, design: .rounded))
                         .foregroundColor(.white)
                 }
@@ -330,10 +584,10 @@ struct FullscreenPlayerOverlay: View {
             }
 
             // Apple Glass Transport & Info OSD (keeps all GLZ TV controls)
-            if showOsd {
+            if showOsd && !showQuickChannels {
                 VStack(spacing: 0) {
                     // Top Glass Action Bar
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Button {
                             app.exitFullscreen()
                         } label: {
@@ -348,6 +602,24 @@ struct FullscreenPlayerOverlay: View {
                                 Label("Guide", systemImage: "tv")
                             }
                             .buttonStyle(GlzGlassButtonStyle(compact: true))
+
+                            Button {
+                                hideTask?.cancel()
+                                showQuickChannels = true
+                            } label: {
+                                Label("Channels", systemImage: "list.bullet")
+                            }
+                            .buttonStyle(GlzGlassButtonStyle(compact: true))
+
+                            if let prev = app.previousLiveChannel {
+                                Button {
+                                    app.recallPreviousChannel()
+                                    revealOsd()
+                                } label: {
+                                    Label("Last: \(prev.number)", systemImage: "arrow.uturn.backward")
+                                }
+                                .buttonStyle(GlzGlassButtonStyle(compact: true))
+                            }
                         }
 
                         Spacer()
@@ -358,7 +630,7 @@ struct FullscreenPlayerOverlay: View {
                                 revealOsd()
                             } label: {
                                 Label(
-                                    app.isFavorite(ch) ? "Favorited" : "Favorite",
+                                    app.isFavorite(ch) ? "Fav ★" : "Favorite",
                                     systemImage: app.isFavorite(ch) ? "star.fill" : "star"
                                 )
                             }
@@ -366,10 +638,32 @@ struct FullscreenPlayerOverlay: View {
                         }
 
                         Button {
-                            app.toggleCaptions()
+                            app.player.refreshAvailableTracks()
+                            hideTask?.cancel()
+                            showTracksSheet = true
+                        } label: {
+                            Label(app.captionsEnabled ? "Audio & CC" : "Audio/CC", systemImage: "captions.bubble")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
+
+                        Button {
+                            app.cycleAspectMode()
                             revealOsd()
                         } label: {
-                            Label(app.captionsEnabled ? "CC On" : "CC Off", systemImage: "captions.bubble")
+                            Label(app.aspectMode.label, systemImage: "aspectratio")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
+
+                        Button {
+                            app.cycleSleepTimer()
+                            revealOsd()
+                        } label: {
+                            Label(
+                                app.sleepTimerRemainingSec > 0
+                                    ? formatSleepCountdown(remainingSeconds: app.sleepTimerRemainingSec)
+                                    : "Sleep",
+                                systemImage: "moon.zzz"
+                            )
                         }
                         .buttonStyle(GlzGlassButtonStyle(compact: true))
 
@@ -379,10 +673,10 @@ struct FullscreenPlayerOverlay: View {
                         } label: {
                             Image(systemName: app.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         }
-                        .buttonStyle(GlzGlassIconButtonStyle(size: 52))
+                        .buttonStyle(GlzGlassIconButtonStyle(size: 50))
                     }
                     .padding(.horizontal, GlzTheme.horizontalMargin)
-                    .padding(.top, 46)
+                    .padding(.top, 44)
 
                     Spacer()
 
@@ -476,20 +770,130 @@ struct FullscreenPlayerOverlay: View {
                 )
                 .transition(.opacity)
             }
+
+            // Slide-in Apple-Glass Quick Channel Surfer Drawer over Live Video
+            if showQuickChannels {
+                HStack {
+                    quickChannelsDrawer
+                    Spacer()
+                }
+                .transition(.move(edge: .leading).combined(with: .opacity))
+            }
         }
         .animation(.easeInOut(duration: 0.22), value: showOsd)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: showQuickChannels)
         .onAppear { revealOsd() }
         .onPlayPauseCommand {
             app.player.togglePlayPause()
             revealOsd()
         }
         .onExitCommand {
-            if showOsd {
+            if showQuickChannels {
+                showQuickChannels = false
+                revealOsd()
+            } else if showOsd {
                 showOsd = false
             } else {
                 app.exitFullscreen()
             }
         }
+        .sheet(isPresented: $showTracksSheet, onDismiss: { revealOsd() }) {
+            AudioSubtitlesSheet()
+                .environmentObject(app)
+        }
+    }
+
+    private var quickChannelsDrawer: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("Quick Channels")
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                Spacer()
+                Button("Close") {
+                    showQuickChannels = false
+                    revealOsd()
+                }
+                .buttonStyle(GlzGlassButtonStyle(compact: true))
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 10) {
+                    ForEach(app.channels) { ch in
+                        let summary = app.summary(for: ch)
+                        let active = app.activeLiveChannel?.id == ch.id
+                        Button {
+                            app.watchChannel(ch)
+                            showQuickChannels = false
+                            revealOsd()
+                        } label: {
+                            HStack(spacing: 14) {
+                                Text(ch.number)
+                                    .font(.system(size: 19, weight: .bold, design: .monospaced))
+                                    .foregroundColor(active ? GlzTheme.liveRed : GlzTheme.accent)
+                                    .frame(width: 56, alignment: .trailing)
+                                RemoteImageView(urlString: ch.logoUrl, contentMode: .fit)
+                                    .frame(width: 52, height: 34)
+                                    .cornerRadius(6)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ch.title)
+                                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    Text(summary?.now?.title ?? ch.group)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundColor(GlzTheme.textSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                        }
+                        .buttonStyle(GlzFocusRowStyle(accent: GlzTheme.accent, isActive: active, translucent: true))
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .safeScrollClipDisabled()
+        }
+        .padding(32)
+        .frame(width: 620)
+        .frame(maxHeight: .infinity)
+        .background(.regularMaterial)
+        .overlay(
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 1),
+            alignment: .trailing
+        )
+        .ignoresSafeArea(edges: .vertical)
+    }
+
+    private func channelSurfMiniBanner(_ ch: Channel) -> some View {
+        let nowProg = app.summary(for: ch)?.now
+        return HStack(spacing: 18) {
+            Text("CH \(ch.number)")
+                .font(.system(size: 26, weight: .heavy, design: .monospaced))
+                .foregroundColor(GlzTheme.accent)
+            RemoteImageView(urlString: ch.logoUrl, contentMode: .fit)
+                .frame(width: 64, height: 42)
+                .cornerRadius(8)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ch.title)
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                Text(nowProg?.title ?? "Live Broadcast")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(GlzTheme.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 18)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1.2))
+        .shadow(color: .black.opacity(0.65), radius: 24, y: 10)
     }
 
     private func liveOsdInfo(_ ch: Channel) -> some View {
@@ -579,11 +983,136 @@ struct FullscreenPlayerOverlay: View {
     private func revealOsd() {
         showOsd = true
         hideTask?.cancel()
+        let delayNs = UInt64(max(3, app.osdTimeoutSeconds)) * 1_000_000_000
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 7_000_000_000)
+            try? await Task.sleep(nanoseconds: delayNs)
             if !Task.isCancelled {
-                await MainActor.run { showOsd = false }
+                await MainActor.run {
+                    if !showQuickChannels && !showTracksSheet {
+                        showOsd = false
+                    }
+                }
             }
+        }
+    }
+}
+
+// MARK: - Audio & Subtitles Track Picker Sheet
+
+struct AudioSubtitlesSheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        ZStack {
+            GlzTheme.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 28) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("PLAYBACK TRACKS")
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                            .tracking(1.6)
+                            .foregroundColor(GlzTheme.accent)
+                        Text("Audio & Subtitles")
+                            .font(.system(size: 42, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                    }
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
+                }
+
+                HStack(alignment: .top, spacing: 36) {
+                    // Audio Tracks Column
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Audio Language")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                        if app.player.availableAudioTracks.isEmpty {
+                            Text("Default stream audio active (no alternate audio tracks advertised).")
+                                .font(.system(size: 18))
+                                .foregroundColor(GlzTheme.textSecondary)
+                        } else {
+                            ScrollView(.vertical, showsIndicators: false) {
+                                LazyVStack(spacing: 12) {
+                                    ForEach(app.player.availableAudioTracks) { track in
+                                        Button {
+                                            app.player.selectAudioTrack(id: track.id)
+                                            app.showToast("Audio: \(track.title)")
+                                        } label: {
+                                            HStack {
+                                                Text(track.title)
+                                                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                                                    .foregroundColor(.white)
+                                                Spacer()
+                                                if track.isSelected {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                        .foregroundColor(GlzTheme.accent)
+                                                }
+                                            }
+                                            .padding(.horizontal, 22)
+                                            .padding(.vertical, 16)
+                                        }
+                                        .buttonStyle(GlzFocusRowStyle(accent: GlzTheme.accent, isActive: track.isSelected, translucent: false))
+                                    }
+                                }
+                            }
+                            .safeScrollClipDisabled()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Subtitles / CC Column
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            Text("Subtitles & Closed Captions")
+                                .font(.system(size: 24, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                            Spacer()
+                            Button(app.captionsEnabled ? "CC Default: ON" : "CC Default: OFF") {
+                                app.toggleCaptions()
+                            }
+                            .buttonStyle(GlzGlassButtonStyle(compact: true))
+                        }
+
+                        if app.player.availableSubtitleTracks.isEmpty {
+                            Text("No subtitle/CC tracks advertised in this stream.")
+                                .font(.system(size: 18))
+                                .foregroundColor(GlzTheme.textSecondary)
+                        } else {
+                            ScrollView(.vertical, showsIndicators: false) {
+                                LazyVStack(spacing: 12) {
+                                    ForEach(app.player.availableSubtitleTracks) { track in
+                                        Button {
+                                            app.player.selectSubtitleTrack(id: track.id)
+                                            app.showToast("Subtitles: \(track.title)")
+                                        } label: {
+                                            HStack {
+                                                Text(track.title)
+                                                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                                                    .foregroundColor(.white)
+                                                Spacer()
+                                                if track.isSelected {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                        .foregroundColor(GlzTheme.accent)
+                                                }
+                                            }
+                                            .padding(.horizontal, 22)
+                                            .padding(.vertical, 16)
+                                        }
+                                        .buttonStyle(GlzFocusRowStyle(accent: GlzTheme.accent, isActive: track.isSelected, translucent: false))
+                                    }
+                                }
+                            }
+                            .safeScrollClipDisabled()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.vertical, 48)
         }
     }
 }

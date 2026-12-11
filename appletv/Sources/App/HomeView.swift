@@ -14,11 +14,24 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 48) {
-                // Edge-to-Edge Apple TV+ Style Cinema Hero
+            VStack(alignment: .leading, spacing: 44) {
+                // Edge-to-Edge Apple TV+ Cinema Hero (with live video preview when active!)
                 cinemaHero
 
-                VStack(alignment: .leading, spacing: 48) {
+                VStack(alignment: .leading, spacing: 44) {
+                    if let title = app.branding?.noticeTitle, !title.isEmpty,
+                       let bodyText = app.branding?.noticeBody, !bodyText.isEmpty {
+                        noticeBanner(title: title, body: bodyText)
+                    }
+
+                    if !app.liveEventChannels.isEmpty {
+                        channelRail(
+                            title: "Live Events",
+                            subtitle: "\(app.liveEventChannels.count) Active Broadcasts",
+                            items: app.liveEventChannels
+                        )
+                    }
+
                     if !continueWatchingMovies.isEmpty {
                         movieRail(title: "Continue Watching", subtitle: "\(continueWatchingMovies.count) In Progress", items: continueWatchingMovies)
                     }
@@ -42,6 +55,31 @@ struct HomeView: View {
         .ignoresSafeArea(edges: .top)
     }
 
+    private func noticeBanner(title: String, body: String) -> some View {
+        HStack(spacing: 18) {
+            Image(systemName: "megaphone.fill")
+                .font(.system(size: 24))
+                .foregroundColor(GlzTheme.accent)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                Text(body)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundColor(GlzTheme.textSecondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 18)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(GlzTheme.accent.opacity(0.35), lineWidth: 1)
+        )
+    }
+
     private var cinemaHero: some View {
         let primaryCh = app.activeLiveChannel ?? favoriteChannels.first ?? app.channels.first
         let primaryProg = primaryCh.flatMap { app.summary(for: $0)?.now }
@@ -50,11 +88,13 @@ struct HomeView: View {
         let heroArtwork = (app.branding?.heroImageUrl?.isEmpty == false)
             ? app.branding?.heroImageUrl
             : app.movies.first(where: { !($0.backdropUrl ?? "").isEmpty })?.backdropUrl
+        let showLiveVideoInHero = app.isHomeHeroLiveActive
 
         return ZStack(alignment: .bottomLeading) {
-            // Full-bleed widescreen backdrop melting into GlzTheme.bg
             ZStack {
-                if let heroArtwork, !heroArtwork.isEmpty {
+                if showLiveVideoInHero {
+                    PersistentVideoSurfaceView(player: app.player.player, videoGravity: .resizeAspectFill)
+                } else if let heroArtwork, !heroArtwork.isEmpty {
                     RemoteImageView(urlString: heroArtwork, contentMode: .fill)
                 } else {
                     RadialGradient(
@@ -66,14 +106,14 @@ struct HomeView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 540)
+            .frame(height: 560)
             .clipped()
             .overlay(
                 LinearGradient(
                     colors: [
-                        GlzTheme.bg.opacity(0.68),
-                        GlzTheme.bg.opacity(0.18),
-                        GlzTheme.bg.opacity(0.75),
+                        GlzTheme.bg.opacity(showLiveVideoInHero ? 0.56 : 0.68),
+                        GlzTheme.bg.opacity(0.14),
+                        GlzTheme.bg.opacity(0.74),
                         GlzTheme.bg
                     ],
                     startPoint: .top,
@@ -82,7 +122,7 @@ struct HomeView: View {
             )
             .overlay(
                 LinearGradient(
-                    colors: [GlzTheme.bg.opacity(0.92), GlzTheme.bg.opacity(0.42), .clear],
+                    colors: [GlzTheme.bg.opacity(0.92), GlzTheme.bg.opacity(0.38), .clear],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
@@ -90,16 +130,24 @@ struct HomeView: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Image("GlzLogo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 36)
+                    if let customLogo = app.branding?.logoUrl, !customLogo.isEmpty {
+                        RemoteImageView(urlString: customLogo, contentMode: .fit)
+                            .frame(maxWidth: 160, maxHeight: 40)
+                    } else {
+                        Image("GlzLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 36)
+                    }
+
                     if let primaryCh {
                         HStack(spacing: 7) {
                             Circle().fill(GlzTheme.liveRed).frame(width: 8, height: 8)
-                            Text("ON NOW · CH \(primaryCh.number) \(primaryCh.title)")
+                            Text(showLiveVideoInHero
+                                ? "LIVE PREVIEW · CH \(primaryCh.number) \(primaryCh.title)"
+                                : "ON NOW · CH \(primaryCh.number) \(primaryCh.title)")
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
-                                .foregroundColor(.white.opacity(0.9))
+                                .foregroundColor(.white.opacity(0.92))
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
@@ -108,19 +156,35 @@ struct HomeView: View {
                     }
                 }
 
-                Text(headline)
-                    .font(.system(size: 60, weight: .bold, design: .rounded))
+                Text(showLiveVideoInHero ? (primaryProg?.title ?? primaryCh?.title ?? headline) : headline)
+                    .font(.system(size: 56, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
                     .lineLimit(1)
 
-                Text(primaryProg?.title ?? sub)
-                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                Text(showLiveVideoInHero
+                    ? ((primaryProg?.description.isEmpty == false ? primaryProg!.description : nil) ?? sub)
+                    : (primaryProg?.title ?? sub))
+                    .font(.system(size: 23, weight: .regular, design: .rounded))
                     .foregroundColor(GlzTheme.textSecondary)
                     .lineLimit(2)
-                    .frame(maxWidth: 820, alignment: .leading)
+                    .frame(maxWidth: 840, alignment: .leading)
 
-                HStack(spacing: 20) {
-                    if let ch = primaryCh {
+                HStack(spacing: 18) {
+                    if showLiveVideoInHero {
+                        Button {
+                            app.returnToFullscreenLive()
+                        } label: {
+                            Label("Expand Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(prominent: true))
+
+                        Button {
+                            app.player.toggleMute()
+                        } label: {
+                            Label(app.player.isMuted ? "Unmute" : "Mute", systemImage: app.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle())
+                    } else if let ch = primaryCh {
                         Button {
                             app.watchChannel(ch)
                         } label: {
@@ -142,7 +206,7 @@ struct HomeView: View {
             .padding(.bottom, 44)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 540)
+        .frame(height: 560)
     }
 
     private func channelRail(title: String, subtitle: String, items: [Channel]) -> some View {
@@ -162,7 +226,6 @@ struct HomeView: View {
                             app.watchChannel(ch)
                         } label: {
                             VStack(spacing: 0) {
-                                // Clean 16:9 Apple TV Broadcast Tile
                                 ZStack(alignment: .bottomLeading) {
                                     if let art = nowProg?.icon, !art.isEmpty {
                                         RemoteImageView(urlString: art, contentMode: .fill)
@@ -194,8 +257,8 @@ struct HomeView: View {
                                                 .foregroundColor(accent)
                                                 .lineLimit(1)
                                             Spacer()
-                                            if badges.isLive {
-                                                EpgPillView(text: "LIVE", tint: GlzTheme.liveRed)
+                                            if badges.isLive || ch.isLiveEvent {
+                                                EpgPillView(text: ch.isLiveEvent && !ch.eventLeague.isEmpty ? ch.eventLeague : "LIVE", tint: GlzTheme.liveRed)
                                             }
                                         }
                                         Text(nowProg?.title ?? ch.group)

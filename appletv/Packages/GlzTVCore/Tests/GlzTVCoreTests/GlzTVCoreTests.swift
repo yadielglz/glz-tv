@@ -177,4 +177,54 @@ final class GlzTVCoreTests: XCTestCase {
         XCTAssertEqual(resolveGuideSummary(for: wapa, summaries: summaries, normalizedLookup: lookup)?.now?.title, "Evening News")
         XCTAssertEqual(resolveGuideSummary(for: cnn, summaries: summaries, normalizedLookup: lookup)?.now?.title, "Evening News")
     }
+
+    func testHorizontalTimelineProjectionClipsAndAlignsBlocks() {
+        let start = floorToHalfHour(1_700_000_500) // snaps to :00 or :30
+        XCTAssertEqual(Int(start) % 1800, 0)
+        let slots = buildTimelineSlots(windowStart: start, windowMinutes: 180)
+        XCTAssertEqual(slots.count, 6)
+
+        let ch = Channel(id: "espn.us", tvgId: "espn.us", number: "206", title: "ESPN", group: "Sports", streamUrl: "https://s.example/espn.m3u8")
+        let progs = [
+            Programme(title: "SportsCenter", description: "", start: start - 1800, end: start + 3600), // 1h visible (1/3)
+            Programme(title: "NBA Live", description: "", start: start + 3600, end: start + 14400)     // 2h visible (2/3)
+        ]
+        let blocks = projectChannelToTimeline(channel: ch, programmes: progs, summary: nil, windowStart: start, windowMinutes: 180, nowSeconds: start + 600)
+        XCTAssertEqual(blocks.count, 2)
+        XCTAssertEqual(blocks[0].title, "SportsCenter")
+        XCTAssertEqual(blocks[0].widthFraction, 1.0 / 3.0, accuracy: 0.001)
+        XCTAssertTrue(blocks[0].isAiring)
+        XCTAssertEqual(blocks[1].title, "NBA Live")
+        XCTAssertEqual(blocks[1].widthFraction, 2.0 / 3.0, accuracy: 0.001)
+        XCTAssertFalse(blocks[1].isAiring)
+
+        // Fallback when channel has no programmes
+        let fallback = projectChannelToTimeline(channel: ch, programmes: [], summary: nil, windowStart: start, windowMinutes: 180, nowSeconds: start + 600)
+        XCTAssertEqual(fallback.count, 1)
+        XCTAssertTrue(fallback[0].isFallback)
+        XCTAssertEqual(fallback[0].widthFraction, 1.0, accuracy: 0.001)
+    }
+
+    func testRemoteSyncSleepAspectAndExpandedSportsFilters() {
+        XCTAssertFalse(shouldTriggerRemoteConfigSync(lastConfigVersion: 5, heartbeat: HeartbeatResponse(ok: true, configVersion: 5, pendingCommandsCount: 0)))
+        XCTAssertTrue(shouldTriggerRemoteConfigSync(lastConfigVersion: 5, heartbeat: HeartbeatResponse(ok: true, configVersion: 6, pendingCommandsCount: 0)))
+        XCTAssertTrue(shouldTriggerRemoteConfigSync(lastConfigVersion: 5, heartbeat: HeartbeatResponse(ok: true, configVersion: 5, pendingCommandsCount: 1)))
+
+        XCTAssertEqual(VideoAspectMode.fit.next, .fill)
+        XCTAssertEqual(VideoAspectMode.fill.next, .stretch)
+        XCTAssertEqual(VideoAspectMode.stretch.next, .fit)
+        XCTAssertEqual(SleepTimerOption.off.next, .m15)
+        XCTAssertEqual(SleepTimerOption.m120.next, .off)
+        XCTAssertEqual(formatSleepCountdown(remainingSeconds: 905), "15:05")
+        XCTAssertEqual(formatSleepCountdown(remainingSeconds: 4500), "1h 15m")
+        XCTAssertEqual(resolveStartTab(startDestination: "guide"), .guide)
+        XCTAssertEqual(resolveStartTab(startDestination: "movies"), .movies)
+
+        let ncaaf = SportsGame(id: "1", league: "NCAAF", away: SportsTeam(name: "A", abbr: "A", score: "7"), home: SportsTeam(name: "B", abbr: "B", score: "14"), statusText: "Q2", isLive: true, isFinal: false, broadcast: "ESPN")
+        let mls = SportsGame(id: "2", league: "MLS", away: SportsTeam(name: "C", abbr: "C", score: "1"), home: SportsTeam(name: "D", abbr: "D", score: "1"), statusText: "65'", isLive: true, isFinal: false, broadcast: "FS1")
+        XCTAssertTrue(matchesSportsFilter(game: ncaaf, filter: "NCAA"))
+        XCTAssertFalse(matchesSportsFilter(game: ncaaf, filter: "SOCCER"))
+        XCTAssertTrue(matchesSportsFilter(game: mls, filter: "SOCCER"))
+        XCTAssertTrue(matchesSportsFilter(game: mls, filter: "LIVE"))
+    }
 }
