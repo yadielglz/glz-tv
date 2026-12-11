@@ -18,37 +18,38 @@ struct SportsView: View {
     }
 
     private let columns = [
-        GridItem(.flexible(), spacing: 24),
-        GridItem(.flexible(), spacing: 24)
+        GridItem(.flexible(), spacing: 32),
+        GridItem(.flexible(), spacing: 32)
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 26) {
             HStack(spacing: 14) {
                 ForEach(leagues, id: \.self) { league in
                     Button(league) { selectedLeague = league }
-                        .buttonStyle(.bordered)
-                        .tint(selectedLeague == league ? GlzTheme.accent : .gray)
+                        .buttonStyle(GlzFilterPillStyle(isSelected: selectedLeague == league))
                 }
                 Spacer()
-                Button("Refresh Scores") {
+                Button {
                     Task { await app.refreshSports() }
+                } label: {
+                    Label("Refresh Scores", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
             }
-            .padding(.horizontal, 54)
-            .padding(.top, 20)
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.top, 16)
 
             if filteredGames.isEmpty {
                 Spacer()
                 Text("No games scheduled right now.")
-                    .font(.system(size: 24))
+                    .font(.system(size: 24, weight: .medium, design: .rounded))
                     .foregroundColor(GlzTheme.textSecondary)
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: columns, spacing: 24) {
+                    LazyVGrid(columns: columns, spacing: 30) {
                         ForEach(filteredGames) { game in
                             let directCh = findDirectChannelForGame(game: game, channels: app.channels)
                             Button {
@@ -58,56 +59,67 @@ struct SportsView: View {
                                     app.showToast("No direct channel matched for \(game.broadcast.isEmpty ? game.league : game.broadcast)")
                                 }
                             } label: {
-                                VStack(alignment: .leading, spacing: 14) {
+                                VStack(alignment: .leading, spacing: 16) {
                                     HStack {
                                         EpgPillView(text: game.league, tint: GlzTheme.emerald)
                                         if game.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
                                         Spacer()
                                         Text(game.statusText)
-                                            .font(.system(size: 18, weight: .bold))
+                                            .font(.system(size: 18, weight: .bold, design: .rounded))
                                             .foregroundColor(game.isLive ? GlzTheme.liveRed : GlzTheme.textSecondary)
                                     }
 
                                     teamRow(game.away)
                                     teamRow(game.home)
 
+                                    Divider().background(Color.white.opacity(0.10))
+
                                     HStack {
-                                        Text(directCh != nil ? "▶ Watch on \(directCh!.title)" : (game.broadcast.isEmpty ? "Live Scoreboard" : "TV: \(game.broadcast)"))
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundColor(directCh != nil ? GlzTheme.accent : GlzTheme.textSecondary)
+                                        Text(directCh != nil ? "▶ Watch on \(directCh!.title)" : (game.broadcast.isEmpty ? "Live Scoreboard" : "Broadcast: \(game.broadcast)"))
+                                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                                            .foregroundColor(directCh != nil ? GlzTheme.accent : GlzTheme.textTertiary)
                                         Spacer()
                                     }
                                 }
-                                .padding(22)
-                                .background(GlzTheme.surface)
-                                .cornerRadius(16)
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(game.isLive ? GlzTheme.emerald.opacity(0.6) : Color.white.opacity(0.1), lineWidth: 1.5))
+                                .padding(26)
+                                .background(
+                                    ZStack {
+                                        GlzTheme.surface
+                                        if game.isLive {
+                                            GlzTheme.emerald.opacity(0.06)
+                                        }
+                                    }
+                                )
                             }
-                            .buttonStyle(.card)
+                            .buttonStyle(GlzFocusCardStyle(cornerRadius: 20, scaleAmount: 1.04))
                         }
                     }
-                    .padding(.horizontal, 54)
-                    .padding(.bottom, 40)
+                    .padding(.horizontal, GlzTheme.horizontalMargin)
+                    .padding(.vertical, 16)
+                    .padding(.bottom, 56)
                 }
+                .safeScrollClipDisabled()
             }
         }
     }
 
     private func teamRow(_ team: SportsTeam) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             RemoteImageView(urlString: team.logoUrl, contentMode: .fit)
-                .frame(width: 38, height: 38)
-            Text(team.name)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundColor(.white)
-            if !team.record.isEmpty {
-                Text(team.record)
-                    .font(.system(size: 16))
-                    .foregroundColor(GlzTheme.textSecondary)
+                .frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(team.name)
+                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                if !team.record.isEmpty {
+                    Text(team.record)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(GlzTheme.textTertiary)
+                }
             }
             Spacer()
             Text(team.score.isEmpty ? "—" : team.score)
-                .font(.system(size: 28, weight: .black, design: .monospaced))
+                .font(.system(size: 30, weight: .heavy, design: .monospaced))
                 .foregroundColor(.white)
         }
     }
@@ -119,174 +131,207 @@ struct RadioView: View {
     @EnvironmentObject var app: AppState
 
     private let columns = [
-        GridItem(.flexible(), spacing: 24),
-        GridItem(.flexible(), spacing: 24),
-        GridItem(.flexible(), spacing: 24)
+        GridItem(.flexible(), spacing: 28),
+        GridItem(.flexible(), spacing: 28),
+        GridItem(.flexible(), spacing: 28)
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 28) {
             if let station = app.activeRadioStation {
-                HStack(spacing: 20) {
+                HStack(spacing: 24) {
                     RemoteImageView(urlString: station.logoUrl, contentMode: .fit)
-                        .frame(width: 72, height: 72)
-                        .cornerRadius(12)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(app.isRadioPlaying ? "● NOW PLAYING RADIO" : "PAUSED")
-                            .font(.system(size: 15, weight: .heavy))
+                        .frame(width: 82, height: 82)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(app.isRadioPlaying ? "NOW PLAYING RADIO" : "PAUSED")
+                            .font(.system(size: 15, weight: .heavy, design: .rounded))
+                            .tracking(1.2)
                             .foregroundColor(GlzTheme.accent)
                         Text(station.name)
-                            .font(.system(size: 28, weight: .black))
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                         Text(station.genre)
-                            .font(.system(size: 18))
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundColor(GlzTheme.textSecondary)
                     }
                     Spacer()
                     Button(app.isRadioPlaying ? "Pause" : "Resume") {
                         app.toggleRadioPlayPause()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
+
                     Button("Stop") {
                         app.stopRadio()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(GlzGlassButtonStyle(compact: true))
                 }
-                .padding(24)
-                .background(GlzTheme.surface)
-                .cornerRadius(18)
-                .padding(.horizontal, 54)
-                .padding(.top, 20)
+                .padding(26)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(GlzTheme.accent.opacity(0.4), lineWidth: 1.5))
+                .padding(.horizontal, GlzTheme.horizontalMargin)
+                .padding(.top, 16)
             }
 
             if app.radioStations.isEmpty {
                 Spacer()
                 Text("No radio stations configured in GLZ Hub.")
-                    .font(.system(size: 24))
+                    .font(.system(size: 24, weight: .medium, design: .rounded))
                     .foregroundColor(GlzTheme.textSecondary)
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: columns, spacing: 24) {
+                    LazyVGrid(columns: columns, spacing: 28) {
                         ForEach(app.radioStations) { st in
                             let active = app.activeRadioStation?.id == st.id && app.isRadioPlaying
                             Button {
                                 app.playRadio(st)
                             } label: {
-                                HStack(spacing: 16) {
+                                HStack(spacing: 18) {
                                     RemoteImageView(urlString: st.logoUrl, contentMode: .fit)
-                                        .frame(width: 64, height: 64)
-                                        .cornerRadius(10)
-                                    VStack(alignment: .leading, spacing: 4) {
+                                        .frame(width: 72, height: 72)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 5) {
                                         Text(st.name)
-                                            .font(.system(size: 21, weight: .bold))
+                                            .font(.system(size: 22, weight: .bold, design: .rounded))
                                             .foregroundColor(.white)
                                             .lineLimit(1)
-                                        Text(st.genre)
-                                            .font(.system(size: 16))
+                                        Text(active ? "Playing Live" : st.genre)
+                                            .font(.system(size: 16, weight: .medium))
                                             .foregroundColor(active ? GlzTheme.accent : GlzTheme.textSecondary)
                                     }
                                     Spacer()
                                 }
-                                .padding(20)
-                                .background(GlzTheme.surface)
-                                .cornerRadius(16)
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? GlzTheme.accent : Color.white.opacity(0.1), lineWidth: active ? 2 : 1))
+                                .padding(22)
+                                .background(
+                                    ZStack {
+                                        GlzTheme.surface
+                                        if active { GlzTheme.accent.opacity(0.14) }
+                                    }
+                                )
                             }
-                            .buttonStyle(.card)
+                            .buttonStyle(GlzFocusCardStyle(cornerRadius: 18, scaleAmount: 1.05))
                         }
                     }
-                    .padding(.horizontal, 54)
+                    .padding(.horizontal, GlzTheme.horizontalMargin)
                     .padding(.vertical, 24)
+                    .padding(.bottom, 56)
                 }
+                .safeScrollClipDisabled()
             }
         }
     }
 }
 
-// MARK: - Local Weather View
+// MARK: - Apple Weather-Inspired Local Weather View
 
 struct WeatherView: View {
     @EnvironmentObject var app: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
-            if let w = app.weather {
-                HStack(spacing: 40) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(w.location.uppercased())
-                            .font(.system(size: 22, weight: .heavy))
-                            .tracking(1.6)
-                            .foregroundColor(GlzTheme.accent)
-                        Text("\(w.tempF)°")
-                            .font(.system(size: 96, weight: .black))
-                            .foregroundColor(.white)
-                        Text(weatherConditionText(w.code))
-                            .font(.system(size: 26, weight: .medium))
-                            .foregroundColor(GlzTheme.textSecondary)
-                    }
-                    Spacer()
-                    HStack(spacing: 36) {
-                        metricCard("Feels Like", "\(w.feelsLikeF)°")
-                        metricCard("Humidity", "\(w.humidity)%")
-                        metricCard("Wind", "\(w.windMph) mph")
-                    }
-                }
-                .padding(36)
-                .background(GlzTheme.surface)
-                .cornerRadius(22)
-
-                Text("5-Day Forecast")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-
-                HStack(spacing: 22) {
-                    ForEach(w.forecast) { day in
-                        VStack(spacing: 12) {
-                            Text(day.dayLabel)
-                                .font(.system(size: 20, weight: .heavy))
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 36) {
+                if let w = app.weather {
+                    HStack(spacing: 48) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(w.location.uppercased())
+                                .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                .tracking(2.0)
                                 .foregroundColor(GlzTheme.accent)
-                            Text(weatherConditionText(day.code))
-                                .font(.system(size: 16))
-                                .foregroundColor(GlzTheme.textSecondary)
-                                .lineLimit(1)
-                            Text("\(day.highF)° / \(day.lowF)°")
-                                .font(.system(size: 24, weight: .bold))
+                            Text("\(w.tempF)°")
+                                .font(.system(size: 112, weight: .thin, design: .rounded))
                                 .foregroundColor(.white)
+                            Text(weatherConditionText(w.code))
+                                .font(.system(size: 28, weight: .medium, design: .rounded))
+                                .foregroundColor(GlzTheme.textSecondary)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(24)
-                        .background(GlzTheme.surface)
-                        .cornerRadius(16)
+                        Spacer()
+                        HStack(spacing: 24) {
+                            metricCard("Feels Like", "\(w.feelsLikeF)°", icon: "thermometer.medium")
+                            metricCard("Humidity", "\(w.humidity)%", icon: "humidity.fill")
+                            metricCard("Wind", "\(w.windMph) mph", icon: "wind")
+                        }
                     }
+                    .padding(42)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(hex: "#0C2D57").opacity(0.78), GlzTheme.surface.opacity(0.92)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
+
+                    GlzSectionHeader(title: "5-Day Forecast", subtitle: "Open-Meteo")
+
+                    HStack(spacing: 24) {
+                        ForEach(w.forecast) { day in
+                            VStack(spacing: 14) {
+                                Text(day.dayLabel)
+                                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                                    .foregroundColor(GlzTheme.accent)
+                                Image(systemName: weatherSymbol(day.code))
+                                    .font(.system(size: 38))
+                                    .foregroundColor(.white)
+                                Text(weatherConditionText(day.code))
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(GlzTheme.textSecondary)
+                                    .lineLimit(1)
+                                Text("\(day.highF)°  /  \(day.lowF)°")
+                                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .padding(.horizontal, 18)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                        }
+                    }
+                } else {
+                    Text("Loading local weather for \(app.weatherLocation)…")
+                        .font(.system(size: 26, weight: .medium, design: .rounded))
+                        .foregroundColor(GlzTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 140)
                 }
-            } else {
-                Spacer()
-                Text("Loading local weather for \(app.weatherLocation)…")
-                    .font(.system(size: 24))
-                    .foregroundColor(GlzTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                Spacer()
             }
-            Spacer()
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.vertical, 32)
         }
-        .padding(.horizontal, 54)
-        .padding(.vertical, 32)
     }
 
-    private func metricCard(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 8) {
+    private func metricCard(_ label: String, _ value: String, icon: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 24))
+                .foregroundColor(GlzTheme.accent)
             Text(label)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundColor(GlzTheme.textSecondary)
             Text(value)
-                .font(.system(size: 32, weight: .black))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
         }
-        .padding(24)
-        .background(GlzTheme.surfaceElevated.opacity(0.7))
-        .cornerRadius(16)
+        .frame(width: 175)
+        .padding(.vertical, 24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
+    }
+
+    private func weatherSymbol(_ code: Int) -> String {
+        switch code {
+        case 0: return "sun.max.fill"
+        case 1, 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85...86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.sun.fill"
+        }
     }
 
     private func weatherConditionText(_ code: Int) -> String {
@@ -303,50 +348,58 @@ struct WeatherView: View {
     }
 }
 
-// MARK: - Settings View
+// MARK: - Apple tvOS Grouped Settings View
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 26) {
-                Text("GLZ TV Settings")
-                    .font(.system(size: 36, weight: .black))
-                    .foregroundColor(.white)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 32) {
+                GlzSectionHeader(title: "Settings", subtitle: "Apple TV  ·  v\(AppState.appVersion)")
 
-                VStack(spacing: 16) {
+                VStack(spacing: 0) {
                     settingRow("Device Name", value: app.deviceName)
-                    settingRow("App Version", value: "v\(AppState.appVersion) (Apple TV)")
-                    settingRow("Channels Loaded", value: "\(app.channels.count)")
-                    settingRow("Movies / Series Loaded", value: "\(app.movies.count)")
+                    Divider().background(Color.white.opacity(0.08))
+                    settingRow("Live Channels", value: "\(app.channels.count)")
+                    Divider().background(Color.white.opacity(0.08))
+                    settingRow("Movies & Series", value: "\(app.movies.count)")
+                    Divider().background(Color.white.opacity(0.08))
                     settingRow("Cloud Favorites", value: "\(app.syncState.favorites.count)")
+                    Divider().background(Color.white.opacity(0.08))
                     settingRow("Active Reminders", value: "\(app.syncState.reminders.count)")
                 }
-                .padding(26)
-                .background(GlzTheme.surface)
-                .cornerRadius(18)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
 
-                HStack(spacing: 20) {
-                    Button(app.isSyncing ? "Syncing…" : "Sync Playlist, EPG & Cloud Now") {
+                HStack(spacing: 22) {
+                    Button {
                         Task { await app.syncNow() }
+                    } label: {
+                        Label(app.isSyncing ? "Syncing…" : "Sync Playlist, EPG & Cloud", systemImage: "arrow.triangle.2.circlepath")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true))
                     .disabled(app.isSyncing)
 
-                    Button(app.captionsEnabled ? "Captions: ON" : "Captions: OFF") {
+                    Button {
                         app.toggleCaptions()
+                    } label: {
+                        Label(app.captionsEnabled ? "Captions: ON" : "Captions: OFF", systemImage: "captions.bubble")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(GlzGlassButtonStyle())
 
-                    Button("Unpair / Re-Pair Apple TV") {
+                    Button {
                         app.unpairDevice()
+                    } label: {
+                        Label("Unpair Apple TV", systemImage: "link.badge.minus")
                     }
-                    .buttonStyle(.bordered)
-                    .tint(GlzTheme.liveRed)
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true, tint: GlzTheme.liveRed))
                 }
+                .padding(.top, 6)
             }
-            .padding(.horizontal, 54)
+            .padding(.horizontal, GlzTheme.horizontalMargin)
             .padding(.vertical, 32)
         }
     }
@@ -354,12 +407,13 @@ struct SettingsView: View {
     private func settingRow(_ label: String, value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22, weight: .medium, design: .rounded))
                 .foregroundColor(GlzTheme.textSecondary)
             Spacer()
             Text(value)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 22, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
         }
+        .padding(.vertical, 18)
     }
 }

@@ -14,178 +14,294 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 40) {
-                // Hero Welcome & Live Quick Launch
-                heroBanner
+            VStack(alignment: .leading, spacing: 48) {
+                // Edge-to-Edge Apple TV+ Style Cinema Hero
+                cinemaHero
 
-                if !continueWatchingMovies.isEmpty {
-                    movieRail(title: "Continue Watching", items: continueWatchingMovies)
-                }
+                VStack(alignment: .leading, spacing: 48) {
+                    if !continueWatchingMovies.isEmpty {
+                        movieRail(title: "Continue Watching", subtitle: "\(continueWatchingMovies.count) In Progress", items: continueWatchingMovies)
+                    }
 
-                if !favoriteChannels.isEmpty {
-                    channelRail(title: "★ Favorite Channels", items: favoriteChannels)
-                }
+                    if !favoriteChannels.isEmpty {
+                        channelRail(title: "Favorites", subtitle: "Pinned Live Channels", items: favoriteChannels)
+                    }
 
-                if !app.channels.isEmpty {
-                    channelRail(title: "Live TV Lineup", items: Array(app.channels.prefix(18)))
-                }
+                    if !app.channels.isEmpty {
+                        channelRail(title: "Live TV", subtitle: "On Now", items: Array(app.channels.prefix(18)))
+                    }
 
-                if !app.movies.isEmpty {
-                    movieRail(title: "Featured Movies", items: Array(app.movies.prefix(14)))
+                    if !app.movies.isEmpty {
+                        movieRail(title: "On Demand Movies", subtitle: "Featured", items: Array(app.movies.prefix(14)))
+                    }
                 }
+                .padding(.horizontal, GlzTheme.horizontalMargin)
+                .padding(.bottom, 72)
             }
-            .padding(.horizontal, 54)
-            .padding(.vertical, 32)
         }
+        .ignoresSafeArea(edges: .top)
     }
 
-    private var heroBanner: some View {
+    private var cinemaHero: some View {
         let primaryCh = app.activeLiveChannel ?? favoriteChannels.first ?? app.channels.first
+        let primaryProg = primaryCh.flatMap { app.summary(for: $0)?.now }
         let headline = app.branding?.propertyName?.isEmpty == false ? app.branding!.propertyName! : "GLZ TV"
         let sub = app.branding?.welcomeMessage?.isEmpty == false ? app.branding!.welcomeMessage! : "Live TV, Movies, Sports & Radio."
+        let heroArtwork = (app.branding?.heroImageUrl?.isEmpty == false)
+            ? app.branding?.heroImageUrl
+            : app.movies.first(where: { !($0.backdropUrl ?? "").isEmpty })?.backdropUrl
 
         return ZStack(alignment: .bottomLeading) {
-            RemoteImageView(urlString: app.branding?.heroImageUrl)
-                .frame(height: 300)
-                .clipped()
-                .overlay(
-                    LinearGradient(
-                        colors: [GlzTheme.bg.opacity(0.95), GlzTheme.bg.opacity(0.68), GlzTheme.bg.opacity(0.25)],
-                        startPoint: .leading,
-                        endPoint: .trailing
+            // Full-bleed widescreen backdrop melting into GlzTheme.bg
+            ZStack {
+                if let heroArtwork, !heroArtwork.isEmpty {
+                    RemoteImageView(urlString: heroArtwork, contentMode: .fill)
+                } else {
+                    RadialGradient(
+                        colors: [GlzTheme.accent.opacity(0.28), GlzTheme.bgElevated, GlzTheme.bg],
+                        center: .topTrailing,
+                        startRadius: 60,
+                        endRadius: 960
                     )
-                )
-
-            VStack(alignment: .leading, spacing: 14) {
-                Text(headline)
-                    .font(.system(size: 46, weight: .black))
-                    .foregroundColor(.white)
-                Text(sub)
-                    .font(.system(size: 22))
-                    .foregroundColor(GlzTheme.textSecondary)
-
-                HStack(spacing: 18) {
-                    if let ch = primaryCh {
-                        Button("▶ Watch \(ch.title)") {
-                            app.watchChannel(ch)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    Button("Open Guide") {
-                        app.activeTab = .guide
-                    }
-                    .buttonStyle(.bordered)
                 }
             }
-            .padding(36)
+            .frame(maxWidth: .infinity)
+            .frame(height: 540)
+            .clipped()
+            .overlay(
+                LinearGradient(
+                    colors: [
+                        GlzTheme.bg.opacity(0.68),
+                        GlzTheme.bg.opacity(0.18),
+                        GlzTheme.bg.opacity(0.75),
+                        GlzTheme.bg
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay(
+                LinearGradient(
+                    colors: [GlzTheme.bg.opacity(0.92), GlzTheme.bg.opacity(0.42), .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image("GlzLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 36)
+                    if let primaryCh {
+                        HStack(spacing: 7) {
+                            Circle().fill(GlzTheme.liveRed).frame(width: 8, height: 8)
+                            Text("ON NOW · CH \(primaryCh.number) \(primaryCh.title)")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                }
+
+                Text(headline)
+                    .font(.system(size: 60, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+
+                Text(primaryProg?.title ?? sub)
+                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                    .foregroundColor(GlzTheme.textSecondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: 820, alignment: .leading)
+
+                HStack(spacing: 20) {
+                    if let ch = primaryCh {
+                        Button {
+                            app.watchChannel(ch)
+                        } label: {
+                            Label("Watch \(ch.title)", systemImage: "play.fill")
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(prominent: true))
+                    }
+
+                    Button {
+                        app.activeTab = .guide
+                    } label: {
+                        Label("TV Guide", systemImage: "tv")
+                    }
+                    .buttonStyle(GlzGlassButtonStyle())
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.bottom, 44)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 300)
-        .background(GlzTheme.surface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .frame(height: 540)
     }
 
-    private func channelRail(title: String, items: [Channel]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .font(.system(size: 28, weight: .bold))
-                .foregroundColor(.white)
+    private func channelRail(title: String, subtitle: String, items: [Channel]) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GlzSectionHeader(title: title, subtitle: subtitle)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 24) {
+                HStack(spacing: 34) {
                     ForEach(items) { ch in
                         let summary = app.summary(for: ch)
-                        let badges = resolveEpgBadges(programme: summary?.now, channel: ch)
+                        let nowProg = summary?.now
+                        let badges = resolveEpgBadges(programme: nowProg, channel: ch)
+                        let accent = GlzTheme.color(for: badges.bucket)
+                        let isLiveNow = app.activeLiveChannel?.id == ch.id
+
                         Button {
                             app.watchChannel(ch)
                         } label: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(spacing: 12) {
-                                    RemoteImageView(urlString: ch.logoUrl, contentMode: .fit)
-                                        .frame(width: 58, height: 40)
-                                        .cornerRadius(8)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("CH \(ch.number)")
-                                            .font(.system(size: 16, weight: .heavy))
-                                            .foregroundColor(GlzTheme.color(for: badges.bucket))
-                                        Text(ch.title)
-                                            .font(.system(size: 20, weight: .bold))
+                            VStack(spacing: 0) {
+                                // Clean 16:9 Apple TV Broadcast Tile
+                                ZStack(alignment: .bottomLeading) {
+                                    if let art = nowProg?.icon, !art.isEmpty {
+                                        RemoteImageView(urlString: art, contentMode: .fill)
+                                    } else {
+                                        LinearGradient(
+                                            colors: [accent.opacity(0.28), GlzTheme.surfaceElevated, GlzTheme.surface],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                        RemoteImageView(urlString: ch.logoUrl, contentMode: .fit)
+                                            .frame(width: 150, height: 86)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                            .padding(.bottom, 26)
+                                    }
+
+                                    LinearGradient(
+                                        colors: [.clear, Color.black.opacity(0.84)],
+                                        startPoint: .center,
+                                        endPoint: .bottom
+                                    )
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 8) {
+                                            if isLiveNow {
+                                                Circle().fill(GlzTheme.liveRed).frame(width: 8, height: 8)
+                                            }
+                                            Text("CH \(ch.number)  ·  \(ch.title)")
+                                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                                .foregroundColor(accent)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            if badges.isLive {
+                                                EpgPillView(text: "LIVE", tint: GlzTheme.liveRed)
+                                            }
+                                        }
+                                        Text(nowProg?.title ?? ch.group)
+                                            .font(.system(size: 20, weight: .bold, design: .rounded))
                                             .foregroundColor(.white)
                                             .lineLimit(1)
+
+                                        if let nowProg {
+                                            ProgressView(value: nowProg.progress())
+                                                .tint(accent)
+                                        }
                                     }
-                                    Spacer()
+                                    .padding(18)
                                 }
-                                Text(summary?.now?.title ?? ch.group)
-                                    .font(.system(size: 17))
-                                    .foregroundColor(GlzTheme.textSecondary)
-                                    .lineLimit(1)
+                                .frame(width: 376, height: 212)
                             }
-                            .padding(18)
-                            .frame(width: 340, alignment: .leading)
                             .background(GlzTheme.surface)
-                            .overlay(
-                                HStack(spacing: 0) {
-                                    Rectangle()
-                                        .fill(GlzTheme.color(for: badges.bucket))
-                                        .frame(width: 5)
-                                    Spacer()
-                                }
-                            )
-                            .cornerRadius(14)
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(GlzFocusCardStyle(cornerRadius: 18, scaleAmount: 1.06))
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, 18)
             }
+            .safeScrollClipDisabled()
         }
     }
 
-    private func movieRail(title: String, items: [MovieItem]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .font(.system(size: 28, weight: .bold))
-                .foregroundColor(.white)
+    private func movieRail(title: String, subtitle: String, items: [MovieItem]) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GlzSectionHeader(title: title, subtitle: subtitle)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 26) {
+                HStack(spacing: 34) {
                     ForEach(items) { mv in
-                        let prog = app.syncState.vodProgress[mv.id]
-                        let resumeSec = (prog?.completed != true && (prog?.positionSec ?? 0) >= 10) ? (prog?.positionSec ?? 0) : 0
-                        Button {
+                        AppleMoviePosterTile(movie: mv, progress: app.syncState.vodProgress[mv.id]) {
                             app.watchMovie(mv)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ZStack(alignment: .bottomLeading) {
-                                    RemoteImageView(urlString: mv.posterUrl)
-                                        .frame(width: 220, height: 320)
-                                        .clipped()
-                                    if resumeSec > 0 {
-                                        Text("▶ \(formatResumeTime(seconds: resumeSec))")
-                                            .font(.system(size: 15, weight: .heavy))
-                                            .foregroundColor(.white)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(GlzTheme.accent.opacity(0.92))
-                                            .cornerRadius(6)
-                                            .padding(10)
-                                    }
-                                }
-                                .cornerRadius(12)
-
-                                Text(mv.title)
-                                    .font(.system(size: 19, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-                                    .frame(width: 220, alignment: .leading)
-                            }
                         }
-                        .buttonStyle(.card)
                     }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 18)
             }
+            .safeScrollClipDisabled()
+        }
+    }
+}
+
+/// Shared Apple TV+ 2:3 Cinema Poster Tile with smooth focus elevation and clean metadata below.
+struct AppleMoviePosterTile: View {
+    let movie: MovieItem
+    let progress: VodProgressEntry?
+    var onFocus: (() -> Void)? = nil
+    let action: () -> Void
+
+    @FocusState private var tileFocused: Bool
+
+    var body: some View {
+        let resumeSec = (progress?.completed != true && (progress?.positionSec ?? 0) >= 10) ? (progress?.positionSec ?? 0) : 0
+        let pct: Double = (resumeSec > 0 && (progress?.durationSec ?? 0) > 0)
+            ? min(0.96, max(0.05, Double(resumeSec) / Double(progress!.durationSec)))
+            : (resumeSec > 0 ? 0.25 : 0)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: action) {
+                ZStack(alignment: .bottomLeading) {
+                    RemoteImageView(urlString: movie.posterUrl, contentMode: .fill)
+                        .frame(width: 244, height: 366)
+                        .clipped()
+
+                    if resumeSec > 0 {
+                        LinearGradient(colors: [.clear, Color.black.opacity(0.86)], startPoint: .center, endPoint: .bottom)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("▶ \(formatResumeTime(seconds: resumeSec))")
+                                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                            ProgressView(value: pct)
+                                .tint(.white)
+                        }
+                        .padding(14)
+                    }
+                }
+                .frame(width: 244, height: 366)
+                .background(GlzTheme.surface)
+            }
+            .buttonStyle(GlzFocusCardStyle(cornerRadius: 16, scaleAmount: 1.07))
+            .focused($tileFocused)
+            .onChange(of: tileFocused) { isFocused in
+                if isFocused { onFocus?() }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(movie.title)
+                    .font(.system(size: 19, weight: tileFocused ? .bold : .semibold, design: .rounded))
+                    .foregroundColor(tileFocused ? .white : .white.opacity(0.88))
+                    .lineLimit(1)
+                let meta = [movie.releaseYear.map(String.init), movie.runtimeMinutes.map { "\($0)m" }].compactMap { $0 }.joined(separator: " · ")
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(GlzTheme.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: 244, alignment: .leading)
         }
     }
 }

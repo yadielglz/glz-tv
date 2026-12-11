@@ -5,79 +5,81 @@ struct MoviesView: View {
     @EnvironmentObject var app: AppState
 
     @State private var selectedFilter: String = "ALL"
+    @State private var spotlightMovie: MovieItem?
     @State private var activeSeries: TvSeriesGroup?
 
     private var catalog: MoviesCatalog {
         groupMoviesCatalog(movies: app.movies, vodProgress: app.syncState.vodProgress)
     }
 
+    private var heroMovie: MovieItem? {
+        spotlightMovie ?? catalog.featured
+    }
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 34) {
+            VStack(alignment: .leading, spacing: 40) {
                 if app.movies.isEmpty {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 14) {
+                        Image(systemName: "film.stack")
+                            .font(.system(size: 54))
+                            .foregroundColor(GlzTheme.textTertiary)
                         Text("No Movies Available")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
-                        Text("Publish movies or series in GLZ Hub to stream them here on Apple TV.")
-                            .font(.system(size: 20))
+                        Text("Publish movies or series in GLZ Hub to browse On Demand titles here.")
+                            .font(.system(size: 21))
                             .foregroundColor(GlzTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 120)
+                    .padding(.vertical, 180)
                 } else {
-                    if let hero = catalog.featured {
+                    if let hero = heroMovie {
                         featuredHeroSpotlight(hero)
                     }
 
-                    // Genre / Series Filter Strip
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(catalog.filterTabs, id: \.self) { tab in
-                                let label = tab == "ALL" ? "All" : (tab == "SERIES" ? "TV Series (\(catalog.series.count))" : tab)
-                                Button {
-                                    selectedFilter = tab
-                                } label: {
-                                    Text(label)
-                                        .font(.system(size: 19, weight: selectedFilter == tab ? .bold : .medium))
-                                        .foregroundColor(selectedFilter == tab ? .white : GlzTheme.textSecondary)
-                                        .padding(.horizontal, 18)
-                                        .padding(.vertical, 9)
-                                        .background(selectedFilter == tab ? GlzTheme.accent.opacity(0.28) : GlzTheme.surface)
-                                        .overlay(Capsule().stroke(selectedFilter == tab ? GlzTheme.accent : Color.white.opacity(0.14), lineWidth: 1.5))
-                                        .clipShape(Capsule())
+                    VStack(alignment: .leading, spacing: 44) {
+                        // Apple Glass Genre / Series Filter Strip
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 14) {
+                                ForEach(catalog.filterTabs, id: \.self) { tab in
+                                    let label = tab == "ALL" ? "All" : (tab == "SERIES" ? "TV Series (\(catalog.series.count))" : tab)
+                                    Button(label) { selectedFilter = tab }
+                                        .buttonStyle(GlzFilterPillStyle(isSelected: selectedFilter == tab))
                                 }
-                                .buttonStyle(.plain)
                             }
+                            .padding(.vertical, 8)
                         }
-                    }
+                        .safeScrollClipDisabled()
 
-                    if selectedFilter == "ALL" {
-                        if !catalog.continueWatching.isEmpty {
-                            posterRail(title: "Continue Watching", items: catalog.continueWatching)
-                        }
-                        if !catalog.series.isEmpty {
+                        if selectedFilter == "ALL" {
+                            if !catalog.continueWatching.isEmpty {
+                                posterRail(title: "Continue Watching", subtitle: "\(catalog.continueWatching.count) In Progress", items: catalog.continueWatching)
+                            }
+                            if !catalog.series.isEmpty {
+                                seriesRail(title: "TV Series", seriesList: catalog.series)
+                            }
+                            if !catalog.recentlyAdded.isEmpty {
+                                posterRail(title: "Recently Added", subtitle: "\(catalog.recentlyAdded.count) Movies", items: catalog.recentlyAdded)
+                            }
+                            ForEach(catalog.genreRails) { rail in
+                                posterRail(title: rail.genre, subtitle: "\(rail.items.count) \(rail.items.count == 1 ? "Title" : "Titles")", items: rail.items)
+                            }
+                        } else if selectedFilter == "SERIES" {
                             seriesRail(title: "TV Series", seriesList: catalog.series)
+                        } else {
+                            let matching = catalog.standalone.filter { mv in
+                                (mv.genres ?? []).contains { $0.caseInsensitiveCompare(selectedFilter) == .orderedSame }
+                            }
+                            posterRail(title: selectedFilter, subtitle: "\(matching.count) Titles", items: matching)
                         }
-                        if !catalog.recentlyAdded.isEmpty {
-                            posterRail(title: "Recently Added", items: catalog.recentlyAdded)
-                        }
-                        ForEach(catalog.genreRails) { rail in
-                            posterRail(title: rail.genre, items: rail.items)
-                        }
-                    } else if selectedFilter == "SERIES" {
-                        seriesRail(title: "TV Series", seriesList: catalog.series)
-                    } else {
-                        let matching = catalog.standalone.filter { mv in
-                            (mv.genres ?? []).contains { $0.caseInsensitiveCompare(selectedFilter) == .orderedSame }
-                        }
-                        posterRail(title: selectedFilter, items: matching)
                     }
+                    .padding(.horizontal, GlzTheme.horizontalMargin)
+                    .padding(.bottom, 72)
                 }
             }
-            .padding(.horizontal, 54)
-            .padding(.vertical, 28)
         }
+        .ignoresSafeArea(edges: .top)
         .sheet(item: $activeSeries) { series in
             SeriesDetailSheet(series: series)
                 .environmentObject(app)
@@ -90,190 +92,162 @@ struct MoviesView: View {
         let heroArt = (movie.backdropUrl?.isEmpty == false) ? movie.backdropUrl : movie.posterUrl
 
         return ZStack(alignment: .bottomLeading) {
-            RemoteImageView(urlString: heroArt)
-                .frame(height: 410)
+            RemoteImageView(urlString: heroArt, contentMode: .fill)
+                .frame(maxWidth: .infinity)
+                .frame(height: 540)
                 .clipped()
                 .overlay(
                     LinearGradient(
-                        colors: [GlzTheme.bg.opacity(0.95), GlzTheme.bg.opacity(0.75), GlzTheme.bg.opacity(0.18)],
+                        colors: [
+                            GlzTheme.bg.opacity(0.65),
+                            GlzTheme.bg.opacity(0.15),
+                            GlzTheme.bg.opacity(0.76),
+                            GlzTheme.bg
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    LinearGradient(
+                        colors: [GlzTheme.bg.opacity(0.95), GlzTheme.bg.opacity(0.50), .clear],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
                 )
 
-            VStack(alignment: .leading, spacing: 14) {
-                Text(resumeSec > 0 ? "● CONTINUE WATCHING" : "★ FEATURED ON DEMAND")
-                    .font(.system(size: 16, weight: .heavy))
-                    .tracking(1.6)
+            VStack(alignment: .leading, spacing: 16) {
+                Text(resumeSec > 0 ? "CONTINUE WATCHING" : "FEATURED ON DEMAND")
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .tracking(2.0)
                     .foregroundColor(GlzTheme.accent)
 
                 Text(movie.title)
-                    .font(.system(size: 46, weight: .black))
+                    .font(.system(size: 56, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
                     .lineLimit(2)
+                    .frame(maxWidth: 920, alignment: .leading)
 
                 HStack(spacing: 10) {
-                    if let year = movie.releaseYear {
-                        metaPill("\(year)")
-                    }
-                    if let mins = movie.runtimeMinutes {
-                        metaPill("\(mins) min")
-                    }
-                    ForEach((movie.genres ?? []).prefix(3), id: \.self) { g in
-                        metaPill(g)
-                    }
+                    if let year = movie.releaseYear { metaPill("\(year)") }
+                    if let mins = movie.runtimeMinutes { metaPill("\(mins) min") }
+                    ForEach((movie.genres ?? []).prefix(3), id: \.self) { g in metaPill(g) }
                 }
 
                 if let desc = movie.description, !desc.isEmpty {
                     Text(desc)
-                        .font(.system(size: 20))
+                        .font(.system(size: 21, weight: .regular))
                         .foregroundColor(GlzTheme.textSecondary)
                         .lineLimit(3)
-                        .frame(maxWidth: 780, alignment: .leading)
+                        .frame(maxWidth: 820, alignment: .leading)
                 }
 
-                HStack(spacing: 16) {
-                    Button(resumeSec > 0 ? "▶ Resume (\(formatResumeTime(seconds: resumeSec)))" : "▶ Play Movie") {
+                HStack(spacing: 18) {
+                    Button {
                         app.watchMovie(movie)
+                    } label: {
+                        Label(
+                            resumeSec > 0 ? "Resume (\(formatResumeTime(seconds: resumeSec)))" : "Play Movie",
+                            systemImage: "play.fill"
+                        )
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true))
 
                     if resumeSec > 0 {
-                        Button("↺ Restart") {
+                        Button {
                             app.watchMovie(movie, restart: true)
+                        } label: {
+                            Label("Restart", systemImage: "arrow.counterclockwise")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(GlzGlassButtonStyle())
                     }
                 }
+                .padding(.top, 6)
             }
-            .padding(38)
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.bottom, 42)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 410)
-        .background(GlzTheme.surface)
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.14), lineWidth: 1))
+        .frame(height: 540)
+        .animation(.easeInOut(duration: 0.25), value: movie.id)
     }
 
     private func metaPill(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 16, weight: .bold))
-            .foregroundColor(.white.opacity(0.9))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(0.14))
-            .clipShape(Capsule())
+            .font(.system(size: 16, weight: .semibold, design: .rounded))
+            .foregroundColor(.white.opacity(0.92))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
     }
 
-    private func posterRail(title: String, items: [MovieItem]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-                Spacer()
-                Text("\(items.count) \(items.count == 1 ? "Title" : "Titles")")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(GlzTheme.textSecondary)
-            }
+    private func posterRail(title: String, subtitle: String, items: [MovieItem]) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GlzSectionHeader(title: title, subtitle: subtitle)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 26) {
+                HStack(spacing: 34) {
                     ForEach(items) { mv in
-                        let prog = app.syncState.vodProgress[mv.id]
-                        let resumeSec = (prog?.completed != true && (prog?.positionSec ?? 0) >= 10) ? (prog?.positionSec ?? 0) : 0
-                        let pct: Double = (resumeSec > 0 && (prog?.durationSec ?? 0) > 0)
-                            ? min(0.96, max(0.05, Double(resumeSec) / Double(prog!.durationSec)))
-                            : (resumeSec > 0 ? 0.25 : 0)
-
-                        Button {
+                        AppleMoviePosterTile(
+                            movie: mv,
+                            progress: app.syncState.vodProgress[mv.id],
+                            onFocus: { spotlightMovie = mv }
+                        ) {
                             app.watchMovie(mv)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ZStack(alignment: .bottomLeading) {
-                                    RemoteImageView(urlString: mv.posterUrl)
-                                        .frame(width: 220, height: 324)
-                                        .clipped()
-                                    if resumeSec > 0 {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Text("▶ \(formatResumeTime(seconds: resumeSec))")
-                                                .font(.system(size: 15, weight: .heavy))
-                                                .foregroundColor(.white)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 4)
-                                                .background(GlzTheme.accent.opacity(0.92))
-                                                .cornerRadius(6)
-                                            ProgressView(value: pct)
-                                                .tint(GlzTheme.accent)
-                                        }
-                                        .padding(10)
-                                    }
-                                }
-                                .cornerRadius(14)
-
-                                Text(mv.title)
-                                    .font(.system(size: 19, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-                                    .frame(width: 220, alignment: .leading)
-
-                                Text([mv.releaseYear.map(String.init), mv.runtimeMinutes.map { "\($0)m" }].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.system(size: 15))
-                                    .foregroundColor(GlzTheme.textSecondary)
-                            }
                         }
-                        .buttonStyle(.card)
                     }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 18)
             }
+            .safeScrollClipDisabled()
         }
     }
 
     private func seriesRail(title: String, seriesList: [TvSeriesGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .font(.system(size: 28, weight: .bold))
-                .foregroundColor(.white)
+        VStack(alignment: .leading, spacing: 20) {
+            GlzSectionHeader(title: title, subtitle: "\(seriesList.count) \(seriesList.count == 1 ? "Show" : "Shows")")
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 26) {
+                HStack(spacing: 34) {
                     ForEach(seriesList) { series in
-                        Button {
-                            activeSeries = series
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Button {
+                                activeSeries = series
+                            } label: {
                                 ZStack(alignment: .topLeading) {
-                                    RemoteImageView(urlString: series.posterUrl)
-                                        .frame(width: 220, height: 324)
+                                    RemoteImageView(urlString: series.posterUrl, contentMode: .fill)
+                                        .frame(width: 244, height: 366)
                                         .clipped()
                                     Text("SERIES · \(series.seasonCount)S")
-                                        .font(.system(size: 14, weight: .heavy))
+                                        .font(.system(size: 14, weight: .heavy, design: .rounded))
                                         .foregroundColor(.white)
-                                        .padding(.horizontal, 10)
+                                        .padding(.horizontal, 11)
                                         .padding(.vertical, 5)
-                                        .background(GlzTheme.accent.opacity(0.92))
-                                        .cornerRadius(7)
-                                        .padding(10)
+                                        .background(GlzTheme.accentStrong.opacity(0.92), in: Capsule())
+                                        .padding(14)
                                 }
-                                .cornerRadius(14)
+                                .frame(width: 244, height: 366)
+                                .background(GlzTheme.surface)
+                            }
+                            .buttonStyle(GlzFocusCardStyle(cornerRadius: 16, scaleAmount: 1.07))
 
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(series.title)
-                                    .font(.system(size: 19, weight: .bold))
+                                    .font(.system(size: 19, weight: .semibold, design: .rounded))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
-                                    .frame(width: 220, alignment: .leading)
-
                                 Text("\(series.seasonCount) \(series.seasonCount == 1 ? "Season" : "Seasons") · \(series.episodeCount) Eps")
-                                    .font(.system(size: 15))
-                                    .foregroundColor(GlzTheme.textSecondary)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundColor(GlzTheme.textTertiary)
                             }
+                            .frame(width: 244, alignment: .leading)
                         }
-                        .buttonStyle(.card)
                     }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 18)
             }
+            .safeScrollClipDisabled()
         }
     }
 }
@@ -286,80 +260,88 @@ struct SeriesDetailSheet: View {
     @State private var selectedSeason: Int = 1
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("TV SERIES · \(series.seasonCount) \(series.seasonCount == 1 ? "SEASON" : "SEASONS") · \(series.episodeCount) EPISODES")
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundColor(GlzTheme.accent)
-                    Text(series.title)
-                        .font(.system(size: 40, weight: .black))
-                        .foregroundColor(.white)
-                    if !series.description.isEmpty {
-                        Text(series.description)
-                            .font(.system(size: 19))
-                            .foregroundColor(GlzTheme.textSecondary)
-                            .lineLimit(2)
-                    }
-                }
-                Spacer()
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
-            }
-
-            // Season Tabs
-            HStack(spacing: 12) {
-                ForEach(series.sortedSeasons, id: \.self) { season in
-                    Button("Season \(season)") {
-                        selectedSeason = season
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(selectedSeason == season ? GlzTheme.accent : .gray)
-                }
-            }
-
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 14) {
-                    ForEach(series.episodesBySeason[selectedSeason] ?? []) { ep in
-                        let prog = app.syncState.vodProgress[ep.movie.id]
-                        let resumeSec = (prog?.completed != true && (prog?.positionSec ?? 0) >= 10) ? (prog?.positionSec ?? 0) : 0
-                        Button {
-                            dismiss()
-                            app.watchMovie(ep.movie)
-                        } label: {
-                            HStack(spacing: 18) {
-                                Text("S\(ep.season)E\(ep.episode)")
-                                    .font(.system(size: 18, weight: .heavy, design: .monospaced))
-                                    .foregroundColor(GlzTheme.accent)
-                                    .frame(width: 96)
-                                    .padding(.vertical, 10)
-                                    .background(GlzTheme.accent.opacity(0.16))
-                                    .cornerRadius(10)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(ep.episodeTitle)
-                                        .font(.system(size: 22, weight: .bold))
-                                        .foregroundColor(.white)
-                                    Text(resumeSec > 0 ? "Resume at \(formatResumeTime(seconds: resumeSec))" : "Play Episode")
-                                        .font(.system(size: 17))
-                                        .foregroundColor(resumeSec > 0 ? GlzTheme.accent : GlzTheme.textSecondary)
-                                }
-                                Spacer()
-                                Text(resumeSec > 0 ? "▶ Resume" : "▶ Play")
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                            .padding(18)
-                            .background(GlzTheme.surface)
-                            .cornerRadius(14)
+        ZStack {
+            GlzTheme.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 26) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("TV SERIES  ·  \(series.seasonCount) \(series.seasonCount == 1 ? "SEASON" : "SEASONS")  ·  \(series.episodeCount) EPISODES")
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                            .tracking(1.4)
+                            .foregroundColor(GlzTheme.accent)
+                        Text(series.title)
+                            .font(.system(size: 46, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                        if !series.description.isEmpty {
+                            Text(series.description)
+                                .font(.system(size: 20))
+                                .foregroundColor(GlzTheme.textSecondary)
+                                .lineLimit(2)
+                                .frame(maxWidth: 920, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Button("Close") { dismiss() }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
+                }
+
+                // Season Glass Pills
+                HStack(spacing: 14) {
+                    ForEach(series.sortedSeasons, id: \.self) { season in
+                        Button("Season \(season)") { selectedSeason = season }
+                            .buttonStyle(GlzFilterPillStyle(isSelected: selectedSeason == season))
                     }
                 }
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 14) {
+                        ForEach(series.episodesBySeason[selectedSeason] ?? []) { ep in
+                            let prog = app.syncState.vodProgress[ep.movie.id]
+                            let resumeSec = (prog?.completed != true && (prog?.positionSec ?? 0) >= 10) ? (prog?.positionSec ?? 0) : 0
+
+                            Button {
+                                dismiss()
+                                app.watchMovie(ep.movie)
+                            } label: {
+                                HStack(spacing: 22) {
+                                    Text("S\(ep.season)E\(ep.episode)")
+                                        .font(.system(size: 18, weight: .bold, design: .monospaced))
+                                        .foregroundColor(GlzTheme.accent)
+                                        .frame(width: 96)
+                                        .padding(.vertical, 12)
+                                        .background(GlzTheme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(ep.episodeTitle)
+                                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                                            .foregroundColor(.white)
+                                        Text(resumeSec > 0 ? "Resume at \(formatResumeTime(seconds: resumeSec))" : "Play Episode")
+                                            .font(.system(size: 17, weight: .medium))
+                                            .foregroundColor(resumeSec > 0 ? GlzTheme.accent : GlzTheme.textSecondary)
+                                    }
+
+                                    Spacer()
+
+                                    Label(resumeSec > 0 ? "Resume" : "Play", systemImage: "play.fill")
+                                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 9)
+                                        .background(Color.white.opacity(0.14), in: Capsule())
+                                }
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 18)
+                            }
+                            .buttonStyle(GlzFocusRowStyle(accent: GlzTheme.accent, isActive: resumeSec > 0, translucent: false))
+                        }
+                    }
+                    .padding(.vertical, 10)
+                }
+                .safeScrollClipDisabled()
             }
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.vertical, 48)
         }
-        .padding(48)
-        .background(GlzTheme.bg.ignoresSafeArea())
         .onAppear {
             selectedSeason = series.sortedSeasons.first ?? 1
         }

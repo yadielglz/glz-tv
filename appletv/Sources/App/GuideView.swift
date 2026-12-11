@@ -6,8 +6,9 @@ struct GuideView: View {
     let isLiveBackdropActive: Bool
 
     @State private var selectedCategory: String = "ALL"
-    @State private var focusedChannel: Channel?
+    @State private var previewedChannel: Channel?
     @State private var scheduleChannel: Channel?
+    @FocusState private var focusedRowId: String?
 
     private var categories: [String] {
         var groups: [String] = []
@@ -25,58 +26,60 @@ struct GuideView: View {
         }
     }
 
-    private var activeBannerChannel: Channel? {
-        focusedChannel ?? app.activeLiveChannel ?? filteredChannels.first
+    private var bannerChannel: Channel? {
+        previewedChannel ?? app.activeLiveChannel ?? filteredChannels.first
     }
 
     var body: some View {
-        VStack(spacing: 18) {
-            if let ch = activeBannerChannel {
+        VStack(spacing: 22) {
+            if let ch = bannerChannel {
                 guideDetailBanner(channel: ch)
             }
 
-            // Category Filter Strip
+            // Apple Glass Category Filter Pills
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     ForEach(categories, id: \.self) { cat in
-                        let label = cat == "ALL" ? "All (\(app.channels.count))" : (cat == "FAVORITES" ? "★ Favorites (\(app.syncState.favorites.count))" : cat)
-                        Button {
+                        let label = cat == "ALL"
+                            ? "All (\(app.channels.count))"
+                            : (cat == "FAVORITES" ? "★ Favorites (\(app.syncState.favorites.count))" : cat)
+                        Button(label) {
                             selectedCategory = cat
-                        } label: {
-                            Text(label)
-                                .font(.system(size: 19, weight: selectedCategory == cat ? .bold : .medium))
-                                .foregroundColor(selectedCategory == cat ? .white : GlzTheme.textSecondary)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 9)
-                                .background(selectedCategory == cat ? GlzTheme.accent.opacity(0.28) : GlzTheme.surface.opacity(0.72))
-                                .overlay(Capsule().stroke(selectedCategory == cat ? GlzTheme.accent : Color.white.opacity(0.14), lineWidth: 1.5))
-                                .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlzFilterPillStyle(isSelected: selectedCategory == cat))
                     }
                 }
-                .padding(.horizontal, 54)
+                .padding(.horizontal, GlzTheme.horizontalMargin)
+                .padding(.vertical, 8)
             }
+            .safeScrollClipDisabled()
 
             if filteredChannels.isEmpty {
                 Spacer()
-                Text(app.guideError ?? "No channels available in this category.")
-                    .font(.system(size: 24))
+                Text(app.guideError ?? "No channels in this category.")
+                    .font(.system(size: 24, weight: .medium, design: .rounded))
                     .foregroundColor(GlzTheme.textSecondary)
                 Spacer()
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 14) {
                         ForEach(filteredChannels) { ch in
                             guideChannelRow(ch)
                         }
                     }
-                    .padding(.horizontal, 54)
-                    .padding(.bottom, 40)
+                    .padding(.horizontal, GlzTheme.horizontalMargin)
+                    .padding(.top, 8)
+                    .padding(.bottom, 64)
                 }
+                .safeScrollClipDisabled()
             }
         }
-        .padding(.top, 16)
+        .padding(.top, 12)
+        .onChange(of: focusedRowId) { newId in
+            if let newId, let match = filteredChannels.first(where: { $0.id == newId }) {
+                previewedChannel = match
+            }
+        }
         .sheet(item: $scheduleChannel) { ch in
             ChannelScheduleSheet(channel: ch)
                 .environmentObject(app)
@@ -88,22 +91,38 @@ struct GuideView: View {
         let prog = summary?.now
         let badges = resolveEpgBadges(programme: prog, channel: channel)
         let accent = GlzTheme.color(for: badges.bucket)
-        let artworkURL = (prog?.icon?.isEmpty == false) ? prog?.icon : channel.logoUrl
+        let hasProgIcon = (prog?.icon?.isEmpty == false)
+        let artworkURL = hasProgIcon ? prog?.icon : channel.logoUrl
 
-        return HStack(spacing: 24) {
-            RemoteImageView(urlString: artworkURL, contentMode: (prog?.icon?.isEmpty == false) ? .fill : .fit)
-                .frame(width: 210, height: 118)
-                .background(GlzTheme.surfaceElevated)
-                .cornerRadius(12)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.6), lineWidth: 1.5))
+        return HStack(spacing: 28) {
+            ZStack {
+                if hasProgIcon {
+                    RemoteImageView(urlString: artworkURL, contentMode: .fill)
+                } else {
+                    LinearGradient(
+                        colors: [accent.opacity(0.25), GlzTheme.surfaceElevated],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    RemoteImageView(urlString: artworkURL, contentMode: .fit)
+                        .padding(18)
+                }
+            }
+            .frame(width: 248, height: 140)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+            )
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
-                    Text("CH \(channel.number) · \(channel.title)")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(badges.categoryLabel)
-                        .font(.system(size: 17, weight: .heavy))
+                    Text("CH \(channel.number)  ·  \(channel.title)")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .foregroundColor(.white.opacity(0.9))
+                    Text(badges.categoryLabel.uppercased())
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .tracking(0.8)
                         .foregroundColor(accent)
                     if badges.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
                     if badges.isNew { EpgPillView(text: "NEW", tint: GlzTheme.gold) }
@@ -111,49 +130,81 @@ struct GuideView: View {
                 }
 
                 Text(prog?.title ?? "\(channel.title) — Live Broadcast")
-                    .font(.system(size: 28, weight: .black))
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
                     .lineLimit(1)
 
-                Text((prog?.description.isEmpty == false) ? prog!.description : "Live HD broadcast on CH \(channel.number).")
-                    .font(.system(size: 18))
+                Text((prog?.description.isEmpty == false) ? prog!.description : "Live HD broadcast stream on CH \(channel.number).")
+                    .font(.system(size: 19, weight: .regular))
                     .foregroundColor(GlzTheme.textSecondary)
                     .lineLimit(2)
             }
 
-            Spacer()
+            Spacer(minLength: 16)
 
-            VStack(spacing: 10) {
-                Button("▶ Watch Live") {
-                    app.watchChannel(channel)
-                }
-                .buttonStyle(.borderedProminent)
-
-                HStack(spacing: 10) {
-                    Button(app.isFavorite(channel) ? "★ Fav" : "☆ Fav") {
-                        app.toggleFavorite(channel)
+            VStack(alignment: .trailing, spacing: 12) {
+                HStack(spacing: 12) {
+                    if app.liveStreamActive, let liveCh = app.activeLiveChannel, liveCh.id != channel.id {
+                        Button {
+                            app.returnToFullscreenLive()
+                        } label: {
+                            HStack(spacing: 7) {
+                                Circle().fill(GlzTheme.liveRed).frame(width: 8, height: 8)
+                                Text("Return")
+                            }
+                        }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
                     }
-                    .buttonStyle(.bordered)
 
-                    Button("24h Guide") {
+                    Button {
+                        app.watchChannel(channel)
+                    } label: {
+                        Label("Watch Live", systemImage: "play.fill")
+                    }
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        app.toggleFavorite(channel)
+                    } label: {
+                        Label(
+                            app.isFavorite(channel) ? "Favorited" : "Favorite",
+                            systemImage: app.isFavorite(channel) ? "star.fill" : "star"
+                        )
+                    }
+                    .buttonStyle(GlzGlassButtonStyle(compact: true))
+
+                    Button {
                         scheduleChannel = channel
                         Task { await app.loadChannelSchedule(channel) }
+                    } label: {
+                        Label("Schedule", systemImage: "calendar")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(GlzGlassButtonStyle(compact: true))
                 }
             }
         }
-        .padding(22)
-        .background(GlzTheme.surface.opacity(isLiveBackdropActive ? 0.80 : 0.94))
-        .cornerRadius(18)
-        .overlay(
-            HStack(spacing: 0) {
-                Rectangle().fill(accent).frame(width: 6)
-                Spacer()
+        .padding(.horizontal, 28)
+        .padding(.vertical, 22)
+        .background {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.black.opacity(isLiveBackdropActive ? 0.34 : 0.45))
+                Rectangle()
+                    .fill(accent)
+                    .frame(width: 6)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
         )
-        .padding(.horizontal, 54)
+        .padding(.horizontal, GlzTheme.horizontalMargin)
+        .animation(.easeOut(duration: 0.18), value: channel.id)
     }
 
     private func guideChannelRow(_ ch: Channel) -> some View {
@@ -165,44 +216,42 @@ struct GuideView: View {
         let isCurrentlyPlaying = app.activeLiveChannel?.id == ch.id
 
         return Button {
-            focusedChannel = ch
             app.watchChannel(ch)
         } label: {
-            HStack(spacing: 20) {
-                // Channel Number + Logo
-                HStack(spacing: 12) {
+            HStack(spacing: 22) {
+                HStack(spacing: 14) {
                     Text(ch.number)
-                        .font(.system(size: 22, weight: .black, design: .monospaced))
+                        .font(.system(size: 22, weight: .bold, design: .monospaced))
                         .foregroundColor(accent)
                         .frame(width: 64, alignment: .trailing)
 
                     RemoteImageView(urlString: ch.logoUrl, contentMode: .fit)
-                        .frame(width: 66, height: 42)
-                        .cornerRadius(6)
+                        .frame(width: 72, height: 44)
+                        .cornerRadius(8)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
                             if isCurrentlyPlaying {
                                 Circle().fill(GlzTheme.liveRed).frame(width: 8, height: 8)
                             }
                             Text(ch.title)
-                                .font(.system(size: 21, weight: .bold))
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                                 .lineLimit(1)
                         }
                         Text(ch.group)
-                            .font(.system(size: 15))
-                            .foregroundColor(GlzTheme.textSecondary)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(GlzTheme.textTertiary)
                             .lineLimit(1)
                     }
-                    .frame(width: 240, alignment: .leading)
+                    .frame(width: 248, alignment: .leading)
                 }
 
-                // On Now Cell
-                VStack(alignment: .leading, spacing: 6) {
+                // Current Program + Progress
+                VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         Text(nowProg?.title ?? "Live Broadcast")
-                            .font(.system(size: 21, weight: .bold))
+                            .font(.system(size: 21, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
                             .lineLimit(1)
                         if badges.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
@@ -210,45 +259,38 @@ struct GuideView: View {
                         if !badges.quality.isEmpty { EpgPillView(text: badges.quality, tint: GlzTheme.accent) }
                     }
                     if let nowProg {
-                        ProgressView(value: nowProg.progress())
-                            .tint(accent)
-                            .frame(maxWidth: 420)
+                        HStack(spacing: 12) {
+                            ProgressView(value: nowProg.progress())
+                                .tint(accent)
+                                .frame(maxWidth: 360)
+                            Text("\(formatClock(nowProg.start)) – \(formatClock(nowProg.end))")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(GlzTheme.textTertiary)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                // Up Next Preview
+                // Up Next
                 if let nextProg {
                     VStack(alignment: .trailing, spacing: 3) {
                         Text("UP NEXT · \(formatClock(nextProg.start))")
-                            .font(.system(size: 14, weight: .heavy))
-                            .foregroundColor(GlzTheme.textSecondary)
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .foregroundColor(GlzTheme.textTertiary)
                         Text(nextProg.title)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.9))
+                            .font(.system(size: 18, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.86))
                             .lineLimit(1)
                     }
                     .frame(width: 300, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .background(
-                ZStack(alignment: .leading) {
-                    GlzTheme.surface.opacity(isLiveBackdropActive ? 0.72 : 0.90)
-                    accent.opacity(isCurrentlyPlaying ? 0.18 : 0.08)
-                    Rectangle().fill(accent).frame(width: 5)
-                }
-            )
-            .cornerRadius(14)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(isCurrentlyPlaying ? accent : Color.white.opacity(0.08), lineWidth: isCurrentlyPlaying ? 2 : 1)
-            )
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlzFocusRowStyle(accent: accent, isActive: isCurrentlyPlaying, translucent: isLiveBackdropActive))
+        .focused($focusedRowId, equals: ch.id)
         .onLongPressGesture {
-            focusedChannel = ch
             scheduleChannel = ch
             Task { await app.loadChannelSchedule(ch) }
         }
@@ -267,78 +309,103 @@ struct ChannelScheduleSheet: View {
     let channel: Channel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("CH \(channel.number) · \(channel.group)")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(GlzTheme.accent)
-                    Text("\(channel.title) — 24-Hour Schedule")
-                        .font(.system(size: 34, weight: .black))
-                        .foregroundColor(.white)
-                }
-                Spacer()
-                Button("▶ Watch Live") {
-                    dismiss()
-                    app.watchChannel(channel)
-                }
-                .buttonStyle(.borderedProminent)
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
-            }
-
-            if app.selectedChannelSchedule.isEmpty {
-                Spacer()
-                Text("No upcoming schedule data available for this channel.")
-                    .font(.system(size: 22))
-                    .foregroundColor(GlzTheme.textSecondary)
-                Spacer()
-            } else {
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 12) {
-                        ForEach(app.selectedChannelSchedule) { prog in
-                            let badges = resolveEpgBadges(programme: prog, channel: channel)
-                            let upcoming = prog.start > Date().timeIntervalSince1970
-                            let reminded = app.isReminded(channel: channel, programme: prog)
-                            HStack(spacing: 18) {
-                                Text(formatTime(prog.start))
-                                    .font(.system(size: 20, weight: .bold, design: .monospaced))
-                                    .foregroundColor(GlzTheme.color(for: badges.bucket))
-                                    .frame(width: 120, alignment: .leading)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 8) {
-                                        Text(prog.title)
-                                            .font(.system(size: 22, weight: .bold))
-                                            .foregroundColor(.white)
-                                        if badges.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
-                                        if badges.isNew { EpgPillView(text: "NEW", tint: GlzTheme.gold) }
-                                    }
-                                    if !prog.description.isEmpty {
-                                        Text(prog.description)
-                                            .font(.system(size: 17))
-                                            .foregroundColor(GlzTheme.textSecondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                if upcoming {
-                                    Button(reminded ? "🔔 Reminded" : "🔔 Remind Me") {
-                                        app.toggleReminder(channel: channel, programme: prog)
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                            .padding(18)
-                            .background(GlzTheme.surface)
-                            .cornerRadius(12)
-                        }
+        ZStack {
+            GlzTheme.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 26) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("CH \(channel.number)  ·  \(channel.group.uppercased())")
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .tracking(1.2)
+                            .foregroundColor(GlzTheme.accent)
+                        Text("\(channel.title) — 24-Hour Guide")
+                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
                     }
+                    Spacer()
+                    Button {
+                        dismiss()
+                        app.watchChannel(channel)
+                    } label: {
+                        Label("Watch Live", systemImage: "play.fill")
+                    }
+                    .buttonStyle(GlzGlassButtonStyle(prominent: true, compact: true))
+
+                    Button("Close") { dismiss() }
+                        .buttonStyle(GlzGlassButtonStyle(compact: true))
+                }
+
+                if app.selectedChannelSchedule.isEmpty {
+                    Spacer()
+                    Text("No upcoming schedule data available for this channel.")
+                        .font(.system(size: 24, weight: .medium, design: .rounded))
+                        .foregroundColor(GlzTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                    Spacer()
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 14) {
+                            ForEach(app.selectedChannelSchedule) { prog in
+                                let badges = resolveEpgBadges(programme: prog, channel: channel)
+                                let accent = GlzTheme.color(for: badges.bucket)
+                                let upcoming = prog.start > Date().timeIntervalSince1970
+                                let reminded = app.isReminded(channel: channel, programme: prog)
+
+                                Button {
+                                    if upcoming {
+                                        app.toggleReminder(channel: channel, programme: prog)
+                                    } else {
+                                        dismiss()
+                                        app.watchChannel(channel)
+                                    }
+                                } label: {
+                                    HStack(spacing: 22) {
+                                        Text(formatTime(prog.start))
+                                            .font(.system(size: 20, weight: .bold, design: .monospaced))
+                                            .foregroundColor(accent)
+                                            .frame(width: 120, alignment: .leading)
+
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            HStack(spacing: 8) {
+                                                Text(prog.title)
+                                                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                                                    .foregroundColor(.white)
+                                                if badges.isLive { EpgPillView(text: "LIVE", tint: GlzTheme.liveRed) }
+                                                if badges.isNew { EpgPillView(text: "NEW", tint: GlzTheme.gold) }
+                                            }
+                                            if !prog.description.isEmpty {
+                                                Text(prog.description)
+                                                    .font(.system(size: 17))
+                                                    .foregroundColor(GlzTheme.textSecondary)
+                                                    .lineLimit(2)
+                                            }
+                                        }
+
+                                        Spacer()
+
+                                        if upcoming {
+                                            Label(reminded ? "Reminded" : "Remind Me", systemImage: reminded ? "bell.fill" : "bell")
+                                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                                .foregroundColor(reminded ? GlzTheme.gold : .white)
+                                                .padding(.horizontal, 16)
+                                                .padding(.vertical, 8)
+                                                .background(Color.white.opacity(0.12), in: Capsule())
+                                        }
+                                    }
+                                    .padding(.horizontal, 24)
+                                    .padding(.vertical, 18)
+                                }
+                                .buttonStyle(GlzFocusRowStyle(accent: accent, isActive: reminded, translucent: false))
+                            }
+                        }
+                        .padding(.vertical, 10)
+                    }
+                    .safeScrollClipDisabled()
                 }
             }
+            .padding(.horizontal, GlzTheme.horizontalMargin)
+            .padding(.vertical, 48)
         }
-        .padding(48)
-        .background(GlzTheme.bg.ignoresSafeArea())
     }
 
     private func formatTime(_ sec: Double) -> String {
