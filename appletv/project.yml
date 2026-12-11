@@ -1,0 +1,46 @@
+name: GlzTV
+options:
+  bundleIdPrefix: com.glztv
+  deploymentTarget:
+    tvOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+packages:
+  GlzTVCore:
+    path: Packages/GlzTVCore
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "1.50.6.01"
+    CURRENT_PROJECT_VERSION: "150601"
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  GlzTV:
+    type: application
+    platform: tvOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources/App
+      - path: Resources/Assets.xcassets
+    info:
+      path: Resources/Info.plist
+    dependencies:
+      - package: GlzTVCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glztv.appletv
+        PRODUCT_NAME: GlzTV
+        INFOPLIST_KEY_CFBundleDisplayName: "GLZ TV"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
+        TARGETED_DEVICE_FAMILY: "3"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+schemes:
+  GlzTV:
+    build:
+      targets:
+        GlzTV: all
+    run:
+      config: Debug
+    archive:
+      config: Release

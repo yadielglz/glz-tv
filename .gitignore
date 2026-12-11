@@ -15,3 +15,8 @@ key.properties
 .kotlin/
 roku/dist/
 roku/out/
+appletv/GlzTV.xcodeproj/
+appletv/dist/
+appletv/Payload/
+appletv/Packages/GlzTVCore/.build/
+
