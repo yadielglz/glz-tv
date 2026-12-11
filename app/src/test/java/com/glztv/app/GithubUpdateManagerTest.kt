@@ -201,7 +201,9 @@ class GithubUpdateManagerTest {
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.37-M"))
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.35M"))
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.36-mobile"))
+        assertTrue(GithubUpdateManager.isMobileTag("v1.50.6.04-mob"))
         assertFalse(GithubUpdateManager.isMobileTag("v1.48.5.37"))
+        assertFalse(GithubUpdateManager.isMobileTag("v1.50.6.04"))
 
         // TV builds must never match Mobile releases
         UpdateChannel.values().forEach { channel ->
@@ -217,20 +219,27 @@ class GithubUpdateManagerTest {
                 "TV ${channel.id} must ignore -mobile tag",
                 GithubUpdateManager.matchesChannel("v1.48.5.36-mobile", channel, isMobileBuild = false)
             )
+            assertFalse(
+                "TV ${channel.id} must ignore -mob tag",
+                GithubUpdateManager.matchesChannel("v1.50.6.04-mob", channel, isMobileBuild = false)
+            )
             assertTrue(
                 "TV ${channel.id} must accept regular stable ATV tag",
                 GithubUpdateManager.matchesChannel("v1.48.5.37", channel, isMobileBuild = false)
             )
         }
 
-        // Mobile builds match -M, M, and -mobile tags, never TV tags
+        // Mobile builds match -M, M, -mob, and -mobile tags, never TV tags
         assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.37-M", UpdateChannel.PRODUCTION, isMobileBuild = true))
         assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.35M", UpdateChannel.PRODUCTION, isMobileBuild = true))
         assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.36-mobile", UpdateChannel.PRODUCTION, isMobileBuild = true))
+        assertTrue(GithubUpdateManager.matchesChannel("v1.50.6.04-mob", UpdateChannel.PRODUCTION, isMobileBuild = true))
         assertFalse(GithubUpdateManager.matchesChannel("v1.48.5.37", UpdateChannel.PRODUCTION, isMobileBuild = true))
+        assertFalse(GithubUpdateManager.matchesChannel("v1.50.6.04", UpdateChannel.PRODUCTION, isMobileBuild = true))
 
         // Version progression across mobile tags
         assertTrue(GithubUpdateManager.compareVersions("1.48.5.37", "1.48.5.35M") > 0)
         assertTrue(GithubUpdateManager.compareVersions("1.48.5.37-M".substringBefore("-"), "1.48.5.36") > 0)
+        assertTrue(GithubUpdateManager.compareVersions("1.50.6.04-mob".substringBefore("-"), "1.50.6.03") > 0)
     }
 }

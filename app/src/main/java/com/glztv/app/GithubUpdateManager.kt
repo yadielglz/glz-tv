@@ -312,6 +312,8 @@ object GithubUpdateManager {
         return base.endsWith("M") ||
             suffix == "m" ||
             suffix.startsWith("m-") ||
+            suffix == "mob" ||
+            suffix.startsWith("mob-") ||
             suffix == "mobile" ||
             suffix.startsWith("mobile-")
     }

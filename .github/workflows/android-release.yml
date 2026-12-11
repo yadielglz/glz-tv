@@ -92,7 +92,7 @@ jobs:
             exit 1
           fi
           is_mobile="false"
-          if [[ "$mobile_flag" == "M" || "$suffix" == "-M" || "$suffix" == -M-* || "$suffix" == "-m" || "$suffix" == -m-* || "$suffix" == "-mobile" || "$suffix" == -mobile-* ]]; then
+          if [[ "$mobile_flag" == "M" || "$suffix" == "-M" || "$suffix" == -M-* || "$suffix" == "-m" || "$suffix" == -m-* || "$suffix" == "-mob" || "$suffix" == -mob-* || "$suffix" == "-mobile" || "$suffix" == -mobile-* ]]; then
             is_mobile="true"
           fi
           echo "name=$version" >> "$GITHUB_OUTPUT"
@@ -290,7 +290,7 @@ jobs:
             title="GLZ TV Mobile ${{ steps.version.outputs.name }}"
           fi
           release_args=(--title "$title" --notes-file release-notes.md)
-          if [[ "${{ steps.version.outputs.is_mobile }}" == "true" || "${{ steps.version.outputs.name }}" == *-testing* || "${{ steps.version.outputs.name }}" == *-weekly* || "${{ steps.version.outputs.name }}" == *-biweekly* || "${{ steps.version.outputs.name }}" == *-monthly* || "${{ steps.version.outputs.name }}" == *-beta* || "${{ steps.version.outputs.name }}" == *-family* || "${{ steps.version.outputs.name }}" == *-rc* || "${{ steps.version.outputs.name }}" == *-mobile* ]]; then
+          if [[ "${{ steps.version.outputs.is_mobile }}" == "true" || "${{ steps.version.outputs.name }}" == *-testing* || "${{ steps.version.outputs.name }}" == *-weekly* || "${{ steps.version.outputs.name }}" == *-biweekly* || "${{ steps.version.outputs.name }}" == *-monthly* || "${{ steps.version.outputs.name }}" == *-beta* || "${{ steps.version.outputs.name }}" == *-family* || "${{ steps.version.outputs.name }}" == *-rc* || "${{ steps.version.outputs.name }}" == *-mob* || "${{ steps.version.outputs.name }}" == *-mobile* ]]; then
             release_args+=(--prerelease --latest=false)
           fi
 
