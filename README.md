@@ -136,4 +136,10 @@ See [`glzhub/README.md`](glzhub/README.md) for Supabase migrations, Cloudflare R
 
 ---
 
-> Only use playlists, EPG sources, and streams that you are authorized to access.
+## Notice & Licensing
+
+**All Rights Reserved — No License Granted.**
+
+This is a **personal project** hosted publicly solely for ease of access, automated builds, and personal device distribution. No open-source license is granted at this time; permission to use, copy, modify, redistribute, or publish this software or its assets is not granted without explicit written permission from the author.
+
+Only use playlists, EPG sources, and streams that you are authorized to access.
