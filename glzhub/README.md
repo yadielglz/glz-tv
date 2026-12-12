@@ -165,30 +165,33 @@ or kiosk deployment); the portal intentionally does not bypass that security mod
 
 ## Home Branding & Subscriber Cloud Sync
 
-Apply `003_guest_experience.sql` after the earlier migrations. The Home Branding
-editor manages location-wide branding, Wi-Fi and support hours, notices, support
-contact details, and up to 12 HTTPS quick-link tiles. Unit label and access dates
-remain per-device settings. TVs persist the latest profile locally so text remains
-available when the Hub is temporarily unreachable; remote artwork uses the image cache.
+Apply the Home Branding migration (`003_guest_experience.sql`) after the earlier migrations. The Home Branding
+editor manages account-wide branding, custom logo & hero artwork, notices, support contact details,
+and up to 12 HTTPS quick-link tiles. Display labels remain per-device settings. TVs persist the latest
+profile locally so branding remains available when the Hub is temporarily unreachable; remote artwork
+uses the image cache.
 
 Apply `036_subscriber_sync.sql` to enable cross-device cloud sync (Favorites,
-Continue Watching / VOD Resume, and EPG Show Reminders) across Android TV, Roku,
-and Web TV (`tv.glztech.com`).
+Continue Watching / VOD Resume, and EPG Show Reminders) across Android TV, Android Mobile, Apple TV,
+Roku, and Web TV (`tv.glztech.com`).
 
 App visibility controls only the apps shown inside GLZ TV. It does not modify
 the Android TV system launcher.
 
-## Managed TV playlists
+## Managed TV playlists & Automatic EPG Publishing
 
 Apply migrations `009_ecosystem_radio_playlists.sql`,
-`010_seed_m3u_recovered_channels.sql`, and
-`011_device_playlist_assignment.sql`, then `012_playlist_studio_metadata.sql`
+`010_seed_m3u_recovered_channels.sql`, and `011_device_playlist_assignment.sql`, then `012_playlist_studio_metadata.sql`
 in order. Playlist Studio in GLZ Hub imports and exports M3U files, edits full
-channel metadata, persists drag-and-drop ordering, manages an XMLTV source URL,
-and publishes TV channel lineups. Each paired television can be assigned one lineup. An
-unassigned television receives all published TV playlists owned by its Hub
-administrator. Radio stations are managed separately and never enter the TV
-M3U output.
+channel metadata, persists drag-and-drop and channel-number ordering, batch-copies channels
+from another playlist or Big Source Channel Pool, manages multi-source XMLTV feeds,
+and publishes TV channel lineups. Each paired TV or Web Viewer requires an explicitly
+assigned playlist (unassigned devices ship blank).
+
+Managed per-playlist EPG guides are automatically published and kept fresh in Cloudflare R2
+whenever playlists are duplicated, channels are added/edited/imported, playlists are pushed,
+via the 15-minute scheduled cron sweep, or on-demand via **Publish EPG for All Playlists**.
+Radio stations are managed separately and never enter the TV M3U output.
 
 ## Native Roku guide
 
