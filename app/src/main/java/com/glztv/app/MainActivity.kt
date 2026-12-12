@@ -25,6 +25,9 @@ import java.util.concurrent.atomic.AtomicLong
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -211,9 +214,14 @@ import com.glztv.app.ui.screens.MultiViewScreen
 import com.glztv.app.ui.components.DtvSportsTickerBar
 import com.glztv.app.ui.components.TickerDisplayOptions
 import com.glztv.app.player.StreamHealthManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import com.glztv.app.player.PlaybackLifecyclePolicy
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
 import com.glztv.app.ui.theme.DtvTopCommandBar
+import com.glztv.app.ui.theme.LivePipNavState
+import com.glztv.app.ui.theme.LocalLivePipNav
 import com.glztv.app.ui.components.GoogleTvMiniGuide
 import com.glztv.app.ui.components.GoogleTvChannelLogo
 import com.glztv.app.ui.components.DtvChannelSurfBar
@@ -1385,21 +1393,133 @@ internal fun TvScreen(
         else EntertainmentApps.filter { it.packageName in visibleAppPackages }
     }
 
+    val isMobileExperience = remember(context) { DeviceFormFactor.isMobileExperience(context) }
+    val radioBackgroundEligible = PlaybackLifecyclePolicy.isRadioBackgroundEligible(radioState)
+    val lifecycleOwner = context as? LifecycleOwner
+    val focusManager = LocalFocusManager.current
+    val livePipFocusRequester = remember { FocusRequester() }
+
+    val latestLiveStreamChannel by rememberUpdatedState(liveStreamChannel)
+    val latestSelectedMovie by rememberUpdatedState(selectedMovie)
+    val latestMultiViewSecondary by rememberUpdatedState(multiViewSecondary)
+    val latestSection by rememberUpdatedState(section)
+    val latestPlayerActive by rememberUpdatedState(playerActive)
+    val latestRadioBackgroundEligible by rememberUpdatedState(radioBackgroundEligible)
+
+    // When leaving/backgrounding the Android app (Home button, app switch, screen off),
+    // immediately stop any active TV channel, VOD movie, Multi-View, or Kiosk stream.
+    // Radio playback is intentionally preserved so stations keep playing in the background.
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose {}
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    val stopVideo = PlaybackLifecyclePolicy.shouldStopVideoOnBackground(
+                        hasLiveChannel = latestLiveStreamChannel != null,
+                        hasMovie = latestSelectedMovie != null,
+                        hasMultiView = latestMultiViewSecondary != null,
+                        isSportsBarKiosk = latestSection == AppSection.SportsBarKiosk,
+                        isPlayerActive = latestPlayerActive
+                    )
+                    if (stopVideo) {
+                        val reportIdle = PlaybackLifecyclePolicy.shouldReportIdleOnBackgroundStop(
+                            latestRadioBackgroundEligible
+                        )
+                        stopLiveStream(reportIdle = reportIdle)
+                        if (latestSelectedMovie != null) {
+                            selectedMovie = null
+                        }
+                        if (latestMultiViewSecondary != null) {
+                            multiViewSecondary = null
+                        }
+                        if (latestSection == AppSection.SportsBarKiosk) {
+                            section = AppSection.Home
+                        }
+                    }
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+    }
+
+    val persistentLiveChannel = if (isMobileExperience) null else liveStreamChannel?.takeIf {
+        selectedMovie == null &&
+            !radioPlaying &&
+            multiViewSecondary == null &&
+            section != AppSection.SportsBarKiosk &&
+            !showScreensaver &&
+            !showFirstRunSetup
+    }
+    val isLiveFullscreen = persistentLiveChannel != null &&
+        immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
+    val isLiveGuideBackdrop = persistentLiveChannel != null &&
+        !immersive && section == AppSection.Live
+    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop
+
+    LaunchedEffect(isLivePip) {
+        if (!isLivePip && livePipFocused) {
+            livePipFocused = false
+        }
+    }
+
+    fun exitLivePipFocus() {
+        val moved = focusManager.moveFocus(FocusDirection.Up) ||
+            focusManager.moveFocus(FocusDirection.Left)
+        if (!moved) {
+            focusManager.clearFocus()
+        }
+        livePipFocused = false
+    }
+
+    val livePipNav = persistentLiveChannel?.takeIf { isLivePip }?.let { pipChannel ->
+        LivePipNavState(
+            channelNumber = pipChannel.number,
+            channelName = pipChannel.name,
+            muted = livePipMuted,
+            onExpand = {
+                livePipMuted = false
+                selected = pipChannel
+                section = AppSection.Live
+                playerActive = true
+            },
+            onFocusPip = {
+                runCatching { livePipFocusRequester.requestFocus() }
+            },
+            onToggleMute = { livePipMuted = !livePipMuted },
+            onClose = { stopLiveStream(reportIdle = true) }
+        )
+    }
+
     val isHomeLauncherActive = isFamilyChannel && LauncherAppsManager.isHomeLauncherAliasEnabled(context)
     BackHandler(enabled = !showSettings && !showWeatherModal && !showYouModal && !immersive) {
-        if (section == AppSection.Live && liveStreamChannel != null) {
+        if (isLivePip && livePipFocused) {
+            exitLivePipFocus()
+        } else if (section == AppSection.Live && liveStreamChannel != null) {
             livePipMuted = false
             selected = liveStreamChannel
             playerActive = true
         } else if (section != AppSection.Home) {
             section = AppSection.Home
         } else if (!isHomeLauncherActive) {
-            (context as? Activity)?.finishAndRemoveTask()
+            stopLiveStream(
+                reportIdle = PlaybackLifecyclePolicy.shouldReportIdleOnBackgroundStop(radioBackgroundEligible)
+            )
+            if (selectedMovie != null) selectedMovie = null
+            if (multiViewSecondary != null) multiViewSecondary = null
+            if (PlaybackLifecyclePolicy.shouldMoveTaskToBackOnExit(radioBackgroundEligible)) {
+                (context as? Activity)?.moveTaskToBack(true)
+            } else {
+                (context as? Activity)?.finishAndRemoveTask()
+            }
         }
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
-        com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled
+        com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled,
+        LocalLivePipNav provides livePipNav
     ) {
     Box(
         Modifier
@@ -1407,11 +1527,24 @@ internal fun TvScreen(
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     lastUserInteractionTime = System.currentTimeMillis()
+                    val keyCode = event.nativeKeyEvent.keyCode
+                    if (isLivePip && !livePipFocused &&
+                        (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO)
+                    ) {
+                        runCatching { livePipFocusRequester.requestFocus() }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (isLivePip && livePipFocused &&
+                        (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_BACK)
+                    ) {
+                        exitLivePipFocus()
+                        return@onPreviewKeyEvent true
+                    }
                 }
                 false
             }
     ) {
-        if (DeviceFormFactor.isMobileExperience(context)) {
+        if (isMobileExperience) {
             GlzMobileRoot(
                 channels = ordered,
                 guide = guide,
@@ -1500,20 +1633,6 @@ internal fun TvScreen(
                 }
             )
         } else {
-        val persistentLiveChannel = liveStreamChannel?.takeIf {
-            selectedMovie == null &&
-                !radioPlaying &&
-                multiViewSecondary == null &&
-                section != AppSection.SportsBarKiosk &&
-                !showScreensaver &&
-                !showFirstRunSetup
-        }
-        val isLiveFullscreen = persistentLiveChannel != null &&
-            immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
-        val isLiveGuideBackdrop = persistentLiveChannel != null &&
-            !immersive && section == AppSection.Live
-        val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop
-
         if (persistentLiveChannel != null) {
             val pipShape = RoundedCornerShape(12.dp)
             val pipAlign = if (showSettings) Alignment.BottomStart else Alignment.BottomEnd
@@ -1527,11 +1646,11 @@ internal fun TvScreen(
                             end = if (showSettings) 0.dp else 24.dp,
                             bottom = 22.dp
                         )
-                        .size(width = 264.dp, height = 148.dp)
+                        .size(width = 276.dp, height = 156.dp)
                         .clip(pipShape)
                         .background(Color(0xFF060910))
                         .border(
-                            width = if (livePipFocused) 2.dp else 1.25.dp,
+                            width = if (livePipFocused) 2.5.dp else 1.25.dp,
                             color = if (livePipFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlueSoft.copy(alpha = 0.60f),
                             shape = pipShape
                         )
@@ -1591,6 +1710,7 @@ internal fun TvScreen(
                     LiveMiniPlayerOverlay(
                         channel = persistentLiveChannel,
                         muted = livePipMuted,
+                        expandFocusRequester = livePipFocusRequester,
                         onFocusChanged = { livePipFocused = it },
                         onExpand = {
                             livePipMuted = false
@@ -5321,11 +5441,14 @@ private fun TvOptionButton(
 private fun LiveMiniPlayerOverlay(
     channel: Channel,
     muted: Boolean,
+    expandFocusRequester: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
     onExpand: () -> Unit,
     onToggleMute: () -> Unit,
     onClose: () -> Unit
 ) {
+    val muteFocusRequester = remember { FocusRequester() }
+    val closeFocusRequester = remember { FocusRequester() }
     var expandFocused by remember { mutableStateOf(false) }
     var muteFocused by remember { mutableStateOf(false) }
     var closeFocused by remember { mutableStateOf(false) }
@@ -5398,19 +5521,19 @@ private fun LiveMiniPlayerOverlay(
             }
         }
 
-        // Bottom overlay bar: Channel title + unobtrusive Expand / Mute / Close actions
+        // Bottom overlay bar: Channel title + clear Expand / Mute / Close controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xE8050810))
+                        listOf(Color.Transparent, Color(0xEE050810))
                     )
                 )
-                .padding(start = 8.dp, end = 6.dp, top = 12.dp, bottom = 6.dp),
+                .padding(start = 8.dp, end = 6.dp, top = 14.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
@@ -5425,17 +5548,27 @@ private fun LiveMiniPlayerOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (muted) "Muted · Watch Fullscreen" else "Watch Fullscreen",
-                    color = DtvChrome.ElectricBlueSoft.copy(alpha = 0.90f),
+                    text = when {
+                        expandFocused -> "OK: Fullscreen · ▶ Mute / Close"
+                        muteFocused -> if (muted) "OK: Unmute · ◀▶" else "OK: Mute · ◀▶"
+                        closeFocused -> "OK: Stop Live · ▲ Back"
+                        muted -> "Muted · ▲ LIVE pill / MENU"
+                        else -> "▲ LIVE pill · MENU to control"
+                    },
+                    color = if (anyFocused) Color.White.copy(alpha = 0.92f) else DtvChrome.ElectricBlueSoft.copy(alpha = 0.90f),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             PipActionIconButton(
                 icon = Icons.Default.Fullscreen,
                 contentDescription = "Expand to fullscreen",
                 focused = expandFocused,
+                modifier = Modifier
+                    .focusRequester(expandFocusRequester)
+                    .focusProperties { right = muteFocusRequester },
                 onFocusChanged = { expandFocused = it },
                 onClick = onExpand
             )
@@ -5444,6 +5577,12 @@ private fun LiveMiniPlayerOverlay(
                 contentDescription = if (muted) "Unmute" else "Mute",
                 focused = muteFocused,
                 active = muted,
+                modifier = Modifier
+                    .focusRequester(muteFocusRequester)
+                    .focusProperties {
+                        left = expandFocusRequester
+                        right = closeFocusRequester
+                    },
                 onFocusChanged = { muteFocused = it },
                 onClick = onToggleMute
             )
@@ -5451,6 +5590,9 @@ private fun LiveMiniPlayerOverlay(
                 icon = Icons.Default.Close,
                 contentDescription = "Close live mini-player",
                 focused = closeFocused,
+                modifier = Modifier
+                    .focusRequester(closeFocusRequester)
+                    .focusProperties { left = muteFocusRequester },
                 onFocusChanged = { closeFocused = it },
                 onClick = onClose
             )
@@ -5464,13 +5606,14 @@ private fun PipActionIconButton(
     contentDescription: String,
     focused: Boolean,
     active: Boolean = false,
+    modifier: Modifier = Modifier,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
-            .size(24.dp)
+        modifier = modifier
+            .size(30.dp)
             .clip(CircleShape)
             .background(
                 when {
@@ -5480,8 +5623,8 @@ private fun PipActionIconButton(
                 }
             )
             .border(
-                width = if (focused) 1.5.dp else 0.75.dp,
-                color = if (focused) Color.White else Color.White.copy(alpha = 0.22f),
+                width = if (focused) 2.dp else 0.75.dp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.28f),
                 shape = CircleShape
             )
             .onFocusChanged { onFocusChanged(it.isFocused) }
@@ -5505,7 +5648,7 @@ private fun PipActionIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(16.dp)
         )
     }
 }
@@ -8040,7 +8183,7 @@ private fun VideoPlayer(
         }
     }
     DisposableEffect(player, channel.id, isVodMovie) {
-        onDispose {
+        val flushVodProgress = {
             if (isVodMovie && vodMovieId.isNotBlank()) {
                 val posSec = runCatching { player.currentPosition / 1000L }
                     .getOrNull()?.takeIf { it > 0L } ?: latestVodPosSec.get()
@@ -8057,6 +8200,22 @@ private fun VideoPlayer(
                     )
                 }
             }
+        }
+        val owner = context as? LifecycleOwner
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                flushVodProgress()
+                runCatching {
+                    player.playWhenReady = false
+                    player.pause()
+                    player.stop()
+                }
+            }
+        }
+        owner?.lifecycle?.addObserver(lifecycleObserver)
+        onDispose {
+            owner?.lifecycle?.removeObserver(lifecycleObserver)
+            flushVodProgress()
         }
     }
     LaunchedEffect(player, channel.id, controlState, sourceIndex) {

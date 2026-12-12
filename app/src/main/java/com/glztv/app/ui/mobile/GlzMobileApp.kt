@@ -195,6 +195,8 @@ fun GlzMobileRoot(
     BackHandler {
         if (currentTab != MobileTab.Home) {
             currentTab = MobileTab.Home
+        } else if (com.glztv.app.player.PlaybackLifecyclePolicy.shouldMoveTaskToBackOnExit(radioPlaying)) {
+            (context as? Activity)?.moveTaskToBack(true)
         } else {
             (context as? Activity)?.finishAndRemoveTask()
         }

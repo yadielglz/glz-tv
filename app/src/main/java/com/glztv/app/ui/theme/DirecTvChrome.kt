@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +143,22 @@ fun formatDtvCompactDate(millis: Long): String = synchronized(dtvDateFmt) {
 }
 
 /**
+ * Exposes active floating live mini-player actions to DtvTopCommandBar across every section
+ * so D-pad users always have a direct, one-click path to expand or focus the floating PiP window.
+ */
+data class LivePipNavState(
+    val channelNumber: String,
+    val channelName: String,
+    val muted: Boolean,
+    val onExpand: () -> Unit,
+    val onFocusPip: () -> Unit,
+    val onToggleMute: () -> Unit,
+    val onClose: () -> Unit
+)
+
+val LocalLivePipNav = androidx.compose.runtime.compositionLocalOf<LivePipNavState?> { null }
+
+/**
  * Shared DirecTV HD Top Command Bar pinned identically across Home, Guide, Sports, Apps, Movies, Radio, and Weather.
  */
 @Composable
@@ -164,6 +181,7 @@ fun DtvTopCommandBar(
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(24.dp)
     val barHeight = if (viewport.isCompactHeight) 42.dp else 46.dp
     val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
+    val livePipNav = LocalLivePipNav.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -231,12 +249,25 @@ fun DtvTopCommandBar(
                 }
             }
 
-            // Right: Borderless inline broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
+            // Right: Live PiP quick-access pill + broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
             Row(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                if (livePipNav != null) {
+                    val pillLabel = if (livePipNav.channelNumber.isNotBlank()) {
+                        "LIVE · CH ${livePipNav.channelNumber}"
+                    } else {
+                        "LIVE · ${livePipNav.channelName.take(10)}"
+                    }
+                    DtvLivePipHeaderChip(
+                        label = pillLabel,
+                        onExpand = livePipNav.onExpand,
+                        onFocusPip = livePipNav.onFocusPip
+                    )
+                }
+
                 if (hasUpdate) {
                     DtvTopStatusChip(
                         label = "Update",
@@ -426,6 +457,79 @@ private fun DtvTopStatusChip(
                 fontSize = 13.sp,
                 fontWeight = if (isFocused || accent) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun DtvLivePipHeaderChip(
+    label: String,
+    onExpand: () -> Unit,
+    onFocusPip: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pillShape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(vertical = 6.dp, horizontal = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(
+                    if (isFocused) DtvChrome.ElectricBlue
+                    else Color(0xCC1E1016)
+                )
+                .border(
+                    width = if (isFocused) 1.5.dp else 1.dp,
+                    color = if (isFocused) Color.White else DtvChrome.LiveRed.copy(alpha = 0.72f),
+                    shape = pillShape
+                )
+                .onFocusChanged { isFocused = it.isFocused }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                        when (keyEvent.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                onFocusPip()
+                                return@onPreviewKeyEvent true
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER,
+                            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                onExpand()
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+                    false
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onExpand
+                )
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (isFocused) Color.White else DtvChrome.LiveRed)
+            )
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
