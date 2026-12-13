@@ -90,12 +90,12 @@ Built on Cloudflare Workers, Supabase PostgreSQL, and Cloudflare R2 ([`glzhub/RE
 
 All platforms follow a single synchronized version number (`v<major>.<minor>.<patch>.<build>`), with Android Mobile using the **`-mob`** suffix:
 
-- **TV, Roku, Apple TV, Web TV & GLZ Hub**: `v1.50.6.05`
-  - `GLZ-TV-1.50.6.05.apk` + `.sha256` (Signed Android TV APK)
-  - `Glz-TV-Roku-1.50.6.05.zip` + `.sha256` (Roku package)
-  - `GlzTV-tvOS-v1.50.6.05-unsigned.ipa` (Apple TV tvOS IPA)
-- **Android Mobile**: `v1.50.6.05-mob`
-  - `GLZ-TV-1.50.6.05-mob.apk` + `.sha256` (Signed Android Mobile APK)
+- **TV, Roku, Apple TV, Web TV & GLZ Hub**: `v1.51.1.10`
+  - `GLZ-TV-1.51.1.10.apk` + `.sha256` (Signed Android TV APK)
+  - `Glz-TV-Roku-1.51.1.10.zip` + `.sha256` (Roku package)
+  - `GlzTV-tvOS-v1.51.1.10-unsigned.ipa` (Apple TV tvOS IPA)
+- **Android Mobile**: `v1.51.1.10-mob`
+  - `GLZ-TV-1.51.1.10-mob.apk` + `.sha256` (Signed Android Mobile APK)
 
 Pushing tags automatically runs [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) and [`.github/workflows/appletv-build.yml`](.github/workflows/appletv-build.yml) to build, test, sign, and publish all artifacts to [GitHub Releases](https://github.com/yadielglz/glz-tv/releases).
 
