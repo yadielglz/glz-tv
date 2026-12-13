@@ -249,3 +249,55 @@ export function selectPlaylistsNeedingEpgPublish(
   candidates.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.sortTimestamp - b.sortTimestamp));
   return candidates.slice(0, Math.max(0, maxPerTick));
 }
+
+export const EPG_SOURCE_MAX_STALE_MS = 7 * 24 * 3600_000;
+
+/**
+ * Returns true if an upstream EPG feed's Last-Modified HTTP header indicates the file
+ * hasn't been updated in > maxAgeMs (e.g. epg.starlite.best frozen at March 2026).
+ */
+export function isEpgHeaderStale(
+  lastModifiedHeader: string | null | undefined,
+  nowMs = Date.now(),
+  maxAgeMs = EPG_SOURCE_MAX_STALE_MS
+): boolean {
+  if (!lastModifiedHeader) return false;
+  const ts = Date.parse(String(lastModifiedHeader).trim());
+  if (!Number.isFinite(ts) || ts <= 0) return false;
+  return nowMs - ts > maxAgeMs;
+}
+
+/**
+ * Guards R2 + epg_guides against being wiped out or severely degraded by a failed/stale
+ * EPG rebuild (e.g. a frozen upstream feed returning 0 current programmes or a massive
+ * feed hitting Worker CPU limits mid-stream).
+ */
+export function shouldPreserveExistingGuide(
+  existingProgrammeCount: number,
+  nextProgrammeCount: number,
+  failedSourceCount: number,
+  isBackgroundRebuild: boolean
+): boolean {
+  const existing = Number.isFinite(existingProgrammeCount) ? existingProgrammeCount : 0;
+  const next = Number.isFinite(nextProgrammeCount) ? nextProgrammeCount : 0;
+  if (next <= 0) return true;
+  if (isBackgroundRebuild && existing >= 20 && failedSourceCount > 0 && next < Math.floor(existing * 0.25)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Prioritizes fast, fresh Worker-friendly feeds ahead of very large feeds (like vcicio's
+ * 50MB+ merged_epg.xml.gz) and pushes known dead/frozen legacy hosts to the back.
+ */
+export function orderEpgSourceUrlsForWorker(urls: string[]): string[] {
+  const rank = (url: string): number => {
+    const lower = String(url || "").toLowerCase();
+    if (lower.includes("cablerebel.com")) return 1;
+    if (lower.includes("epg.tvnow.best") || lower.includes("epg.starlite.best")) return 9;
+    if (lower.includes("vcicio.github.io") || lower.includes("merged_epg")) return 5;
+    return 2;
+  };
+  return [...urls].sort((a, b) => rank(a) - rank(b));
+}

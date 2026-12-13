@@ -212,11 +212,19 @@ object GlzHubManager {
         val previousForceRefreshToken = prefs.getString("last_force_refresh_token", null)
         val forceRefreshTriggered =
             forceRefreshToken != null && forceRefreshToken != previousForceRefreshToken
+        val epgRevision = config.stringOrNull("epgRevision")
+        val previousEpgRevision = prefs.getString("last_epg_revision", null)
+        val epgRevisionChanged = epgRevision != null && epgRevision != previousEpgRevision
+        val playlistRevision = config.stringOrNull("playlistRevision")
+        val previousPlaylistRevision = prefs.getString("last_playlist_revision", null)
+        val playlistRevisionChanged = playlistRevision != null && playlistRevision != previousPlaylistRevision
         val appPackages = config.optJSONArray("visibleApps").toPackageSet()
         val needsMovieHydration = config.has("movies") && !prefs.contains(MANAGED_MOVIES)
         if (version == previousVersion &&
             experienceVersion == previousExperienceVersion &&
             !forceRefreshTriggered &&
+            !epgRevisionChanged &&
+            !playlistRevisionChanged &&
             !needsMovieHydration
         ) {
             return SyncResult(false, null, visibleApps(prefs), inlineCommands ?: commands(prefs, client))
@@ -226,6 +234,8 @@ object GlzHubManager {
             .putString(CONFIG_VERSION, version)
             .putString(EXPERIENCE_VERSION, experienceVersion)
             .remove(PAIRING_CODE)
+        if (epgRevision != null) editor.putString("last_epg_revision", epgRevision)
+        if (playlistRevision != null) editor.putString("last_playlist_revision", playlistRevision)
         config.stringOrNull("guestName")?.let { editor.putString("guest_name", it) }
         if (config.has("playlistUrl")) {
             if (config.isNull("playlistUrl")) editor.remove("playlist_url")

@@ -1,8 +1,11 @@
 import {
   evaluatePlaylistEpgNeed,
+  isEpgHeaderStale,
   lineupChannels,
+  orderEpgSourceUrlsForWorker,
   projectGuide,
   selectPlaylistsNeedingEpgPublish,
+  shouldPreserveExistingGuide,
   type AutoEpgGuideRecord,
   type AutoEpgPlaylistRecord
 } from "./roku-guide";
@@ -862,11 +865,11 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
       `/rest/v1/event_channels?status=neq.disabled&select=id,tvg_id,title,stream_url,backup_stream_url,channel_number,start_time,end_time,status,is_online&order=id.asc`
     ).catch(() => []) as Promise<Record<string, unknown>[]>,
     supabaseJson(env,
-      `/rest/v1/epg_guides?owner_id=eq.${device.owner_id}&select=playlist_id,updated_at`
+      `/rest/v1/epg_guides?owner_id=eq.${device.owner_id}&select=playlist_id,updated_at,programme_count`
     ).catch(() => []) as Promise<Record<string, unknown>[]>
   ]);
 
-  const { playlistUrl, epgUrl, effectivePlaylistId, playlistUpdatedAt } = sources;
+  const { playlistUrl, epgUrl: rawEpgUrl, effectivePlaylistId, playlistUpdatedAt } = sources;
   const profile = siteProfiles[0] ?? fallbackProfiles[0] ?? {};
   const pendingCommandList = Array.isArray(commands) ? commands : [];
   if (pendingCommandList.length) {
@@ -887,11 +890,18 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
         : epgRows)
     : [];
   let epgGuideUpdatedAt = "";
+  let hasPublishedManagedGuide = false;
   for (const row of matchingEpgRows) {
     if (typeof row.updated_at === "string" && row.updated_at > epgGuideUpdatedAt) {
       epgGuideUpdatedAt = row.updated_at;
     }
+    if (Number(row.programme_count || 0) > 0) {
+      hasPublishedManagedGuide = true;
+    }
   }
+  const epgUrl = rawEpgUrl || (effectivePlaylistId && hasPublishedManagedGuide
+    ? `${new URL(request.url).origin}/api/v1/guides/${effectivePlaylistId}.xml.gz`
+    : null);
   const radioList = Array.isArray(radioRows) ? radioRows : [];
 
   const [playlistRevision, epgRevision, radioVersion] = await Promise.all([
@@ -2195,11 +2205,15 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
     }
   }
   const guide = validateXmlTv(rawXml);
+  if (guide.programmeCount <= 0) {
+    throw new Error("EPG guide contains 0 current programmes — existing guide preserved. Check that your EPG sources are up to date.");
+  }
   const name = customName || `${String(playlist.title)} Guide`;
   const objectKey = managedGuideObjectKey(playlistId);
   await env.EPG_BUCKET.put(objectKey, guide.xml, {
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
   });
+  const publishedAt = new Date().toISOString();
   let rows: Record<string, unknown>[];
   try {
     rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
@@ -2209,7 +2223,7 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
         owner_id: user.id, playlist_id: playlistId, name, source_url: sourceUrl,
         xml_content: null, object_key: objectKey,
         channel_count: guide.channelCount, programme_count: guide.programmeCount,
-        updated_at: new Date().toISOString(), refresh_started_at: null, refresh_error: null
+        updated_at: publishedAt, refresh_started_at: null, refresh_error: null
       })
     }) as Record<string, unknown>[];
   } catch (error) {
@@ -2218,7 +2232,7 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
   }
   const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
-    method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: new Date().toISOString() })
+    method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
   });
   await invalidateManagedGuideCache(origin, playlistId);
   return json({ guide: rows[0], url: publicUrl });
@@ -2294,14 +2308,26 @@ async function proxyRawEpgStream(request: Request, env: Env): Promise<Response> 
     return json({ error: `Upstream EPG returned HTTP ${upstream.status}` }, 502);
   }
 
+  const lastModified = upstream.headers.get("last-modified");
+  if (isEpgHeaderStale(lastModified)) {
+    try { await upstream.body.cancel(); } catch { /* ignore */ }
+    return json({ error: `Upstream EPG source is stale (Last-Modified: ${lastModified})` }, 410);
+  }
+
+  const headers: Record<string, string> = {
+    "content-type": "application/octet-stream",
+    "cache-control": "no-store",
+    "x-epg-proxied": "true",
+    "access-control-expose-headers": "Last-Modified, Content-Length, X-EPG-Proxied"
+  };
+  if (lastModified) headers["last-modified"] = lastModified;
+  const contentLength = upstream.headers.get("content-length");
+  if (contentLength) headers["content-length"] = contentLength;
+
   // Zero-copy raw byte passthrough (~0.3ms Worker CPU, <1MB RAM even on 40MB+ .xml.gz files)
   return new Response(upstream.body, {
     status: 200,
-    headers: {
-      "content-type": "application/octet-stream",
-      "cache-control": "no-store",
-      "x-epg-proxied": "true"
-    }
+    headers
   });
 }
 
@@ -2341,10 +2367,8 @@ const DEFAULT_CHANNEL_POOL_SOURCES: ChannelPoolSource[] = [
     name: "Starlite Big Source",
     m3uUrl: "https://starlite.best/api/list/mygbb8/167848/m3u8/livetv",
     epgUrls: [
-      "https://epg.starlite.best/utc.xml.gz",
       "https://storage.cablerebel.com/eee/files/utc.xml.gz",
-      "https://vcicio.github.io/US-EPG/merged_epg.xml.gz",
-      "https://epg.tvnow.best/utc.xml.gz"
+      "https://vcicio.github.io/US-EPG/merged_epg.xml.gz"
     ],
     enabled: true
   }
@@ -2922,10 +2946,13 @@ function parseXmltvStampMs(raw: string): number {
   return baseUtc - sign * offsetMs;
 }
 
+const WORKER_MAX_COMPRESSED_EPG_BYTES = 20 * 1024 * 1024;
+
 async function openXmlTvTextStream(
   url: string,
   connectTimeoutMs = 9000,
-  readTimeoutMs = 45000
+  readTimeoutMs = 45000,
+  maxCompressedBytes = WORKER_MAX_COMPRESSED_EPG_BYTES
 ): Promise<ReadableStream<string>> {
   const controller = new AbortController();
   const connectTimer = setTimeout(() => controller.abort(new Error("Connection timed out")), connectTimeoutMs);
@@ -2943,6 +2970,19 @@ async function openXmlTvTextStream(
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   if (!response.body) throw new Error("Empty response body");
+
+  const lastModified = response.headers.get("last-modified");
+  if (isEpgHeaderStale(lastModified)) {
+    try { await response.body.cancel(); } catch { /* ignore */ }
+    throw new Error(`Stale EPG source (Last-Modified: ${lastModified})`);
+  }
+
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (maxCompressedBytes > 0 && Number.isFinite(contentLength) && contentLength > maxCompressedBytes) {
+    try { await response.body.cancel(); } catch { /* ignore */ }
+    const mb = (contentLength / (1024 * 1024)).toFixed(1);
+    throw new Error(`Skipped ${mb} MB feed in Worker background mode (publish in browser to include)`);
+  }
 
   const readTimer = setTimeout(() => controller.abort(new Error("Stream read timed out")), readTimeoutMs);
   const reader = response.body.getReader();
@@ -3244,7 +3284,8 @@ async function filterXmlTvForPlaylistItems(
   const sourcesUsed: string[] = [];
   const failedSources: string[] = [];
 
-  for (const url of epgUrls) {
+  const orderedUrls = orderEpgSourceUrlsForWorker(epgUrls);
+  for (const url of orderedUrls) {
     if (completedItemIds.size >= index.targets.length && index.targets.length > 0) {
       break;
     }
@@ -3319,7 +3360,7 @@ async function rebuildFilteredPlaylistGuide(
   playlistId: string,
   origin: string,
   extraEpgUrls: string[] = [],
-  options: { useOnlyProvidedUrls?: boolean; customName?: string } = {}
+  options: { useOnlyProvidedUrls?: boolean; customName?: string; isBackgroundRebuild?: boolean } = {}
 ): Promise<{
   guide: Record<string, unknown>;
   channelCount: number;
@@ -3332,15 +3373,25 @@ async function rebuildFilteredPlaylistGuide(
   failedSources: string[];
   url: string;
 }> {
-  const playlists = await supabaseJson(
-    env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,epg_url,playlist_items(*)`
-  ) as Record<string, unknown>[];
+  const [playlists, existingGuides, poolSources] = await Promise.all([
+    supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,epg_url,playlist_items(*)`
+    ) as Promise<Record<string, unknown>[]>,
+    supabaseJson(
+      env,
+      `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url,programme_count,updated_at`
+    ).catch(() => []) as Promise<Record<string, unknown>[]>,
+    options.useOnlyProvidedUrls ? Promise.resolve([] as ChannelPoolSource[]) : getOwnerPoolSources(env, ownerId)
+  ]);
   const playlist = playlists[0];
   if (!playlist) throw new Error("Playlist not found.");
 
   const items = Array.isArray(playlist.playlist_items) ? (playlist.playlist_items as Record<string, unknown>[]) : [];
   if (!items.length) throw new Error("Playlist has no channels to match against EPG sources.");
+
+  const existingGuide = existingGuides[0] ?? null;
+  const existingProgrammeCount = Number(existingGuide?.programme_count || 0);
 
   const epgUrlSet = new Set<string>();
   const addUrls = (list: string[]) => {
@@ -3352,22 +3403,18 @@ async function rebuildFilteredPlaylistGuide(
   addUrls(extraEpgUrls);
 
   if (!options.useOnlyProvidedUrls || epgUrlSet.size === 0) {
-    const [existingGuides, poolSources] = await Promise.all([
-      supabaseJson(
-        env,
-        `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url`
-      ).catch(() => []) as Promise<Record<string, unknown>[]>,
-      getOwnerPoolSources(env, ownerId)
-    ]);
-    if (existingGuides[0]?.source_url) {
-      addUrls(String(existingGuides[0].source_url).split(/[\r\n]+/));
+    if (existingGuide?.source_url) {
+      addUrls(String(existingGuide.source_url).split(/[\r\n]+/));
     }
     for (const src of poolSources) {
       if (src.enabled) addUrls(src.epgUrls);
     }
+    if (!epgUrlSet.size) {
+      for (const def of DEFAULT_CHANNEL_POOL_SOURCES) addUrls(def.epgUrls);
+    }
   }
 
-  const epgUrls = [...epgUrlSet].slice(0, 6);
+  const epgUrls = orderEpgSourceUrlsForWorker([...epgUrlSet]).slice(0, 6);
   if (!epgUrls.length) throw new Error("No Big EPG source URLs configured in Channel Pool.");
 
   const itemById = new Map<string, Record<string, unknown>>();
@@ -3376,6 +3423,24 @@ async function rebuildFilteredPlaylistGuide(
   }
 
   const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, Date.now());
+
+  if (shouldPreserveExistingGuide(
+    existingProgrammeCount,
+    filtered.programmeCount,
+    filtered.failedSources.length,
+    Boolean(options.isBackgroundRebuild)
+  )) {
+    const detail = filtered.programmeCount <= 0
+      ? `EPG rebuild yielded 0 current programmes (${filtered.failedSources.join("; ") || "sources had no current listings"}) — existing guide preserved`
+      : `Background EPG rebuild dropped programmes (${existingProgrammeCount} -> ${filtered.programmeCount}) with partial source failures — existing guide preserved`;
+    if (existingGuide?.id) {
+      await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(String(existingGuide.id))}`, {
+        method: "PATCH",
+        body: JSON.stringify({ refresh_started_at: null, refresh_error: detail.slice(0, 500) })
+      }).catch(() => undefined);
+    }
+    throw new Error(detail);
+  }
 
   // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing
   if (filtered.autoMatchedItems.size > 0) {
@@ -3399,6 +3464,7 @@ async function rebuildFilteredPlaylistGuide(
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
   });
 
+  const publishedAt = new Date().toISOString();
   const guideName = options.customName || `${String(playlist.title || "GLZ TV")} Guide`;
   const rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
     method: "POST",
@@ -3412,7 +3478,7 @@ async function rebuildFilteredPlaylistGuide(
       object_key: objectKey,
       channel_count: filtered.channelCount,
       programme_count: filtered.programmeCount,
-      updated_at: new Date().toISOString(),
+      updated_at: publishedAt,
       refresh_started_at: null,
       refresh_error: filtered.failedSources.length ? `Skipped unreachable sources: ${filtered.failedSources.join("; ")}`.slice(0, 500) : null
     })
@@ -3421,7 +3487,7 @@ async function rebuildFilteredPlaylistGuide(
   const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: new Date().toISOString() })
+    body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
   });
   await invalidateManagedGuideCache(origin, playlistId);
 
@@ -3713,7 +3779,7 @@ function queuePlaylistAutoEpgRebuild(
   ctx.waitUntil((async () => {
     for (const pid of uniqueIds) {
       try {
-        await rebuildFilteredPlaylistGuide(env, ownerId, pid, origin);
+        await rebuildFilteredPlaylistGuide(env, ownerId, pid, origin, [], { isBackgroundRebuild: true });
       } catch (err) {
         console.error(JSON.stringify({
           event: "playlist_auto_epg_rebuild_failed",
@@ -3787,7 +3853,9 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
       }
 
       try {
-        const result = await rebuildFilteredPlaylistGuide(env, playlist.owner_id, playlist.id, origin);
+        const result = await rebuildFilteredPlaylistGuide(env, playlist.owner_id, playlist.id, origin, [], {
+          isBackgroundRebuild: true
+        });
         console.log(JSON.stringify({
           event: "auto_epg_sweep_published",
           playlistId: playlist.id,
@@ -3900,14 +3968,20 @@ async function refreshManagedGuideSource(env: Env, row: Record<string, unknown>,
     const playlistId = String(claimed[0].playlist_id || row.playlist_id || "");
     if (ownerId && playlistId) {
       try {
-        await rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, urls);
+        await rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, urls, {
+          isBackgroundRebuild: true
+        });
         return;
-      } catch {
-        // Fall through to full merge if playlist has no items
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("Playlist has no channels")) throw err;
       }
     }
 
     const refreshed = await fetchAndMergeXmlTvSources(urls);
+    if (refreshed.programmeCount <= 0) {
+      throw new Error("EPG refresh returned 0 programmes — existing guide preserved");
+    }
     const objectKey = managedGuideObjectKey(String(row.playlist_id));
     await env.EPG_BUCKET.put(objectKey, refreshed.xml, {
       httpMetadata: { contentType: "application/xml; charset=utf-8" }

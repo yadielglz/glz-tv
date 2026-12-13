@@ -2786,6 +2786,9 @@ function renderPlaylists() {
         const epgUrls = [...urlSet].slice(0, 6);
 
         const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
+        if (!filtered.programmeCount) {
+          throw new Error(`Matched 0 current programmes (${filtered.failedSources.join("; ") || "check EPG sources"}) — existing guide preserved.`);
+        }
         // Persist any newly auto-matched tvg_ids for items that had none
         if (filtered.autoMatchedItems.size > 0) {
           const entries = [...filtered.autoMatchedItems.entries()];
@@ -2869,6 +2872,10 @@ function renderPlaylists() {
             for (const u of baseUrls) urlSet.add(u);
             const epgUrls = [...urlSet].slice(0, 6);
             const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
+            if (!filtered.programmeCount) {
+              console.warn("Skipping empty EPG publish for playlist", pl.title, filtered.failedSources);
+              continue;
+            }
             await api(`/api/v1/admin/playlists/${pl.id}/guide`, {
               method: "PUT",
               body: JSON.stringify({
@@ -4968,7 +4975,6 @@ function setEpgDocument(doc, message) {
 }
 
 const DEFAULT_SMART_EPG_URLS = [
-  "https://epg.starlite.best/utc.xml.gz",
   "https://storage.cablerebel.com/eee/files/utc.xml.gz",
   "https://vcicio.github.io/US-EPG/merged_epg.xml.gz"
 ].join("\n");
@@ -5840,12 +5846,21 @@ async function clientStreamFilterEpgUrls(items, urls, onProgress) {
   const failedSources = [];
   const nowMs = Date.now();
 
-  for (let i = 0; i < urls.length; i++) {
+  const rankUrl = (u) => {
+    const l = String(u || "").toLowerCase();
+    if (l.includes("cablerebel.com")) return 1;
+    if (l.includes("vcicio.github.io") || l.includes("merged_epg")) return 2;
+    if (l.includes("epg.tvnow.best") || l.includes("epg.starlite.best")) return 9;
+    return 3;
+  };
+  const orderedUrls = [...urls].sort((a, b) => rankUrl(a) - rankUrl(b));
+
+  for (let i = 0; i < orderedUrls.length; i++) {
     if (completedItemIds.size >= index.targets.length && index.targets.length > 0) break;
-    const url = urls[i];
+    const url = orderedUrls[i];
     let host = url;
     try { host = new URL(url).hostname; } catch { /* ignore */ }
-    onProgress?.(`Streaming ${i + 1}/${urls.length}: ${host} (${finalByItem.size}/${index.targets.length} matched so far)…`);
+    onProgress?.(`Streaming ${i + 1}/${orderedUrls.length}: ${host} (${finalByItem.size}/${index.targets.length} matched so far)…`);
     try {
       const sourceMatches = await clientStreamFilterSingleEpgUrl(url, index, completedItemIds, nowMs);
       sourcesUsed.push(host);
@@ -5952,7 +5967,10 @@ $("#epgPublish")?.addEventListener("click", async () => {
   $("#epgPublish").disabled = true;
   try {
     const serialized = serializeEpg();
-    const shouldIncludeXml = !epgState.sourceUrl || epgState.dirty || serialized.length <= 4_000_000;
+    if (!serialized.includes("<programme")) {
+      throw new Error("Guide contains 0 current programmes — fetch fresh EPG sources before publishing.");
+    }
+    const shouldIncludeXml = !epgState.sourceUrl || epgState.dirty || serialized.length <= 25_000_000;
     const payload = {
       name: `${state.playlists.find((p) => p.id === epgState.playlistId)?.title || "GLZ TV"} Guide`,
       sourceUrl: epgState.sourceUrl || null,

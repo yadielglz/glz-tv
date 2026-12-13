@@ -10,8 +10,11 @@ const code = ts.transpileModule(
 const {
   EPG_STALE_MS,
   evaluatePlaylistEpgNeed,
+  isEpgHeaderStale,
   isOwnManagedGuideUrl,
-  selectPlaylistsNeedingEpgPublish
+  orderEpgSourceUrlsForWorker,
+  selectPlaylistsNeedingEpgPublish,
+  shouldPreserveExistingGuide
 } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 
 test("isOwnManagedGuideUrl distinguishes own managed guide from another playlist's guide", () => {
@@ -154,3 +157,38 @@ test("evaluatePlaylistEpgNeed skips locked guides and retries empty guides only 
   assert.equal(oldEmpty?.reason, "empty_guide");
   assert.equal(oldEmpty?.priority, 1);
 });
+
+test("isEpgHeaderStale detects frozen upstream feeds like March 2026 starlite while allowing fresh feeds", () => {
+  const now = Date.parse("2026-12-13T19:00:00Z");
+  assert.equal(isEpgHeaderStale("Mon, 02 Mar 2026 06:41:25 GMT", now), true);
+  assert.equal(isEpgHeaderStale("Sun, 13 Dec 2026 15:36:08 GMT", now), false);
+  assert.equal(isEpgHeaderStale(null, now), false);
+  assert.equal(isEpgHeaderStale("not-a-date", now), false);
+});
+
+test("shouldPreserveExistingGuide blocks 0-programme wipeouts and severe partial background downgrades", () => {
+  // Never overwrite with 0 programmes
+  assert.equal(shouldPreserveExistingGuide(1200, 0, 0, false), true);
+  assert.equal(shouldPreserveExistingGuide(0, 0, 0, true), true);
+  // Background rebuild that loses >75% of programmes when a source failed/skipped -> preserve
+  assert.equal(shouldPreserveExistingGuide(2000, 150, 1, true), true);
+  // Full rebuild with healthy count -> allow overwrite
+  assert.equal(shouldPreserveExistingGuide(2000, 1800, 1, true), false);
+  assert.equal(shouldPreserveExistingGuide(0, 850, 1, true), false);
+  // Explicit user rebuild with non-zero programmes -> allow overwrite
+  assert.equal(shouldPreserveExistingGuide(2000, 300, 1, false), false);
+});
+
+test("orderEpgSourceUrlsForWorker prioritizes fresh Worker-friendly feeds ahead of oversized and dead feeds", () => {
+  const ordered = orderEpgSourceUrlsForWorker([
+    "https://epg.starlite.best/utc.xml.gz",
+    "https://vcicio.github.io/US-EPG/merged_epg.xml.gz",
+    "https://epg.tvnow.best/utc.xml.gz",
+    "https://storage.cablerebel.com/eee/files/utc.xml.gz"
+  ]);
+  assert.equal(ordered[0], "https://storage.cablerebel.com/eee/files/utc.xml.gz");
+  assert.equal(ordered[1], "https://vcicio.github.io/US-EPG/merged_epg.xml.gz");
+  assert.ok(ordered.slice(2).includes("https://epg.starlite.best/utc.xml.gz"));
+  assert.ok(ordered.slice(2).includes("https://epg.tvnow.best/utc.xml.gz"));
+});
+

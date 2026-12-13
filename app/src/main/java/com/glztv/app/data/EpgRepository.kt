@@ -26,10 +26,11 @@ class EpgRepository(
         val sourceUrl = preferences.epgUrl
         if (sourceUrl.isBlank()) return EpgGuide.Empty
         val existingCache = cached()
-        if (!forceRefresh && existingCache != null) return existingCache
+        val validCache = existingCache?.takeIf { it.programmeCount > 0 }
+        if (!forceRefresh && validCache != null) return validCache
 
         val etagKey = "epg_etag_${sourceUrl.hashCode()}"
-        val savedEtag = if (existingCache != null) {
+        val savedEtag = if (!forceRefresh && validCache != null) {
             preferences.sharedPreferences.getString(etagKey, null)
         } else null
 
@@ -41,20 +42,26 @@ class EpgRepository(
                 }
             }.onSuccess { result ->
                 return when (result) {
-                    ConditionalFetchResult.NotModified -> existingCache ?: EpgGuide.Empty
+                    ConditionalFetchResult.NotModified -> validCache ?: EpgGuide.Empty
                     is ConditionalFetchResult.Modified -> {
-                        EpgCache.write(appContext, sourceUrl, result.value)
-                        EpgMemoryCache.set(sourceUrl, result.value)
-                        if (!result.etag.isNullOrBlank()) {
-                            preferences.sharedPreferences.edit().putString(etagKey, result.etag).apply()
+                        val fetched = result.value
+                        if (fetched.programmeCount == 0 && validCache != null) {
+                            return validCache
                         }
-                        result.value
+                        if (fetched.programmeCount > 0) {
+                            EpgCache.write(appContext, sourceUrl, fetched)
+                            EpgMemoryCache.set(sourceUrl, fetched)
+                            if (!result.etag.isNullOrBlank()) {
+                                preferences.sharedPreferences.edit().putString(etagKey, result.etag).apply()
+                            }
+                        }
+                        fetched
                     }
                 }
             }.onFailure {
                 if (attempt == 0 && forceRefresh) Thread.sleep(300L)
             }
         }
-        return existingCache ?: EpgGuide.Empty
+        return validCache ?: EpgGuide.Empty
     }
 }

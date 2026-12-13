@@ -244,14 +244,11 @@ test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, fi
       return jsonResp([]);
     }
     if (u.includes('/rest/v1/playlists') && method === 'PATCH') return jsonResp([]);
-    if (u === 'https://epg.starlite.best/utc.xml.gz') {
+    if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
       return new Response(gzipSync(Buffer.from(bigXml1, 'utf8')), { status: 200 });
     }
-    if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
-      return new Response(gzipSync(Buffer.from(bigXml2, 'utf8')), { status: 200 });
-    }
     if (u === 'https://vcicio.github.io/US-EPG/merged_epg.xml.gz') {
-      return new Response(gzipSync(Buffer.from('<?xml version="1.0" encoding="UTF-8"?><tv></tv>', 'utf8')), { status: 200 });
+      return new Response(gzipSync(Buffer.from(bigXml2, 'utf8')), { status: 200 });
     }
     if (u === 'https://epg.tvnow.best/utc.xml.gz') {
       return new Response('Gateway Timeout', { status: 504 });
@@ -263,7 +260,7 @@ test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, fi
     new Request(`https://glzhub.glztech.com/api/v1/admin/playlists/${PLAYLIST_A}/sync-pool-epg`, {
       method: 'POST',
       headers: { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' },
-      body: JSON.stringify({})
+      body: JSON.stringify({ epgUrls: ['https://epg.tvnow.best/utc.xml.gz'] })
     }),
     env,
     { waitUntil() {} }
