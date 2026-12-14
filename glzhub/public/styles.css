@@ -1,44 +1,4 @@
-/* Live TV and phone Cast sender */
-.live-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr); gap:24px; align-items:start; }
-.live-player-panel,.live-browser { min-width:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--panel-bg); }
-.live-player-panel { position:sticky; top:20px; }
-#liveVideo { display:block; width:100%; aspect-ratio:16/9; background:#000; }
-.live-player-info,.live-filters { padding:20px; }
-.live-eyebrow { color:var(--accent); font-size:11px; font-weight:800; letter-spacing:.12em; }
-#liveNow { margin:10px 0; font-size:24px; overflow-wrap:anywhere; }
-#liveStatus { min-height:3em; color:var(--text-secondary); font-size:14px; line-height:1.5; }
-.live-actions { display:flex; flex-wrap:wrap; gap:8px; }
-.live-actions button { min-height:44px; max-width:100%; overflow-wrap:anywhere; }
-.live-caption-control { display:grid; gap:8px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
-.live-caption-control label { font-size:13px; font-weight:700; color:var(--text-secondary); }
-.live-caption-control select { width:100%; min-width:0; min-height:44px; }
-.live-caption-control .live-help { margin:0; }
-.live-help { color:var(--text-muted); font-size:13px; line-height:1.6; padding:0 20px; }
-.live-player-info .live-help { padding:0; margin:16px 0 0; }
-.live-filters { display:grid; grid-template-columns:1fr 1fr; gap:12px; border-bottom:1px solid var(--line); }
-.live-filters label { display:flex; flex-direction:column; gap:6px; min-width:0; font-size:12px; color:var(--text-secondary); }
-.live-filters input,.live-filters select { width:100%; min-width:0; min-height:44px; }
-.live-search-label,.live-list-heading { grid-column:1/-1; }
-.live-list-heading { display:flex; align-items:center; justify-content:space-between; color:var(--text-muted); font-size:12px; }
-.live-channels { max-height:65vh; overflow-y:auto; overscroll-behavior:contain; padding:8px; }
-.live-channel { display:flex; align-items:center; gap:12px; text-align:left; width:100%; min-height:70px; padding:12px; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--text-main); }
-.live-channel:hover { background:var(--panel-card-hover); }
-.live-channel[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); }
-.live-channel:focus-visible { outline:3px solid var(--accent); outline-offset:-3px; }
-.live-artwork { position:relative; display:grid; place-items:center; flex:0 0 44px; height:44px; background:var(--panel-card-hover); border-radius:8px; font-size:12px; font-weight:700; overflow:hidden; }
-.live-artwork img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:var(--panel-bg); }
-.live-channel-label { display:flex; flex-direction:column; gap:4px; min-width:0; }
-.live-channel-label strong { font-size:14px; overflow-wrap:anywhere; }
-.live-channel-label small { font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .live-event-badge { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:0.05em; background:rgba(239, 68, 68, 0.16); color:#f87171; border:1px solid rgba(239, 68, 68, 0.35); }
-#liveView [hidden] { display:none !important; }
-@media(max-width:900px) {
-  .live-layout { grid-template-columns:1fr; gap:16px; }
-  .live-player-panel { position:static; }
-  .live-player-info,.live-filters { padding:16px; }
-  #liveNow { font-size:20px; }
-  .live-channels { max-height:55vh; }
-}
 
 /* ==========================================================================
    GLZ Hub Design System — Professional Flat UI/UX Tokens
@@ -3735,3 +3695,192 @@ dialog.dialog-wide {
     flex: 1;
   }
 }
+
+/* ===== Unified Playlists & EPG Studio + Pair TV Modal ===== */
+.studio-actions-menu.studio-menu-primary > summary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.studio-actions-menu.studio-menu-primary > summary:hover {
+  filter: brightness(1.08);
+  background: var(--accent);
+}
+
+.epg-id-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.epg-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.epg-dot-ok {
+  background: #22c55e;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+}
+.epg-dot-missing {
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+
+@media (max-width: 1100px) {
+  .col-callsign-desktop {
+    display: none;
+  }
+}
+
+.epg-command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.epg-command-left,
+.epg-command-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.epg-command-left select {
+  min-width: 240px;
+  max-width: 340px;
+}
+
+.epg-sources-drawer {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-header);
+}
+.epg-sources-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.epg-sources-drawer-head strong {
+  display: block;
+  font-size: 13px;
+  color: var(--text-main);
+}
+.epg-sources-drawer-head small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.epg-sources-drawer-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.epg-sources-drawer-body textarea {
+  flex: 1 1 320px;
+  min-width: 240px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+}
+.epg-sources-drawer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.epg-notice-inline {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  padding: 10px 20px;
+  font-size: 12.5px;
+}
+
+.epg-toolbar-clean {
+  gap: 10px;
+}
+.epg-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel-header);
+}
+.epg-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.epg-filter-pill:hover {
+  color: var(--text-main);
+}
+.epg-filter-pill.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.epg-filter-pill span {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.epg-date-controls,
+.epg-edit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.epg-date-controls input[type="date"] {
+  width: auto;
+  min-width: 138px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.epg-timeline-embedded {
+  border: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  max-height: calc(100vh - 360px);
+}
+.epg-channel-line.is-unmatched .epg-channel-label {
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.pair-discovery-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-header);
+}
+.pair-discovery-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+

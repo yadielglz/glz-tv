@@ -210,9 +210,22 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
 
   const hubHtml = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.ok(hubHtml.includes('glzhub_icon_192.png'), "GLZ Hub should use the new brand icon");
+  assert.ok(hubHtml.includes('id="pairDialog"'), "Pair a TV should be a modal dialog triggered from Devices");
+  assert.ok(!hubHtml.includes('id="pairView"'), "Legacy standalone pairView page should be removed");
+  assert.ok(!hubHtml.includes('id="liveView"'), "Legacy built-in liveView player should be removed");
+  assert.ok(!hubHtml.includes('id="epgView"'), "Standalone epgView should be merged into Playlist Studio");
+  assert.ok(!hubHtml.includes('id="playlistItemsSection"'), "Duplicate channel list inside playlistDialog should be removed");
+  assert.ok(hubHtml.includes('id="studioTabEpg"'), "Playlist Studio should include the merged EPG Guide tab");
+  assert.ok(hubHtml.includes('id="studioPublishAllEpgBtn"'), "Publish All EPGs should live in the Studio header");
+  assert.ok(hubHtml.includes('id="epgSyncMasterBtn"'), "EPG Guide tab should provide 1-click Sync Master EPG");
+  assert.ok(hubHtml.includes('id="epgSourcesDrawer"'), "Custom XMLTV URLs should live inside the collapsible Sources drawer");
+  assert.ok(hubHtml.includes('data-epg-match-filter="unmatched"'), "EPG Guide tab should provide an Unmatched-only filter");
   assert.ok(hubHtml.includes('id="pairPlaylist"'), "GLZ Hub pairing form should require selecting a TV playlist");
   assert.ok(hubHtml.includes('id="pairBoxGroup"'), "GLZ Hub pairing form should offer optional box group selection");
   assert.ok(!hubHtml.includes('id="guideDialog"'), "Dead guideDialog modal should be removed from GLZ Hub");
+
+  const hubCss = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  assert.ok(hubCss.includes(".col-callsign-desktop"), "Desktop Callsign column should collapse cleanly on smaller screens");
 
   const syncMigration = readFileSync(new URL("../supabase/migrations/036_subscriber_sync.sql", import.meta.url), "utf8");
   assert.ok(syncMigration.includes("create table if not exists public.subscriber_sync_state"));

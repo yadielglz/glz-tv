@@ -1,11 +1,8 @@
-import { createLiveTV } from "/live-tv.js?v=1.48.3.10";
-
-const liveTV = createLiveTV({ api, stopPreview: stopStreamPreview });
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
   experience: null, selectedSiteId: null, enrollments: [], stations: [], playlists: [], movies: [], movieMetadataResults: [], groups: [], events: []
 };
-const epgState = { doc: null, playlistId: "", dirty: false, sourceUrl: "" };
+const epgState = { doc: null, playlistId: "", dirty: false, sourceUrl: "", matchFilter: "all" };
 const inviteParams = new URLSearchParams(location.hash.replace(/^#/, ""));
 const inviteToken = inviteParams.get("type") === "invite" ? inviteParams.get("access_token") : null;
 const APP_CATALOG = [
@@ -62,7 +59,7 @@ function restoreSession() {
 
 function showApp() {
   const authed = Boolean(state.session) && !inviteToken;
-  if (!authed) { liveTV.reset(); stopStreamPreview(); }
+  if (!authed) { stopStreamPreview(); closePairDialog(); }
   const shell = $(".shell");
   if (shell) shell.classList.toggle("unauthed", !authed);
   $("#inviteView")?.classList.toggle("hidden", !inviteToken);
@@ -73,6 +70,24 @@ function showApp() {
   $("#signOut")?.classList.toggle("hidden", !authed);
   const accountEmail = $("#accountEmail");
   if (accountEmail) accountEmail.textContent = state.session?.user?.email || "Not signed in";
+}
+
+function openPairDialog() {
+  const dialog = $("#pairDialog");
+  if (!dialog) return;
+  $("#pairError").textContent = "";
+  if (!dialog.open) dialog.showModal();
+  loadPairingRequests();
+  if (!state.playlists.length) {
+    loadPlaylists().then(() => renderPairPlaylistSelectors()).catch(() => {});
+  } else {
+    renderPairPlaylistSelectors();
+  }
+}
+
+function closePairDialog() {
+  const dialog = $("#pairDialog");
+  if (dialog?.open) dialog.close();
 }
 
 $("#inviteForm").addEventListener("submit", async (event) => {
@@ -103,8 +118,17 @@ $("#inviteForm").addEventListener("submit", async (event) => {
 });
 
 function showView(name) {
-  if (name === "live") liveTV.open(); else liveTV.leave();
-  $("#liveView").classList.toggle("hidden", name !== "live");
+  if (name === "pair") {
+    openPairDialog();
+    return;
+  }
+  if (name === "live") {
+    name = "devices";
+  }
+  const openEpgTab = name === "epg";
+  if (openEpgTab) {
+    name = "studio";
+  }
   toggleMobileNav(false);
   $("#mainAppHeader").classList.toggle("hidden", name === "device-editor");
   $("#devicesView").classList.toggle("hidden", name !== "devices");
@@ -118,14 +142,10 @@ function showView(name) {
   $("#eventsView")?.classList.toggle("hidden", name !== "events");
   $("#moviesView")?.classList.toggle("hidden", name !== "movies");
   $("#studioView").classList.toggle("hidden", name !== "studio");
-  $("#epgView").classList.toggle("hidden", name !== "epg");
-  $("#pairView").classList.toggle("hidden", name !== "pair");
   $("#settingsView")?.classList.toggle("hidden", name !== "settings");
-  $("#pairButton").classList.toggle("hidden", name === "pair" || name === "device-editor" || name === "settings" || name === "web-viewers");
+  $("#pairButton").classList.toggle("hidden", name === "device-editor" || name === "settings" || name === "web-viewers");
 
   const pageTitles = {
-    live: "Live TV",
-    pair: "Pair a television",
     "web-viewers": "Web & iOS Viewers",
     apps: "App management",
     groups: "Device Groups",
@@ -134,24 +154,20 @@ function showView(name) {
     radio: "Radio Streams",
     events: "Live Event Channels",
     movies: "Movie Library",
-    studio: "Playlist Studio",
-    epg: "EPG Studio",
+    studio: "Playlists & EPG Studio",
     settings: "Hub Settings & Administration",
     devices: "Your TVs"
   };
   $("#pageTitle").textContent = pageTitles[name] || "Your TVs";
 
   const breadcrumbSections = {
-    live: { section: "Broadcast & Channels", current: "Live TV" },
     devices: { section: "Fleet Management", current: "Devices" },
     groups: { section: "Fleet Management", current: "Device Groups" },
     sites: { section: "Fleet Management", current: "Locations" },
-    pair: { section: "Fleet Management", current: "Pair a TV" },
     "web-viewers": { section: "Fleet Management", current: "Web Viewers" },
-    studio: { section: "Broadcast & Channels", current: "TV Playlists" },
+    studio: { section: "Broadcast & Channels", current: "Playlists & EPG" },
     events: { section: "Broadcast & Channels", current: "Live Events" },
     movies: { section: "Broadcast & Channels", current: "Movies" },
-    epg: { section: "Broadcast & Channels", current: "EPG Studio" },
     radio: { section: "Broadcast & Channels", current: "Radio Streams" },
     experience: { section: "Branding & Apps", current: "Home Branding" },
     apps: { section: "Branding & Apps", current: "App Library" },
@@ -164,20 +180,14 @@ function showView(name) {
   if (bcCurrentEl) bcCurrentEl.textContent = bc.current;
 
   $$(".nav[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === (name === "device-editor" ? "devices" : name)));
-  if (name === "pair") {
-    loadPairingRequests();
-    if (!state.playlists.length) {
-      loadPlaylists().then(() => renderPairPlaylistSelectors()).catch(() => {});
-    } else {
-      renderPairPlaylistSelectors();
-    }
-  }
   if (name === "web-viewers") loadWebViewers();
   if (name === "radio") loadRadioStations();
   if (name === "events") loadEventChannels();
   if (name === "movies") loadMovies();
-  if (name === "studio") loadPlaylists();
-  if (name === "epg") openEpgStudio();
+  if (name === "studio") {
+    loadPlaylists();
+    if (openEpgTab) switchStudioTab("epg");
+  }
   if (name === "groups") loadDevices();
   if (name === "settings") renderSettings();
   updateNavBadges();
@@ -448,7 +458,7 @@ function renderPairPlaylistSelectors() {
 }
 
 async function loadPairingRequests() {
-  if (!state.session || $("#pairView").classList.contains("hidden")) return;
+  if (!state.session || !$("#pairDialog")?.open) return;
   try {
     const result = await api("/api/v1/admin/enrollments");
     state.enrollments = result.enrollments || [];
@@ -1224,16 +1234,16 @@ function renderCommandResults(query = "") {
   const items = [];
 
   const navViews = [
-    { id: "live", title: "Live TV", sub: "Watch managed channels and cast to your TV", icon: "play", category: "Navigation" },
     { id: "devices", title: "Devices Fleet", sub: "View and manage all active televisions", icon: "screens", category: "Navigation" },
     { id: "settings", title: "Hub Settings", sub: "Fleet templates, Live Events, appearance, health", icon: "settings", category: "Navigation" },
-    { id: "studio", title: "TV Playlists", sub: "Manage M3U channels and channel lineups", icon: "studio", category: "Navigation" },
+    { id: "studio", title: "Playlists & EPG Studio", sub: "Lineups, Big Source Channel Pool, and XMLTV guides", icon: "studio", category: "Navigation" },
+    { id: "epg", title: "EPG Guide", sub: "Inspect, filter, match, and publish XMLTV schedules", icon: "epg", category: "Navigation" },
     { id: "events", title: "Live Event Channels", sub: "Auto-synced temporary live sports channels", icon: "events", category: "Navigation" },
-    { id: "movies", title: "Movies", sub: "Manage on-demand movie library and metadata", icon: "movies", category: "Navigation" },
+    { id: "movies", title: "Movies", sub: "Manage on-demand movie library and metadata", icon: "play", category: "Navigation" },
     { id: "experience", title: "Home Branding", sub: "Portal branding, Wi-Fi info, quick info cards", icon: "experience", category: "Navigation" },
-    { id: "epg", title: "EPG Studio", sub: "XMLTV schedules, programmes, and guides", icon: "epg", category: "Navigation" },
     { id: "groups", title: "Device Groups", sub: "Group assignments and channel policies", icon: "groups", category: "Navigation" },
     { id: "sites", title: "Locations", sub: "Households, locations, and shared sync profiles", icon: "property", category: "Navigation" },
+    { id: "web-viewers", title: "Web Viewers", sub: "Manage tv.glztech.com subscriber logins", icon: "shield", category: "Navigation" },
     { id: "radio", title: "Radio Streams", sub: "Public radio station catalog", icon: "radio", category: "Navigation" },
     { id: "apps", title: "App Library", sub: "Managed Play Store and APK apps", icon: "apps", category: "Navigation" },
     { id: "pair", title: "Pair a TV", sub: "Enroll a new television and choose its initial playlist", icon: "pair", category: "Navigation" }
@@ -1253,6 +1263,7 @@ function renderCommandResults(query = "") {
   });
 
   const actions = [
+    { title: "Publish EPG for All Playlists", sub: "Rebuild and push fresh guides from Master EPG", icon: "epg", category: "Actions", action: () => { closeCommandPalette(); publishAllPlaylistsEpg(); } },
     { title: "Sync Entire Fleet", sub: "Push latest configurations to all online TVs", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
     { title: "Refresh Dashboard", sub: "Query latest device telemetry and heartbeats", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Fleet refreshed"); } },
     { title: "Toggle Dark / Light Theme", sub: "Switch color scheme", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
@@ -1548,6 +1559,8 @@ $("#pairBoxGroup")?.addEventListener("change", (e) => {
   }
 });
 
+$$("[data-close-pair]").forEach((btn) => btn.addEventListener("click", closePairDialog));
+
 $("#pairForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("#pairError").textContent = "";
@@ -1573,6 +1586,7 @@ $("#pairForm").addEventListener("submit", async (event) => {
     });
     event.target.reset();
     renderPairPlaylistSelectors();
+    closePairDialog();
     await loadDevices();
     showView("devices");
     toast("Television paired & playlist queued for initial sync");
@@ -2515,10 +2529,6 @@ async function sortAndPersistPlaylistByChannelNumber(playlistId, { silent = fals
   sorted.forEach((item, idx) => { item.position = idx + 1; });
   playlist.playlist_items = sorted;
   renderPlaylists();
-  const openPlId = $("#playlistId")?.value;
-  if (openPlId === playlist.id && $("#playlistDialog")?.open) {
-    renderPlaylistItems(playlist);
-  }
   if (!silent) toast("Playlist sorted by channel number.");
   return true;
 }
@@ -2533,6 +2543,189 @@ function getPlaylistUsageSummary(playlistId) {
   if (viewerCount > 0) parts.push(`${viewerCount} web`);
   return parts.join(" • ");
 }
+
+async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeline = false } = {}) {
+  const playlist = state.playlists.find((p) => p.id === playlistId);
+  const items = playlist?.playlist_items || [];
+  if (!playlist || !items.length) {
+    const msg = "Add channels to this playlist first before syncing EPG.";
+    showToast(msg, "error");
+    if (onStatus) onStatus(msg, true);
+    return null;
+  }
+  showToast(`Syncing EPG for ${playlist.title}…`, "info");
+  if (onStatus) onStatus(`Streaming & matching Master + Big EPG sources for ${playlist.title}…`, false);
+  try {
+    if (typeof DecompressionStream !== "undefined") {
+      const [poolRes, guideRes] = await Promise.all([
+        api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] })),
+        api(`/api/v1/admin/playlists/${playlistId}/guide`).catch(() => ({ guide: null }))
+      ]);
+      const urlSet = new Set();
+      const addUrls = (list) => {
+        for (const u of list || []) {
+          const t = String(u || "").trim();
+          if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
+        }
+      };
+      addUrls([GLZ_MASTER_EPG_URL]);
+      if (guideRes?.guide?.source_url) addUrls(String(guideRes.guide.source_url).split(/[\r\n]+/));
+      for (const src of poolRes?.sources || []) {
+        if (src.enabled !== false) addUrls(src.epgUrls);
+      }
+      addUrls(DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/));
+      const epgUrls = [...urlSet].slice(0, 6);
+
+      const filtered = await clientStreamFilterEpgUrls(items, epgUrls, onStatus ? (txt) => onStatus(txt, false) : null);
+      if (!filtered.programmeCount) {
+        throw new Error(`Matched 0 current programmes (${filtered.failedSources.join("; ") || "check EPG sources"}) — existing guide preserved.`);
+      }
+      if (filtered.autoMatchedItems.size > 0) {
+        const entries = [...filtered.autoMatchedItems.entries()];
+        for (let i = 0; i < entries.length; i += 10) {
+          await Promise.all(entries.slice(i, i + 10).map(([itemId, matchedId]) => {
+            const item = items.find((x) => x.id === itemId);
+            if (!item) return Promise.resolve();
+            return api(`/api/v1/admin/playlists/${playlistId}/items/${itemId}`, {
+              method: "PATCH",
+              body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
+            }).catch(() => {});
+          }));
+        }
+      }
+      await api(`/api/v1/admin/playlists/${playlistId}/guide`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: `${playlist.title || "GLZ TV"} Guide`,
+          sourceUrl: epgUrls.join("\n"),
+          xml: filtered.xml
+        })
+      });
+      await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" }).catch(() => {});
+      const autoNote = filtered.autoMatchedItems.size > 0 ? ` · auto-matched ${filtered.autoMatchedItems.size} tvg-id${filtered.autoMatchedItems.size === 1 ? "" : "s"}` : "";
+      const normNote = filtered.rewrittenCount > 0 ? ` · ${filtered.rewrittenCount} normalized` : "";
+      const summary = `EPG synced: ${filtered.matchedItemCount}/${filtered.totalItems} channels · ${filtered.programmeCount} programmes${normNote}${autoNote}.`;
+      showToast(summary, "success");
+      await loadPlaylists();
+      if (reloadTimeline && epgState.playlistId === playlistId) {
+        epgState.sourceUrl = epgUrls.join("\n");
+        if ($("#epgFetchUrl")) $("#epgFetchUrl").value = epgState.sourceUrl;
+        setEpgDocument(parseXmlTv(filtered.xml), summary);
+      }
+      return filtered;
+    }
+
+    const res = await api(`/api/v1/admin/playlists/${playlistId}/sync-pool-epg`, { method: "POST", body: JSON.stringify({}) });
+    const autoNote = res.autoMatchedTvgIds > 0 ? ` · auto-matched ${res.autoMatchedTvgIds} tvg-id${res.autoMatchedTvgIds === 1 ? "" : "s"}` : "";
+    const summary = `EPG synced: ${res.channelCount} channels · ${res.programmeCount} programmes${autoNote}.`;
+    showToast(summary, "success");
+    await loadPlaylists();
+    if (reloadTimeline && epgState.playlistId === playlistId) await loadManagedEpg(playlistId);
+    return res;
+  } catch (error) {
+    const errMsg = error.message || "Failed to sync EPG from Master/Big Sources.";
+    showToast(errMsg, "error");
+    if (onStatus) onStatus(errMsg, true);
+    return null;
+  }
+}
+
+async function publishAllPlaylistsEpg() {
+  if (!state.playlists.length) await loadPlaylists().catch(() => {});
+  const targets = (state.playlists || []).filter((p) => Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
+  if (!targets.length) {
+    showToast("No playlists with channels found to publish EPG.", "error");
+    return;
+  }
+  const btn = $("#studioPublishAllEpgBtn");
+  if (btn) btn.disabled = true;
+  showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
+  try {
+    if (typeof DecompressionStream !== "undefined") {
+      const poolRes = await api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] }));
+      const baseUrls = [GLZ_MASTER_EPG_URL];
+      for (const src of poolRes?.sources || []) {
+        if (src.enabled !== false && Array.isArray(src.epgUrls)) {
+          for (const u of src.epgUrls) {
+            const t = String(u || "").trim();
+            if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/") && !baseUrls.includes(t)) baseUrls.push(t);
+          }
+        }
+      }
+      for (const u of DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/)) {
+        const t = u.trim();
+        if (/^https:\/\//i.test(t) && !baseUrls.includes(t)) baseUrls.push(t);
+      }
+      let okCount = 0;
+      let totalMatched = 0;
+      let totalItems = 0;
+      for (let i = 0; i < targets.length; i++) {
+        const pl = targets[i];
+        const items = pl.playlist_items || [];
+        showToast(`Publishing EPG (${i + 1}/${targets.length}): ${pl.title}…`, "info");
+        try {
+          const guideRes = await api(`/api/v1/admin/playlists/${pl.id}/guide`).catch(() => ({ guide: null }));
+          const urlSet = new Set(baseUrls);
+          if (guideRes?.guide?.source_url) {
+            for (const u of String(guideRes.guide.source_url).split(/[\r\n]+/)) {
+              const t = u.trim();
+              if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
+            }
+          }
+          const epgUrls = [...urlSet].slice(0, 6);
+          const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
+          if (!filtered.programmeCount) {
+            console.warn("Skipping empty EPG publish for playlist", pl.title, filtered.failedSources);
+            continue;
+          }
+          if (filtered.autoMatchedItems.size > 0) {
+            const entries = [...filtered.autoMatchedItems.entries()];
+            for (let j = 0; j < entries.length; j += 10) {
+              await Promise.all(entries.slice(j, j + 10).map(([itemId, matchedId]) => {
+                const item = items.find((x) => x.id === itemId);
+                if (!item) return Promise.resolve();
+                return api(`/api/v1/admin/playlists/${pl.id}/items/${itemId}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
+                }).catch(() => {});
+              }));
+            }
+          }
+          await api(`/api/v1/admin/playlists/${pl.id}/guide`, {
+            method: "PUT",
+            body: JSON.stringify({
+              name: `${pl.title || "GLZ TV"} Guide`,
+              sourceUrl: epgUrls.join("\n"),
+              xml: filtered.xml
+            })
+          });
+          await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" }).catch(() => {});
+          okCount++;
+          totalMatched += filtered.matchedItemCount;
+          totalItems += filtered.totalItems;
+        } catch (plErr) {
+          console.error("Failed publishing EPG for playlist", pl.title, plErr);
+        }
+      }
+      showToast(`Published EPG for ${okCount}/${targets.length} playlists (${totalMatched}/${totalItems} channels matched).`, okCount > 0 ? "success" : "error");
+      await loadPlaylists();
+      if (epgState.playlistId && !$("#studioEpgPanel")?.classList.contains("hidden")) {
+        await loadManagedEpg(epgState.playlistId);
+      }
+      return;
+    }
+
+    const res = await api("/api/v1/admin/epg/publish-all", { method: "POST", body: JSON.stringify({}) });
+    showToast(`Published EPG for ${res.publishedCount}/${res.totalPlaylists} playlists.`, res.publishedCount > 0 ? "success" : "error");
+    await loadPlaylists();
+  } catch (error) {
+    showToast(error.message || "Failed to publish EPG for all playlists.", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+$("#studioPublishAllEpgBtn")?.addEventListener("click", () => publishAllPlaylistsEpg());
 
 function renderPlaylists() {
   const container = $("#playlistList");
@@ -2607,6 +2800,7 @@ function renderPlaylists() {
   card.dataset.playlistId = pl.id;
   const items = sortPlaylistItemsByChannelNumber(pl.playlist_items);
   const usage = getPlaylistUsageSummary(pl.id);
+  const epgMappedCount = items.filter((i) => String(i.metadata?.tvg_id || "").trim()).length;
   const groups = [...new Set(items.map((i) => String(i.metadata?.group || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
   card.innerHTML = `
@@ -2618,29 +2812,39 @@ function renderPlaylists() {
             <h4 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text-main);">${escapeHtml(pl.title)}</h4>
             <span class="status-pill ${usage ? "online" : "offline"}">${usage ? escapeHtml(usage) : "Unassigned"}</span>
           </div>
-          <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description")} • <strong>${items.length} channels</strong>${pl.epg_url ? " • EPG connected" : ""}</small>
+          <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description")} • <strong>${items.length} channels</strong> • ${epgMappedCount}/${items.length} EPG IDs${pl.epg_url ? " • Guide live" : ""}</small>
         </div>
       </div>
       <div class="studio-card-actions">
-        <button type="button" class="primary add-channel-item" data-id="${pl.id}">+ Add Channel</button>
-        <button type="button" class="secondary add-from-playlist" data-id="${pl.id}">+ From Playlist</button>
-        <button type="button" class="secondary push-playlist" data-id="${pl.id}">Push to Fleet</button>
-        <details class="studio-actions-menu">
-          <summary>Actions ▾</summary>
+        <details class="studio-actions-menu studio-menu-primary">
+          <summary>+ Add ▾</summary>
           <div class="studio-actions-dropdown">
+            <button type="button" class="add-channel-item" data-id="${pl.id}">Add Channel Manually</button>
             <button type="button" class="add-from-playlist" data-id="${pl.id}">Add from Another Playlist…</button>
             <button type="button" class="add-from-pool" data-id="${pl.id}">Add from Channel Pool…</button>
-            <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG from Big Sources</button>
-            <button type="button" class="publish-all-epg">Publish EPG for All Playlists</button>
-            <button type="button" class="duplicate-playlist" data-id="${pl.id}">Copy / Duplicate Playlist</button>
-            <button type="button" class="import-playlist" data-id="${pl.id}">Import M3U File</button>
-            <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
             <div class="studio-menu-divider"></div>
-            <button type="button" class="edit-guide" data-id="${pl.id}">Open EPG Studio</button>
+            <button type="button" class="import-playlist" data-id="${pl.id}">Import M3U File…</button>
+          </div>
+        </details>
+        <details class="studio-actions-menu">
+          <summary>EPG ▾</summary>
+          <div class="studio-actions-dropdown">
+            <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG Now (Master + Pool)</button>
+            <button type="button" class="edit-guide" data-id="${pl.id}">Open in EPG Guide Tab</button>
+            <div class="studio-menu-divider"></div>
+            <button type="button" class="publish-all-epg">Publish EPG for All Playlists</button>
+          </div>
+        </details>
+        <button type="button" class="secondary push-playlist" data-id="${pl.id}">Push to Fleet</button>
+        <details class="studio-actions-menu">
+          <summary>More ▾</summary>
+          <div class="studio-actions-dropdown">
+            <button type="button" class="edit-playlist" data-id="${pl.id}">Playlist Settings</button>
+            <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
+            <button type="button" class="duplicate-playlist" data-id="${pl.id}">Duplicate Playlist</button>
+            <div class="studio-menu-divider"></div>
             <button type="button" class="live-export-playlist" data-id="${pl.id}">Live M3U URL</button>
             <button type="button" class="export-playlist" data-id="${pl.id}">Download M3U</button>
-            <div class="studio-menu-divider"></div>
-            <button type="button" class="edit-playlist" data-id="${pl.id}">Playlist Settings</button>
             <div class="studio-menu-divider"></div>
             <button type="button" class="studio-menu-danger delete-playlist" data-id="${pl.id}">Delete Playlist</button>
           </div>
@@ -2675,26 +2879,27 @@ function renderPlaylists() {
           <table class="studio-table">
             <thead>
               <tr>
-                <th style="width:78px;">CH #</th>
+                <th style="width:74px;">CH #</th>
                 <th>Channel</th>
-                <th style="width:110px;">Callsign</th>
-                <th style="width:140px;">Group</th>
-                <th style="width:160px;">EPG ID</th>
-                <th style="width:92px;">Status</th>
-                <th style="width:116px;">Actions</th>
+                <th class="col-callsign-desktop" style="width:104px;">Callsign</th>
+                <th style="width:136px;">Group</th>
+                <th style="width:176px;">EPG ID</th>
+                <th style="width:88px;">Status</th>
+                <th style="width:112px;">Actions</th>
               </tr>
             </thead>
             <tbody>
               ${items.map((item) => {
                 const meta = item.metadata || {};
                 const groupVal = String(meta.group || "").trim();
-                const searchable = [item.title, item.media_url, groupVal, meta.tvg_id, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
+                const tvgIdVal = String(meta.tvg_id || "").trim();
+                const searchable = [item.title, item.media_url, groupVal, tvgIdVal, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
                 return `<tr class="studio-channel-row" draggable="true" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-search="${escapeHtml(searchable)}" data-group="${escapeHtml(groupVal.toLowerCase())}" data-vis="${meta.hidden === true ? "hidden" : "visible"}">
                   <td><input class="studio-inline-field inline-channel-number" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.tvg_chno || "")}" aria-label="Channel number" placeholder="—" maxlength="20"></td>
                   <td><div class="studio-channel-title">${meta.tvg_logo ? `<img class="channel-logo-thumb" src="${escapeHtml(meta.tvg_logo)}" alt="">` : `<span class="channel-logo-thumb" style="display:inline-grid;place-items:center;"><svg class="icon" style="width:14px;height:14px;color:var(--text-muted);"><use href="#icon-screens"/></svg></span>`}<input class="studio-inline-field inline-channel-name" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(item.title)}" aria-label="Channel name" maxlength="120"></div></td>
-                  <td><input class="studio-inline-field inline-channel-callsign" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.callsign || "")}" aria-label="EPG Callsign" placeholder="Auto" maxlength="32"></td>
+                  <td class="col-callsign-desktop"><input class="studio-inline-field inline-channel-callsign" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.callsign || "")}" aria-label="EPG Callsign" placeholder="Auto" maxlength="32"></td>
                   <td><input class="studio-inline-field inline-channel-group" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(groupVal)}" aria-label="Channel group" placeholder="—" maxlength="100"></td>
-                  <td><input class="studio-inline-field inline-channel-epg" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.tvg_id || "")}" aria-label="EPG ID" placeholder="—" maxlength="120"></td>
+                  <td><div class="epg-id-cell"><span class="epg-dot ${tvgIdVal ? "epg-dot-ok" : "epg-dot-missing"}" title="${tvgIdVal ? "EPG ID mapped" : "No EPG ID mapped"}"></span><input class="studio-inline-field inline-channel-epg" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(tvgIdVal)}" aria-label="EPG ID" placeholder="—" maxlength="120"></div></td>
                   <td><button type="button" class="status-pill ${meta.hidden ? "offline" : "online"} channel-visibility" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-hidden="${meta.hidden === true}">${meta.hidden ? "Hidden" : "Visible"}</button></td>
                   <td>
                     <div style="display:flex;gap:6px;align-items:center;">
@@ -2757,163 +2962,11 @@ function renderPlaylists() {
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
   $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
-    const playlistId = btn.dataset.id;
-    const playlist = state.playlists.find((p) => p.id === playlistId);
-    const items = playlist?.playlist_items || [];
-    if (!items.length) {
-      showToast("Add channels to this playlist first before syncing EPG.", "error");
-      return;
-    }
-    showToast("Streaming & matching Big EPG sources for this playlist…", "info");
-    try {
-      if (typeof DecompressionStream !== "undefined") {
-        const [poolRes, guideRes] = await Promise.all([
-          api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] })),
-          api(`/api/v1/admin/playlists/${playlistId}/guide`).catch(() => ({ guide: null }))
-        ]);
-        const urlSet = new Set();
-        const addUrls = (list) => {
-          for (const u of list || []) {
-            const t = String(u || "").trim();
-            if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
-          }
-        };
-        addUrls([GLZ_MASTER_EPG_URL]);
-        if (guideRes?.guide?.source_url) addUrls(String(guideRes.guide.source_url).split(/[\r\n]+/));
-        for (const src of poolRes?.sources || []) {
-          if (src.enabled !== false) addUrls(src.epgUrls);
-        }
-        addUrls(DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/));
-        const epgUrls = [...urlSet].slice(0, 6);
-
-        const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
-        if (!filtered.programmeCount) {
-          throw new Error(`Matched 0 current programmes (${filtered.failedSources.join("; ") || "check EPG sources"}) — existing guide preserved.`);
-        }
-        // Persist any newly auto-matched tvg_ids for items that had none
-        if (filtered.autoMatchedItems.size > 0) {
-          const entries = [...filtered.autoMatchedItems.entries()];
-          for (let i = 0; i < entries.length; i += 10) {
-            await Promise.all(entries.slice(i, i + 10).map(([itemId, matchedId]) => {
-              const item = items.find((x) => x.id === itemId);
-              if (!item) return Promise.resolve();
-              return api(`/api/v1/admin/playlists/${playlistId}/items/${itemId}`, {
-                method: "PATCH",
-                body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
-              }).catch(() => {});
-            }));
-          }
-        }
-        await api(`/api/v1/admin/playlists/${playlistId}/guide`, {
-          method: "PUT",
-          body: JSON.stringify({
-            name: `${playlist.title || "GLZ TV"} Guide`,
-            sourceUrl: epgUrls.join("\n"),
-            xml: filtered.xml
-          })
-        });
-        await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" }).catch(() => {});
-        const autoNote = filtered.autoMatchedItems.size > 0 ? ` · auto-matched ${filtered.autoMatchedItems.size} tvg-id${filtered.autoMatchedItems.size === 1 ? "" : "s"}` : "";
-        const normNote = filtered.rewrittenCount > 0 ? ` · ${filtered.rewrittenCount} normalized` : "";
-        showToast(`EPG synced: ${filtered.matchedItemCount}/${filtered.totalItems} channels · ${filtered.programmeCount} programmes${normNote}${autoNote}.`, "success");
-        await loadPlaylists();
-        return;
-      }
-
-      const res = await api(`/api/v1/admin/playlists/${playlistId}/sync-pool-epg`, { method: "POST", body: JSON.stringify({}) });
-      const autoNote = res.autoMatchedTvgIds > 0 ? ` · auto-matched ${res.autoMatchedTvgIds} tvg-id${res.autoMatchedTvgIds === 1 ? "" : "s"}` : "";
-      showToast(`EPG synced: ${res.channelCount} channels · ${res.programmeCount} programmes${autoNote}.`, "success");
-      await loadPlaylists();
-    } catch (error) {
-      showToast(error.message || "Failed to sync EPG from Big Sources.", "error");
-    }
+    await syncSinglePlaylistEpg(btn.dataset.id);
   }));
   $$(".publish-all-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
-    const targets = (state.playlists || []).filter((p) => Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
-    if (!targets.length) {
-      showToast("No playlists with channels found to publish EPG.", "error");
-      return;
-    }
-    showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
-    try {
-      if (typeof DecompressionStream !== "undefined") {
-        const poolRes = await api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] }));
-        const baseUrls = [GLZ_MASTER_EPG_URL];
-        for (const src of poolRes?.sources || []) {
-          if (src.enabled !== false && Array.isArray(src.epgUrls)) {
-            for (const u of src.epgUrls) {
-              const t = String(u || "").trim();
-              if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/") && !baseUrls.includes(t)) baseUrls.push(t);
-            }
-          }
-        }
-        for (const u of DEFAULT_SMART_EPG_URLS.split(/[\r\n]+/)) {
-          const t = u.trim();
-          if (/^https:\/\//i.test(t) && !baseUrls.includes(t)) baseUrls.push(t);
-        }
-        let okCount = 0;
-        let totalMatched = 0;
-        let totalItems = 0;
-        for (let i = 0; i < targets.length; i++) {
-          const pl = targets[i];
-          const items = pl.playlist_items || [];
-          showToast(`Publishing EPG (${i + 1}/${targets.length}): ${pl.title}…`, "info");
-          try {
-            const guideRes = await api(`/api/v1/admin/playlists/${pl.id}/guide`).catch(() => ({ guide: null }));
-            const urlSet = new Set(baseUrls);
-            if (guideRes?.guide?.source_url) {
-              for (const u of String(guideRes.guide.source_url).split(/[\r\n]+/)) {
-                const t = u.trim();
-                if (/^https:\/\//i.test(t) && !t.includes("/api/v1/guides/")) urlSet.add(t);
-              }
-            }
-            const epgUrls = [...urlSet].slice(0, 6);
-            const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
-            if (!filtered.programmeCount) {
-              console.warn("Skipping empty EPG publish for playlist", pl.title, filtered.failedSources);
-              continue;
-            }
-            if (filtered.autoMatchedItems.size > 0) {
-              const entries = [...filtered.autoMatchedItems.entries()];
-              for (let j = 0; j < entries.length; j += 10) {
-                await Promise.all(entries.slice(j, j + 10).map(([itemId, matchedId]) => {
-                  const item = items.find((x) => x.id === itemId);
-                  if (!item) return Promise.resolve();
-                  return api(`/api/v1/admin/playlists/${pl.id}/items/${itemId}`, {
-                    method: "PATCH",
-                    body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
-                  }).catch(() => {});
-                }));
-              }
-            }
-            await api(`/api/v1/admin/playlists/${pl.id}/guide`, {
-              method: "PUT",
-              body: JSON.stringify({
-                name: `${pl.title || "GLZ TV"} Guide`,
-                sourceUrl: epgUrls.join("\n"),
-                xml: filtered.xml
-              })
-            });
-            await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" }).catch(() => {});
-            okCount++;
-            totalMatched += filtered.matchedItemCount;
-            totalItems += filtered.totalItems;
-          } catch (plErr) {
-            console.error("Failed publishing EPG for playlist", pl.title, plErr);
-          }
-        }
-        showToast(`Published EPG for ${okCount}/${targets.length} playlists (${totalMatched}/${totalItems} channels matched).`, okCount > 0 ? "success" : "error");
-        await loadPlaylists();
-        return;
-      }
-
-      const res = await api("/api/v1/admin/epg/publish-all", { method: "POST", body: JSON.stringify({}) });
-      showToast(`Published EPG for ${res.publishedCount}/${res.totalPlaylists} playlists.`, res.publishedCount > 0 ? "success" : "error");
-      await loadPlaylists();
-    } catch (error) {
-      showToast(error.message || "Failed to publish EPG for all playlists.", "error");
-    }
+    await publishAllPlaylistsEpg();
   }));
   $$(".add-channel-item").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
@@ -2968,7 +3021,7 @@ function renderPlaylists() {
   $$(".edit-guide").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
     epgState.playlistId = btn.dataset.id;
-    showView("epg");
+    switchStudioTab("epg");
   }));
   $$(".push-playlist").forEach((btn) => btn.addEventListener("click", async () => {
     btn.disabled = true;
@@ -3276,53 +3329,6 @@ function wirePlaylistDragging() {
   });
 }
 
-function renderPlaylistItems(playlist) {
-  const container = $("#playlistItemsList");
-  const countEl = $("#playlistItemCount");
-  if (!playlist || !playlist.playlist_items) {
-    if (countEl) countEl.textContent = "0";
-    if (container) container.innerHTML = `<div style="color: var(--text-dim, #888); font-size: 0.85rem; text-align: center; padding: 0.8rem 0;">No channels added to this playlist yet.</div>`;
-    return;
-  }
-  const query = $("#playlistItemFilter")?.value.trim().toLowerCase() || "";
-  const allItems = sortPlaylistItemsByChannelNumber(playlist.playlist_items);
-  if (countEl) countEl.textContent = String(allItems.length);
-
-  const items = query ? allItems.filter((it) => {
-    const meta = it.metadata || {};
-    return [it.title, it.media_url, meta.group, meta.tvg_id, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase().includes(query);
-  }) : allItems;
-
-  if (!items.length) {
-    container.innerHTML = `<div style="color: var(--text-dim, #888); font-size: 0.85rem; text-align: center; padding: 0.8rem 0;">${query ? "No channels match filter." : "No channels added to this playlist yet."}</div>`;
-    return;
-  }
-
-  container.innerHTML = items.map((item) => {
-    const meta = item.metadata || {};
-    const chLabel = meta.tvg_chno ? `CH ${escapeHtml(meta.tvg_chno)}` : `#${item.position || 0}`;
-    return `
-    <div class="channel-item-row">
-      ${meta.tvg_logo ? `<img class="channel-logo-thumb" src="${escapeHtml(meta.tvg_logo)}" alt="">` : `<span class="channel-logo-thumb" style="display:inline-grid;place-items:center;"><svg class="icon" style="width:14px;height:14px;color:var(--text-muted);"><use href="#icon-screens"/></svg></span>`}
-      <div class="channel-info-meta">
-        <strong>${chLabel}${meta.callsign ? ` · ${escapeHtml(meta.callsign)}` : ""} ${escapeHtml(item.title)}</strong>
-        <small><span>${escapeHtml(meta.group || "Ungrouped")}</span>${meta.tvg_id ? `<span>EPG: ${escapeHtml(meta.tvg_id)}</span>` : ""}</small>
-      </div>
-      <button type="button" class="secondary preview-item-stream small-btn" data-url="${escapeHtml(item.media_url)}" data-title="${escapeHtml(item.title)}">Test</button>
-      <button type="button" class="danger-button delete-playlist-item small-btn" data-item-id="${item.id}" data-playlist-id="${playlist.id}">Delete</button>
-    </div>
-  `;
-  }).join("");
-
-  $$(".preview-item-stream").forEach((btn) => btn.addEventListener("click", () => previewStream(btn.dataset.url, btn.dataset.title, false)));
-  $$(".delete-playlist-item").forEach((btn) => btn.addEventListener("click", () => deletePlaylistItem(btn.dataset.playlistId, btn.dataset.itemId)));
-}
-
-$("#playlistItemFilter")?.addEventListener("input", () => {
-  const currentPl = state.playlists.find((p) => p.id === $("#playlistId").value);
-  if (currentPl) renderPlaylistItems(currentPl);
-});
-
 function openPlaylistDialog(id = null) {
   const dialog = $("#playlistDialog");
   const pl = state.playlists?.find((p) => p.id === id);
@@ -3334,21 +3340,12 @@ function openPlaylistDialog(id = null) {
   $("#playlistArtworkUrl").value = pl ? pl.artwork_url || "" : "";
   $("#playlistEpgUrl").value = pl ? pl.epg_url || "" : "";
   $("#playlistPublished").checked = pl ? pl.is_published !== false : true;
-  $("#playlistDialogTitle").textContent = pl ? "Edit playlist & channels" : "Add playlist";
+  $("#playlistDialogTitle").textContent = pl ? "Playlist settings" : "Add playlist";
   $("#playlistError").textContent = "";
-
-  const itemsSection = $("#playlistItemsSection");
-  if (pl) {
-    itemsSection.style.display = "block";
-    renderPlaylistItems(pl);
-  } else {
-    itemsSection.style.display = "none";
-  }
   dialog.showModal();
 }
 
 $("#addPlaylistButton")?.addEventListener("click", () => openCreatePlaylistDialog());
-$("#studioSidebarAddBtn")?.addEventListener("click", () => openCreatePlaylistDialog());
 $("[data-close-playlist]")?.addEventListener("click", () => $("#playlistDialog").close());
 
 $("#playlistForm")?.addEventListener("submit", async (event) => {
@@ -4153,16 +4150,23 @@ const bigPoolState = {
 };
 
 function switchStudioTab(tab) {
-  const isPool = tab === "pool";
-  $("#studioTabLineups")?.classList.toggle("is-active", !isPool);
-  $("#studioTabPool")?.classList.toggle("is-active", isPool);
-  $("#studioLineupsPanel")?.classList.toggle("hidden", isPool);
-  $("#studioBigPoolPanel")?.classList.toggle("hidden", !isPool);
-  if (isPool) {
+  const activeTab = tab === "pool" || tab === "epg" ? tab : "lineups";
+  $("#studioTabLineups")?.classList.toggle("is-active", activeTab === "lineups");
+  $("#studioTabPool")?.classList.toggle("is-active", activeTab === "pool");
+  $("#studioTabEpg")?.classList.toggle("is-active", activeTab === "epg");
+  $("#studioLineupsPanel")?.classList.toggle("hidden", activeTab !== "lineups");
+  $("#studioBigPoolPanel")?.classList.toggle("hidden", activeTab !== "pool");
+  $("#studioEpgPanel")?.classList.toggle("hidden", activeTab !== "epg");
+  if (activeTab === "pool") {
     renderBigPoolTargetChips();
     if (!bigPoolState.loadedOnce) {
       loadBigPoolChannels({ page: 1 });
     }
+  } else if (activeTab === "epg") {
+    if (!epgState.playlistId && state.selectedStudioPlaylistId) {
+      epgState.playlistId = state.selectedStudioPlaylistId;
+    }
+    openEpgStudio();
   }
 }
 
@@ -4486,7 +4490,6 @@ async function openPoolSourcesModal() {
 }
 
 $("#openPoolSourcesBtn")?.addEventListener("click", openPoolSourcesModal);
-$("#bigPoolManageSourcesBtn")?.addEventListener("click", openPoolSourcesModal);
 $$("[data-close-pool-sources]").forEach((btn) =>
   btn.addEventListener("click", () => $("#poolSourcesDialog")?.close())
 );
@@ -4562,7 +4565,6 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#playlistItemDialog").showModal();
 }
 
-$("#addPlaylistItemButton")?.addEventListener("click", () => openPlaylistItemDialog());
 $("[data-close-playlist-item]")?.addEventListener("click", () => $("#playlistItemDialog").close());
 $("#previewCurrentItemBtn")?.addEventListener("click", () => {
   const url = $("#itemMediaUrl").value;
@@ -4603,8 +4605,6 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
         ? (reordered ? "Channel updated & sorted by CH #." : "Channel updated.")
         : (reordered ? "Channel added & sorted by CH #." : "Channel added to playlist.")
     );
-    const updatedPl = state.playlists?.find((p) => p.id === playlistId);
-    if (updatedPl) renderPlaylistItems(updatedPl);
   } catch (error) {
     $("#itemError").textContent = error.message;
   }
@@ -4624,8 +4624,6 @@ async function deletePlaylistItem(playlistId, itemId) {
     await api(`/api/v1/admin/playlists/${playlistId}/items/${itemId}`, { method: "DELETE" });
     showToast("Channel removed from lineup.");
     await loadPlaylists();
-    const updatedPl = state.playlists?.find((p) => p.id === playlistId);
-    if (updatedPl) renderPlaylistItems(updatedPl);
   } catch (error) {
     showToast(error.message);
   }
@@ -4928,17 +4926,20 @@ $("#deviceBoxGroup")?.addEventListener("change", () => $("#editDeviceChannelPoli
 async function openEpgStudio() {
   if (!state.playlists.length) await loadPlaylists();
   const select = $("#epgPlaylistSelect");
-  const current = select.value || epgState.playlistId;
+  if (!select) return;
+  const preferred = epgState.playlistId || state.selectedStudioPlaylistId || select.value || state.playlists[0]?.id || "";
   select.innerHTML = `<option value="">Select a TV playlist…</option>` + state.playlists.map((playlist) =>
     `<option value="${playlist.id}">${escapeHtml(playlist.title)} · ${(playlist.playlist_items || []).length} channels</option>`
   ).join("");
-  if (current && state.playlists.some((playlist) => playlist.id === current)) select.value = current;
+  if (preferred && state.playlists.some((playlist) => playlist.id === preferred)) select.value = preferred;
   if (select.value && (!epgState.doc || epgState.playlistId !== select.value)) await loadManagedEpg(select.value);
 }
 
 function epgNotice(message, error = false) {
-  $("#epgNotice").textContent = message;
-  $("#epgNotice").classList.toggle("error", error);
+  const el = $("#epgNotice");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("error", error);
 }
 
 function parseXmlTv(text) {
@@ -4970,6 +4971,16 @@ function localInputValue(date) {
   return local.toISOString().slice(0, 16);
 }
 
+function scrollEpgTimelineToNow(smooth = false) {
+  const timeline = $("#epgTimeline");
+  if (!timeline) return;
+  const nowLine = timeline.querySelector(".epg-now-line");
+  if (!nowLine) return;
+  const lineLeft = parseFloat(nowLine.style.left || "0");
+  const targetLeft = Math.max(0, lineLeft - 320);
+  timeline.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
+}
+
 function setEpgDocument(doc, message) {
   epgState.doc = doc;
   epgState.dirty = false;
@@ -4980,6 +4991,7 @@ function setEpgDocument(doc, message) {
   $("#epgScheduleDate").value = localInitialDate;
   ["#epgPublish", "#epgExportXml", "#epgExportGz", "#epgAutoMatch", "#epgAddChannel", "#epgAddProgramme"].forEach((id) => { const el = $(id); if (el) el.disabled = false; });
   renderEpgTimeline();
+  requestAnimationFrame(() => scrollEpgTimelineToNow(false));
   const dates = [...doc.querySelectorAll("programme")].flatMap((node) => [xmlTvDate(node.getAttribute("start")), xmlTvDate(node.getAttribute("stop"))]).filter(Boolean).sort((a, b) => a - b);
   const coverage = dates.length ? ` Coverage: ${dates[0].toLocaleString()} through ${dates.at(-1).toLocaleString()}.` : " This guide contains no programmes.";
   epgNotice(message + coverage);
@@ -5296,33 +5308,59 @@ function renderEpgTimeline() {
   const guideChannels = [...epgState.doc.querySelectorAll("channel")];
   const matchGuideChannel = buildEpgChannelMatcher(guideChannels);
   const playlist = state.playlists.find((item) => item.id === epgState.playlistId);
+
+  // Pre-index programmes by lowercased channel ID for fast O(1) lookup per row
+  const progsByChannel = new Map();
+  allProgrammes.forEach((node, index) => {
+    const start = xmlTvDate(node.getAttribute("start"));
+    const stop = xmlTvDate(node.getAttribute("stop"));
+    if (!start || !stop || !(start < dayEnd && stop > dayStart)) return;
+    const key = String(node.getAttribute("channel") || "").toLowerCase();
+    if (!key) return;
+    let bucket = progsByChannel.get(key);
+    if (!bucket) { bucket = []; progsByChannel.set(key, bucket); }
+    bucket.push({ node, index, start, stop });
+  });
+
   const channelRows = playlist ? sortPlaylistItemsByChannelNumber(playlist.playlist_items)
     .map((item) => {
       const channel = matchGuideChannel(item);
       const matchedId = channel?.getAttribute("id") || item.metadata?.tvg_id || "";
-      return { channel, item, id: matchedId };
+      const programmes = matchedId ? (progsByChannel.get(matchedId.toLowerCase()) || []) : [];
+      const hasGuide = Boolean(channel && programmes.length > 0);
+      return { channel, item, id: matchedId, programmes, hasGuide };
     })
-    : guideChannels.map((channel) => ({ channel, item: null, id: channel.getAttribute("id") }));
-  const channels = channelRows.filter(({ channel, item, id }) => {
+    : guideChannels.map((channel) => {
+      const id = channel.getAttribute("id") || "";
+      const programmes = id ? (progsByChannel.get(id.toLowerCase()) || []) : [];
+      return { channel, item: null, id, programmes, hasGuide: programmes.length > 0 };
+    });
+
+  const matchedTotal = channelRows.filter((r) => r.hasGuide).length;
+  const unmatchedTotal = channelRows.length - matchedTotal;
+  if ($("#epgCountAll")) $("#epgCountAll").textContent = String(channelRows.length);
+  if ($("#epgCountMatched")) $("#epgCountMatched").textContent = String(matchedTotal);
+  if ($("#epgCountUnmatched")) $("#epgCountUnmatched").textContent = String(unmatchedTotal);
+  if ($("#studioTabEpgBadge") && channelRows.length) {
+    $("#studioTabEpgBadge").textContent = `${matchedTotal}/${channelRows.length}`;
+  }
+
+  const filterMode = epgState.matchFilter || "all";
+  const channels = channelRows.filter(({ channel, item, id, hasGuide }) => {
+    if (filterMode === "matched" && !hasGuide) return false;
+    if (filterMode === "unmatched" && hasGuide) return false;
     const label = `${id} ${item?.title || channel?.querySelector("display-name")?.textContent || ""} ${item?.metadata?.tvg_chno || ""}`.toLowerCase();
     return label.includes(query);
   });
   const hours = Array.from({ length: 24 }, (_, hour) => `<span class="epg-hour" style="left:${hour * 100}px">${String(hour).padStart(2, "0")}:00</span>`).join("");
-  const rows = channels.map(({ channel, item, id }) => {
+  const rows = channels.map(({ channel, item, id, programmes, hasGuide }) => {
     const name = item?.title || channel?.querySelector("display-name")?.textContent || id || "Unmapped channel";
     const number = item?.metadata?.tvg_chno || item?.position || "—";
     const icon = item?.metadata?.tvg_logo || channel?.querySelector("icon")?.getAttribute("src");
-    const idLower = String(id || "").toLowerCase();
-    const programmes = allProgrammes.map((node, index) => ({ node, index })).filter(({ node }) => {
-      const start = xmlTvDate(node.getAttribute("start")); const stop = xmlTvDate(node.getAttribute("stop"));
-      const progChannel = String(node.getAttribute("channel") || "");
-      return (progChannel === id || (idLower && progChannel.toLowerCase() === idLower)) && start && stop && start < dayEnd && stop > dayStart;
-    });
-    const canAssign = Boolean(item && !channel);
-    return `<div class="epg-channel-line">
-      <button class="epg-channel-label" data-channel-id="${escapeHtml(channel ? id : "")}" data-assign-item-id="${escapeHtml(canAssign ? item.id : "")}" ${channel || canAssign ? "" : "disabled"}>${icon ? `<img src="${escapeHtml(icon)}" alt="">` : "<span>▣</span>"}<span><strong>CH ${escapeHtml(number)} · ${escapeHtml(name)}</strong><small>${channel ? escapeHtml(id) : `No guide match · click to assign tvg-id`}</small></span></button>
-      <div class="epg-programmes">${programmes.map(({ node, index }) => {
-        const start = xmlTvDate(node.getAttribute("start")); const stop = xmlTvDate(node.getAttribute("stop"));
+    const canAssign = Boolean(item && !hasGuide);
+    return `<div class="epg-channel-line${hasGuide ? "" : " is-unmatched"}">
+      <button class="epg-channel-label" data-channel-id="${escapeHtml(channel && hasGuide ? id : "")}" data-assign-item-id="${escapeHtml(canAssign ? item.id : "")}" ${channel || canAssign ? "" : "disabled"}>${icon ? `<img src="${escapeHtml(icon)}" alt="">` : "<span>▣</span>"}<span><strong>CH ${escapeHtml(number)} · ${escapeHtml(name)}</strong><small>${hasGuide ? escapeHtml(id) : `${id ? `${escapeHtml(id)} · ` : ""}No schedule · click to assign tvg-id`}</small></span></button>
+      <div class="epg-programmes">${programmes.map(({ node, index, start, stop }) => {
         const clippedStart = Math.max(start.getTime(), dayStart.getTime()); const clippedStop = Math.min(stop.getTime(), dayEnd.getTime());
         const left = (clippedStart - dayStart.getTime()) / 36_000; const width = Math.max(28, (clippedStop - clippedStart) / 36_000);
         const title = node.querySelector("title")?.textContent || "Untitled programme";
@@ -5332,7 +5370,7 @@ function renderEpgTimeline() {
   }).join("");
   const now = new Date();
   const nowLine = now >= dayStart && now < dayEnd ? `<div class="epg-now-line" style="left:${240 + (now - dayStart) / 36_000}px"></div>` : "";
-  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "ASSIGNED CH" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">No channels match this filter.</div>`;
+  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "ASSIGNED CH" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">${filterMode === "unmatched" && !query ? "Every channel in this playlist has schedule data!" : "No channels match this filter."}</div>`;
   $$(".epg-channel-label:not([disabled])").forEach((button) => button.addEventListener("click", () => {
     if (button.dataset.assignItemId) openEpgAssignDialog(button.dataset.assignItemId);
     else if (button.dataset.channelId) openEpgChannelEditor(button.dataset.channelId);
@@ -5392,7 +5430,10 @@ function downloadEpgDocument(gzip) {
 $("#epgPlaylistSelect")?.addEventListener("change", (event) => loadManagedEpg(event.target.value));
 $("#epgScheduleDate")?.addEventListener("change", renderEpgTimeline);
 $("#epgChannelFilter")?.addEventListener("input", renderEpgTimeline);
-$("#epgOpenButton")?.addEventListener("click", () => $("#epgOpenInput").click());
+$("#epgOpenButton")?.addEventListener("click", () => {
+  $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
+  $("#epgOpenInput").click();
+});
 $("#epgOpenInput")?.addEventListener("change", async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; try { epgState.sourceUrl = ""; setEpgDocument(parseXmlTv(await readGuideFile(file)), `Loaded ${file.name} · review and publish when ready.`); } catch (error) { epgNotice(error.message, true); } });
 function clientEscapeXml(value = "") {
   return String(value ?? "")
@@ -6025,11 +6066,46 @@ $("#epgPublish")?.addEventListener("click", async () => {
     toast("EPG published.");
   } catch (error) { epgNotice(error.message, true); } finally { $("#epgPublish").disabled = false; }
 });
-$("#epgExportXml")?.addEventListener("click", () => downloadEpgDocument(false));
-$("#epgExportGz")?.addEventListener("click", () => downloadEpgDocument(true));
+const closeEpgMenus = () => $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
+$("#epgSyncMasterBtn")?.addEventListener("click", async () => {
+  const playlistId = $("#epgPlaylistSelect")?.value || epgState.playlistId;
+  if (!playlistId) return epgNotice("Select a TV playlist first.", true);
+  const btn = $("#epgSyncMasterBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await syncSinglePlaylistEpg(playlistId, {
+      onStatus: (msg, isErr) => epgNotice(msg, isErr),
+      reloadTimeline: true
+    });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+$("#epgSourcesToggle")?.addEventListener("click", () => {
+  const drawer = $("#epgSourcesDrawer");
+  const btn = $("#epgSourcesToggle");
+  if (!drawer) return;
+  const open = drawer.classList.toggle("hidden") === false;
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+});
+$("#epgResetDefaultSourcesBtn")?.addEventListener("click", () => {
+  if ($("#epgFetchUrl")) $("#epgFetchUrl").value = DEFAULT_SMART_EPG_URLS;
+  epgNotice("Reset source list to Master EPG + CableRebel + US2 defaults. Click Fetch & Merge URLs to preview.");
+});
+$("#epgOpenLocalInlineBtn")?.addEventListener("click", () => $("#epgOpenInput")?.click());
+$("#epgJumpNowBtn")?.addEventListener("click", () => scrollEpgTimelineToNow(true));
+$$("[data-epg-match-filter]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    epgState.matchFilter = pill.dataset.epgMatchFilter || "all";
+    $$("[data-epg-match-filter]").forEach((p) => p.classList.toggle("is-active", p === pill));
+    renderEpgTimeline();
+  });
+});
+$("#epgExportXml")?.addEventListener("click", () => { closeEpgMenus(); downloadEpgDocument(false); });
+$("#epgExportGz")?.addEventListener("click", () => { closeEpgMenus(); downloadEpgDocument(true); });
 $("#epgAutoMatch")?.addEventListener("click", () => autoMatchPlaylistEpgIds());
-$("#epgAddChannel")?.addEventListener("click", () => openEpgChannelEditor());
-$("#epgAddProgramme")?.addEventListener("click", () => openEpgProgrammeEditor());
+$("#epgAddChannel")?.addEventListener("click", () => { closeEpgMenus(); openEpgChannelEditor(); });
+$("#epgAddProgramme")?.addEventListener("click", () => { closeEpgMenus(); openEpgProgrammeEditor(); });
 $$('[data-close-epg-assign]').forEach((button) => button.addEventListener("click", () => $("#epgAssignDialog").close()));
 $("#epgAssignForm")?.addEventListener("submit", async (event) => {
   event.preventDefault();

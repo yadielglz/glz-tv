@@ -1,10 +1,30 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { createLiveTV, liveChannels, mediaType } from '../public/live-tv.js';
 
-const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+const html = `<!doctype html><html><body>
+  <section id="liveView">
+    <video id="liveVideo"></video>
+    <h2 id="liveNow">Choose a channel</h2>
+    <p id="liveStatus"></p>
+    <button id="liveCast" disabled></button>
+    <button id="liveRemotePause" hidden></button>
+    <button id="liveStop" disabled></button>
+    <button id="liveDisconnect" hidden></button>
+    <p id="liveCastHelp"></p>
+    <label id="liveCaptionLabel" for="liveCaptions"></label>
+    <select id="liveCaptions" disabled><option value="off">Off</option></select>
+    <p id="liveCaptionHelp"></p>
+    <select id="livePlaylist"><option value="">All published playlists</option></select>
+    <select id="liveGroup"><option value="">All groups</option></select>
+    <input id="liveSearch" type="search">
+    <span id="liveCount">0 channels</span>
+    <button id="liveReload"></button>
+    <p id="liveEmpty"></p>
+    <div id="liveChannels"></div>
+  </section>
+</body></html>`;
 const item = (id, title, metadata = {}, media_url = 'https://media.example/live.m3u8') => ({ id, title, metadata, media_url, position: Number(id) || 0 });
 const playlists = [
   { id: 'main', title: 'Main', is_published: true, playlist_items: [item('2', 'News', { group: 'News', tvg_chno: '2' }), item('1', 'Sports', { group: 'Sports', tvg_chno: '1' }), item('3', 'Hidden', { hidden: 'true' }), item('4', 'Radio', { radio: true })] },

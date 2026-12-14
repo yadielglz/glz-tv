@@ -222,11 +222,6 @@
             <span>Locations</span>
             <span class="nav-badge" id="navCountSites">0</span>
           </button>
-          <button class="nav" data-view="pair">
-            <svg class="icon"><use href="#icon-pair"/></svg>
-            <span>Pair a TV</span>
-            <span class="nav-badge-accent">+ Pair</span>
-          </button>
           <button class="nav" data-view="web-viewers">
             <svg class="icon"><use href="#icon-shield"/></svg>
             <span>Web viewers</span>
@@ -243,13 +238,9 @@
             <span>tv.glztech.com</span>
             <span class="nav-badge-accent">WEB TV</span>
           </a>
-          <button class="nav" data-view="live">
-            <svg class="icon"><use href="#icon-play"/></svg>
-            <span>Live TV</span>
-          </button>
           <button class="nav" data-view="studio">
             <svg class="icon"><use href="#icon-studio"/></svg>
-            <span>TV playlists</span>
+            <span>Playlists &amp; EPG</span>
             <span class="nav-badge" id="navCountPlaylists">0</span>
           </button>
           <button class="nav" data-view="events">
@@ -261,10 +252,6 @@
             <svg class="icon"><use href="#icon-play"/></svg>
             <span>Movies</span>
             <span class="nav-badge" id="navCountMovies">0</span>
-          </button>
-          <button class="nav" data-view="epg">
-            <svg class="icon"><use href="#icon-epg"/></svg>
-            <span>EPG Studio</span>
           </button>
           <button class="nav" data-view="radio">
             <svg class="icon"><use href="#icon-radio"/></svg>
@@ -295,7 +282,7 @@
           <button class="nav" data-view="settings">
             <svg class="icon"><use href="#icon-settings"/></svg>
             <span>Settings</span>
-            <span class="nav-badge">v1.50.6</span>
+            <span class="nav-badge">v1.51.2</span>
           </button>
         </div>
       </nav>
@@ -701,90 +688,6 @@
           </form>
         </section>
 
-        <!-- EPG View -->
-        <section id="liveView" class="hidden" aria-label="Live TV player">
-          <div class="live-layout">
-            <div class="live-player-panel">
-              <video id="liveVideo" controls playsinline preload="none" aria-label="Live TV playback"></video>
-              <div class="live-player-info">
-                <span class="live-eyebrow">GLZ TV · LIVE</span>
-                <h2 id="liveNow">Choose a channel</h2>
-                <p id="liveStatus" role="status" aria-live="polite">Choose a channel to watch or cast.</p>
-                <div class="live-actions">
-                  <button id="liveCast" type="button" class="primary" disabled>Cast to TV</button>
-                  <button id="liveRemotePause" type="button" class="secondary" hidden>Pause TV</button>
-                  <button id="liveStop" type="button" class="secondary" disabled>Stop</button>
-                  <button id="liveDisconnect" type="button" class="secondary" hidden>Disconnect TV</button>
-                </div>
-                <p id="liveCastHelp" class="live-help">Loading Google Cast support…</p>
-                <div class="live-caption-control">
-                  <label for="liveCaptions" id="liveCaptionLabel">CC · Captions on this device</label>
-                  <select id="liveCaptions" aria-describedby="liveCaptionHelp" disabled><option value="off">Off</option></select>
-                  <p id="liveCaptionHelp" class="live-help" role="status">Choose a channel to see available captions.</p>
-                </div>
-              </div>
-            </div>
-            <div class="live-browser">
-              <div class="live-filters">
-                <label>Playlist<select id="livePlaylist"><option value="">All published playlists</option></select></label>
-                <label>Group<select id="liveGroup"><option value="">All groups</option></select></label>
-                <label class="live-search-label">Find a channel<input id="liveSearch" type="search" placeholder="Name, number, or group…" autocomplete="off"></label>
-                <div class="live-list-heading"><span id="liveCount">0 channels</span><button id="liveReload" class="secondary" type="button">Refresh</button></div>
-              </div>
-              <p id="liveEmpty" class="live-help">No channels found. Try another filter or publish a TV playlist in Playlist Studio.</p>
-              <div id="liveChannels" class="live-channels" aria-label="Channels"></div>
-            </div>
-          </div>
-        </section>
-
-        <section id="epgView" class="hidden">
-          <div class="editor-header view-header-spaced">
-            <div>
-              <div class="eyebrow">XMLTV PROGRAMME GUIDE</div>
-              <h3>EPG Studio</h3>
-              <p>Load, inspect, edit and publish complete television schedules.</p>
-            </div>
-            <div class="header-actions">
-              <button id="epgExportXml" class="secondary" disabled>
-                <svg class="icon"><use href="#icon-download"/></svg>
-                <span>Export XMLTV</span>
-              </button>
-              <button id="epgExportGz" class="secondary" disabled>
-                <svg class="icon"><use href="#icon-download"/></svg>
-                <span>Export XML.GZ</span>
-              </button>
-              <button id="epgPublish" class="primary" disabled>
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Publish EPG</span>
-              </button>
-            </div>
-          </div>
-          <div class="epg-source-bar">
-            <select id="epgPlaylistSelect" aria-label="TV playlist"><option value="">Select a TV playlist…</option></select>
-            <textarea id="epgFetchUrl" rows="2" placeholder="One HTTPS XMLTV URL per line (primary first, e.g. epg.best on line 1 + backup sources on lines 2+)…" aria-label="Guide URLs" style="flex:1;min-width:260px;resize:vertical;font-family:monospace;font-size:12px;line-height:1.4;padding:8px 10px;"></textarea>
-            <button id="epgFetchButton" class="secondary">Fetch &amp; Merge</button>
-            <button id="epgOpenButton" class="secondary">Open XMLTV</button>
-            <input id="epgOpenInput" class="hidden" type="file" accept=".xml,.gz,.xml.gz,application/xml,text/xml,application/gzip">
-          </div>
-          <div id="epgNotice" class="epg-notice">
-            Select a playlist, then load its managed guide or open an XMLTV source.
-          </div>
-          <div class="editor-card">
-            <div class="epg-toolbar">
-              <input id="epgChannelFilter" class="epg-filter-input" placeholder="Filter channels by name or ID…">
-              <label class="epg-date-label">Schedule date
-                <input id="epgScheduleDate" type="date">
-              </label>
-              <button id="epgAutoMatch" class="secondary" disabled title="Automatically match unmatched channels to this XMLTV / epg.best guide and save tvg-id">Auto-Match tvg-id</button>
-              <button id="epgAddChannel" class="secondary" disabled>+ Add channel</button>
-              <button id="epgAddProgramme" class="primary" disabled>+ Add programme</button>
-            </div>
-            <div id="epgTimeline" class="epg-timeline">
-              <div class="epg-empty">Load an XMLTV guide to begin editing.</div>
-            </div>
-          </div>
-        </section>
-
         <!-- Box Groups Studio View -->
         <section id="groupsView" class="hidden">
           <div class="editor-header" style="margin-bottom:16px;">
@@ -1045,15 +948,19 @@
           </div>
         </section>
 
-        <!-- Playlist Studio View -->
+        <!-- Unified Playlists & EPG Studio View -->
         <section id="studioView" class="hidden">
           <div class="editor-header" style="margin-bottom:14px;">
             <div>
-              <div class="eyebrow">M3U &amp; XMLTV WORKSPACE</div>
-              <h3>Playlist Studio</h3>
-              <p>Create, clone, and organize channel lineups for TVs, Box Groups, and Web Viewers.</p>
+              <div class="eyebrow">CHANNELS, LINEUPS &amp; GUIDE</div>
+              <h3>Playlists &amp; EPG Studio</h3>
+              <p>Manage channel lineups, browse Big Source feeds, and inspect or publish XMLTV schedules in one workspace.</p>
             </div>
             <div class="header-actions">
+              <button id="studioPublishAllEpgBtn" type="button" class="secondary" title="Rebuild and publish fresh EPG guides across all TV playlists">
+                <svg class="icon"><use href="#icon-epg"/></svg>
+                <span>Publish All EPGs</span>
+              </button>
               <button id="openPoolSourcesBtn" type="button" class="secondary">
                 <span>Pool Sources</span>
               </button>
@@ -1070,22 +977,24 @@
 
           <div class="studio-subtabs" role="tablist">
             <button type="button" id="studioTabLineups" class="studio-subtab is-active" data-studio-tab="lineups" role="tab">
-              My Playlists <span id="studioTabLineupsCount" class="studio-badge">0</span>
+              Lineups <span id="studioTabLineupsCount" class="studio-badge">0</span>
             </button>
             <button type="button" id="studioTabPool" class="studio-subtab" data-studio-tab="pool" role="tab">
-              Channel Pool (Big Source) <span id="studioTabPoolCount" class="studio-badge">Big Source</span>
+              Channel Pool <span id="studioTabPoolCount" class="studio-badge">Big Source</span>
+            </button>
+            <button type="button" id="studioTabEpg" class="studio-subtab" data-studio-tab="epg" role="tab">
+              EPG Guide <span id="studioTabEpgBadge" class="studio-badge">XMLTV</span>
             </button>
           </div>
 
           <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
 
-          <!-- Tab 1: My Playlists (Master-Detail) -->
+          <!-- Tab 1: Lineups (Master-Detail) -->
           <div id="studioLineupsPanel">
             <div id="studioWorkspace" class="studio-workspace">
               <aside id="studioSidebar" class="studio-sidebar hidden">
                 <div class="studio-sidebar-head">
                   <span>LINEUPS (<span id="studioPlaylistCount">0</span>)</span>
-                  <button type="button" id="studioSidebarAddBtn" class="secondary small-btn" title="Create or copy a playlist">+ New</button>
                 </div>
                 <div id="studioPlaylistSelector" class="studio-sidebar-list"></div>
               </aside>
@@ -1096,7 +1005,7 @@
                 <svg class="icon-lg"><use href="#icon-studio"/></svg>
               </div>
               <h3>No TV playlists yet</h3>
-              <p>Create a channel lineup, then assign it to a television, box group, or web viewer.</p>
+              <p>Create a channel lineup, then assign it to a television, device group, or web viewer.</p>
               <button type="button" class="primary" data-trigger-click="#addPlaylistButton">+ New Playlist</button>
             </div>
           </div>
@@ -1111,11 +1020,10 @@
                     <span id="bigPoolTotalBadge" class="meta-pill">Loading…</span>
                     <span id="bigPoolSyncedMeta" style="font-size:12px;color:var(--text-muted);"></span>
                   </div>
-                  <small style="color:var(--text-muted);margin-top:4px;display:block;">Browse all channels from your external M3U source(s), test streams, and add selected channels to one or more playlists with automatic EPG matching.</small>
+                  <small style="color:var(--text-muted);margin-top:4px;display:block;">Browse all channels from your external M3U source(s), test streams, and batch-add selected channels to playlists with automatic EPG matching.</small>
                 </div>
                 <div class="studio-card-actions">
                   <button type="button" id="bigPoolRefreshBtn" class="secondary">Refresh Source</button>
-                  <button type="button" id="bigPoolManageSourcesBtn" class="secondary">Manage Sources</button>
                 </div>
               </div>
 
@@ -1123,7 +1031,7 @@
                 <select id="bigPoolSourceSelect" aria-label="Pool Source" style="min-width:170px;">
                   <option value="">All Pool Sources</option>
                 </select>
-                <input id="bigPoolSearchInput" class="playlist-filter" type="search" placeholder="Search 6,700+ channels by name, group, or tvg-id…" autocomplete="off">
+                <input id="bigPoolSearchInput" class="playlist-filter" type="search" placeholder="Search channels by name, group, or tvg-id…" autocomplete="off">
                 <select id="bigPoolGroupSelect" aria-label="Filter by group" style="min-width:170px;">
                   <option value="">All Groups</option>
                 </select>
@@ -1174,6 +1082,89 @@
                   <span id="bigPoolPageLabel" style="font-size:12px;font-weight:600;">Page 1 of 1</span>
                   <button type="button" id="bigPoolNextBtn" class="secondary small-btn" disabled>Next →</button>
                 </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Tab 3: Streamlined EPG Guide Editor -->
+          <div id="studioEpgPanel" class="hidden">
+            <article class="studio-playlist-card">
+              <div class="epg-command-bar">
+                <div class="epg-command-left">
+                  <select id="epgPlaylistSelect" aria-label="TV playlist"><option value="">Select a TV playlist…</option></select>
+                  <button id="epgSyncMasterBtn" type="button" class="secondary" title="Sync this playlist from the Master EPG + configured pool feeds">
+                    <svg class="icon"><use href="#icon-refresh"/></svg>
+                    <span>Sync Master EPG</span>
+                  </button>
+                  <button id="epgSourcesToggle" type="button" class="secondary" aria-expanded="false" aria-controls="epgSourcesDrawer">
+                    <span>Sources ▾</span>
+                  </button>
+                </div>
+                <div class="epg-command-right">
+                  <details class="studio-actions-menu">
+                    <summary>Export ▾</summary>
+                    <div class="studio-actions-dropdown">
+                      <button id="epgExportXml" type="button" disabled>Download XMLTV (.xml)</button>
+                      <button id="epgExportGz" type="button" disabled>Download Gzipped (.xml.gz)</button>
+                      <div class="studio-menu-divider"></div>
+                      <button id="epgOpenButton" type="button">Import Local XMLTV File…</button>
+                    </div>
+                  </details>
+                  <button id="epgPublish" type="button" class="primary" disabled>
+                    <svg class="icon"><use href="#icon-upload"/></svg>
+                    <span>Publish EPG</span>
+                  </button>
+                </div>
+                <input id="epgOpenInput" class="hidden" type="file" accept=".xml,.gz,.xml.gz,application/xml,text/xml,application/gzip">
+              </div>
+
+              <!-- Collapsible Custom XMLTV Sources Drawer -->
+              <div id="epgSourcesDrawer" class="epg-sources-drawer hidden">
+                <div class="epg-sources-drawer-head">
+                  <div>
+                    <strong>Custom XMLTV Sources</strong>
+                    <small>One HTTPS XMLTV URL per line (priority order). Master EPG is automatically prioritized first.</small>
+                  </div>
+                  <button id="epgResetDefaultSourcesBtn" type="button" class="secondary small-btn">Reset to Master Defaults</button>
+                </div>
+                <div class="epg-sources-drawer-body">
+                  <textarea id="epgFetchUrl" rows="3" placeholder="One HTTPS XMLTV URL per line…" aria-label="Guide URLs"></textarea>
+                  <div class="epg-sources-drawer-actions">
+                    <button id="epgFetchButton" type="button" class="primary">Fetch &amp; Merge URLs</button>
+                    <button id="epgOpenLocalInlineBtn" type="button" class="secondary">Open Local File…</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="epgNotice" class="epg-notice epg-notice-inline">
+                Select a playlist to inspect its managed guide, or click Sync Master EPG.
+              </div>
+
+              <div class="studio-toolbar epg-toolbar-clean">
+                <input id="epgChannelFilter" class="playlist-filter" type="search" placeholder="Filter channels by name, CH #, or tvg-id…" autocomplete="off">
+                <div class="epg-filter-pills" role="group" aria-label="Filter by guide match status">
+                  <button type="button" class="epg-filter-pill is-active" data-epg-match-filter="all">All <span id="epgCountAll">0</span></button>
+                  <button type="button" class="epg-filter-pill" data-epg-match-filter="matched">Matched <span id="epgCountMatched">0</span></button>
+                  <button type="button" class="epg-filter-pill" data-epg-match-filter="unmatched">Unmatched <span id="epgCountUnmatched">0</span></button>
+                </div>
+                <div class="epg-date-controls">
+                  <input id="epgScheduleDate" type="date" aria-label="Schedule date">
+                  <button id="epgJumpNowBtn" type="button" class="secondary small-btn" title="Scroll timeline to current time">Now</button>
+                </div>
+                <div class="epg-edit-actions">
+                  <button id="epgAutoMatch" type="button" class="secondary small-btn" disabled title="Auto-match unmatched channels and save tvg-id">Auto-Match</button>
+                  <details class="studio-actions-menu">
+                    <summary>+ Edit ▾</summary>
+                    <div class="studio-actions-dropdown">
+                      <button id="epgAddChannel" type="button" disabled>+ Add EPG Channel</button>
+                      <button id="epgAddProgramme" type="button" disabled>+ Add Programme</button>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
+              <div id="epgTimeline" class="epg-timeline epg-timeline-embedded">
+                <div class="epg-empty">Select a playlist to view its 24-hour programme schedule.</div>
               </div>
             </article>
           </div>
@@ -1391,50 +1382,6 @@
             <button type="button" class="secondary" id="closeSimDialogBtnBottom">Close Preview</button>
           </div>
         </dialog>
-
-        <!-- Pair TV View -->
-        <section id="pairView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">ENROLLMENT &amp; ADOPTION</div>
-              <h3>Pair a GLZ TV</h3>
-              <p>Open Settings → GLZ Hub on the television. Choose which playlist loads on initial sync below.</p>
-            </div>
-          </div>
-          <div class="editor-card" style="margin-bottom:16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-              <strong style="font-size:13px;">Nearby pairing requests</strong>
-              <span id="pairingScanStatus" class="meta-pill">Looking for televisions…</span>
-            </div>
-            <div id="pairingRequestList"></div>
-          </div>
-          <div class="editor-card">
-            <h4 class="card-title">Pair Television &amp; Initial Sync Lineup</h4>
-            <p class="field-help" style="margin-bottom:14px;">Enter or click a pairing code above and choose the TV playlist to load immediately on first sync.</p>
-            <form id="pairForm" class="form-grid">
-              <label>Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
-              <label>Device name<input id="pairDeviceName" placeholder="Living Room TV"></label>
-              <label>Viewer display name<input id="pairGuestName" placeholder="Viewer"></label>
-              <label>Location<select id="pairSite"></select></label>
-              <label class="wide">TV Playlist (Initial Sync)
-                <select id="pairPlaylist" required>
-                  <option value="">Select a TV playlist…</option>
-                </select>
-                <small class="field-help">Loaded automatically on the TV right after pairing completes.</small>
-              </label>
-              <label class="wide">Device Group (Optional)
-                <select id="pairBoxGroup">
-                  <option value="">None (use playlist selected above)</option>
-                </select>
-              </label>
-              <div class="wide form-actions">
-                <button type="button" class="secondary" data-view-button="devices">Cancel</button>
-                <button type="submit" class="primary">Pair &amp; Load Playlist</button>
-              </div>
-              <p id="pairError" class="error wide"></p>
-            </form>
-          </div>
-        </section>
 
         <!-- Live Event Channels View -->
         <section id="eventsView" class="hidden">
@@ -2208,13 +2155,56 @@
     </form>
   </dialog>
 
-  <!-- Playlist Studio Dialog -->
-  <dialog id="playlistDialog" style="max-width: 780px; width: 92vw;">
+  <!-- Pair a GLZ TV Modal Dialog -->
+  <dialog id="pairDialog" style="max-width: 680px; width: 94vw;">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow">ENROLLMENT &amp; ADOPTION</div>
+        <h3>Pair a GLZ TV</h3>
+        <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Open Settings → GLZ Hub on the television, then choose the playlist to load on initial sync.</p>
+      </div>
+      <button class="icon-button" type="button" data-close-pair>
+        <svg class="icon"><use href="#icon-close"/></svg>
+      </button>
+    </div>
+    <div class="pair-discovery-box">
+      <div class="pair-discovery-head">
+        <strong>Nearby pairing requests</strong>
+        <span id="pairingScanStatus" class="meta-pill">Looking for televisions…</span>
+      </div>
+      <div id="pairingRequestList"></div>
+    </div>
+    <form id="pairForm" class="form-grid" style="margin-top:12px;">
+      <label>Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
+      <label>Device name<input id="pairDeviceName" placeholder="Living Room TV"></label>
+      <label>Viewer display name<input id="pairGuestName" placeholder="Viewer"></label>
+      <label>Location<select id="pairSite"></select></label>
+      <label class="wide">TV Playlist (Initial Sync)
+        <select id="pairPlaylist" required>
+          <option value="">Select a TV playlist…</option>
+        </select>
+        <small class="field-help">Loaded automatically on the TV right after pairing completes.</small>
+      </label>
+      <label class="wide">Device Group (Optional)
+        <select id="pairBoxGroup">
+          <option value="">None (use playlist selected above)</option>
+        </select>
+      </label>
+      <p id="pairError" class="error wide"></p>
+      <div class="wide form-actions">
+        <button type="button" class="secondary" data-close-pair>Cancel</button>
+        <button type="submit" class="primary">Pair &amp; Load Playlist</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Playlist Settings Dialog (Metadata Only — channels are edited inline in Playlist Studio) -->
+  <dialog id="playlistDialog" style="max-width: 620px; width: 92vw;">
     <form id="playlistForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">PLAYLIST STUDIO</div>
-          <h3 id="playlistDialogTitle">Edit playlist &amp; channels</h3>
+          <div class="eyebrow">PLAYLIST SETTINGS</div>
+          <h3 id="playlistDialogTitle">Playlist settings</h3>
         </div>
         <button class="icon-button" type="button" data-close-playlist>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2227,25 +2217,13 @@
         <input id="playlistTargetApp" type="hidden" value="tv">
         <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Primary M3U channel stream lineup for television screens."></textarea></label>
         <label class="wide">Artwork / Group Logo URL<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
-        <label class="wide">XMLTV EPG URL<input id="playlistEpgUrl" type="url" placeholder="https://play.glztech.com/epg.xml.gz"></label>
+        <label class="wide">XMLTV EPG URL<input id="playlistEpgUrl" type="url" placeholder="https://glzhub.glztech.com/api/v1/guides/…"></label>
         <input id="playlistPublished" type="hidden" value="true">
       </div>
-
-      <div id="playlistItemsSection" style="margin-top:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-          <h4 style="margin:0;">Channels (<span id="playlistItemCount">0</span>)</h4>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <input id="playlistItemFilter" placeholder="Filter channels…" style="width:160px;" autocomplete="off">
-            <button type="button" id="addPlaylistItemButton" class="secondary small-btn">+ Add Channel</button>
-          </div>
-        </div>
-        <div id="playlistItemsList" style="max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm);"></div>
-      </div>
-
       <p id="playlistError" class="error"></p>
       <div class="form-actions">
-        <button type="button" class="secondary" data-close-playlist>Close</button>
-        <button class="primary" type="submit">Save playlist</button>
+        <button type="button" class="secondary" data-close-playlist>Cancel</button>
+        <button class="primary" type="submit">Save settings</button>
       </div>
     </form>
   </dialog>
