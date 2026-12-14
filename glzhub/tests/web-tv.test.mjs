@@ -222,10 +222,13 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(hubHtml.includes('data-epg-match-filter="unmatched"'), "EPG Guide tab should provide an Unmatched-only filter");
   assert.ok(hubHtml.includes('id="pairPlaylist"'), "GLZ Hub pairing form should require selecting a TV playlist");
   assert.ok(hubHtml.includes('id="pairBoxGroup"'), "GLZ Hub pairing form should offer optional box group selection");
+  assert.ok(hubHtml.includes('id="desktopRailToggleBtn"'), "Header should include desktop sidebar toggle button");
+  assert.ok(hubHtml.includes('id="desktopRailCollapseBtn"'), "Rail header should include desktop collapse button");
   assert.ok(!hubHtml.includes('id="guideDialog"'), "Dead guideDialog modal should be removed from GLZ Hub");
 
   const hubCss = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
   assert.ok(hubCss.includes(".col-callsign-desktop"), "Desktop Callsign column should collapse cleanly on smaller screens");
+  assert.ok(hubCss.includes(".shell.rail-collapsed"), "Desktop shell should support collapsible left rail");
 
   const syncMigration = readFileSync(new URL("../supabase/migrations/036_subscriber_sync.sql", import.meta.url), "utf8");
   assert.ok(syncMigration.includes("create table if not exists public.subscriber_sync_state"));

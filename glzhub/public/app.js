@@ -1028,6 +1028,50 @@ $("#openExternalStreamBtn")?.addEventListener("click", () => {
 $("#closeStreamPreview")?.addEventListener("click", stopStreamPreview);
 $("#stopAndCloseStreamBtn")?.addEventListener("click", stopStreamPreview);
 
+const DESKTOP_RAIL_KEY = "glzhub_rail_collapsed";
+
+function setDesktopRailCollapsed(collapsed, persist = true) {
+  const shell = $(".shell");
+  if (!shell) return;
+  const isCollapsed = Boolean(collapsed);
+  shell.classList.toggle("rail-collapsed", isCollapsed);
+  const toggleBtn = $("#desktopRailToggleBtn");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
+    toggleBtn.title = isCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)";
+  }
+  if (persist) {
+    try { localStorage.setItem(DESKTOP_RAIL_KEY, isCollapsed ? "1" : "0"); } catch {}
+  }
+}
+
+function toggleDesktopRail() {
+  const shell = $(".shell");
+  if (!shell) return;
+  setDesktopRailCollapsed(!shell.classList.contains("rail-collapsed"));
+}
+
+try {
+  if (localStorage.getItem(DESKTOP_RAIL_KEY) === "1") {
+    setDesktopRailCollapsed(true, false);
+  }
+} catch {}
+
+$$("[data-toggle-desktop-rail]").forEach((btn) =>
+  btn.addEventListener("click", () => toggleDesktopRail())
+);
+
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+    const tag = (event.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
+    if (window.innerWidth > 768 && state.session) {
+      event.preventDefault();
+      toggleDesktopRail();
+    }
+  }
+});
+
 function toggleMobileNav(open) {
   const rail = $("#mainRail");
   const backdrop = $("#railBackdrop");
@@ -1263,6 +1307,7 @@ function renderCommandResults(query = "") {
   });
 
   const actions = [
+    { title: "Toggle Sidebar", sub: "Collapse or expand the left navigation rail (Ctrl+B)", icon: "sidebar", category: "Actions", action: () => { closeCommandPalette(); toggleDesktopRail(); } },
     { title: "Publish EPG for All Playlists", sub: "Rebuild and push fresh guides from Master EPG", icon: "epg", category: "Actions", action: () => { closeCommandPalette(); publishAllPlaylistsEpg(); } },
     { title: "Sync Entire Fleet", sub: "Push latest configurations to all online TVs", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
     { title: "Refresh Dashboard", sub: "Query latest device telemetry and heartbeats", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Fleet refreshed"); } },

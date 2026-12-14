@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.51.2.10">
+  <link rel="stylesheet" href="/styles.css?v=1.51.2.10-r2">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -125,6 +125,10 @@
       <line x1="3" y1="6" x2="21" y2="6"/>
       <line x1="3" y1="18" x2="21" y2="18"/>
     </symbol>
+    <symbol id="icon-sidebar" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2"/>
+      <line x1="9" y1="4" x2="9" y2="20"/>
+    </symbol>
     <symbol id="icon-close" viewBox="0 0 24 24">
       <line x1="18" y1="6" x2="6" y2="18"/>
       <line x1="6" y1="6" x2="18" y2="18"/>
@@ -198,6 +202,9 @@
             <small class="brand-sub">Fleet &amp; TV Studio</small>
           </div>
         </a>
+        <button id="desktopRailCollapseBtn" class="icon-button desktop-only" type="button" data-toggle-desktop-rail title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar">
+          <svg class="icon"><use href="#icon-sidebar"/></svg>
+        </button>
         <button id="closeRailButton" class="icon-button mobile-only" aria-label="Close Menu">
           <svg class="icon"><use href="#icon-close"/></svg>
         </button>
@@ -368,20 +375,25 @@
 
       <section id="appView" class="hidden">
         <header id="mainAppHeader">
-          <div class="header-main-group">
-            <div class="header-breadcrumbs" id="headerBreadcrumbs">
-              <span class="bc-root" data-view-jump="devices">GLZ Hub</span>
-              <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
-              <span class="bc-section" id="bcSection">Fleet Management</span>
-              <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
-              <span class="bc-current" id="bcCurrent">Your TVs</span>
-            </div>
-            <div class="header-title-row">
-              <h2 id="pageTitle">Your TVs</h2>
-              <span id="fleetHealthIndicator" class="fleet-health-indicator">
-                <span class="status-dot"></span>
-                <span id="fleetHealthText">Fleet Ready · v1.51.2.10</span>
-              </span>
+          <div class="header-left-cluster">
+            <button id="desktopRailToggleBtn" class="rail-toggle-btn desktop-only" type="button" data-toggle-desktop-rail title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-expanded="true">
+              <svg class="icon"><use href="#icon-sidebar"/></svg>
+            </button>
+            <div class="header-main-group">
+              <div class="header-breadcrumbs" id="headerBreadcrumbs">
+                <span class="bc-root" data-view-jump="devices">GLZ Hub</span>
+                <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
+                <span class="bc-section" id="bcSection">Fleet Management</span>
+                <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
+                <span class="bc-current" id="bcCurrent">Your TVs</span>
+              </div>
+              <div class="header-title-row">
+                <h2 id="pageTitle">Your TVs</h2>
+                <span id="fleetHealthIndicator" class="fleet-health-indicator">
+                  <span class="status-dot"></span>
+                  <span id="fleetHealthText">Fleet Ready · v1.51.2.10</span>
+                </span>
+              </div>
             </div>
           </div>
           <div class="header-search-and-actions">
@@ -2672,7 +2684,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=1.51.2.10"></script>
+  <script type="module" src="/app.js?v=1.51.2.10-r2"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 
