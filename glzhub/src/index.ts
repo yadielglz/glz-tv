@@ -1,5 +1,6 @@
 import {
   evaluatePlaylistEpgNeed,
+  GLZ_MASTER_EPG_URL,
   isEpgHeaderStale,
   lineupChannels,
   orderEpgSourceUrlsForWorker,
@@ -2367,8 +2368,9 @@ const DEFAULT_CHANNEL_POOL_SOURCES: ChannelPoolSource[] = [
     name: "Starlite Big Source",
     m3uUrl: "https://starlite.best/api/list/mygbb8/167848/m3u8/livetv",
     epgUrls: [
+      GLZ_MASTER_EPG_URL,
       "https://storage.cablerebel.com/eee/files/utc.xml.gz",
-      "https://vcicio.github.io/US-EPG/merged_epg.xml.gz"
+      "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
     ],
     enabled: true
   }
@@ -2568,8 +2570,10 @@ const CALLSIGN_SPINOFF_RE = /\b(america|deportes|espanol|español|latino|interna
 
 const EPG_FEED_NOISE_TOKENS = new Set([
   "east", "eastern", "west", "western", "pacific", "central", "mountain", "atlantic",
-  "hd", "fhd", "uhd", "4k", "sd", "hevc", "h265", "60fps", "raw",
-  "feed", "live", "backup", "alt", "alternate", "primary", "main"
+  "hd", "fhd", "uhd", "4k", "sd", "hevc", "h265", "h264", "60fps", "50fps", "30fps", "raw", "vip",
+  "x2", "x3", "x4", "hd2", "sd2", "fhd2", "1080p", "720p", "480p",
+  "feed", "feeds", "satellite", "cable", "television", "broadcasting", "national", "stream",
+  "live", "backup", "alt", "alternate", "primary", "main"
 ]);
 
 const EPG_COUNTRY_TOKENS = new Set([
@@ -3053,7 +3057,7 @@ async function streamFilterXmlTvFromUrl(
   const textStream = await openXmlTvTextStream(url, 9000, 45000);
   const reader = textStream.getReader();
 
-  const bestByItem = new Map<string, MatchedItemEntry>();
+  const candidatesByItem = new Map<string, Map<string, MatchedItemEntry>>();
   const epgKeyToItems = new Map<string, Set<string>>();
   const hasCallsigns = index.byCallsign.size > 0;
 
@@ -3127,19 +3131,33 @@ async function streamFilterXmlTvFromUrl(
     for (const [target, tier] of candidates.entries()) {
       if (!isEpgCountryAllowedForTarget(epgCountry, target, tier)) continue;
       const score = tier * 100 + scoreEpgFeedPreference(epgRawId, displayNames, target, epgCountry);
-      const existing = bestByItem.get(target.itemId);
-      if (existing) {
-        if (existing.epgKey === epgKey) continue; // Duplicate <channel> tag for same EPG ID in this file
-        if (score <= existing.score) continue;
-        // Upgrade to a strictly higher-tier or better-feed match within the same source
-        epgKeyToItems.get(existing.epgKey)?.delete(target.itemId);
+      let candMap = candidatesByItem.get(target.itemId);
+      if (!candMap) {
+        candMap = new Map<string, MatchedItemEntry>();
+        candidatesByItem.set(target.itemId, candMap);
+      }
+      const existing = candMap.get(epgKey);
+      if (existing && existing.score >= score) continue;
+      // Keep top 5 candidates per item so a 0-programme stub channel never drops a live feed
+      if (!existing && candMap.size >= 5) {
+        let worstKey = "";
+        let worstScore = Infinity;
+        for (const [k, v] of candMap.entries()) {
+          if (v.score < worstScore) {
+            worstScore = v.score;
+            worstKey = k;
+          }
+        }
+        if (score <= worstScore) continue;
+        candMap.delete(worstKey);
+        epgKeyToItems.get(worstKey)?.delete(target.itemId);
       }
       const targetCanonicalId = target.existingTvgId || epgRawId;
       const rewritten = epgRawId !== targetCanonicalId;
       const channelBlock = rewritten
         ? rewriteXmlTagAttr(trimmedBlock, "id", targetCanonicalId)
         : trimmedBlock;
-      bestByItem.set(target.itemId, {
+      candMap.set(epgKey, {
         itemId: target.itemId,
         tier,
         score,
@@ -3148,7 +3166,7 @@ async function streamFilterXmlTvFromUrl(
         targetCanonicalId,
         rewritten,
         channelBlock,
-        programmes: []
+        programmes: existing ? existing.programmes : []
       });
       let set = epgKeyToItems.get(epgKey);
       if (!set) {
@@ -3170,7 +3188,7 @@ async function streamFilterXmlTvFromUrl(
     if (startMs > 0 && startMs > windowEnd) return;
     const trimmed = block.trim();
     for (const itemId of itemIds) {
-      const entry = bestByItem.get(itemId);
+      const entry = candidatesByItem.get(itemId)?.get(epgKey);
       if (!entry) continue;
       const outBlock = progRawCh !== entry.targetCanonicalId
         ? rewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
@@ -3258,6 +3276,26 @@ async function streamFilterXmlTvFromUrl(
     drainBuffer(true);
   } finally {
     reader.releaseLock();
+  }
+
+  // Pick the highest-scoring candidate that ACTUALLY has programmes (never let an empty stub win!)
+  const bestByItem = new Map<string, MatchedItemEntry>();
+  for (const [itemId, candMap] of candidatesByItem.entries()) {
+    let winner: MatchedItemEntry | null = null;
+    for (const cand of candMap.values()) {
+      if (!winner) {
+        winner = cand;
+        continue;
+      }
+      const winnerHasProgs = winner.programmes.length > 0;
+      const candHasProgs = cand.programmes.length > 0;
+      if (candHasProgs && !winnerHasProgs) {
+        winner = cand;
+      } else if (candHasProgs === winnerHasProgs && cand.score > winner.score) {
+        winner = cand;
+      }
+    }
+    if (winner) bestByItem.set(itemId, winner);
   }
 
   return bestByItem;
@@ -3403,15 +3441,16 @@ async function rebuildFilteredPlaylistGuide(
   addUrls(extraEpgUrls);
 
   if (!options.useOnlyProvidedUrls || epgUrlSet.size === 0) {
+    // Always include the pre-compiled GLZ Master EPG first so every existing playlist gets full
+    // multi-source coverage (US2 + US_LOCALS1 + US_SPORTS1 + CableRebel + PR/Latino) in <200ms CPU
+    addUrls([GLZ_MASTER_EPG_URL]);
     if (existingGuide?.source_url) {
       addUrls(String(existingGuide.source_url).split(/[\r\n]+/));
     }
     for (const src of poolSources) {
       if (src.enabled) addUrls(src.epgUrls);
     }
-    if (!epgUrlSet.size) {
-      for (const def of DEFAULT_CHANNEL_POOL_SOURCES) addUrls(def.epgUrls);
-    }
+    for (const def of DEFAULT_CHANNEL_POOL_SOURCES) addUrls(def.epgUrls);
   }
 
   const epgUrls = orderEpgSourceUrlsForWorker([...epgUrlSet]).slice(0, 6);
@@ -3444,19 +3483,22 @@ async function rebuildFilteredPlaylistGuide(
 
   // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing
   if (filtered.autoMatchedItems.size > 0) {
-    await Promise.all([...filtered.autoMatchedItems.entries()].slice(0, 100).map(([itemId, matchedTvgId]) => {
-      const item = itemById.get(itemId);
-      const prevMeta = (item?.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
-      return supabaseJson(
-        env,
-        `/rest/v1/playlist_items?id=eq.${encodeURIComponent(itemId)}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
-        {
-          method: "PATCH",
-          headers: { prefer: "return=minimal" },
-          body: JSON.stringify({ metadata: { ...prevMeta, tvg_id: matchedTvgId } })
-        }
-      ).catch(() => undefined);
-    }));
+    const entries = [...filtered.autoMatchedItems.entries()].slice(0, 500);
+    for (let i = 0; i < entries.length; i += 25) {
+      await Promise.all(entries.slice(i, i + 25).map(([itemId, matchedTvgId]) => {
+        const item = itemById.get(itemId);
+        const prevMeta = (item?.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+        return supabaseJson(
+          env,
+          `/rest/v1/playlist_items?id=eq.${encodeURIComponent(itemId)}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
+          {
+            method: "PATCH",
+            headers: { prefer: "return=minimal" },
+            body: JSON.stringify({ metadata: { ...prevMeta, tvg_id: matchedTvgId } })
+          }
+        ).catch(() => undefined);
+      }));
+    }
   }
 
   const objectKey = managedGuideObjectKey(playlistId);

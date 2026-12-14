@@ -287,17 +287,23 @@ export function shouldPreserveExistingGuide(
   return false;
 }
 
+export const GLZ_MASTER_EPG_URL =
+  "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz";
+
 /**
- * Prioritizes fast, fresh Worker-friendly feeds ahead of very large feeds (like vcicio's
- * 50MB+ merged_epg.xml.gz) and pushes known dead/frozen legacy hosts to the back.
+ * Prioritizes the compact pre-compiled GLZ Master EPG (built every 4h on GitHub Actions
+ * from CableRebel + epgshare01 US2/US_LOCALS1/US_SPORTS1/MX1/CA2/ES1/UK1), followed by
+ * fast Worker-friendly feeds, ahead of oversized raw feeds and legacy stale hosts.
  */
 export function orderEpgSourceUrlsForWorker(urls: string[]): string[] {
   const rank = (url: string): number => {
     const lower = String(url || "").toLowerCase();
+    if (lower.includes("glz-master-epg.xml")) return 0;
     if (lower.includes("cablerebel.com")) return 1;
+    if (lower.includes("epg_ripper_us2") || lower.includes("epg_ripper_us_sports1")) return 2;
     if (lower.includes("epg.tvnow.best") || lower.includes("epg.starlite.best")) return 9;
-    if (lower.includes("vcicio.github.io") || lower.includes("merged_epg")) return 5;
-    return 2;
+    if (lower.includes("vcicio.github.io") || lower.includes("merged_epg") || lower.includes("us_locals1")) return 5;
+    return 3;
   };
   return [...urls].sort((a, b) => rank(a) - rank(b));
 }

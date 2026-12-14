@@ -973,10 +973,37 @@ if (typeof document !== "undefined") {
   }
 
   // ── EPG Lookup ─────────────────────────────────────────────────────────────
+  function normalizeEpgLookupKey(raw) {
+    return String(raw || "")
+      .toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/&amp;/g, "&")
+      .replace(/\b([a-z])\s*&\s*([a-z])\b/g, "$1$2")
+      .replace(/\.(?:us|usa|pr|uk|ca|mx|es|latam)(?:_?[a-z0-9]+)?$/g, "")
+      .replace(/\b(hd|fhd|uhd|4k|sd|east|eastern|west|western|pacific|us|usa|x2|x3|feed|satellite|cable|television)\b/g, " ")
+      .replace(/[^a-z0-9]+/g, "")
+      .trim();
+  }
+
   function getChannelPrograms(channel) {
-    const tvgId = channel?.metadata?.tvg_id || channel?.tvg_id || "";
-    if (!tvgId) return [];
-    return state.epgByTvgId.get(tvgId.toLowerCase()) || [];
+    const tvgId = (channel?.metadata?.tvg_id || channel?.tvg_id || "").trim().toLowerCase();
+    if (tvgId) {
+      const exact = state.epgByTvgId.get(tvgId);
+      if (exact?.length) return exact;
+    }
+    const normMap = state.epgByNormName;
+    if (normMap && normMap.size) {
+      if (tvgId) {
+        const byNormId = normMap.get(normalizeEpgLookupKey(tvgId));
+        if (byNormId?.length) return byNormId;
+      }
+      const title = (channel?.title || channel?.name || "").trim();
+      if (title) {
+        const byTitle = normMap.get(normalizeEpgLookupKey(title));
+        if (byTitle?.length) return byTitle;
+      }
+    }
+    return [];
   }
 
   function getCurrentProgram(channel) {
@@ -999,8 +1026,9 @@ if (typeof document !== "undefined") {
       if (!res.ok) return;
       const xml = await res.text();
       if (!xml || !xml.includes("<programme")) {
-        if (force) {
+        if (force && (!state.epgByTvgId || state.epgByTvgId.size === 0)) {
           state.epgByTvgId = new Map();
+          state.epgByNormName = new Map();
           renderCurrentView();
           updatePipHeader();
         }
@@ -1031,7 +1059,23 @@ if (typeof document !== "undefined") {
       for (const list of map.values()) {
         list.sort((a, b) => a.start - b.start);
       }
+      const normMap = new Map();
+      const registerNorm = (raw, list) => {
+        if (!list?.length) return;
+        const k = normalizeEpgLookupKey(raw);
+        if (k && k.length >= 2 && !normMap.has(k)) normMap.set(k, list);
+      };
+      for (const [chId, list] of map.entries()) registerNorm(chId, list);
+      for (const chEl of doc.querySelectorAll("channel")) {
+        const chId = (chEl.getAttribute("id") || "").trim().toLowerCase();
+        const list = map.get(chId);
+        if (!list?.length) continue;
+        for (const dn of chEl.querySelectorAll("display-name")) {
+          registerNorm(dn.textContent, list);
+        }
+      }
       state.epgByTvgId = map;
+      state.epgByNormName = normMap;
       renderCurrentView();
       updatePipHeader();
     } catch {}

@@ -179,16 +179,20 @@ test("shouldPreserveExistingGuide blocks 0-programme wipeouts and severe partial
   assert.equal(shouldPreserveExistingGuide(2000, 300, 1, false), false);
 });
 
-test("orderEpgSourceUrlsForWorker prioritizes fresh Worker-friendly feeds ahead of oversized and dead feeds", () => {
+test("orderEpgSourceUrlsForWorker prioritizes GLZ Master EPG first, then fresh Worker-friendly feeds ahead of oversized and dead feeds", () => {
   const ordered = orderEpgSourceUrlsForWorker([
     "https://epg.starlite.best/utc.xml.gz",
     "https://vcicio.github.io/US-EPG/merged_epg.xml.gz",
     "https://epg.tvnow.best/utc.xml.gz",
-    "https://storage.cablerebel.com/eee/files/utc.xml.gz"
+    "https://storage.cablerebel.com/eee/files/utc.xml.gz",
+    "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz",
+    "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
   ]);
-  assert.equal(ordered[0], "https://storage.cablerebel.com/eee/files/utc.xml.gz");
-  assert.equal(ordered[1], "https://vcicio.github.io/US-EPG/merged_epg.xml.gz");
-  assert.ok(ordered.slice(2).includes("https://epg.starlite.best/utc.xml.gz"));
-  assert.ok(ordered.slice(2).includes("https://epg.tvnow.best/utc.xml.gz"));
+  assert.equal(ordered[0], "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz");
+  assert.equal(ordered[1], "https://storage.cablerebel.com/eee/files/utc.xml.gz");
+  assert.equal(ordered[2], "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz");
+  assert.equal(ordered[3], "https://vcicio.github.io/US-EPG/merged_epg.xml.gz");
+  assert.ok(ordered.slice(4).includes("https://epg.starlite.best/utc.xml.gz"));
+  assert.ok(ordered.slice(4).includes("https://epg.tvnow.best/utc.xml.gz"));
 });
 

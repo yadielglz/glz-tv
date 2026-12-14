@@ -1,0 +1,54 @@
+name: Master EPG Refresh (4h)
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: master-epg-refresh
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish-epg:
+    name: Pre-Compile & Publish Master EPG
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Compile Master EPG from upstream feeds
+        run: |
+          set -euo pipefail
+          node scripts/build-master-epg.mjs dist/glz-master-epg.xml.gz dist/epg-manifest.json
+          ls -lh dist/glz-master-epg.xml.gz dist/epg-manifest.json
+
+      - name: Publish rolling epg-live release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          GENERATED=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("dist/epg-manifest.json","utf8")).generatedAt)')
+          CHANNELS=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("dist/epg-manifest.json","utf8")).totalChannels)')
+          PROGS=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("dist/epg-manifest.json","utf8")).totalProgrammes)')
+          MATCHED=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("dist/epg-manifest.json","utf8")).starliteMatched)')
+          NOTES="Automated 4-hour GLZ TV Master EPG snapshot (generated ${GENERATED}) — ${CHANNELS} channels · ${PROGS} programmes (${MATCHED} Starlite catalog channels pre-matched)."
+          if gh release view epg-live >/dev/null 2>&1; then
+            gh release upload epg-live dist/glz-master-epg.xml.gz dist/epg-manifest.json --clobber
+            gh release edit epg-live --title "GLZ TV Master EPG (Live Rolling Feed)" --notes "$NOTES" --prerelease --latest=false
+          else
+            gh release create epg-live dist/glz-master-epg.xml.gz dist/epg-manifest.json \
+              --title "GLZ TV Master EPG (Live Rolling Feed)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi

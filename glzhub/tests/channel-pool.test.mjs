@@ -244,11 +244,14 @@ test('POST /api/v1/admin/playlists/:id/sync-pool-epg streams gzipped Big EPG, fi
       return jsonResp([]);
     }
     if (u.includes('/rest/v1/playlists') && method === 'PATCH') return jsonResp([]);
-    if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
+    if (u === 'https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz') {
       return new Response(gzipSync(Buffer.from(bigXml1, 'utf8')), { status: 200 });
     }
-    if (u === 'https://vcicio.github.io/US-EPG/merged_epg.xml.gz') {
+    if (u === 'https://storage.cablerebel.com/eee/files/utc.xml.gz') {
       return new Response(gzipSync(Buffer.from(bigXml2, 'utf8')), { status: 200 });
+    }
+    if (u === 'https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz') {
+      return new Response(gzipSync(Buffer.from('<?xml version="1.0" encoding="UTF-8"?><tv></tv>', 'utf8')), { status: 200 });
     }
     if (u === 'https://epg.tvnow.best/utc.xml.gz') {
       return new Response('Gateway Timeout', { status: 504 });
