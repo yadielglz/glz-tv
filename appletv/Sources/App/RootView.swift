@@ -133,9 +133,7 @@ struct RootView: View {
                 .zIndex(10)
                 .onExitCommand {
                     app.touchUserInteraction()
-                    if app.activeTab == .guide && app.liveStreamActive {
-                        app.returnToFullscreenLive()
-                    } else if app.activeTab != .home {
+                    if app.activeTab != .home {
                         app.activeTab = .home
                     }
                 }

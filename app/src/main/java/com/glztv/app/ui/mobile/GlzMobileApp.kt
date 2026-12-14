@@ -192,13 +192,21 @@ fun GlzMobileRoot(
         }
     }
 
-    BackHandler {
+    var showRadioExitDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !showRadioExitDialog) {
         if (currentTab != MobileTab.Home) {
             currentTab = MobileTab.Home
-        } else if (com.glztv.app.player.PlaybackLifecyclePolicy.shouldMoveTaskToBackOnExit(radioPlaying)) {
-            (context as? Activity)?.moveTaskToBack(true)
         } else {
-            (context as? Activity)?.finishAndRemoveTask()
+            val action = com.glztv.app.player.PlaybackLifecyclePolicy.resolveHomeBackExitAction(
+                hasActiveVideo = false,
+                radioBackgroundEligible = radioPlaying
+            )
+            if (action == com.glztv.app.player.HomeBackExitAction.ConfirmKeepRadioOrClose) {
+                showRadioExitDialog = true
+            } else {
+                (context as? Activity)?.finishAndRemoveTask()
+            }
         }
     }
 
@@ -207,6 +215,7 @@ fun GlzMobileRoot(
         else MobileTab.entries.filter { it != MobileTab.Movies }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -456,6 +465,24 @@ fun GlzMobileRoot(
                 }
             }
         }
+    }
+    if (showRadioExitDialog) {
+        com.glztv.app.ui.components.ExitAppConfirmationDialog(
+            action = com.glztv.app.player.HomeBackExitAction.ConfirmKeepRadioOrClose,
+            activeMediaLabel = activeRadioStation?.name,
+            isMobile = true,
+            onDismiss = { showRadioExitDialog = false },
+            onKeepRadio = {
+                showRadioExitDialog = false
+                (context as? Activity)?.moveTaskToBack(true)
+            },
+            onCloseApp = {
+                showRadioExitDialog = false
+                onStopRadio()
+                (context as? Activity)?.finishAndRemoveTask()
+            }
+        )
+    }
     }
 }
 

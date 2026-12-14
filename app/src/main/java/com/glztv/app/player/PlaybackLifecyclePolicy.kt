@@ -41,4 +41,25 @@ object PlaybackLifecyclePolicy {
      */
     fun shouldReportIdleOnBackgroundStop(radioBackgroundEligible: Boolean): Boolean =
         !radioBackgroundEligible
+
+    /**
+     * Determines what happens when the user presses Back from the Home tab:
+     * - Radio active -> prompt to Keep Radio in background or Close App.
+     * - Video active -> prompt to confirm closing the app (stopping playback).
+     * - Idle -> exit immediately.
+     */
+    fun resolveHomeBackExitAction(
+        hasActiveVideo: Boolean,
+        radioBackgroundEligible: Boolean
+    ): HomeBackExitAction = when {
+        radioBackgroundEligible -> HomeBackExitAction.ConfirmKeepRadioOrClose
+        hasActiveVideo -> HomeBackExitAction.ConfirmCloseWhileVideoPlaying
+        else -> HomeBackExitAction.ExitImmediately
+    }
+}
+
+enum class HomeBackExitAction {
+    ExitImmediately,
+    ConfirmCloseWhileVideoPlaying,
+    ConfirmKeepRadioOrClose
 }

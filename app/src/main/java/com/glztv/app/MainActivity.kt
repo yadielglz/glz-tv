@@ -216,7 +216,9 @@ import com.glztv.app.ui.components.TickerDisplayOptions
 import com.glztv.app.player.StreamHealthManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import com.glztv.app.player.HomeBackExitAction
 import com.glztv.app.player.PlaybackLifecyclePolicy
+import com.glztv.app.ui.components.ExitAppConfirmationDialog
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
 import com.glztv.app.ui.theme.DtvTopCommandBar
@@ -1493,26 +1495,24 @@ internal fun TvScreen(
         )
     }
 
+    var pendingExitDialog by remember { mutableStateOf<HomeBackExitAction?>(null) }
     val isHomeLauncherActive = isFamilyChannel && LauncherAppsManager.isHomeLauncherAliasEnabled(context)
-    BackHandler(enabled = !showSettings && !showWeatherModal && !showYouModal && !immersive) {
+    BackHandler(enabled = !showSettings && !showWeatherModal && !showYouModal && !immersive && pendingExitDialog == null) {
         if (isLivePip && livePipFocused) {
             exitLivePipFocus()
-        } else if (section == AppSection.Live && liveStreamChannel != null) {
-            livePipMuted = false
-            selected = liveStreamChannel
-            playerActive = true
         } else if (section != AppSection.Home) {
             section = AppSection.Home
         } else if (!isHomeLauncherActive) {
-            stopLiveStream(
-                reportIdle = PlaybackLifecyclePolicy.shouldReportIdleOnBackgroundStop(radioBackgroundEligible)
-            )
-            if (selectedMovie != null) selectedMovie = null
-            if (multiViewSecondary != null) multiViewSecondary = null
-            if (PlaybackLifecyclePolicy.shouldMoveTaskToBackOnExit(radioBackgroundEligible)) {
-                (context as? Activity)?.moveTaskToBack(true)
-            } else {
-                (context as? Activity)?.finishAndRemoveTask()
+            val hasActiveVideo = liveStreamChannel != null || selectedMovie != null || multiViewSecondary != null
+            when (val action = PlaybackLifecyclePolicy.resolveHomeBackExitAction(hasActiveVideo, radioBackgroundEligible)) {
+                HomeBackExitAction.ExitImmediately -> {
+                    stopLiveStream(reportIdle = true)
+                    (context as? Activity)?.finishAndRemoveTask()
+                }
+                HomeBackExitAction.ConfirmCloseWhileVideoPlaying,
+                HomeBackExitAction.ConfirmKeepRadioOrClose -> {
+                    pendingExitDialog = action
+                }
             }
         }
     }
@@ -1528,7 +1528,7 @@ internal fun TvScreen(
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     lastUserInteractionTime = System.currentTimeMillis()
                     val keyCode = event.nativeKeyEvent.keyCode
-                    if (isLivePip && !livePipFocused &&
+                    if (isLivePip && !livePipFocused && pendingExitDialog == null &&
                         (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO)
                     ) {
                         runCatching { livePipFocusRequester.requestFocus() }
@@ -2274,6 +2274,36 @@ internal fun TvScreen(
             }
         }
         }
+    }
+
+    val exitDialogAction = pendingExitDialog
+    if (exitDialogAction != null) {
+        val activeMediaLabel = when (exitDialogAction) {
+            HomeBackExitAction.ConfirmKeepRadioOrClose -> currentRadioStation?.name
+            HomeBackExitAction.ConfirmCloseWhileVideoPlaying -> liveStreamChannel?.let { ch ->
+                if (ch.number.isNotBlank()) "CH ${ch.number} · ${ch.name}" else ch.name
+            } ?: selectedMovie?.title
+            HomeBackExitAction.ExitImmediately -> null
+        }
+        ExitAppConfirmationDialog(
+            action = exitDialogAction,
+            activeMediaLabel = activeMediaLabel,
+            isMobile = isMobileExperience,
+            onDismiss = { pendingExitDialog = null },
+            onKeepRadio = {
+                pendingExitDialog = null
+                stopLiveStream(reportIdle = false)
+                (context as? Activity)?.moveTaskToBack(true)
+            },
+            onCloseApp = {
+                pendingExitDialog = null
+                stopRadio()
+                stopLiveStream(reportIdle = true)
+                selectedMovie = null
+                multiViewSecondary = null
+                (context as? Activity)?.finishAndRemoveTask()
+            }
+        )
     }
 
     if (showWeatherModal) {

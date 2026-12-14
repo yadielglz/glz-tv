@@ -121,4 +121,36 @@ class BackgroundPlaybackPolicyTest {
         assertFalse(PlaybackLifecyclePolicy.shouldMoveTaskToBackOnExit(false))
         assertTrue(PlaybackLifecyclePolicy.shouldReportIdleOnBackgroundStop(false))
     }
+
+    @Test
+    fun `home back exits immediately when idle, confirms close while video plays, and offers keep radio or close while radio plays`() {
+        org.junit.Assert.assertEquals(
+            com.glztv.app.player.HomeBackExitAction.ExitImmediately,
+            PlaybackLifecyclePolicy.resolveHomeBackExitAction(
+                hasActiveVideo = false,
+                radioBackgroundEligible = false
+            )
+        )
+        org.junit.Assert.assertEquals(
+            com.glztv.app.player.HomeBackExitAction.ConfirmCloseWhileVideoPlaying,
+            PlaybackLifecyclePolicy.resolveHomeBackExitAction(
+                hasActiveVideo = true,
+                radioBackgroundEligible = false
+            )
+        )
+        org.junit.Assert.assertEquals(
+            com.glztv.app.player.HomeBackExitAction.ConfirmKeepRadioOrClose,
+            PlaybackLifecyclePolicy.resolveHomeBackExitAction(
+                hasActiveVideo = false,
+                radioBackgroundEligible = true
+            )
+        )
+        org.junit.Assert.assertEquals(
+            com.glztv.app.player.HomeBackExitAction.ConfirmKeepRadioOrClose,
+            PlaybackLifecyclePolicy.resolveHomeBackExitAction(
+                hasActiveVideo = true,
+                radioBackgroundEligible = true
+            )
+        )
+    }
 }
