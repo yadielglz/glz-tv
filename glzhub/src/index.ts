@@ -2033,7 +2033,12 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
       if (!range) throw new Error("Invalid numbering category: select a category or use manual override.");
       number = "";
-      for (let n = range[0]; n <= range[1]; n++) {
+      const family = String(next.network_family || "").trim().toLowerCase();
+      const familyNumbers = family ? items.filter(it => !current || it.id !== current.id).filter(it => String(channelMetadata(it).network_family || "").trim().toLowerCase() === family).map(it => channelNumberOf(channelMetadata(it))).filter(n => /^[1-9]\d{3}$/.test(n)).map(Number).filter(n => n >= range[0] && n <= range[1]).sort((a,b) => a-b) : [];
+      const adjacent = [...familyNumbers.map(n => n + 1).reverse(), ...familyNumbers.map(n => n - 1)];
+      const candidate = adjacent.find(n => n >= range[0] && n <= range[1] && n !== 1135 && !used.has(String(n)));
+      if (candidate !== undefined) number = String(candidate);
+      for (let n = range[0]; !number && n <= range[1]; n++) {
         if (n === 1135 || used.has(String(n))) continue;
         number = String(n); break;
       }
@@ -2058,6 +2063,19 @@ export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], exi
     if (occupied.has(key)) throw new Error("Invalid channel number: " + key + " is already in use (" + String(row.title || "channel") + "). Resolve the conflict before importing.");
     occupied.add(key);
   }
+}
+
+async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request);
+  const playlists = await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`) as Record<string, unknown>[];
+  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
+  const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  const current = input.itemId ? items.find(it => String(it.id) === String(input.itemId)) : undefined;
+  if (input.itemId && !current) return json({ error: "Channel not found." }, 404);
+  if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) throw new Error("Invalid numbering metadata.");
+  const metadata = assignPlaylistChannelNumber(input.metadata as Record<string, unknown>, items, current);
+  return json({ channelNumber: channelNumberOf(metadata), advisory: true });
 }
 
 async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
@@ -2187,7 +2205,17 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     ...importedPlaylistItem(item, index + 1)
   }));
 
-  validatePlaylistNumberBatch(imported, input.replace === true ? [] : (playlists[0].playlist_items || []) as Record<string, unknown>[]);
+  const existing = input.replace === true ? [] : (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  validatePlaylistNumberBatch(imported, existing);
+  if (input.autoNumberMissing === true) {
+    const occupied: Record<string, unknown>[] = [...existing, ...imported.filter(row => channelNumberOf(row.metadata))];
+    for (const row of imported) {
+      if (channelNumberOf(row.metadata)) continue;
+      if (row.metadata.radio === true) continue;
+      row.metadata = assignPlaylistChannelNumber({ ...row.metadata, numbering_mode: "auto" }, occupied);
+      occupied.push(row);
+    }
+  }
   let count = 0;
   if (input.replace === true) {
     count = await supabaseJson(env, "/rest/v1/rpc/replace_playlist_items", {
@@ -6403,6 +6431,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (playlistDuplicate && request.method === "POST") return duplicatePlaylist(request, env, ctx, playlistDuplicate[1]);
   const playlistItems = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items$/i);
   if (playlistItems && request.method === "POST") return addPlaylistItem(request, env, ctx, playlistItems[1]);
+  const playlistNumberPreview = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/number-preview$/i);
+  if (playlistNumberPreview && request.method === "POST") return previewPlaylistNumber(request, env, playlistNumberPreview[1]);
   const playlistImport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/import$/i);
   if (playlistImport && request.method === "POST") return importPlaylistItems(request, env, ctx, playlistImport[1]);
   const playlistReorder = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/reorder$/i);
