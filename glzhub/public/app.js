@@ -3002,7 +3002,7 @@ function renderPlaylists() {
     e.stopPropagation();
     previewStream(btn.dataset.url, btn.dataset.title, false);
   }));
-  $$(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(btn.dataset.id); }));
+  card.querySelectorAll(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(card.dataset.playlistId); }));
   $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
   $$(".add-from-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCopyFromPlaylistDialog(btn.dataset.id); }));
@@ -4594,9 +4594,15 @@ async function deletePlaylist(id) {
 
 
 async function openBulkNumbering(playlistId) {
+  const playlist = state.playlists.find(p => p.id === playlistId);
+  if (!playlist || playlistId !== state.selectedStudioPlaylistId) {
+    showToast("Playlist selection changed. Select the playlist again.");
+    return;
+  }
   const dialog = document.createElement("dialog");
   dialog.style.cssText = "width:min(900px,95vw);max-height:90vh;overflow:auto";
   dialog.innerHTML = '<h3>Automatic Channel Numbering</h3><p>Review the proposed lineup. Locked channels are retained. Enter a four-digit override to change an assignment, then refresh the preview.</p><p data-status role="status" aria-live="polite"></p><div data-rows style="overflow:auto;max-height:55vh"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button type="button" data-preview>Refresh preview</button><button type="button" data-apply disabled>Approve & apply</button><button type="button" data-cancel>Cancel</button></div>';
+  dialog.querySelector("h3").textContent = "Automatic Channel Numbering — " + playlist.title;
   document.body.append(dialog);
   const status = dialog.querySelector("[data-status]");
   const rows = dialog.querySelector("[data-rows]");
@@ -4614,9 +4620,19 @@ async function openBulkNumbering(playlistId) {
     status.textContent = "Calculating proposed channel order…";
     try {
       const data = await api(endpoint, { method:"POST", body:JSON.stringify({overrides}) });
+      if (data.playlistId !== playlistId || state.selectedStudioPlaylistId !== playlistId || !Array.isArray(data.plan) || data.plan.length !== data.channelCount) {
+        rows.replaceChildren();
+        throw new Error("Playlist scope mismatch. Close the preview and select the intended playlist again.");
+      }
+      const expectedIds = new Set((playlist.playlist_items || []).map(item => String(item.id)));
+      const returnedIds = new Set(data.plan.map(row => String(row.id)));
+      if (expectedIds.size !== returnedIds.size || returnedIds.size !== data.plan.length || [...returnedIds].some(id => !expectedIds.has(id))) {
+        rows.replaceChildren();
+        throw new Error("Playlist membership changed or does not match the selected lineup. Close the preview and reload playlists.");
+      }
       token = data.token;
       const review = data.plan.filter(row => row.status === "review").length;
-      status.textContent = data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
+      status.textContent = data.channelCount + " channels in this playlist • " + data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
       rows.innerHTML = '<table style="width:100%"><thead><tr><th>Channel</th><th>Current</th><th>Proposed</th><th>Override</th><th>Status</th></tr></thead><tbody></tbody></table>';
       const tbody = rows.querySelector("tbody");
       for (const row of data.plan) {
@@ -4627,7 +4643,7 @@ async function openBulkNumbering(playlistId) {
         const cell = document.createElement("td"), field = document.createElement("input");
         field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4; field.style.width = "6em";
         field.setAttribute("aria-label","Override for " + row.title);
-        field.value = overrides[row.id] || ""; field.placeholder = "Auto";
+        field.value = overrides[row.id] || ""; field.placeholder = "Auto"; field.disabled = data.protected === true;
         field.addEventListener("input", () => {
           if (field.value.trim()) overrides[row.id] = field.value.trim(); else delete overrides[row.id];
           token = null; apply.disabled = true; status.textContent = "Overrides changed. Refresh preview before approving.";
@@ -4636,13 +4652,13 @@ async function openBulkNumbering(playlistId) {
         const info = document.createElement("td"); info.textContent = row.status + (row.reason ? ": " + row.reason : ""); tr.append(info);
         tbody.append(tr);
       }
-      apply.disabled = data.conflicts > 0 || data.changes === 0;
+      apply.disabled = data.protected === true || data.conflicts > 0 || data.changes === 0;
     } catch (err) { status.textContent = err.message; }
     finally { busy = false; preview.disabled = false; }
   }
   preview.onclick = refresh;
   apply.onclick = async () => {
-    if (!token || busy || !confirm("Apply exactly the previewed channel numbers to this playlist?")) return;
+    if (!token || busy || state.selectedStudioPlaylistId !== playlistId || !confirm("Apply exactly the previewed channel numbers to “" + playlist.title + "” only?")) return;
     busy = true; apply.disabled = true; preview.disabled = true;
     try {
       const result = await api(endpoint,{method:"POST",body:JSON.stringify({overrides,token,apply:true})});
