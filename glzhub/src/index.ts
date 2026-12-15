@@ -1995,6 +1995,17 @@ function channelMetadata(item?: Record<string, unknown>): Record<string, unknown
 function channelNumberOf(meta: Record<string, unknown>): string {
   return String(meta.tvg_chno ?? meta.tvgChno ?? "").trim();
 }
+
+/** Local classification precedes genre, including imported market labels. */
+export function localNumberingMarket(meta: Record<string, unknown>): string {
+  const explicit = String(meta.market_code || meta.market || "").trim().toUpperCase();
+  if (explicit) return explicit;
+  const group = String(meta.group || "").trim().toLowerCase();
+  const aliases: Record<string,string> = {"local mco":"MCO","local orlando":"MCO","local pr":"PR","puerto rico":"PR","tampa bay":"TPA","local tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local miami":"MIA","local atl":"ATL","local atlanta":"ATL","local va":"RIC","local ric":"RIC","local richmond":"RIC"};
+  if (Object.hasOwn(aliases, group)) return aliases[group];
+  if (/^local(?:\b|s\b)/.test(group) || ["local","locals","broadcast"].includes(String(meta.numbering_category || "").toLowerCase())) return "LOCAL";
+  return "";
+}
 export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
   const previous = channelMetadata(current);
   const next = { ...previous, ...metadata };
@@ -2020,17 +2031,21 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
   if (mode === "auto") {
     const group = String(next.group || "").trim().toLowerCase();
     const category = String(next.numbering_category || group).trim().toLowerCase();
-    const markets: Record<string, [number, number]> = { MCO:[1100,1149], PR:[1150,1169], TPA:[1300,1399], MIA:[1500,1599], ATL:[1600,1699], RIC:[1700,1799] };
-    const aliases: Record<string,string> = {"local mco":"MCO","local orlando":"MCO","local pr":"PR","puerto rico":"PR","tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local atl":"ATL","local va":"RIC","local ric":"RIC"};
-    const market = String(next.market_code || (Object.hasOwn(aliases, group) ? aliases[group] : "") || "").trim().toUpperCase();
-    const ranges: Record<string,[number,number]> = {sports:[1120,1149],kids:[1170,1179],children:[1170,1179],news:[1180,1199],weather:[1180,1199],"news & weather":[1180,1199],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
+    const market = localNumberingMarket(next);
+    const ranges: Record<string,[number,number]> = {sports:[1300,1349],kids:[1350,1369],children:[1350,1369],news:[1370,1399],weather:[1370,1399],"news & weather":[1370,1399],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
     if (market) {
-      const range = Object.hasOwn(markets, market) ? markets[market] : undefined;
       const raw = String(next.ota_major_channel ?? "").trim();
-      if (!range || !/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99) throw new Error("Invalid OTA assignment: select a supported market and OTA major channel, or use manual override.");
-      if (next.ota_minor_channel != null && !["", "1"].includes(String(next.ota_minor_channel))) throw new Error("Invalid automatic OTA subchannel assignment; use manual override.");
-      const candidate = range[0] + Number(raw);
-      if (candidate > range[1]) throw new Error("Invalid OTA assignment: outside market allocation; use manual override.");
+      if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
+      const prior = channelNumberOf(next);
+      const preferred = [];
+      // Keep an existing 11XX assignment where possible; imported channels
+      // without OTA metadata can still receive an available local number.
+      if (/^11\d{2}$/.test(prior)) preferred.push(Number(prior));
+      if (raw) preferred.push(1100 + Number(raw));
+      else if (/^(13|15|16|17)\d{2}$/.test(prior)) preferred.push(1100 + Number(prior.slice(2)));
+      for (let n = 1100; n <= 1199; n++) preferred.push(n);
+      const candidate = preferred.find(n => !used.has(String(n)));
+      if (candidate === undefined) throw new Error("Invalid automatic assignment: local 1100–1199 tier is full; use manual override.");
       number = String(candidate);
     } else {
       const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
@@ -2039,10 +2054,10 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       const family = String(next.network_family || "").trim().toLowerCase();
       const familyNumbers = family ? items.filter(it => !current || it.id !== current.id).filter(it => String(channelMetadata(it).network_family || "").trim().toLowerCase() === family).map(it => channelNumberOf(channelMetadata(it))).filter(n => /^[1-9]\d{3}$/.test(n)).map(Number).filter(n => n >= range[0] && n <= range[1]).sort((a,b) => a-b) : [];
       const adjacent = [...familyNumbers.map(n => n + 1).reverse(), ...familyNumbers.map(n => n - 1)];
-      const candidate = adjacent.find(n => n >= range[0] && n <= range[1] && n !== 1135 && !used.has(String(n)));
+      const candidate = adjacent.find(n => n >= range[0] && n <= range[1] && !used.has(String(n)));
       if (candidate !== undefined) number = String(candidate);
       for (let n = range[0]; !number && n <= range[1]; n++) {
-        if (n === 1135 || used.has(String(n))) continue;
+        if (used.has(String(n))) continue;
         number = String(n); break;
       }
       if (!number) throw new Error("Invalid automatic assignment: allocation is full; use manual override.");
@@ -2072,7 +2087,13 @@ export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], exi
 
 
 export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
-  const ordered = [...items].sort(comparePlaylistItemsByChannelNumberGlobal);
+  const ordered = [...items].sort((a,b) => {
+    const rank = (row: Record<string, unknown>) => {
+      const meta = channelMetadata(row);
+      return localNumberingMarket(meta) ? (/^11\d{2}$/.test(channelNumberOf(meta)) ? 0 : 1) : 2;
+    };
+    return rank(a)-rank(b) || comparePlaylistItemsByChannelNumberGlobal(a,b);
+  });
   const rows = ordered.map(item => ({ item, id: String(item.id), title: String(item.title || ""), old: channelNumberOf(channelMetadata(item)), proposed: channelNumberOf(channelMetadata(item)), status: "pending", reason: "", mode: "" }));
   const occupied: Record<string, unknown>[] = [];
   const reserve = (row: typeof rows[number]) => occupied.push({ id: row.id, metadata: { ...channelMetadata(row.item), tvg_chno: row.proposed } });
@@ -2084,7 +2105,7 @@ export function planBulkNumbering(items: Record<string, unknown>[], overrides: R
       if (meta.radio === true || !/^[1-9]\d{3}$/.test(n)) throw new Error("Invalid bulk override for " + row.title);
       row.proposed = n; row.status = "manual"; row.mode = "manual"; reserve(row);
     } else if (meta.number_locked === true || meta.numbering_mode === "manual" || meta.radio === true) {
-      row.status = "protected"; row.reason = "Manual lock or radio"; reserve(row);
+      row.status = "protected"; row.reason = localNumberingMarket(meta) && !/^11\d{2}$/.test(row.old) ? "Manual lock outside local tier; override to move into 1100–1199" : "Manual lock or radio"; reserve(row);
     }
   }
   const fixed = [...occupied];
