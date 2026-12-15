@@ -1757,12 +1757,42 @@ function sortPlaylistItemsInRecord(pl: Record<string, unknown>): Record<string, 
   };
 }
 
+// PostgREST can cap both embedded relationships and top-level item queries.
+async function readPlaylistItems(env: Env, playlistId: string, maxItems = Infinity): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = [];
+  const path = "/rest/v1/playlist_items?playlist_id=eq." + encodeURIComponent(playlistId) + "&select=*&order=id.asc";
+  let cursor = "";
+  while (true) {
+    const limit = Math.min(1000, maxItems - items.length + 1);
+    const page = await supabaseJson(env, path + "&limit=" + limit + (cursor ? "&id=gt." + encodeURIComponent(cursor) : "")) as Record<string, unknown>[];
+    if (!Array.isArray(page)) throw new Error("Invalid playlist item response.");
+    if (!page.length) return items;
+    for (const row of page) {
+      if (row.playlist_id !== playlistId || typeof row.id !== "string" || row.id <= cursor) {
+        throw json({ error: "Playlist membership changed. Reload the playlist." }, 409);
+      }
+      cursor = row.id;
+      items.push(row);
+    }
+    if (items.length > maxItems) throw new Error("Invalid bulk numbering: maximum " + maxItems + " channels.");
+  }
+}
+
+async function completeEmbeddedItems(env: Env, playlist: Record<string, unknown>) {
+  const count = (playlist.item_count as { count: number }[] | undefined)?.[0]?.count;
+  delete playlist.item_count;
+  if (count !== undefined && Array.isArray(playlist.playlist_items) && playlist.playlist_items.length < count) {
+    playlist.playlist_items = await readPlaylistItems(env, String(playlist.id));
+  }
+}
+
 async function listPlaylists(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const raw = await supabaseJson(
     env,
-    `/rest/v1/playlists?owner_id=eq.${user.id}&target_app=in.(tv,both)&select=*,playlist_items(*)&order=created_at.desc`
+    `/rest/v1/playlists?owner_id=eq.${user.id}&target_app=in.(tv,both)&select=*,playlist_items(*),item_count:playlist_items(count)&order=created_at.desc`
   ) as Record<string, unknown>[];
+  for (const playlist of raw) await completeEmbeddedItems(env, playlist);
   return json({ playlists: raw.map(sortPlaylistItemsInRecord) });
 }
 
@@ -2147,6 +2177,7 @@ export function assignNumberForPlaylist(playlist: Record<string, unknown>, metad
     delete (next as Record<string, unknown>).tvgChno;
     delete (next as Record<string, unknown>).numbering_reset;
     delete (next as Record<string, unknown>).numbering_expected;
+    delete (next as Record<string, unknown>).numbering_title;
     (next as Record<string, unknown>).numbering_mode = previous.numbering_mode ?? "manual";
     (next as Record<string, unknown>).number_locked = previous.number_locked ?? true;
     return next;
@@ -2208,10 +2239,8 @@ async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionC
   const input = await body(request);
   const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,title") as Record<string, unknown>[];
   if (playlists.length !== 1 || String(playlists[0].id) !== playlistId) return json({ error: "Playlist not found." }, 404);
-  const items = await supabaseJson(env, "/rest/v1/playlist_items?playlist_id=eq." + encodeURIComponent(playlistId) + "&select=*&limit=2001") as Record<string, unknown>[];
-  if (!Array.isArray(items) || items.some(row => String(row.playlist_id) !== playlistId)) return json({ error: "Playlist membership mismatch. Preview blocked." }, 409);
+  const items = await readPlaylistItems(env, playlistId, 2000);
   const scope = { playlistId, playlistTitle: String(playlists[0].title || ""), channelCount: items.length };
-  if (items.length > 2000) throw new Error("Invalid bulk numbering: maximum 2000 channels.");
   const overrides = input.overrides ?? {};
   if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
   if (isMainNumberingPlaylist(playlists[0])) {
@@ -2244,27 +2273,33 @@ async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionC
   return json({ ...scope, updated: updates.length });
 }
 
+async function numberingPlaylist(env: Env, playlistId: string, ownerId: string) {
+  const playlists = await supabaseJson(env,
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,playlist_items(*),item_count:playlist_items(count)`
+  ) as Record<string, unknown>[];
+  const playlist = playlists[0];
+  if (playlist) await completeEmbeddedItems(env, playlist);
+  return playlist;
+}
+
 async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`) as Record<string, unknown>[];
-  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
-  const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  const playlist = await numberingPlaylist(env, playlistId, user.id);
+  if (!playlist) return json({ error: "Playlist not found." }, 404);
+  const items = (playlist.playlist_items || []) as Record<string, unknown>[];
   const current = input.itemId ? items.find(it => String(it.id) === String(input.itemId)) : undefined;
   if (input.itemId && !current) return json({ error: "Channel not found." }, 404);
   if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) throw new Error("Invalid numbering metadata.");
-  const metadata = assignNumberForPlaylist(playlists[0], { ...(input.metadata as Record<string, unknown>), numbering_title: input.title }, items, current);
+  const metadata = assignNumberForPlaylist(playlist, { ...(input.metadata as Record<string, unknown>), numbering_title: input.title }, items, current);
   return json({ channelNumber: channelNumberOf(metadata), advisory: true });
 }
 
 async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(
-    env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
-  ) as Record<string, unknown>[];
-  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
+  const playlist = await numberingPlaylist(env, playlistId, user.id);
+  if (!playlist) return json({ error: "Playlist not found." }, 404);
 
   const metadata = (input.metadata && typeof input.metadata === "object") ? input.metadata as Record<string, unknown> : {};
   if (input.tvgId || input.tvg_id) metadata.tvg_id = input.tvgId || input.tvg_id;
@@ -2285,7 +2320,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
       media_url: mediaUrl,
       duration_seconds: typeof input.duration_seconds === "number" ? input.duration_seconds : -1,
       position: typeof input.position === "number" ? input.position : 0,
-      metadata: assignNumberForPlaylist(playlists[0], { ...metadata, numbering_title: input.title }, (playlists[0].playlist_items || []) as Record<string, unknown>[])
+      metadata: assignNumberForPlaylist(playlist, { ...metadata, numbering_title: input.title }, (playlist.playlist_items || []) as Record<string, unknown>[])
     })
   }) as Record<string, unknown>[];
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
@@ -2305,11 +2340,8 @@ async function updatePlaylistItem(
 ): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(
-    env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
-  ) as Record<string, unknown>[];
-  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
+  const playlist = await numberingPlaylist(env, playlistId, user.id);
+  if (!playlist) return json({ error: "Playlist not found." }, 404);
 
   const patch: Record<string, unknown> = {};
   if (input.title !== undefined) patch.title = requiredString(input.title, "item title", 120);
@@ -2320,11 +2352,11 @@ async function updatePlaylistItem(
   }
   if (typeof input.position === "number") patch.position = Math.max(0, Math.trunc(input.position));
   if (input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)) {
-    const existing = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+    const existing = (playlist.playlist_items || []) as Record<string, unknown>[];
     const current = existing.find(it => String(it.id) === itemId);
     if (!current) return json({ error: "Channel not found." }, 404);
     const incoming = input.metadata as Record<string, unknown>;
-    patch.metadata = assignNumberForPlaylist(playlists[0], incoming, existing, current);
+    patch.metadata = assignNumberForPlaylist(playlist, { ...incoming, numbering_title: patch.title ?? current.title }, existing, current);
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 
@@ -2374,19 +2406,16 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
   if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 2000) {
     throw new Error("Invalid M3U channel list");
   }
-  const playlists = await supabaseJson(
-    env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
-  ) as Record<string, unknown>[];
-  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
+  const playlist = await numberingPlaylist(env, playlistId, user.id);
+  if (!playlist) return json({ error: "Playlist not found." }, 404);
   const imported = input.items.map((item, index) => ({
     playlist_id: playlistId,
     ...importedPlaylistItem(item, index + 1)
   }));
 
-  const existing = input.replace === true ? [] : (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  const existing = input.replace === true ? [] : (playlist.playlist_items || []) as Record<string, unknown>[];
   validatePlaylistNumberBatch(imported, existing);
-  if (input.autoNumberMissing === true && isMainNumberingPlaylist(playlists[0])) throw new Error("Invalid automatic assignment: main playlist numbering is protected; import explicit channel numbers.");
+  if (input.autoNumberMissing === true && isMainNumberingPlaylist(playlist)) throw new Error("Invalid automatic assignment: main playlist numbering is protected; import explicit channel numbers.");
   if (input.autoNumberMissing === true) {
     const occupied: Record<string, unknown>[] = [...existing, ...imported.filter(row => channelNumberOf(row.metadata))];
     for (const row of imported) {

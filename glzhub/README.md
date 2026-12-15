@@ -188,6 +188,13 @@ from another playlist or Big Source Channel Pool, manages multi-source XMLTV fee
 and publishes TV channel lineups. Each paired TV or Web Viewer requires an explicitly
 assigned playlist (unassigned devices ship blank).
 
+Before deploying Playlist Studio channel numbering, apply the Supabase migrations
+`202612150001_channel_number_guard.sql` and `202612150002_bulk_channel_numbering.sql`
+in that order. The Worker deployment workflow deploys application code only.
+In a regional playlist, open **Actions → Automatic Numbering (Preview)** to inspect
+assignments. Refresh after editing overrides, then approve to apply the reviewed
+changes in one transaction.
+
 Managed per-playlist EPG guides are automatically published and kept fresh in Cloudflare R2
 whenever playlists are duplicated, channels are added/edited/imported, playlists are pushed,
 via the 15-minute scheduled cron sweep, or on-demand via **Publish EPG for All Playlists**.

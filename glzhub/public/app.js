@@ -4744,6 +4744,7 @@ let numberPreviewTimer;
 let numberPreviewValue = null;
 function itemNumberingMetadata() {
   return {
+    callsign: $("#itemCallsign")?.value.trim() || null,
     tvg_chno: $("#itemTvgChno").value || null,
     numbering_mode: $("#itemNumberingMode").value,
     numbering_category: $("#itemNumberingCategory").value || null,
@@ -4765,7 +4766,7 @@ function scheduleNumberPreview() {
   numberPreviewTimer = setTimeout(async () => {
     try {
       const result = await api(`/api/v1/admin/playlists/${$("#itemPlaylistId").value}/number-preview`, {
-        method: "POST", body: JSON.stringify({ itemId: $("#itemId").value || null, metadata: itemNumberingMetadata() })
+        method: "POST", body: JSON.stringify({ itemId: $("#itemId").value || null, title: $("#itemTitle").value, metadata: itemNumberingMetadata() })
       });
       if (version !== numberPreviewVersion || !$("#playlistItemDialog").open) return;
       numberPreviewValue = result.channelNumber;
@@ -4780,7 +4781,7 @@ $("#itemNumberingMode")?.addEventListener("change", () => {
   syncItemNumberingMode();
   scheduleNumberPreview();
 });
-for (const id of ["itemTvgChno","itemNumberingCategory","itemMarketCode","itemOtaMajor","itemOtaMinor","itemNetworkFamily","itemNumberingReset","itemGroup"]) {
+for (const id of ["itemTitle","itemCallsign","itemTvgChno","itemNumberingCategory","itemMarketCode","itemOtaMajor","itemOtaMinor","itemNetworkFamily","itemNumberingReset","itemGroup"]) {
   $(`#${id}`)?.addEventListener("input", scheduleNumberPreview);
 }
 
@@ -4796,7 +4797,6 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
   $("#itemError").textContent = "";
   const playlistId = $("#itemPlaylistId").value;
   const itemId = $("#itemId").value;
-  const callsignVal = $("#itemCallsign")?.value?.trim() || null;
   const payload = {
     title: $("#itemTitle").value,
     mediaUrl: $("#itemMediaUrl").value,
@@ -4805,7 +4805,6 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
       tvg_id: $("#itemTvgId").value || null,
       ...itemNumberingMetadata(),
       numbering_expected: numberPreviewValue,
-      callsign: callsignVal,
       tvg_logo: $("#itemTvgLogo").value || null,
       group: $("#itemGroup").value || null,
       hidden: $("#itemHidden").checked

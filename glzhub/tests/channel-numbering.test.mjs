@@ -1,19 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
+import { workerModule } from './worker-fixture.mjs';
 
-// Isolate pure numbering functions without loading the Worker or its dependencies.
-const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-const start = source.indexOf('export function channelNumberKey(');
-const end = source.indexOf('async function bulkPlaylistNumbering(', start);
-const comparator = source.slice(source.indexOf('function parsePlaylistChannelNumberKey('), source.indexOf('function sortPlaylistItemsInRecord('));
-assert.ok(start >= 0 && end > start);
-const compiled = ts.transpileModule(comparator + source.slice(start, end), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-}).outputText;
-const { assignPlaylistChannelNumber: assign, channelNumberKey: key, validatePlaylistNumberBatch: batch, planBulkNumbering: plan, assignNumberForPlaylist: assignForPlaylist, lookupLocalStation: lookup } =
-  await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const { assignPlaylistChannelNumber: assign, channelNumberKey: key, validatePlaylistNumberBatch: batch, planBulkNumbering: plan, assignNumberForPlaylist: assignForPlaylist, lookupLocalStation: lookup } = workerModule;
 const item = (id, number, extra = {}) => ({ id, metadata: { tvg_chno: number, ...extra } });
 test('normalizes numeric and OTA legacy aliases', () => {
   assert.equal(key('001102'), '1102');
@@ -108,4 +97,60 @@ test('manual overrides remain explicit and locked local exceptions are visible',
   assert.equal(plan(items).find(x=>x.id==='a').proposed,'1504');
   assert.match(plan(items).find(x=>x.id==='a').reason,/outside local tier/);
   assert.equal(plan(items,{a:'1104'}).find(x=>x.id==='a').proposed,'1104');
+});
+
+test('Studio list, bulk approval and station edits use the full selected lineup', async (t) => {
+  const playlistId = '11111111-1111-4111-8111-111111111111';
+  const items = [
+    { ...item('01', '1300', { group: 'Sports', number_locked: true }), title: 'A', playlist_id: playlistId },
+    { ...item('02', '99', { group: 'Local ATL' }), title: 'NBC Atlanta', playlist_id: playlistId }
+  ];
+  const playlist = { id: playlistId, title: 'Atlanta', playlist_items: items.slice(0, 1), item_count: [{ count: 2 }] };
+  const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SECRET_KEY: 'test', SUPABASE_PUBLISHABLE_KEY: 'test' };
+  let saved, approved;
+  const background = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/auth/v1/user') return Response.json({ id: 'owner' });
+    if (pathname === '/rest/v1/playlists') return Response.json([playlist]);
+    if (pathname === '/rest/v1/playlist_items') {
+      if (init.method === 'PATCH') {
+        saved = JSON.parse(init.body);
+        return Response.json([saved]);
+      }
+      assert.equal(searchParams.get('playlist_id'), 'eq.' + playlistId);
+      const cursor = searchParams.get('id')?.slice(3) || '';
+      return Response.json(items.filter(row => row.id > cursor).slice(0, 1));
+    }
+    if (pathname.endsWith('/rpc/apply_playlist_channel_numbers')) {
+      approved = JSON.parse(init.body);
+      return Response.json(approved.p_updates.length);
+    }
+    throw new Error('Unexpected fetch ' + pathname);
+  });
+  async function request(path, payload, method = 'POST') {
+    const res = await workerModule.default.fetch(new Request('https://hub.test/api/v1/admin/playlists' + path, {
+      method, headers: { authorization: 'Bearer test', 'content-type': 'application/json' }, body: JSON.stringify(payload)
+    }), env, { waitUntil(task) { background.push(task); } });
+    const data = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(data));
+    return data;
+  }
+  const listing = await request('', undefined, 'GET');
+  assert.equal(listing.playlists[0].playlist_items.length, 2);
+  const bulk = '/' + playlistId + '/bulk-numbering';
+  const preview = await request(bulk, {});
+  assert.equal(preview.channelCount, 2);
+  assert.equal(preview.plan.find(row => row.id === '02').proposed, '1111');
+  await request(bulk, { apply: true, token: preview.token });
+  assert.equal(approved.p_snapshot.length, 2);
+  assert.deepEqual(approved.p_updates, [{ id: '02', number: '1111', mode: 'auto' }]);
+  const edit = { title: 'Telemundo Atlanta', metadata: { numbering_mode: 'auto', numbering_reset: true } };
+  const suggestion = await request('/' + playlistId + '/number-preview', { itemId: '02', ...edit });
+  assert.equal(suggestion.channelNumber, '1147');
+  edit.metadata.numbering_expected = suggestion.channelNumber;
+  await request('/' + playlistId + '/items/02', edit, 'PATCH');
+  assert.equal(saved.metadata.tvg_chno, '1147');
+  assert.equal(saved.metadata.numbering_title, undefined);
+  await Promise.all(background);
 });
