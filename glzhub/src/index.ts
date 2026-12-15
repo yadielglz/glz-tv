@@ -2070,6 +2070,73 @@ export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], exi
   }
 }
 
+
+export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
+  const ordered = [...items].sort(comparePlaylistItemsByChannelNumberGlobal);
+  const rows = ordered.map(item => ({ item, id: String(item.id), title: String(item.title || ""), old: channelNumberOf(channelMetadata(item)), proposed: channelNumberOf(channelMetadata(item)), status: "pending", reason: "", mode: "" }));
+  const occupied: Record<string, unknown>[] = [];
+  const reserve = (row: typeof rows[number]) => occupied.push({ id: row.id, metadata: { ...channelMetadata(row.item), tvg_chno: row.proposed } });
+  for (const id of Object.keys(overrides)) if (!rows.some(row => row.id === id)) throw new Error("Invalid bulk override: unknown channel.");
+  for (const row of rows) {
+    const meta = channelMetadata(row.item);
+    if (Object.hasOwn(overrides, row.id)) {
+      const n = String(overrides[row.id] ?? "").trim();
+      if (meta.radio === true || !/^[1-9]\d{3}$/.test(n)) throw new Error("Invalid bulk override for " + row.title);
+      row.proposed = n; row.status = "manual"; row.mode = "manual"; reserve(row);
+    } else if (meta.number_locked === true || meta.numbering_mode === "manual" || meta.radio === true) {
+      row.status = "protected"; row.reason = "Manual lock or radio"; reserve(row);
+    }
+  }
+  const fixed = [...occupied];
+  for (let attempt = 0; attempt <= rows.length; attempt++) {
+    occupied.splice(0, occupied.length, ...fixed);
+    let failed = false;
+    for (const row of rows) {
+      if (["protected","manual","review"].includes(row.status)) continue;
+      try {
+        const meta = channelMetadata(row.item);
+        const assigned = assignPlaylistChannelNumber({ ...meta, numbering_mode: "auto", numbering_reset: true, numbering_expected: null }, occupied, row.item);
+        row.proposed = channelNumberOf(assigned); row.mode = "auto"; row.status = row.old === row.proposed ? "unchanged" : "change"; reserve(row);
+      } catch (error) {
+        row.proposed = row.old; row.status = "review"; row.reason = error instanceof Error ? error.message : String(error);
+        reserve(row); fixed.push(occupied[occupied.length - 1]); failed = true;
+      }
+    }
+    if (!failed) break;
+  }
+  const seen = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = channelNumberKey(row.proposed);
+    if (!key) continue;
+    const matches = seen.get(key) || []; matches.push(row); seen.set(key, matches);
+  }
+  for (const matches of seen.values()) if (matches.length > 1) for (const row of matches) { row.status = "conflict"; row.reason = "Duplicate proposed number"; }
+  return rows.map(({item, ...row}) => ({ ...row, group: String(channelMetadata(item).group || "") })).sort((a,b) => (Number(a.proposed) || Infinity) - (Number(b.proposed) || Infinity) || a.title.localeCompare(b.title));
+}
+async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request);
+  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,playlist_items(*)") as Record<string, unknown>[];
+  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
+  const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  if (items.length > 2000) throw new Error("Invalid bulk numbering: maximum 2000 channels.");
+  const overrides = input.overrides ?? {};
+  if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
+  const plan = planBulkNumbering(items, overrides as Record<string, unknown>);
+  const snapshot = items.map(row => ({ id: String(row.id), metadata: row.metadata, title: row.title })).sort((a,b) => a.id.localeCompare(b.id));
+  const token = await sha256(JSON.stringify({ snapshot, plan }));
+  const conflicts = plan.filter(row => row.status === "conflict").length;
+  const updates = plan.filter(row => row.old !== row.proposed || row.status === "manual").map(row => ({ id: row.id, number: row.proposed, mode: row.mode }));
+  if (input.apply !== true) return json({ plan, token, conflicts, changes: updates.length });
+  if (input.token !== token) return json({ error: "Playlist or proposed order changed. Preview again." }, 409);
+  if (conflicts) throw new Error("Invalid bulk numbering: resolve duplicate proposals first.");
+  if (updates.length) {
+    await supabaseJson(env, "/rest/v1/rpc/apply_playlist_channel_numbers", { method: "POST", body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_snapshot: snapshot, p_updates: updates }) });
+    queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+  }
+  return json({ updated: updates.length });
+}
+
 async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -6436,6 +6503,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (playlistDuplicate && request.method === "POST") return duplicatePlaylist(request, env, ctx, playlistDuplicate[1]);
   const playlistItems = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/items$/i);
   if (playlistItems && request.method === "POST") return addPlaylistItem(request, env, ctx, playlistItems[1]);
+  const bulkNumbering = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/bulk-numbering$/i);
+  if (bulkNumbering && request.method === "POST") return bulkPlaylistNumbering(request, env, ctx, bulkNumbering[1]);
   const playlistNumberPreview = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/number-preview$/i);
   if (playlistNumberPreview && request.method === "POST") return previewPlaylistNumber(request, env, playlistNumberPreview[1]);
   const playlistImport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/import$/i);
