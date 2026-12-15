@@ -2640,7 +2640,10 @@
         <label>Numbering category<select id="itemNumberingCategory"><option value="">Use group</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
         <label>Local market<select id="itemMarketCode"><option value="">Infer from group</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
         <label>OTA major channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
+        <label>OTA minor channel<input id="itemOtaMinor" type="number" min="1" max="99" placeholder="1"></label>
+        <label>Network family<input id="itemNetworkFamily" maxlength="80" placeholder="ESPN, HBO, FX"></label>
         <label><input id="itemNumberingReset" type="checkbox"> Recalculate number on save (automatic)</label>
+        <p id="itemNumberPreview" class="wide" role="status" aria-live="polite"></p>
         <label>Group<input id="itemGroup" maxlength="100" placeholder="Local / News / Sports"></label>
         <label>Position / Order<input id="itemPosition" type="number" value="0"></label>
         <label class="wide">Stream URL<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
