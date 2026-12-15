@@ -1978,12 +1978,65 @@ async function deletePlaylist(request: Request, env: Env, playlistId: string): P
   return json({ ok: true });
 }
 
+
+/** Numbering is scoped to a lineup; imported legacy numbers remain valid. */
+function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>) {
+  const previous = (current?.metadata || {}) as Record<string, unknown>;
+  const mode = metadata.numbering_mode;
+  const old = String(previous.tvg_chno ?? previous.tvgChno ?? "");
+  const used = new Set(items.filter(it => it.id !== current?.id).map(it => {
+    const m = (it.metadata || {}) as Record<string, unknown>;
+    return String(m.tvg_chno ?? m.tvgChno ?? "").trim();
+  }));
+  if (mode !== "auto" && mode !== "manual") return metadata;
+  const next = { ...previous, ...metadata };
+  const requested = String(metadata.tvg_chno ?? "").trim();
+  if (old && !metadata.numbering_reset && (mode === "auto" || requested === old)) {
+    next.tvg_chno = old;
+    delete next.numbering_reset;
+    return next;
+  }
+  let number = requested;
+  if (mode === "auto") {
+    const group = String(next.group || "").trim().toLowerCase();
+    const category = String(next.numbering_category || group).trim().toLowerCase();
+    const markets: Record<string, [number, number]> = { MCO:[1100,1149], PR:[1150,1169], TPA:[1300,1399], MIA:[1500,1599], ATL:[1600,1699], RIC:[1700,1799] };
+    const aliases: Record<string,string> = {"local mco":"MCO","local pr":"PR","tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local atl":"ATL","local va":"RIC","local ric":"RIC"};
+    const market = String(next.market_code || aliases[group] || "").toUpperCase();
+    const ranges: Record<string,[number,number]> = {sports:[1120,1149],kids:[1170,1179],news:[1180,1199],"news & weather":[1180,1199],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],music:[1800,1899]};
+    if (market) {
+      const range = markets[market];
+      const raw = String(next.ota_major_channel ?? "").trim();
+      if (!range || !/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99) throw new Error("Select a supported market and enter the OTA major channel, or use manual numbering.");
+      const candidate = range[0] + Number(raw);
+      if (candidate > range[1]) throw new Error("OTA number is outside the market allocation; use manual override.");
+      number = String(candidate);
+    } else {
+      const range = ranges[category];
+      if (!range) throw new Error("Select a numbering category or use manual override.");
+      number = "";
+      for (let n = range[0]; n <= range[1]; n++) {
+        // Orlando OTA 35 is reserved even when absent from the lineup.
+        if (n === 1135 || used.has(String(n))) continue;
+        number = String(n); break;
+      }
+      if (!number) throw new Error("Numbering allocation is full; use manual override.");
+    }
+  }
+  if (!/^[1-9]\d{3}$/.test(number)) throw new Error("Channel number must be a four-digit integer (1000–9999).");
+  if (used.has(number)) throw new Error("Channel number " + number + " is already in use in this lineup.");
+  next.tvg_chno = number;
+  next.number_locked = mode === "manual";
+  delete next.numbering_reset;
+  return next;
+}
+
 async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
 
@@ -2006,7 +2059,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
       media_url: mediaUrl,
       duration_seconds: typeof input.duration_seconds === "number" ? input.duration_seconds : -1,
       position: typeof input.position === "number" ? input.position : 0,
-      metadata
+      metadata: assignPlaylistChannelNumber(metadata, (playlists[0].playlist_items || []) as Record<string, unknown>[])
     })
   }) as Record<string, unknown>[];
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
@@ -2028,7 +2081,7 @@ async function updatePlaylistItem(
   const input = await body(request);
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
 
@@ -2041,7 +2094,12 @@ async function updatePlaylistItem(
   }
   if (typeof input.position === "number") patch.position = Math.max(0, Math.trunc(input.position));
   if (input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)) {
-    patch.metadata = input.metadata;
+    const existing = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+    const current = existing.find(it => String(it.id) === itemId);
+    if (!current) return json({ error: "Channel not found." }, 404);
+    const previous = (current.metadata || {}) as Record<string, unknown>;
+    const incoming = input.metadata as Record<string, unknown>;
+    patch.metadata = assignPlaylistChannelNumber({ ...previous, ...incoming }, existing, current);
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 
