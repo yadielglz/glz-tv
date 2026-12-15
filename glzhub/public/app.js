@@ -4959,8 +4959,12 @@ async function openBulkNumbering(playlistId) {
         const img = document.createElement("img");
         img.src = row.logo;
         img.alt = "";
+        img.width = 28;
+        img.height = 28;
         img.loading = "lazy";
+        img.style.cssText = "width:100%;height:100%;max-width:32px;max-height:32px;object-fit:contain;display:block;";
         img.addEventListener("error", () => {
+          logoBox.replaceChildren();
           logoBox.textContent = initialsFor(row.title);
         });
         logoBox.append(img);
