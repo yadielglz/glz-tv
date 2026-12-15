@@ -2006,6 +2006,35 @@ export function localNumberingMarket(meta: Record<string, unknown>): string {
   if (/^local(?:\b|s\b)/.test(group) || ["local","locals","broadcast"].includes(String(meta.numbering_category || "").toLowerCase())) return "LOCAL";
   return "";
 }
+// Verified virtual channel seed directory (RabbitEars market/network listings, 2026-12-15).
+// Search by normalized callsign first, then exact market + network alias.
+// Unknown stations require confirmed OTA metadata; never infer from a legacy number.
+const localStationDirectory: Record<string, Record<string, [number, string[]]>> = {
+  MCO: { WESH:[2,["NBC"]], WKMG:[6,["CBS"]], WFTV:[9,["ABC"]], WOFL:[35,["FOX"]] },
+  TPA: { WFLA:[8,["NBC"]], WTSP:[10,["CBS"]], WTVT:[13,["FOX"]], WFTS:[28,["ABC"]], WRMD:[49,["TELEMUNDO"]], WMOR:[32,[]] },
+  PR: { WKAQ:[2,["TELEMUNDO","TELEMUNDO PUERTO RICO"]], WAPA:[4,["WAPA"]], WIPR:[6,["PUERTO RICO TV","PUERTO RICO TV HD"]], WLII:[11,["TELEONCE","TELEONCE PUERTO RICO"]] },
+  ATL: { WSB:[2,["ABC"]], WAGA:[5,["FOX"]], WXIA:[11,["NBC"]], WKTB:[47,["TELEMUNDO"]] },
+  RIC: { WTVR:[6,["CBS"]], WRIC:[8,["ABC"]], WWBT:[12,["NBC"]], WRLH:[35,["FOX"]] },
+  MIA: { WFOR:[4,["CBS"]], WSVN:[7,["FOX"]], WPLG:[10,["LOCAL 10"]], WPBT:[2,["PBS"]] }
+};
+export function lookupLocalStation(meta: Record<string, unknown>, title: unknown = ""): { major: number; callsign: string } | null {
+  const market = localNumberingMarket(meta);
+  const directory = Object.hasOwn(localStationDirectory, market) ? localStationDirectory[market] : undefined;
+  const normalize = (value: unknown) => String(value ?? "").toUpperCase().replace(/(?:-TV|-DT|-CD|-LD)(?=$|[^A-Z0-9])/g,"").trim();
+  const call = normalize(meta.callsign || meta.callSign || meta.x_callsign);
+  const label = normalize(title).replace(/[^A-Z0-9]+/g," ").trim();
+  if (call) {
+    const matches = Object.entries(localStationDirectory).flatMap(([code, stations]) => Object.entries(stations).filter(([key]) => key === call).map(([callsign,[major]]) => ({code,callsign,major})));
+    const filtered = matches.filter(m => !market || market === "LOCAL" || m.code === market);
+    if (filtered.length === 1) return filtered[0];
+    return null; // a conflicting or unknown explicit callsign is not a network match
+  }
+  if (!directory) return null;
+  const marketWords: Record<string, RegExp> = { MCO:/\bORLANDO\b/g, TPA:/\bTAMPA(?: BAY)?\b/g, PR:/\bPUERTO RICO\b/g, ATL:/\bATLANTA\b/g, RIC:/\bRICHMOND\b/g, MIA:/\bMIAMI\b/g };
+  const short = label.replace(marketWords[market] || /$^/g,"").replace(/\bHD\b/g,"").replace(/\s+/g," ").trim();
+  const matches = Object.entries(directory).filter(([key, [,aliases]]) => label.split(" ").includes(key) || aliases.includes(label) || aliases.includes(short));
+  return matches.length === 1 ? {callsign:matches[0][0],major:matches[0][1][0]} : null;
+}
 export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
   const previous = channelMetadata(current);
   const next = { ...previous, ...metadata };
@@ -2014,6 +2043,7 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
   const used = new Set(items.filter(it => !current || it.id !== current.id).map(it => channelNumberKey(channelNumberOf(channelMetadata(it)))));
   const reset = metadata.numbering_reset === true;
   delete next.numbering_reset;
+  delete next.numbering_title;
   if (mode !== undefined && mode !== null && mode !== "auto" && mode !== "manual") throw new Error("Invalid numbering mode.");
   if (metadata.numbering_mode == null && previous.numbering_mode != null) next.numbering_mode = previous.numbering_mode;
   const requested = channelNumberOf(next);
@@ -2035,17 +2065,12 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
     const ranges: Record<string,[number,number]> = {sports:[1300,1349],kids:[1350,1369],children:[1350,1369],news:[1370,1399],weather:[1370,1399],"news & weather":[1370,1399],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
     if (market) {
       const raw = String(next.ota_major_channel ?? "").trim();
+      const station = lookupLocalStation(next, metadata.numbering_title ?? current?.title);
       if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
-      const prior = channelNumberOf(next);
-      // Explicit virtual major is authoritative. Legacy regional 1XX and
-      // former market-specific 13XX/15XX/16XX/17XX retain their station suffix.
-      // Never invent a station identity by taking the next free local number.
-      if (raw) number = String(1100 + Number(raw));
-      else if (/^11\d{2}$/.test(prior)) number = prior;
-      else if (/^1\d{2}$/.test(prior)) number = String(1000 + Number(prior));
-      else if (/^(13|15|16|17)\d{2}$/.test(prior)) number = "11" + prior.slice(2);
-      else if (/^[1-9]\d?$/.test(prior)) number = String(1100 + Number(prior));
-      else throw new Error("Invalid local assignment: station number unavailable. Enter its OTA major or a manual override.");
+      if (station && raw && Number(raw) !== station.major) throw new Error("Invalid local assignment: entered OTA channel conflicts with verified " + station.callsign + " virtual channel " + station.major + ". Confirm manually.");
+      if (!station && !raw) throw new Error("Invalid local assignment: station not found in verified directory. Enter confirmed OTA major or use manual override.");
+      number = String(1100 + (station?.major ?? Number(raw)));
+      if (station) { next.ota_major_channel = station.major; next.numbering_station_source = "RabbitEars verified directory"; }
       if (used.has(number)) throw new Error("Invalid local assignment: station number " + number + " is already in use. Resolve the station collision manually.");
     } else {
       const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
@@ -2195,7 +2220,7 @@ async function previewPlaylistNumber(request: Request, env: Env, playlistId: str
   const current = input.itemId ? items.find(it => String(it.id) === String(input.itemId)) : undefined;
   if (input.itemId && !current) return json({ error: "Channel not found." }, 404);
   if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) throw new Error("Invalid numbering metadata.");
-  const metadata = assignNumberForPlaylist(playlists[0], input.metadata as Record<string, unknown>, items, current);
+  const metadata = assignNumberForPlaylist(playlists[0], { ...(input.metadata as Record<string, unknown>), numbering_title: input.title }, items, current);
   return json({ channelNumber: channelNumberOf(metadata), advisory: true });
 }
 
@@ -2227,7 +2252,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
       media_url: mediaUrl,
       duration_seconds: typeof input.duration_seconds === "number" ? input.duration_seconds : -1,
       position: typeof input.position === "number" ? input.position : 0,
-      metadata: assignNumberForPlaylist(playlists[0], metadata, (playlists[0].playlist_items || []) as Record<string, unknown>[])
+      metadata: assignNumberForPlaylist(playlists[0], { ...metadata, numbering_title: input.title }, (playlists[0].playlist_items || []) as Record<string, unknown>[])
     })
   }) as Record<string, unknown>[];
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
@@ -2334,7 +2359,7 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     for (const row of imported) {
       if (channelNumberOf(row.metadata)) continue;
       if (row.metadata.radio === true) continue;
-      row.metadata = assignPlaylistChannelNumber({ ...row.metadata, numbering_mode: "auto" }, occupied);
+      row.metadata = assignPlaylistChannelNumber({ ...row.metadata, numbering_mode: "auto", numbering_title: row.title }, occupied);
       occupied.push(row);
     }
   }
