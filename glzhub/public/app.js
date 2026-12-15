@@ -3326,9 +3326,11 @@ $("#m3uFileInput")?.addEventListener("change", async (event) => {
     const items = sortPlaylistItemsByChannelNumber(parseM3u(await file.text()));
     const playlist = state.playlists.find((item) => item.id === playlistId);
     if (!confirm(`Replace the ${playlist?.playlist_items?.length || 0} existing channels in “${playlist?.title || "this playlist"}” with ${items.length} imported channels?`)) return;
+    const missing = items.filter(item => !item.metadata?.tvg_chno && !item.metadata?.tvgChno && item.metadata?.radio !== true).length;
+    const autoNumberMissing = missing > 0 && confirm(`Automatically assign numbers to ${missing} unnumbered channels? Cancel keeps imported numbers unchanged. Unsupported groups require manual correction.`);
     const result = await api(`/api/v1/admin/playlists/${playlistId}/import`, {
       method: "POST",
-      body: JSON.stringify({ items, replace: true })
+      body: JSON.stringify({ items, replace: true, autoNumberMissing })
     });
     toast(`${result.imported} channels imported.`);
     await loadPlaylists();
@@ -4604,6 +4606,8 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemMarketCode").value = metadata.market_code || "";
   $("#itemOtaMajor").value = metadata.ota_major_channel || "";
   $("#itemNumberingReset").checked = false;
+  $("#itemNetworkFamily").value = metadata.network_family || "";
+  $("#itemOtaMinor").value = metadata.ota_minor_channel || "";
   syncItemNumberingMode();
   $("#itemGroup").value = metadata.group || "";
   $("#itemMediaUrl").value = item?.media_url || "";
@@ -4614,6 +4618,7 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#deleteCurrentChannel").classList.toggle("hidden", !item);
   $("#itemError").textContent = "";
   $("#playlistItemDialog").showModal();
+  scheduleNumberPreview();
 }
 
 function syncItemNumberingMode() {
@@ -4622,7 +4627,50 @@ function syncItemNumberingMode() {
   $("#itemNumberingReset").disabled = manual;
   if (manual) $("#itemNumberingReset").checked = false;
 }
-$("#itemNumberingMode")?.addEventListener("change", syncItemNumberingMode);
+let numberPreviewVersion = 0;
+let numberPreviewTimer;
+let numberPreviewValue = null;
+function itemNumberingMetadata() {
+  return {
+    tvg_chno: $("#itemTvgChno").value || null,
+    numbering_mode: $("#itemNumberingMode").value,
+    numbering_category: $("#itemNumberingCategory").value || null,
+    market_code: $("#itemMarketCode").value || null,
+    ota_major_channel: $("#itemOtaMajor").value || null,
+    ota_minor_channel: $("#itemOtaMinor").value || null,
+    network_family: $("#itemNetworkFamily").value.trim() || null,
+    numbering_reset: $("#itemNumberingReset").checked,
+    group: $("#itemGroup").value || null
+  };
+}
+function scheduleNumberPreview() {
+  const version = ++numberPreviewVersion;
+  clearTimeout(numberPreviewTimer);
+  numberPreviewValue = null;
+  const status = $("#itemNumberPreview");
+  if (!status) return;
+  status.textContent = "Checking channel number…";
+  numberPreviewTimer = setTimeout(async () => {
+    try {
+      const result = await api(`/api/v1/admin/playlists/${$("#itemPlaylistId").value}/number-preview`, {
+        method: "POST", body: JSON.stringify({ itemId: $("#itemId").value || null, metadata: itemNumberingMetadata() })
+      });
+      if (version !== numberPreviewVersion || !$("#playlistItemDialog").open) return;
+      numberPreviewValue = result.channelNumber;
+      status.textContent = "Available / retained: " + result.channelNumber + " (confirmed again on save)";
+    } catch (error) {
+      if (version === numberPreviewVersion && $("#playlistItemDialog").open) status.textContent = error.message;
+    }
+  }, 250);
+}
+$("#itemNumberingMode")?.addEventListener("change", () => {
+  if ($("#itemNumberingMode").value === "manual" && numberPreviewValue) $("#itemTvgChno").value = numberPreviewValue;
+  syncItemNumberingMode();
+  scheduleNumberPreview();
+});
+for (const id of ["itemTvgChno","itemNumberingCategory","itemMarketCode","itemOtaMajor","itemOtaMinor","itemNetworkFamily","itemNumberingReset","itemGroup"]) {
+  $(`#${id}`)?.addEventListener("input", scheduleNumberPreview);
+}
 
 $("[data-close-playlist-item]")?.addEventListener("click", () => $("#playlistItemDialog").close());
 $("#previewCurrentItemBtn")?.addEventListener("click", () => {
@@ -4643,12 +4691,8 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     position: Number($("#itemPosition").value || 0),
     metadata: {
       tvg_id: $("#itemTvgId").value || null,
-      tvg_chno: $("#itemTvgChno").value || null,
-      numbering_mode: $("#itemNumberingMode").value,
-      numbering_category: $("#itemNumberingCategory").value || null,
-      market_code: $("#itemMarketCode").value || null,
-      ota_major_channel: $("#itemOtaMajor").value || null,
-      numbering_reset: $("#itemNumberingReset").checked,
+      ...itemNumberingMetadata(),
+      numbering_expected: numberPreviewValue,
       callsign: callsignVal,
       tvg_logo: $("#itemTvgLogo").value || null,
       group: $("#itemGroup").value || null,
