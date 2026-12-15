@@ -2021,8 +2021,11 @@ export function lookupLocalStation(meta: Record<string, unknown>, title: unknown
   const market = localNumberingMarket(meta);
   const directory = Object.hasOwn(localStationDirectory, market) ? localStationDirectory[market] : undefined;
   const normalize = (value: unknown) => String(value ?? "").toUpperCase().replace(/(?:-TV|-DT|-CD|-LD)(?=$|[^A-Z0-9])/g,"").trim();
-  const call = normalize(meta.callsign || meta.callSign || meta.x_callsign);
+  const rawCall = normalize(meta.callsign || meta.callSign || meta.x_callsign);
+  const call = /^[WK][A-Z]{2,3}$/.test(rawCall) ? rawCall : "";
   const label = normalize(title).replace(/[^A-Z0-9]+/g," ").trim();
+  if (market === "PR" && /^(?:PUNTO\s*2|WKAQ\s*2)$/.test(label)) return null; // digital subchannel, not a primary feed
+  if (market === "PR" && /\b(?:ALT|ALTERNATE|BACKUP|AMERICA)\b/.test(label)) return null; // distinct feed requires explicit assignment
   if (call) {
     const matches = Object.entries(localStationDirectory).flatMap(([code, stations]) => Object.entries(stations).filter(([key]) => key === call).map(([callsign,[major]]) => ({code,callsign,major})));
     const filtered = matches.filter(m => !market || market === "LOCAL" || m.code === market);
@@ -2064,6 +2067,14 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
     const market = localNumberingMarket(next);
     const ranges: Record<string,[number,number]> = {sports:[1300,1349],kids:[1350,1369],children:[1350,1369],news:[1370,1399],weather:[1370,1399],"news & weather":[1370,1399],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
     if (market) {
+      const stationTitle = String(metadata.numbering_title ?? current?.title ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+      // Explicit cable-style exceptions, independent of OTA major and never
+      // used as a generic sequential fallback. These are proposed only.
+      const specialPR = market === "PR" ? (/^WAPA AMERICA(?: HD)?$/.test(stationTitle) ? 1167 : /^PUNTO\s*2(?: HD)?$/.test(stationTitle) ? 1168 : /^TELEMUNDO(?: PUERTO RICO| PR)? (?:ALT|ALTERNATE|BACKUP)(?: HD)?$/.test(stationTitle) ? 1169 : null) : null;
+      if (specialPR !== null) {
+        number = String(specialPR);
+        if (used.has(number)) throw new Error("Invalid local assignment: reserved feed number " + number + " is already in use.");
+      } else {
       const raw = String(next.ota_major_channel ?? "").trim();
       const station = lookupLocalStation(next, metadata.numbering_title ?? current?.title);
       if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
@@ -2073,7 +2084,7 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       // Puerto Rico retains a permanent reserved allocation in every regional lineup.
       // Never move a station to an arbitrary free channel to resolve a collision.
       if (market === "PR" || station?.market === "PR") {
-        if (major > 19) throw new Error("Invalid local assignment: Puerto Rico virtual channel exceeds reserved 1150–1169 block; use manual override.");
+        if (major > 19 || major >= 17) throw new Error("Invalid local assignment: Puerto Rico virtual channel is outside the primary 1151–1166 block; use manual override.");
         number = String(1150 + major);
       } else {
         number = String(1100 + major);
@@ -2082,6 +2093,7 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       if (next.ota_minor_channel != null && !["", "1"].includes(String(next.ota_minor_channel))) throw new Error("Invalid local assignment: digital subchannel requires manual override.");
       if (station) { next.ota_major_channel = station.major; next.numbering_station_source = "RabbitEars verified directory"; }
       if (used.has(number)) throw new Error("Invalid local assignment: station number " + number + " is already in use. Resolve the station collision manually.");
+      }
     } else {
       const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
       if (!range) throw new Error("Invalid numbering category: select a category or use manual override.");
