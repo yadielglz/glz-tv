@@ -2159,29 +2159,31 @@ export function planBulkNumbering(items: Record<string, unknown>[], overrides: R
 async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,title,playlist_items(*)") as Record<string, unknown>[];
-  if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
-  const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
+  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,title") as Record<string, unknown>[];
+  if (playlists.length !== 1 || String(playlists[0].id) !== playlistId) return json({ error: "Playlist not found." }, 404);
+  const items = await supabaseJson(env, "/rest/v1/playlist_items?playlist_id=eq." + encodeURIComponent(playlistId) + "&select=*&limit=2001") as Record<string, unknown>[];
+  if (!Array.isArray(items) || items.some(row => String(row.playlist_id) !== playlistId)) return json({ error: "Playlist membership mismatch. Preview blocked." }, 409);
+  const scope = { playlistId, playlistTitle: String(playlists[0].title || ""), channelCount: items.length };
   if (items.length > 2000) throw new Error("Invalid bulk numbering: maximum 2000 channels.");
   const overrides = input.overrides ?? {};
   if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
   if (isMainNumberingPlaylist(playlists[0])) {
     if (input.apply === true || Object.keys(overrides as Record<string, unknown>).length) return json({ error: "Main playlist numbering is protected. Edit individual channels manually." }, 409);
-    return json({ protected: true, plan: [...items].sort(comparePlaylistItemsByChannelNumberGlobal).map(row => ({ id: String(row.id), title: String(row.title || ""), group: String(channelMetadata(row).group || ""), old: channelNumberOf(channelMetadata(row)), proposed: channelNumberOf(channelMetadata(row)), status: "protected", reason: "Main playlist — curated multi-market numbering", mode: "" })), token: null, conflicts: 0, changes: 0 });
+    return json({ ...scope, protected: true, plan: [...items].sort(comparePlaylistItemsByChannelNumberGlobal).map(row => ({ id: String(row.id), title: String(row.title || ""), group: String(channelMetadata(row).group || ""), old: channelNumberOf(channelMetadata(row)), proposed: channelNumberOf(channelMetadata(row)), status: "protected", reason: "Main playlist — curated multi-market numbering", mode: "" })), token: null, conflicts: 0, changes: 0 });
   }
   const plan = planBulkNumbering(items, overrides as Record<string, unknown>);
   const snapshot = items.map(row => ({ id: String(row.id), metadata: row.metadata, title: row.title })).sort((a,b) => a.id.localeCompare(b.id));
-  const token = await sha256(JSON.stringify({ snapshot, plan }));
+  const token = await sha256(JSON.stringify({ playlistId, snapshot, plan }));
   const conflicts = plan.filter(row => row.status === "conflict").length;
   const updates = plan.filter(row => row.old !== row.proposed || row.status === "manual").map(row => ({ id: row.id, number: row.proposed, mode: row.mode }));
-  if (input.apply !== true) return json({ plan, token, conflicts, changes: updates.length });
+  if (input.apply !== true) return json({ ...scope, plan, token, conflicts, changes: updates.length });
   if (input.token !== token) return json({ error: "Playlist or proposed order changed. Preview again." }, 409);
   if (conflicts) throw new Error("Invalid bulk numbering: resolve duplicate proposals first.");
   if (updates.length) {
     await supabaseJson(env, "/rest/v1/rpc/apply_playlist_channel_numbers", { method: "POST", body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_snapshot: snapshot, p_updates: updates }) });
     queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
   }
-  return json({ updated: updates.length });
+  return json({ ...scope, updated: updates.length });
 }
 
 async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
