@@ -2086,6 +2086,28 @@ export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], exi
 }
 
 
+export function isMainNumberingPlaylist(playlist: Record<string, unknown>): boolean {
+  const name = String(playlist.title || "").trim().toLowerCase().replace(/\.m3u8?$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return ["main", "main playlist", "main list", "glz main", "glz main list", "glz main playlist", "glz tv main", "glz tv main playlist", "glz tv main list"].includes(name);
+}
+export function assignNumberForPlaylist(playlist: Record<string, unknown>, metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
+  if (!isMainNumberingPlaylist(playlist)) return assignPlaylistChannelNumber(metadata, items, current);
+  const previous = channelMetadata(current);
+  const old = channelNumberOf(previous);
+  // Main is curated: ordinary edits and automatic resets cannot move existing channels.
+  if (metadata.numbering_mode !== "manual" && old) {
+    const next = { ...previous, ...metadata, tvg_chno: old };
+    delete (next as Record<string, unknown>).tvgChno;
+    delete (next as Record<string, unknown>).numbering_reset;
+    delete (next as Record<string, unknown>).numbering_expected;
+    (next as Record<string, unknown>).numbering_mode = previous.numbering_mode ?? "manual";
+    (next as Record<string, unknown>).number_locked = previous.number_locked ?? true;
+    return next;
+  }
+  if (metadata.numbering_mode === "auto") throw new Error("Invalid automatic assignment: the main playlist uses curated numbering. Select manual override.");
+  return assignPlaylistChannelNumber(metadata, items, current);
+}
+
 export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
   const ordered = [...items].sort((a,b) => {
     const rank = (row: Record<string, unknown>) => {
@@ -2137,12 +2159,16 @@ export function planBulkNumbering(items: Record<string, unknown>[], overrides: R
 async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,playlist_items(*)") as Record<string, unknown>[];
+  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,title,playlist_items(*)") as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
   const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
   if (items.length > 2000) throw new Error("Invalid bulk numbering: maximum 2000 channels.");
   const overrides = input.overrides ?? {};
   if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
+  if (isMainNumberingPlaylist(playlists[0])) {
+    if (input.apply === true || Object.keys(overrides as Record<string, unknown>).length) return json({ error: "Main playlist numbering is protected. Edit individual channels manually." }, 409);
+    return json({ protected: true, plan: [...items].sort(comparePlaylistItemsByChannelNumberGlobal).map(row => ({ id: String(row.id), title: String(row.title || ""), group: String(channelMetadata(row).group || ""), old: channelNumberOf(channelMetadata(row)), proposed: channelNumberOf(channelMetadata(row)), status: "protected", reason: "Main playlist — curated multi-market numbering", mode: "" })), token: null, conflicts: 0, changes: 0 });
+  }
   const plan = planBulkNumbering(items, overrides as Record<string, unknown>);
   const snapshot = items.map(row => ({ id: String(row.id), metadata: row.metadata, title: row.title })).sort((a,b) => a.id.localeCompare(b.id));
   const token = await sha256(JSON.stringify({ snapshot, plan }));
@@ -2161,13 +2187,13 @@ async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionC
 async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`) as Record<string, unknown>[];
+  const playlists = await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
   const items = (playlists[0].playlist_items || []) as Record<string, unknown>[];
   const current = input.itemId ? items.find(it => String(it.id) === String(input.itemId)) : undefined;
   if (input.itemId && !current) return json({ error: "Channel not found." }, 404);
   if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) throw new Error("Invalid numbering metadata.");
-  const metadata = assignPlaylistChannelNumber(input.metadata as Record<string, unknown>, items, current);
+  const metadata = assignNumberForPlaylist(playlists[0], input.metadata as Record<string, unknown>, items, current);
   return json({ channelNumber: channelNumberOf(metadata), advisory: true });
 }
 
@@ -2176,7 +2202,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
   const input = await body(request);
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
 
@@ -2199,7 +2225,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
       media_url: mediaUrl,
       duration_seconds: typeof input.duration_seconds === "number" ? input.duration_seconds : -1,
       position: typeof input.position === "number" ? input.position : 0,
-      metadata: assignPlaylistChannelNumber(metadata, (playlists[0].playlist_items || []) as Record<string, unknown>[])
+      metadata: assignNumberForPlaylist(playlists[0], metadata, (playlists[0].playlist_items || []) as Record<string, unknown>[])
     })
   }) as Record<string, unknown>[];
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
@@ -2221,7 +2247,7 @@ async function updatePlaylistItem(
   const input = await body(request);
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
 
@@ -2238,7 +2264,7 @@ async function updatePlaylistItem(
     const current = existing.find(it => String(it.id) === itemId);
     if (!current) return json({ error: "Channel not found." }, 404);
     const incoming = input.metadata as Record<string, unknown>;
-    patch.metadata = assignPlaylistChannelNumber(incoming, existing, current);
+    patch.metadata = assignNumberForPlaylist(playlists[0], incoming, existing, current);
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 
@@ -2290,7 +2316,7 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
   }
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,title,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
   const imported = input.items.map((item, index) => ({
@@ -2300,6 +2326,7 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
 
   const existing = input.replace === true ? [] : (playlists[0].playlist_items || []) as Record<string, unknown>[];
   validatePlaylistNumberBatch(imported, existing);
+  if (input.autoNumberMissing === true && isMainNumberingPlaylist(playlists[0])) throw new Error("Invalid automatic assignment: main playlist numbering is protected; import explicit channel numbers.");
   if (input.autoNumberMissing === true) {
     const occupied: Record<string, unknown>[] = [...existing, ...imported.filter(row => channelNumberOf(row.metadata))];
     for (const row of imported) {
