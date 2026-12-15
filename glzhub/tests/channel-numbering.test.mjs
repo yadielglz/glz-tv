@@ -12,7 +12,7 @@ assert.ok(start >= 0 && end > start);
 const compiled = ts.transpileModule(comparator + source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 }).outputText;
-const { assignPlaylistChannelNumber: assign, channelNumberKey: key, validatePlaylistNumberBatch: batch, planBulkNumbering: plan } =
+const { assignPlaylistChannelNumber: assign, channelNumberKey: key, validatePlaylistNumberBatch: batch, planBulkNumbering: plan, assignNumberForPlaylist: assignForPlaylist, lookupLocalStation: lookup } =
   await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 const item = (id, number, extra = {}) => ({ id, metadata: { tvg_chno: number, ...extra } });
 test('normalizes numeric and OTA legacy aliases', () => {
@@ -24,10 +24,13 @@ test('automatic sports allocation skips occupied numbers and excludes local tier
   const occupied = Array.from({length: 15}, (_, i) => item(String(i), String(1300+i)));
   assert.equal(assign({numbering_mode:'auto', group:'Sports'}, occupied).tvg_chno, '1315');
 });
-test('all local markets share 11XX and handle collisions', () => {
+test('local markets use station numbers, PR offset, and no sequential fallback', () => {
   assert.equal(assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10}, []).tvg_chno,'1110');
-  assert.equal(assign({numbering_mode:'auto', market_code:'PR', ota_major_channel:20}, []).tvg_chno,'1120');
-  assert.equal(assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10, ota_minor_channel:2}, [item('a','1110')]).tvg_chno,'1100');
+  assert.equal(assign({numbering_mode:'auto', market_code:'PR', ota_major_channel:2}, [item('a','1102')]).tvg_chno,'1152');
+  assert.throws(() => assign({numbering_mode:'auto', market_code:'PR', ota_major_channel:20}, []), /outside/);
+  assert.throws(() => assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10, ota_minor_channel:2}, []), /subchannel/);
+  assert.throws(() => assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10}, [item('a','1110')]), /already in use/);
+  assert.throws(() => assign({numbering_mode:'auto', market_code:'TPA', ota_major_channel:55}, []), /reserved Puerto Rico/);
 });
 test('manual override outside allocation, collision and invalid number', () => {
   assert.equal(assign({numbering_mode:'manual', tvg_chno:'9999'}, []).number_locked,true);
@@ -67,24 +70,38 @@ test('stale preview rejects a different automatic assignment', () => {
   assert.equal(result.numbering_expected,undefined);
 });
 
-test('bulk migrates imported locals into 11XX without requiring OTA metadata', () => {
+test('bulk migrates identifiable imported locals using station identity, not legacy numbers', () => {
   const items = [
-    item('orlando','1102',{group:'Local MCO'}),
-    item('atlanta','1602',{group:'Local ATL'}),
-    item('tampa','1308',{group:'Tampa Bay'}),
-    item('miami','1510',{group:'Local MIA'}),
-    item('richmond','1712',{group:'Local VA'}),
-    item('pr','1152',{group:'Local PR'}),
+    {...item('orlando','1102',{group:'Local MCO'}),title:'NBC Orlando'},
+    {...item('atlanta','135',{group:'Local ATL'}),title:'Telemundo Atlanta'},
+    {...item('tampa','108',{group:'Tampa Bay'}),title:'NBC'},
+    {...item('miami','1510',{group:'Local MIA',callsign:'WPLG-TV'}),title:'Local 10'},
+    {...item('richmond','1712',{group:'Local VA',callsign:'WWBT'}),title:'NBC'},
+    {...item('pr','111',{group:'Local PR'}),title:'Telemundo Puerto Rico'},
     item('sports','1121',{group:'Sports'}),
     item('news','1180',{group:'News'})
   ];
   const result = plan(items);
-  for (const id of ['orlando','atlanta','tampa','miami','richmond','pr']) assert.match(result.find(x=>x.id===id).proposed,/^11\d{2}$/);
-  assert.equal(result.find(x=>x.id==='orlando').proposed,'1102');
-  assert.equal(result.find(x=>x.id==='pr').proposed,'1152');
-  assert.equal(result.find(x=>x.id==='sports').proposed,'1300');
-  assert.equal(result.find(x=>x.id==='news').proposed,'1370');
+  const expected = {orlando:'1102',atlanta:'1147',tampa:'1108',miami:'1110',richmond:'1112',pr:'1152',sports:'1300',news:'1370'};
+  for (const [id,number] of Object.entries(expected)) assert.equal(result.find(x=>x.id===id).proposed,number,id);
   assert.equal(new Set(result.map(x=>x.proposed)).size,result.length);
+  assert.equal(result.filter(x=>x.status==='review').length,0);
+  const unknown = plan([{...item('unknown','1602',{group:'Local ATL'}),title:'Unknown station'}])[0];
+  assert.equal(unknown.proposed,'1602');
+  assert.equal(unknown.status,'review');
+});
+test('Puerto Rico special feeds have distinct reserved numbers', () => {
+  const result = plan(['WAPA América','Punto2','Telemundo Puerto Rico (Alt)','Telemundo Puerto Rico'].map((title,i)=>({...item(String(i),String(101+i),{group:'Local PR'}),title})));
+  assert.deepEqual(Object.fromEntries(result.map(x=>[x.title,x.proposed])),{'Telemundo Puerto Rico':'1152','WAPA América':'1167','Punto2':'1168','Telemundo Puerto Rico (Alt)':'1169'});
+  assert.throws(()=>assign({numbering_mode:'auto',market_code:'PR',ota_major_channel:17},[]),/outside/);
+});
+test('main playlist preserves curated numbers even during automatic reset', () => {
+  const current=item('a','1602',{group:'Local ATL'});
+  assert.equal(assignForPlaylist({title:'GLZ Main List'},{numbering_mode:'auto',numbering_reset:true},[current],current).tvg_chno,'1602');
+});
+test('station lookup accepts actual callsigns and rejects contradictory callsigns', () => {
+  assert.equal(lookup({group:'Local ATL'},'Telemundo Atlanta').major,47);
+  assert.equal(lookup({group:'Local ATL',callsign:'WFLA'},'Telemundo Atlanta'),null);
 });
 test('manual overrides remain explicit and locked local exceptions are visible', () => {
   const items=[item('a','1504',{group:'Local MIA',number_locked:true}),item('b','1605',{group:'Local ATL'})];
