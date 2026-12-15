@@ -2004,10 +2004,13 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
   const reset = metadata.numbering_reset === true;
   delete next.numbering_reset;
   if (mode !== undefined && mode !== null && mode !== "auto" && mode !== "manual") throw new Error("Invalid numbering mode.");
+  if (metadata.numbering_mode == null && previous.numbering_mode != null) next.numbering_mode = previous.numbering_mode;
   const requested = channelNumberOf(next);
   // Legacy API clients do not need to send the new fields. A locked number
   // can only change through an explicit manual assignment or auto reset.
   if (old && !reset && (mode === "auto" || metadata.numbering_mode == null && previous.number_locked === true || requested === old)) {
+    if (metadata.numbering_expected != null && String(metadata.numbering_expected) !== old) throw new Error("Invalid channel number: assignment changed since preview. Preview again before saving.");
+    delete next.numbering_expected;
     next.tvg_chno = old;
     delete next.tvgChno;
     if (mode === "auto" || mode === "manual") next.number_locked = mode === "manual";
@@ -2019,7 +2022,7 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
     const category = String(next.numbering_category || group).trim().toLowerCase();
     const markets: Record<string, [number, number]> = { MCO:[1100,1149], PR:[1150,1169], TPA:[1300,1399], MIA:[1500,1599], ATL:[1600,1699], RIC:[1700,1799] };
     const aliases: Record<string,string> = {"local mco":"MCO","local orlando":"MCO","local pr":"PR","puerto rico":"PR","tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local atl":"ATL","local va":"RIC","local ric":"RIC"};
-    const market = String(next.market_code || aliases[group] || "").trim().toUpperCase();
+    const market = String(next.market_code || (Object.hasOwn(aliases, group) ? aliases[group] : "") || "").trim().toUpperCase();
     const ranges: Record<string,[number,number]> = {sports:[1120,1149],kids:[1170,1179],children:[1170,1179],news:[1180,1199],weather:[1180,1199],"news & weather":[1180,1199],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
     if (market) {
       const range = Object.hasOwn(markets, market) ? markets[market] : undefined;
@@ -2049,6 +2052,8 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
     if (!/^[1-9]\d{3}$/.test(number)) throw new Error("Invalid channel number: enter a four-digit integer (1000–9999).");
     next.number_locked = mode === "manual";
   }
+  if (metadata.numbering_expected != null && String(metadata.numbering_expected) !== number) throw new Error("Invalid channel number: availability changed since preview. Preview again before saving.");
+  delete next.numbering_expected;
   if (number && used.has(channelNumberKey(number))) throw new Error("Invalid channel number: " + number + " is already in use in this lineup.");
   if (number) { next.tvg_chno = number; delete next.tvgChno; }
   return next;
