@@ -2635,7 +2635,12 @@
         <label>Channel Title<input id="itemTitle" required maxlength="120" placeholder="WKAQ-TV | TELEMUNDO"></label>
         <label>EPG Callsign (x-callsign)<input id="itemCallsign" maxlength="32" placeholder="WKAQ, ESPN, HBO (blank = auto)"></label>
         <label>EPG ID (tvg-id)<input id="itemTvgId" maxlength="120" placeholder="WKAQ.us"></label>
-        <label>Channel Number (tvg-chno)<input id="itemTvgChno" maxlength="20" placeholder="2"></label>
+        <label>Numbering mode<select id="itemNumberingMode"><option value="auto">Automatic</option><option value="manual">Manual override</option></select></label>
+        <label>Channel Number (tvg-chno)<input id="itemTvgChno" maxlength="20" placeholder="Assigned on save"></label>
+        <label>Numbering category<select id="itemNumberingCategory"><option value="">Use group</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
+        <label>Local market<select id="itemMarketCode"><option value="">Infer from group</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
+        <label>OTA major channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
+        <label><input id="itemNumberingReset" type="checkbox"> Recalculate number on save (automatic)</label>
         <label>Group<input id="itemGroup" maxlength="100" placeholder="Local / News / Sports"></label>
         <label>Position / Order<input id="itemPosition" type="number" value="0"></label>
         <label class="wide">Stream URL<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
