@@ -1,4 +1,36 @@
 import {
+  assignNumberForPlaylist,
+  assignPlaylistChannelNumber,
+  channelMetadata,
+  channelNumberKey,
+  channelNumberOf,
+  isMainNumberingPlaylist,
+  localNumberingMarket,
+  lookupLocalStation,
+  normalizeNumberingPolicy,
+  NUMBERING_TIERS,
+  planBulkNumbering,
+  prepareBatchChannelNumbers,
+  resolvePlaylistNumberingPolicy,
+  summarizeTierUtilization,
+  validatePlaylistNumberBatch,
+  type BulkMetaOverride,
+  type BulkNumberingPlanMode,
+  type PlaylistNumberingPolicy
+} from "./channel-numbering";
+export {
+  assignNumberForPlaylist,
+  assignPlaylistChannelNumber,
+  channelNumberKey,
+  isMainNumberingPlaylist,
+  localNumberingMarket,
+  lookupLocalStation,
+  planBulkNumbering,
+  resolvePlaylistNumberingPolicy,
+  summarizeTierUtilization,
+  validatePlaylistNumberBatch
+};
+import {
   evaluatePlaylistEpgNeed,
   GLZ_MASTER_EPG_URL,
   isEpgHeaderStale,
@@ -1750,9 +1782,13 @@ function comparePlaylistItemsByChannelNumberGlobal(a: Record<string, unknown>, b
 }
 
 function sortPlaylistItemsInRecord(pl: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(pl.playlist_items)) return pl;
+  const policy = resolvePlaylistNumberingPolicy(pl);
+  if (!Array.isArray(pl.playlist_items)) {
+    return { ...pl, numbering_policy: policy };
+  }
   return {
     ...pl,
+    numbering_policy: policy,
     playlist_items: [...(pl.playlist_items as Record<string, unknown>[])].sort(comparePlaylistItemsByChannelNumberGlobal)
   };
 }
@@ -1764,7 +1800,10 @@ async function readPlaylistItems(env: Env, playlistId: string, maxItems = Infini
   let cursor = "";
   while (true) {
     const limit = Math.min(1000, maxItems - items.length + 1);
-    const page = await supabaseJson(env, path + "&limit=" + limit + (cursor ? "&id=gt." + encodeURIComponent(cursor) : "")) as Record<string, unknown>[];
+    const page = await supabaseJson(
+      env,
+      path + "&limit=" + limit + (cursor ? "&id=gt." + encodeURIComponent(cursor) : "")
+    ) as Record<string, unknown>[];
     if (!Array.isArray(page)) throw new Error("Invalid playlist item response.");
     if (!page.length) return items;
     for (const row of page) {
@@ -1778,12 +1817,22 @@ async function readPlaylistItems(env: Env, playlistId: string, maxItems = Infini
   }
 }
 
-async function completeEmbeddedItems(env: Env, playlist: Record<string, unknown>) {
+async function completeEmbeddedItems(env: Env, playlist: Record<string, unknown>): Promise<void> {
   const count = (playlist.item_count as { count: number }[] | undefined)?.[0]?.count;
   delete playlist.item_count;
   if (count !== undefined && Array.isArray(playlist.playlist_items) && playlist.playlist_items.length < count) {
     playlist.playlist_items = await readPlaylistItems(env, String(playlist.id));
   }
+}
+
+async function numberingPlaylist(env: Env, playlistId: string, ownerId: string): Promise<Record<string, unknown> | undefined> {
+  const playlists = await supabaseJson(
+    env,
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=*,playlist_items(*),item_count:playlist_items(count)`
+  ) as Record<string, unknown>[];
+  const playlist = playlists[0];
+  if (playlist) await completeEmbeddedItems(env, playlist);
+  return playlist;
 }
 
 async function listPlaylists(request: Request, env: Env): Promise<Response> {
@@ -1806,6 +1855,11 @@ async function getPlaylist(request: Request, env: Env, playlistId: string): Prom
   return json({ playlist: sortPlaylistItemsInRecord(playlists[0]) });
 }
 
+function isMissingNumberingPolicyColumnError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return msg.includes("numbering_policy") && (msg.includes("400") || msg.includes("PGRST204") || msg.includes("42703"));
+}
+
 async function createPlaylist(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -1813,21 +1867,48 @@ async function createPlaylist(request: Request, env: Env): Promise<Response> {
   const epgUrl = optionalString(input.epg_url || input.epgUrl, "EPG URL");
   if (epgUrl && !isHttpsUrl(epgUrl)) throw new Error("Invalid EPG URL");
 
-  const playlists = await supabaseJson(env, "/rest/v1/playlists?select=*", {
-    method: "POST",
-    headers: { prefer: "return=representation" },
-    body: JSON.stringify({
-      owner_id: user.id,
-      title,
-      description: optionalString(input.description, "description", 500),
-      artwork_url: optionalString(input.artwork_url || input.artworkUrl, "artwork URL"),
-      epg_url: epgUrl,
-      category: optionalString(input.category, "category", 50) ?? "general",
-      target_app: "tv",
-      is_published: input.is_published ?? true
-    })
-  }) as Record<string, unknown>[];
-  return json({ playlist: playlists[0] }, 201);
+  const rawPolicy = input.numbering_policy ?? input.numberingPolicy;
+  let policy: PlaylistNumberingPolicy | null = null;
+  if (rawPolicy !== undefined && rawPolicy !== null && rawPolicy !== "") {
+    policy = normalizeNumberingPolicy(rawPolicy);
+    if (!policy) throw new Error("Invalid numbering policy.");
+  }
+
+  const basePayload: Record<string, unknown> = {
+    owner_id: user.id,
+    title,
+    description: optionalString(input.description, "description", 500),
+    artwork_url: optionalString(input.artwork_url || input.artworkUrl, "artwork URL"),
+    epg_url: epgUrl,
+    category: optionalString(input.category, "category", 50) ?? "general",
+    target_app: "tv",
+    is_published: input.is_published ?? true
+  };
+
+  let playlists: Record<string, unknown>[];
+  if (policy) {
+    try {
+      playlists = await supabaseJson(env, "/rest/v1/playlists?select=*", {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify({ ...basePayload, numbering_policy: policy })
+      }) as Record<string, unknown>[];
+    } catch (err) {
+      if (!isMissingNumberingPolicyColumnError(err)) throw err;
+      playlists = await supabaseJson(env, "/rest/v1/playlists?select=*", {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(basePayload)
+      }) as Record<string, unknown>[];
+    }
+  } else {
+    playlists = await supabaseJson(env, "/rest/v1/playlists?select=*", {
+      method: "POST",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify(basePayload)
+    }) as Record<string, unknown>[];
+  }
+  return json({ playlist: playlists[0] ? sortPlaylistItemsInRecord(playlists[0]) : playlists[0] }, 201);
 }
 
 async function duplicatePlaylist(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
@@ -1878,30 +1959,60 @@ async function duplicatePlaylist(request: Request, env: Env, ctx: ExecutionConte
     ? [...(source.playlist_items as Record<string, unknown>[])].sort(comparePlaylistItemsByChannelNumberGlobal)
     : [];
 
+  // Safely clear secondary grandfathered duplicate channel numbers so guard_playlist_channel_number
+  // never aborts mid-copy with 23505, while leaving unique channel metadata completely untouched.
+  const seenNumberKeys = new Set<string>();
+  let clearedLegacyDuplicates = 0;
   const clonedPayload = sourceItems
     .filter((item) => typeof item?.media_url === "string" && item.media_url.trim().length > 0)
-    .map((item, idx) => ({
-      playlist_id: created.id,
-      title: String(item.title || `Channel ${idx + 1}`).slice(0, 120),
-      artist: typeof item.artist === "string" ? item.artist : null,
-      media_url: String(item.media_url),
-      duration_seconds: typeof item.duration_seconds === "number" ? item.duration_seconds : -1,
-      position: idx + 1,
-      metadata: (item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata))
-        ? item.metadata
-        : {}
-    }));
+    .map((item, idx) => {
+      const rawMeta = (item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata))
+        ? (item.metadata as Record<string, unknown>)
+        : {};
+      const key = channelNumberKey(channelNumberOf(rawMeta));
+      let metadata = rawMeta;
+      if (key) {
+        if (seenNumberKeys.has(key)) {
+          const copyMeta = { ...rawMeta };
+          delete copyMeta.tvg_chno;
+          delete copyMeta.tvgChno;
+          metadata = copyMeta;
+          clearedLegacyDuplicates++;
+        } else {
+          seenNumberKeys.add(key);
+        }
+      }
+      return {
+        playlist_id: created.id,
+        title: String(item.title || `Channel ${idx + 1}`).slice(0, 120),
+        artist: typeof item.artist === "string" ? item.artist : null,
+        media_url: String(item.media_url),
+        duration_seconds: typeof item.duration_seconds === "number" ? item.duration_seconds : -1,
+        position: idx + 1,
+        metadata
+      };
+    });
 
   const insertedItems: Record<string, unknown>[] = [];
   const CHUNK_SIZE = 200;
-  for (let i = 0; i < clonedPayload.length; i += CHUNK_SIZE) {
-    const chunk = clonedPayload.slice(i, i + CHUNK_SIZE);
-    const createdChunk = await supabaseJson(env, "/rest/v1/playlist_items?select=*", {
-      method: "POST",
-      headers: { prefer: "return=representation" },
-      body: JSON.stringify(chunk)
-    }) as Record<string, unknown>[];
-    insertedItems.push(...createdChunk);
+  try {
+    for (let i = 0; i < clonedPayload.length; i += CHUNK_SIZE) {
+      const chunk = clonedPayload.slice(i, i + CHUNK_SIZE);
+      const createdChunk = await supabaseJson(env, "/rest/v1/playlist_items?select=*", {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(chunk)
+      }) as Record<string, unknown>[];
+      insertedItems.push(...createdChunk);
+    }
+  } catch (err) {
+    // Clean up newly created playlist shell so failed copies never leave orphaned partial playlists.
+    await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(String(created.id))}&owner_id=eq.${user.id}`,
+      { method: "DELETE" }
+    ).catch(() => undefined);
+    throw err;
   }
 
   let epgPublished = false;
@@ -1964,6 +2075,7 @@ async function duplicatePlaylist(request: Request, env: Env, ctx: ExecutionConte
     {
       playlist: { ...created, playlist_items: insertedItems },
       copiedItems: insertedItems.length,
+      clearedLegacyDuplicates,
       epgPublished,
       epgQueued: insertedItems.length > 0 && !epgPublished
     },
@@ -1986,17 +2098,40 @@ async function updatePlaylist(request: Request, env: Env, playlistId: string): P
   }
   if (typeof input.is_published === "boolean") patch.is_published = input.is_published;
 
-  const playlists = await supabaseJson(
-    env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*`,
-    {
-      method: "PATCH",
-      headers: { prefer: "return=representation" },
-      body: JSON.stringify(patch)
-    }
-  ) as Record<string, unknown>[];
+  const rawPolicy = input.numbering_policy ?? input.numberingPolicy;
+  if (rawPolicy !== undefined && rawPolicy !== null && rawPolicy !== "") {
+    const policy = normalizeNumberingPolicy(rawPolicy);
+    if (!policy) throw new Error("Invalid numbering policy.");
+    patch.numbering_policy = policy;
+  }
+
+  let playlists: Record<string, unknown>[];
+  try {
+    playlists = await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*`,
+      {
+        method: "PATCH",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(patch)
+      }
+    ) as Record<string, unknown>[];
+  } catch (err) {
+    if (!patch.numbering_policy || !isMissingNumberingPolicyColumnError(err)) throw err;
+    const fallbackPatch = { ...patch };
+    delete fallbackPatch.numbering_policy;
+    playlists = await supabaseJson(
+      env,
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*`,
+      {
+        method: "PATCH",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify(fallbackPatch)
+      }
+    ) as Record<string, unknown>[];
+  }
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
-  return json({ playlist: playlists[0] });
+  return json({ playlist: sortPlaylistItemsInRecord(playlists[0]) });
 }
 
 async function deletePlaylist(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -2009,280 +2144,302 @@ async function deletePlaylist(request: Request, env: Env, playlistId: string): P
   return json({ ok: true });
 }
 
-
-/** Stable numbering per playlist. Legacy imported numbers are preserved verbatim. */
-export function channelNumberKey(value: unknown): string {
-  const raw = String(value ?? "").trim();
-  const m = raw.match(/^(\d+)(?:\s*[-._:]\s*(\d+))?$/);
-  if (!m) return raw.toLowerCase();
-  const canonical = (n: string) => n.replace(/^0+(?=\d)/, "");
-  return canonical(m[1]) + (m[2] === undefined ? "" : "." + canonical(m[2]));
-}
-function channelMetadata(item?: Record<string, unknown>): Record<string, unknown> {
-  return item?.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata)
-    ? item.metadata as Record<string, unknown> : {};
-}
-function channelNumberOf(meta: Record<string, unknown>): string {
-  return String(meta.tvg_chno ?? meta.tvgChno ?? "").trim();
-}
-
-/** Local classification precedes genre, including imported market labels. */
-export function localNumberingMarket(meta: Record<string, unknown>): string {
-  const explicit = String(meta.market_code || meta.market || "").trim().toUpperCase();
-  if (explicit) return explicit;
-  const group = String(meta.group || "").trim().toLowerCase();
-  const aliases: Record<string,string> = {"local mco":"MCO","local orlando":"MCO","local pr":"PR","puerto rico":"PR","tampa bay":"TPA","local tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local miami":"MIA","local atl":"ATL","local atlanta":"ATL","local va":"RIC","local ric":"RIC","local richmond":"RIC"};
-  if (Object.hasOwn(aliases, group)) return aliases[group];
-  if (/^local(?:\b|s\b)/.test(group) || ["local","locals","broadcast"].includes(String(meta.numbering_category || "").toLowerCase())) return "LOCAL";
-  return "";
-}
-// Verified virtual channel seed directory (RabbitEars market/network listings, 2026-12-15).
-// Search by normalized callsign first, then exact market + network alias.
-// Unknown stations require confirmed OTA metadata; never infer from a legacy number.
-const localStationDirectory: Record<string, Record<string, [number, string[]]>> = {
-  MCO: { WESH:[2,["NBC"]], WKMG:[6,["CBS"]], WFTV:[9,["ABC"]], WOFL:[35,["FOX"]] },
-  TPA: { WFLA:[8,["NBC"]], WTSP:[10,["CBS"]], WTVT:[13,["FOX"]], WFTS:[28,["ABC"]], WRMD:[49,["TELEMUNDO"]], WMOR:[32,[]] },
-  PR: { WKAQ:[2,["TELEMUNDO","TELEMUNDO PUERTO RICO"]], WAPA:[4,["WAPA"]], WIPR:[6,["PUERTO RICO TV","PUERTO RICO TV HD"]], WLII:[11,["TELEONCE","TELEONCE PUERTO RICO"]] },
-  ATL: { WSB:[2,["ABC"]], WAGA:[5,["FOX"]], WXIA:[11,["NBC"]], WKTB:[47,["TELEMUNDO"]] },
-  RIC: { WTVR:[6,["CBS"]], WRIC:[8,["ABC"]], WWBT:[12,["NBC"]], WRLH:[35,["FOX"]] },
-  MIA: { WFOR:[4,["CBS"]], WSVN:[7,["FOX"]], WPLG:[10,["LOCAL 10"]], WPBT:[2,["PBS"]] }
-};
-export function lookupLocalStation(meta: Record<string, unknown>, title: unknown = ""): { major: number; callsign: string; market: string } | null {
-  const market = localNumberingMarket(meta);
-  const directory = Object.hasOwn(localStationDirectory, market) ? localStationDirectory[market] : undefined;
-  const normalize = (value: unknown) => String(value ?? "").toUpperCase().replace(/(?:-TV|-DT|-CD|-LD)(?=$|[^A-Z0-9])/g,"").trim();
-  const rawCall = normalize(meta.callsign || meta.callSign || meta.x_callsign);
-  const call = /^[WK][A-Z]{2,3}$/.test(rawCall) ? rawCall : "";
-  const label = normalize(title).replace(/[^A-Z0-9]+/g," ").trim();
-  if (market === "PR" && /^(?:PUNTO\s*2|WKAQ\s*2)$/.test(label)) return null; // digital subchannel, not a primary feed
-  if (market === "PR" && /\b(?:ALT|ALTERNATE|BACKUP|AMERICA)\b/.test(label)) return null; // distinct feed requires explicit assignment
-  if (call) {
-    const matches = Object.entries(localStationDirectory).flatMap(([code, stations]) => Object.entries(stations).filter(([key]) => key === call).map(([callsign,[major]]) => ({code,callsign,major})));
-    const filtered = matches.filter(m => !market || market === "LOCAL" || m.code === market);
-    if (filtered.length === 1) return { major: filtered[0].major, callsign: filtered[0].callsign, market: filtered[0].code };
-    return null; // a conflicting or unknown explicit callsign is not a network match
-  }
-  if (!directory) return null;
-  const marketWords: Record<string, RegExp> = { MCO:/\bORLANDO\b/g, TPA:/\bTAMPA(?: BAY)?\b/g, PR:/\bPUERTO RICO\b/g, ATL:/\bATLANTA\b/g, RIC:/\bRICHMOND\b/g, MIA:/\bMIAMI\b/g };
-  const short = label.replace(marketWords[market] || /$^/g,"").replace(/\bHD\b/g,"").replace(/\s+/g," ").trim();
-  const matches = Object.entries(directory).filter(([key, [,aliases]]) => label.split(" ").includes(key) || aliases.includes(label) || aliases.includes(short));
-  return matches.length === 1 ? {callsign:matches[0][0],major:matches[0][1][0],market} : null;
-}
-export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
-  const previous = channelMetadata(current);
-  const next = { ...previous, ...metadata };
-  const old = channelNumberOf(previous);
-  const mode = metadata.numbering_mode ?? previous.numbering_mode;
-  const used = new Set(items.filter(it => !current || it.id !== current.id).map(it => channelNumberKey(channelNumberOf(channelMetadata(it)))));
-  const reset = metadata.numbering_reset === true;
-  delete next.numbering_reset;
-  delete next.numbering_title;
-  if (mode !== undefined && mode !== null && mode !== "auto" && mode !== "manual") throw new Error("Invalid numbering mode.");
-  if (metadata.numbering_mode == null && previous.numbering_mode != null) next.numbering_mode = previous.numbering_mode;
-  const requested = channelNumberOf(next);
-  // Legacy API clients do not need to send the new fields. A locked number
-  // can only change through an explicit manual assignment or auto reset.
-  if (old && !reset && (mode === "auto" || metadata.numbering_mode == null && previous.number_locked === true || requested === old)) {
-    if (metadata.numbering_expected != null && String(metadata.numbering_expected) !== old) throw new Error("Invalid channel number: assignment changed since preview. Preview again before saving.");
-    delete next.numbering_expected;
-    next.tvg_chno = old;
-    delete next.tvgChno;
-    if (mode === "auto" || mode === "manual") next.number_locked = mode === "manual";
-    return next;
-  }
-  let number = requested;
-  if (mode === "auto") {
-    const group = String(next.group || "").trim().toLowerCase();
-    const category = String(next.numbering_category || group).trim().toLowerCase();
-    const market = localNumberingMarket(next);
-    const ranges: Record<string,[number,number]> = {sports:[1300,1349],kids:[1350,1369],children:[1350,1369],news:[1370,1399],weather:[1370,1399],"news & weather":[1370,1399],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
-    if (market) {
-      const stationTitle = String(metadata.numbering_title ?? current?.title ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
-      // Explicit cable-style exceptions, independent of OTA major and never
-      // used as a generic sequential fallback. These are proposed only.
-      const specialPR = market === "PR" ? (/^WAPA AMERICA(?: HD)?$/.test(stationTitle) ? 1167 : /^PUNTO\s*2(?: HD)?$/.test(stationTitle) ? 1168 : /^TELEMUNDO(?: PUERTO RICO| PR)? (?:ALT|ALTERNATE|BACKUP)(?: HD)?$/.test(stationTitle) ? 1169 : null) : null;
-      if (specialPR !== null) {
-        number = String(specialPR);
-        if (used.has(number)) throw new Error("Invalid local assignment: reserved feed number " + number + " is already in use.");
-      } else {
-      const raw = String(next.ota_major_channel ?? "").trim();
-      const station = lookupLocalStation(next, metadata.numbering_title ?? current?.title);
-      if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
-      if (station && raw && Number(raw) !== station.major) throw new Error("Invalid local assignment: entered OTA channel conflicts with verified " + station.callsign + " virtual channel " + station.major + ". Confirm manually.");
-      if (!station && !raw) throw new Error("Invalid local assignment: station not found in verified directory. Enter confirmed OTA major or use manual override.");
-      const major = station?.major ?? Number(raw);
-      // Puerto Rico retains a permanent reserved allocation in every regional lineup.
-      // Never move a station to an arbitrary free channel to resolve a collision.
-      if (market === "PR" || station?.market === "PR") {
-        if (major > 19 || major >= 17) throw new Error("Invalid local assignment: Puerto Rico virtual channel is outside the primary 1151–1166 block; use manual override.");
-        number = String(1150 + major);
-      } else {
-        number = String(1100 + major);
-        if (Number(number) >= 1150 && Number(number) <= 1169) throw new Error("Invalid local assignment: station falls in the reserved Puerto Rico block; use manual override.");
-      }
-      if (next.ota_minor_channel != null && !["", "1"].includes(String(next.ota_minor_channel))) throw new Error("Invalid local assignment: digital subchannel requires manual override.");
-      if (station) { next.ota_major_channel = station.major; next.numbering_station_source = "RabbitEars verified directory"; }
-      if (used.has(number)) throw new Error("Invalid local assignment: station number " + number + " is already in use. Resolve the station collision manually.");
-      }
-    } else {
-      const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
-      if (!range) throw new Error("Invalid numbering category: select a category or use manual override.");
-      number = "";
-      const family = String(next.network_family || "").trim().toLowerCase();
-      const familyNumbers = family ? items.filter(it => !current || it.id !== current.id).filter(it => String(channelMetadata(it).network_family || "").trim().toLowerCase() === family).map(it => channelNumberOf(channelMetadata(it))).filter(n => /^[1-9]\d{3}$/.test(n)).map(Number).filter(n => n >= range[0] && n <= range[1]).sort((a,b) => a-b) : [];
-      const adjacent = [...familyNumbers.map(n => n + 1).reverse(), ...familyNumbers.map(n => n - 1)];
-      const candidate = adjacent.find(n => n >= range[0] && n <= range[1] && !used.has(String(n)));
-      if (candidate !== undefined) number = String(candidate);
-      for (let n = range[0]; !number && n <= range[1]; n++) {
-        if (used.has(String(n))) continue;
-        number = String(n); break;
-      }
-      if (!number) throw new Error("Invalid automatic assignment: allocation is full; use manual override.");
-    }
-  }
-  if (mode === "manual" || mode === "auto") {
-    if (!/^[1-9]\d{3}$/.test(number)) throw new Error("Invalid channel number: enter a four-digit integer (1000–9999).");
-    next.number_locked = mode === "manual";
-  }
-  if (metadata.numbering_expected != null && String(metadata.numbering_expected) !== number) throw new Error("Invalid channel number: availability changed since preview. Preview again before saving.");
-  delete next.numbering_expected;
-  if (number && used.has(channelNumberKey(number))) throw new Error("Invalid channel number: " + number + " is already in use in this lineup.");
-  if (number) { next.tvg_chno = number; delete next.tvgChno; }
-  return next;
-}
-
-/** Preflight batch before any writes, including duplicates within the batch. */
-export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], existing: Record<string, unknown>[]): void {
-  const occupied = new Set(existing.map(it => channelNumberKey(channelNumberOf(channelMetadata(it)))).filter(Boolean));
-  for (const row of rows) {
-    const key = channelNumberKey(channelNumberOf(channelMetadata(row)));
-    if (!key) continue;
-    if (occupied.has(key)) throw new Error("Invalid channel number: " + key + " is already in use (" + String(row.title || "channel") + "). Resolve the conflict before importing.");
-    occupied.add(key);
-  }
-}
-
-
-export function isMainNumberingPlaylist(playlist: Record<string, unknown>): boolean {
-  const name = String(playlist.title || "").trim().toLowerCase().replace(/\.m3u8?$/, "").replace(/[^a-z0-9]+/g, " ").trim();
-  return ["main", "main playlist", "main list", "glz main", "glz main list", "glz main playlist", "glz tv main", "glz tv main playlist", "glz tv main list"].includes(name);
-}
-export function assignNumberForPlaylist(playlist: Record<string, unknown>, metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
-  if (!isMainNumberingPlaylist(playlist)) return assignPlaylistChannelNumber(metadata, items, current);
-  const previous = channelMetadata(current);
-  const old = channelNumberOf(previous);
-  // Main is curated: ordinary edits and automatic resets cannot move existing channels.
-  if (metadata.numbering_mode !== "manual" && old) {
-    const next = { ...previous, ...metadata, tvg_chno: old };
-    delete (next as Record<string, unknown>).tvgChno;
-    delete (next as Record<string, unknown>).numbering_reset;
-    delete (next as Record<string, unknown>).numbering_expected;
-    delete (next as Record<string, unknown>).numbering_title;
-    (next as Record<string, unknown>).numbering_mode = previous.numbering_mode ?? "manual";
-    (next as Record<string, unknown>).number_locked = previous.number_locked ?? true;
-    return next;
-  }
-  return assignPlaylistChannelNumber(metadata, items, current);
-}
-
-export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}, preserveExisting = false) {
-  const ordered = [...items].sort((a,b) => {
-    const rank = (row: Record<string, unknown>) => {
-      const meta = channelMetadata(row);
-      return localNumberingMarket(meta) ? (/^11\d{2}$/.test(channelNumberOf(meta)) ? 0 : 1) : 2;
-    };
-    return rank(a)-rank(b) || comparePlaylistItemsByChannelNumberGlobal(a,b);
-  });
-  const rows = ordered.map(item => ({ item, id: String(item.id), title: String(item.title || ""), old: channelNumberOf(channelMetadata(item)), proposed: channelNumberOf(channelMetadata(item)), status: "pending", reason: "", mode: "" }));
-  const occupied: Record<string, unknown>[] = [];
-  const reserve = (row: typeof rows[number]) => occupied.push({ id: row.id, metadata: { ...channelMetadata(row.item), tvg_chno: row.proposed } });
-  for (const id of Object.keys(overrides)) if (!rows.some(row => row.id === id)) throw new Error("Invalid bulk override: unknown channel.");
-  for (const row of rows) {
-    const meta = channelMetadata(row.item);
-    if (preserveExisting && row.old) {
-      if (Object.hasOwn(overrides, row.id)) throw new Error("Invalid bulk override: edit an existing main playlist number individually.");
-      row.status = "protected";
-      row.reason = "Existing main playlist number";
-      reserve(row);
-      continue;
-    }
-    if (Object.hasOwn(overrides, row.id)) {
-      const n = String(overrides[row.id] ?? "").trim();
-      if (meta.radio === true || !/^[1-9]\d{3}$/.test(n)) throw new Error("Invalid bulk override for " + row.title);
-      row.proposed = n; row.status = "manual"; row.mode = "manual"; reserve(row);
-    } else if (meta.number_locked === true || meta.numbering_mode === "manual" || meta.radio === true) {
-      row.status = "protected"; row.reason = localNumberingMarket(meta) && !/^11\d{2}$/.test(row.old) ? "Manual lock outside local tier; override to move into 1100–1199" : "Manual lock or radio"; reserve(row);
-    }
-  }
-  const fixed = [...occupied];
-  for (let attempt = 0; attempt <= rows.length; attempt++) {
-    occupied.splice(0, occupied.length, ...fixed);
-    let failed = false;
-    for (const row of rows) {
-      if (["protected","manual","review"].includes(row.status)) continue;
-      try {
-        const meta = channelMetadata(row.item);
-        const assigned = assignPlaylistChannelNumber({ ...meta, numbering_mode: "auto", numbering_reset: true, numbering_expected: null }, occupied, row.item);
-        row.proposed = channelNumberOf(assigned); row.mode = "auto"; row.status = row.old === row.proposed ? "unchanged" : "change"; reserve(row);
-      } catch (error) {
-        row.proposed = row.old; row.status = "review"; row.reason = error instanceof Error ? error.message : String(error);
-        reserve(row); fixed.push(occupied[occupied.length - 1]); failed = true;
-      }
-    }
-    if (!failed) break;
-  }
-  const seen = new Map<string, typeof rows>();
-  for (const row of rows) {
-    const key = channelNumberKey(row.proposed);
-    if (!key) continue;
-    const matches = seen.get(key) || []; matches.push(row); seen.set(key, matches);
-  }
-  for (const matches of seen.values()) if (matches.length > 1) for (const row of matches) { row.status = "conflict"; row.reason = "Duplicate proposed number"; }
-  return rows.map(({item, ...row}) => ({ ...row, group: String(channelMetadata(item).group || "") })).sort((a,b) => (Number(a.proposed) || Infinity) - (Number(b.proposed) || Infinity) || a.title.localeCompare(b.title));
-}
-async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
+async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: ExecutionContext, playlistId: string): Promise<Response> {
+  const tStart = Date.now();
   const user = await adminUser(request, env);
   const input = await body(request);
-  const playlists = await supabaseJson(env, "/rest/v1/playlists?id=eq." + encodeURIComponent(playlistId) + "&owner_id=eq." + user.id + "&select=id,title") as Record<string, unknown>[];
-  if (playlists.length !== 1 || String(playlists[0].id) !== playlistId) return json({ error: "Playlist not found." }, 404);
+  const playlists = await supabaseJson(
+    env,
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=*`
+  ) as Record<string, unknown>[];
+  if (playlists.length !== 1 || String(playlists[0].id) !== playlistId) {
+    return json({ error: "Playlist not found." }, 404);
+  }
   const items = await readPlaylistItems(env, playlistId, 2000);
-  const scope = { playlistId, playlistTitle: String(playlists[0].title || ""), channelCount: items.length };
+
+  const policy = resolvePlaylistNumberingPolicy(playlists[0]);
+  const planMode: BulkNumberingPlanMode = input.planMode === "missing_only" ? "missing_only" : "reorganize";
   const overrides = input.overrides ?? {};
+  const lockOverrides = input.lockOverrides ?? {};
+  const metaOverrides = input.metaOverrides ?? {};
   if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
-  const preserveExisting = isMainNumberingPlaylist(playlists[0]);
-  const plan = planBulkNumbering(items, overrides as Record<string, unknown>, preserveExisting);
-  const snapshot = items.map(row => ({ id: String(row.id), metadata: row.metadata, title: row.title })).sort((a,b) => a.id.localeCompare(b.id));
-  const token = await sha256(JSON.stringify({ playlistId, snapshot, plan }));
-  const conflicts = plan.filter(row => row.status === "conflict").length;
-  const updates = plan.filter(row => row.old !== row.proposed || row.status === "manual").map(row => ({ id: row.id, number: row.proposed, mode: row.mode }));
-  if (input.apply !== true) return json({ ...scope, preserveExisting, plan, token, conflicts, changes: updates.length });
-  if (input.token !== token) return json({ error: "Playlist or proposed order changed. Preview again." }, 409);
-  if (conflicts) throw new Error("Invalid bulk numbering: resolve duplicate proposals first.");
-  if (updates.length) {
-    const response = await supabase(env, "/rest/v1/rpc/apply_playlist_channel_numbers", { method: "POST", body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_snapshot: snapshot, p_updates: updates }) });
+  if (typeof lockOverrides !== "object" || Array.isArray(lockOverrides)) throw new Error("Invalid lock overrides.");
+  if (typeof metaOverrides !== "object" || Array.isArray(metaOverrides)) throw new Error("Invalid metadata overrides.");
+
+  const scope = {
+    playlistId,
+    playlistTitle: String(playlists[0].title || ""),
+    numberingPolicy: policy,
+    planMode,
+    channelCount: items.length
+  };
+
+  if (policy === "manual") {
+    const hasEdits =
+      Object.keys(overrides as Record<string, unknown>).length > 0 ||
+      Object.keys(lockOverrides as Record<string, unknown>).length > 0 ||
+      Object.keys(metaOverrides as Record<string, unknown>).length > 0;
+    const policyReason =
+      "Manual Only playlist policy — switch policy to Regional Automatic in Playlist Settings to bulk-number";
+    if (input.apply === true || hasEdits) {
+      return json(
+        {
+          error:
+            "This playlist is set to Manual Only. Change Numbering Policy to Regional Automatic in Playlist Settings to run bulk numbering."
+        },
+        409
+      );
+    }
+    const protectedPlan = [...items].sort(comparePlaylistItemsByChannelNumberGlobal).map((row) => {
+      const meta = channelMetadata(row);
+      const num = channelNumberOf(meta);
+      return {
+        id: String(row.id),
+        title: String(row.title || ""),
+        group: String(meta.group || ""),
+        callsign: String(meta.callsign || ""),
+        logo: String(meta.tvg_logo || ""),
+        market: localNumberingMarket(meta),
+        category: String(meta.numbering_category || ""),
+        networkFamily: String(meta.network_family || ""),
+        tierId: "",
+        old: num,
+        proposed: num,
+        status: "protected" as const,
+        reason: policyReason,
+        mode: "" as const,
+        locked: true,
+        isRadio: meta.radio === true,
+        suggestions: [] as string[],
+        inferredMeta: {}
+      };
+    });
+    return json({
+      ...scope,
+      protected: true,
+      plan: protectedPlan,
+      tiers: summarizeTierUtilization(protectedPlan),
+      token: null,
+      conflicts: 0,
+      changes: 0,
+      review: 0
+    });
+  }
+
+  const preserveExisting = policy === "curated";
+  const tPlanStart = Date.now();
+  const plan = planBulkNumbering(items, overrides as Record<string, unknown>, {
+    planMode,
+    lockOverrides: lockOverrides as Record<string, boolean>,
+    metaOverrides: metaOverrides as Record<string, BulkMetaOverride>,
+    preserveExisting
+  });
+  const planMs = Date.now() - tPlanStart;
+
+  const hasV2Migration = Object.hasOwn(playlists[0], "numbering_policy");
+  const tTokenStart = Date.now();
+  const snapshot = hasV2Migration
+    ? {
+        kind: "v2",
+        items: items
+          .map((row) => {
+            const meta = channelMetadata(row);
+            return {
+              id: String(row.id),
+              chno: channelNumberKey(channelNumberOf(meta)),
+              locked: meta.number_locked === true,
+              title: row.title
+            };
+          })
+          .sort((a, b) => a.id.localeCompare(b.id))
+      }
+    : items
+        .map((row) => ({ id: String(row.id), metadata: row.metadata, title: row.title }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+
+  const tokenPayload = plan.map((r) => ({
+    id: r.id,
+    old: r.old,
+    proposed: r.proposed,
+    status: r.status,
+    mode: r.mode,
+    locked: r.locked,
+    meta: r.inferredMeta
+  }));
+  const token = await sha256(JSON.stringify({ playlistId, planMode, snapshot, tokenPayload }));
+  const tokenMs = Date.now() - tTokenStart;
+
+  const conflicts = plan.filter((row) => row.status === "conflict").length;
+  const review = plan.filter((row) => row.status === "review").length;
+  const lockOverrideMap = lockOverrides as Record<string, boolean>;
+  const metaOverrideMap = metaOverrides as Record<string, BulkMetaOverride>;
+
+  const updates = plan
+    .filter((row) => {
+      if (row.isRadio) return false;
+      const numberChanged = row.old !== row.proposed;
+      const explicitManual = row.status === "manual";
+      const explicitLockChanged = Object.hasOwn(lockOverrideMap, row.id);
+      const explicitMetaChanged = Object.hasOwn(metaOverrideMap, row.id);
+      const hasInferredStation = hasV2Migration && row.mode === "auto" && Object.keys(row.inferredMeta).length > 0;
+      if (!numberChanged && !explicitManual && !explicitLockChanged && !explicitMetaChanged && !hasInferredStation) {
+        return false;
+      }
+      // Pre-202612150003 RPC strictly requires a 4-digit number and mode in ('auto', 'manual')
+      if (!hasV2Migration) {
+        return /^[1-9]\d{3}$/.test(row.proposed) && (row.mode === "auto" || row.mode === "manual");
+      }
+      return /^[1-9]\d{3}$/.test(row.proposed) || (row.proposed === "" && (explicitLockChanged || explicitMetaChanged));
+    })
+    .map((row) => {
+      const effectiveMode: "auto" | "manual" =
+        row.mode === "manual" || row.locked ? "manual" : "auto";
+      if (!hasV2Migration) {
+        return { id: row.id, number: row.proposed, mode: effectiveMode };
+      }
+      return {
+        id: row.id,
+        number: row.proposed,
+        mode: effectiveMode,
+        locked: row.locked,
+        keep_unnumbered: row.proposed === "" ? "true" : "false",
+        meta: row.inferredMeta
+      };
+    });
+
+  const visibleChangeCount = plan.filter(
+    (row) =>
+      row.old !== row.proposed ||
+      row.status === "manual" ||
+      Object.hasOwn(lockOverrideMap, row.id) ||
+      Object.hasOwn(metaOverrideMap, row.id)
+  ).length;
+
+  const tiers = summarizeTierUtilization(plan);
+
+  if (input.apply !== true) {
+    return json({
+      ...scope,
+      preserveExisting,
+      plan,
+      tiers,
+      token,
+      conflicts,
+      review,
+      changes: visibleChangeCount,
+      dbUpdates: updates.length
+    });
+  }
+
+  if (input.token !== token) {
+    return json({ error: "Playlist or proposed order changed. Refresh preview before approving." }, 409);
+  }
+  if (conflicts > 0) {
+    throw new Error("Invalid bulk numbering: resolve conflicting channel numbers before approving.");
+  }
+  if (review > 0 && input.acknowledgeReview !== true) {
+    return json(
+      {
+        error: `Confirm keeping ${review} unresolved review channel${review === 1 ? "" : "s"} unchanged (or assign overrides) before applying.`
+      },
+      409
+    );
+  }
+
+  let rpcMs = 0;
+  if (updates.length > 0) {
+    const tRpcStart = Date.now();
+    const response = await supabase(env, "/rest/v1/rpc/apply_playlist_channel_numbers", {
+      method: "POST",
+      body: JSON.stringify({
+        p_owner_id: user.id,
+        p_playlist_id: playlistId,
+        p_snapshot: snapshot,
+        p_updates: updates
+      })
+    });
+    rpcMs = Date.now() - tRpcStart;
     if (!response.ok) {
-      const detail = await response.json<{code?: string; message?: string}>().catch(() => ({} as {code?: string; message?: string}));
-      console.error(JSON.stringify({ event: "bulk_numbering_apply_failed", playlistId, status: response.status, code: detail.code, message: detail.message }));
-      if (detail.code === "PGRST202" || response.status === 404 || detail.code === "42883") return json({ error: "Bulk numbering database migration is missing or outdated. Apply both channel numbering migrations to the GLZHub Supabase project." }, 503);
-      if (detail.code === "40001" || detail.code === "40P01") return json({ error: "Playlist changed or another write is in progress. Refresh the preview and retry." }, 409);
-      if (detail.code === "23505") return json({ error: "Database rejected a duplicate assignment or position. No changes were saved. Refresh the preview." }, 409);
-      if (detail.code === "42501") return json({ error: "Bulk numbering database permission is missing. Check the migration service_role grant." }, 503);
-      return json({ error: "Database rejected bulk numbering (HTTP " + response.status + ", " + (detail.code || "unknown code") + "). No changes were saved. Check Worker logs." }, 502);
+      const detail = await response
+        .json<{ code?: string; message?: string }>()
+        .catch(() => ({} as { code?: string; message?: string }));
+      console.error(
+        JSON.stringify({
+          event: "bulk_numbering_apply_failed",
+          playlistId,
+          status: response.status,
+          code: detail.code,
+          message: detail.message,
+          planMs,
+          tokenMs,
+          rpcMs
+        })
+      );
+      if (detail.code === "PGRST202" || response.status === 404 || detail.code === "42883") {
+        return json(
+          {
+            error:
+              "Bulk numbering database migration is missing or outdated. Apply the channel numbering migrations to the GLZHub Supabase project."
+          },
+          503
+        );
+      }
+      if (detail.code === "40001" || detail.code === "40P01") {
+        return json({ error: "Playlist changed or another write is in progress. Refresh the preview and retry." }, 409);
+      }
+      if (detail.code === "23505") {
+        return json({ error: "Database rejected a duplicate assignment or position. No changes were saved. Refresh the preview." }, 409);
+      }
+      if (detail.code === "42501") {
+        const isProtected = String(detail.message || "").toLowerCase().includes("protected");
+        return json(
+          {
+            error: isProtected
+              ? "Curated playlist numbering is protected at the database level."
+              : "Bulk numbering database permission is missing. Check the migration service_role grant."
+          },
+          isProtected ? 409 : 503
+        );
+      }
+      return json(
+        {
+          error:
+            "Database rejected bulk numbering (HTTP " +
+            response.status +
+            ", " +
+            (detail.code || "unknown code") +
+            "). No changes were saved. Check Worker logs."
+        },
+        502
+      );
     }
     const count = await response.json().catch(() => null);
-    if (count !== updates.length) return json({ error: "Database returned an unexpected update count. Reload the playlist to verify its state before retrying." }, 502);
-    queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+    if (count !== updates.length) {
+      return json(
+        {
+          error: "Database returned an unexpected update count. Reload the playlist to verify its state before retrying."
+        },
+        502
+      );
+    }
   }
-  return json({ ...scope, updated: updates.length });
-}
 
-async function numberingPlaylist(env: Env, playlistId: string, ownerId: string) {
-  const playlists = await supabaseJson(env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,playlist_items(*),item_count:playlist_items(count)`
-  ) as Record<string, unknown>[];
-  const playlist = playlists[0];
-  if (playlist) await completeEmbeddedItems(env, playlist);
-  return playlist;
+  console.log(
+    JSON.stringify({
+      event: "bulk_numbering_applied",
+      playlistId,
+      channels: items.length,
+      updated: updates.length,
+      visibleChanges: visibleChangeCount,
+      planMs,
+      tokenMs,
+      rpcMs,
+      totalMs: Date.now() - tStart
+    })
+  );
+
+  // Note: XMLTV EPG content does not depend on tvg_chno or position, so no EPG rebuild is triggered here.
+  return json({ ...scope, updated: visibleChangeCount, dbUpdated: updates.length });
 }
 
 async function previewPlaylistNumber(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -2291,11 +2448,33 @@ async function previewPlaylistNumber(request: Request, env: Env, playlistId: str
   const playlist = await numberingPlaylist(env, playlistId, user.id);
   if (!playlist) return json({ error: "Playlist not found." }, 404);
   const items = (playlist.playlist_items || []) as Record<string, unknown>[];
-  const current = input.itemId ? items.find(it => String(it.id) === String(input.itemId)) : undefined;
+  const current = input.itemId ? items.find((it) => String(it.id) === String(input.itemId)) : undefined;
   if (input.itemId && !current) return json({ error: "Channel not found." }, 404);
-  if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) throw new Error("Invalid numbering metadata.");
-  const metadata = assignNumberForPlaylist(playlist, { ...(input.metadata as Record<string, unknown>), numbering_title: input.title }, items, current);
-  return json({ channelNumber: channelNumberOf(metadata), advisory: true });
+  if (!input.metadata || typeof input.metadata !== "object" || Array.isArray(input.metadata)) {
+    throw new Error("Invalid numbering metadata.");
+  }
+  const metadata = assignNumberForPlaylist(
+    playlist,
+    {
+      ...(input.metadata as Record<string, unknown>),
+      numbering_title: input.title ?? current?.title
+    },
+    items,
+    current
+  );
+  return json({
+    channelNumber: channelNumberOf(metadata),
+    numberingPolicy: resolvePlaylistNumberingPolicy(playlist),
+    inferred: {
+      callsign: metadata.callsign ?? null,
+      market_code: metadata.market_code ?? null,
+      ota_major_channel: metadata.ota_major_channel ?? null,
+      numbering_category: metadata.numbering_category ?? null,
+      network_family: metadata.network_family ?? null,
+      station_source: metadata.numbering_station_source ?? null
+    },
+    advisory: true
+  });
 }
 
 async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
@@ -2323,7 +2502,11 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
       media_url: mediaUrl,
       duration_seconds: typeof input.duration_seconds === "number" ? input.duration_seconds : -1,
       position: typeof input.position === "number" ? input.position : 0,
-      metadata: assignNumberForPlaylist(playlist, { ...metadata, numbering_title: input.title }, (playlist.playlist_items || []) as Record<string, unknown>[])
+      metadata: assignNumberForPlaylist(
+        playlist,
+        { ...metadata, numbering_title: input.title },
+        (playlist.playlist_items || []) as Record<string, unknown>[]
+      )
     })
   }) as Record<string, unknown>[];
   await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
@@ -2346,6 +2529,9 @@ async function updatePlaylistItem(
   const playlist = await numberingPlaylist(env, playlistId, user.id);
   if (!playlist) return json({ error: "Playlist not found." }, 404);
 
+  const existing = (playlist.playlist_items || []) as Record<string, unknown>[];
+  const current = existing.find((it) => String(it.id) === itemId);
+
   const patch: Record<string, unknown> = {};
   if (input.title !== undefined) patch.title = requiredString(input.title, "item title", 120);
   if (input.media_url !== undefined || input.mediaUrl !== undefined) {
@@ -2355,11 +2541,17 @@ async function updatePlaylistItem(
   }
   if (typeof input.position === "number") patch.position = Math.max(0, Math.trunc(input.position));
   if (input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)) {
-    const existing = (playlist.playlist_items || []) as Record<string, unknown>[];
-    const current = existing.find(it => String(it.id) === itemId);
     if (!current) return json({ error: "Channel not found." }, 404);
     const incoming = input.metadata as Record<string, unknown>;
-    patch.metadata = assignNumberForPlaylist(playlist, { ...incoming, numbering_title: patch.title ?? current.title }, existing, current);
+    patch.metadata = assignNumberForPlaylist(
+      playlist,
+      {
+        ...incoming,
+        numbering_title: patch.title ?? current.title
+      },
+      existing,
+      current
+    );
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 
@@ -2369,12 +2561,24 @@ async function updatePlaylistItem(
     { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(patch) }
   ) as Record<string, unknown>[];
   if (!items[0]) return json({ error: "Channel not found." }, 404);
-  if (patch.title !== undefined || patch.metadata !== undefined) {
+
+  if (patch.title !== undefined || patch.media_url !== undefined || patch.metadata !== undefined || patch.position !== undefined) {
     await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
       method: "PATCH",
       body: JSON.stringify({ updated_at: new Date().toISOString() })
     }).catch(() => undefined);
-    queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+
+    const prevMeta = channelMetadata(current);
+    const nextMeta = patch.metadata ? (patch.metadata as Record<string, unknown>) : prevMeta;
+    const epgRelevantChanged =
+      (patch.title !== undefined && patch.title !== current?.title) ||
+      (patch.media_url !== undefined && patch.media_url !== current?.media_url) ||
+      String(prevMeta.tvg_id || "") !== String(nextMeta.tvg_id || "") ||
+      String(prevMeta.callsign || "") !== String(nextMeta.callsign || "") ||
+      String(prevMeta.group || "") !== String(nextMeta.group || "");
+    if (epgRelevantChanged) {
+      queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
+    }
   }
   return json({ item: items[0] });
 }
@@ -2416,17 +2620,35 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     ...importedPlaylistItem(item, index + 1)
   }));
 
+  const policy = resolvePlaylistNumberingPolicy(playlist);
   const existing = input.replace === true ? [] : (playlist.playlist_items || []) as Record<string, unknown>[];
-  validatePlaylistNumberBatch(imported, existing);
-  if (input.autoNumberMissing === true) {
-    const occupied: Record<string, unknown>[] = [...existing, ...imported.filter(row => channelNumberOf(row.metadata))];
-    for (const row of imported) {
-      if (channelNumberOf(row.metadata)) continue;
-      if (row.metadata.radio === true) continue;
-      row.metadata = assignPlaylistChannelNumber({ ...row.metadata, numbering_mode: "auto", numbering_title: row.title }, occupied);
-      occupied.push(row);
-    }
+  if (input.autoNumberMissing === true && policy !== "regional") {
+    throw new Error(
+      policy === "curated"
+        ? "Invalid automatic assignment: curated playlist numbering is protected; import explicit channel numbers."
+        : "Invalid automatic assignment: playlist policy is Manual Only."
+    );
   }
+
+  // Safely strip colliding duplicate provider numbers and optionally auto-number resolvable channels
+  // without aborting the entire M3U import when a group or station requires manual review.
+  let batchStats = { autoNumbered: 0, clearedCollisions: 0, needsReview: 0 };
+  if (input.autoNumberMissing === true || input.stripCollisions !== false) {
+    batchStats = prepareBatchChannelNumbers(imported, existing, {
+      policy,
+      autoNumberMissing: input.autoNumberMissing === true,
+      stripProviderCollisions: true
+    });
+  }
+  validatePlaylistNumberBatch(imported, existing);
+
+  if (imported.length > 1) {
+    imported.sort(comparePlaylistItemsByChannelNumberGlobal);
+    imported.forEach((row, idx) => {
+      row.position = idx + 1;
+    });
+  }
+
   let count = 0;
   if (input.replace === true) {
     count = await supabaseJson(env, "/rest/v1/rpc/replace_playlist_items", {
@@ -2446,7 +2668,16 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     body: JSON.stringify({ updated_at: new Date().toISOString() })
   }).catch(() => undefined);
   queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
-  return json({ imported: count, epgQueued: true }, 201);
+  return json(
+    {
+      imported: count,
+      autoNumbered: batchStats.autoNumbered,
+      clearedCollisions: batchStats.clearedCollisions,
+      needsReview: batchStats.needsReview,
+      epgQueued: true
+    },
+    201
+  );
 }
 
 async function reorderPlaylistItems(request: Request, env: Env, playlistId: string): Promise<Response> {
@@ -3151,13 +3382,19 @@ function scoreEpgFeedPreference(
   return score;
 }
 
+const XML_ATTR_RE_CACHE = new Map<string, RegExp>();
+
 function rewriteXmlTagAttr(block: string, attrName: string, newValue: string): string {
   const openEnd = block.indexOf(">");
   if (openEnd === -1) return block;
   const openTag = block.slice(0, openEnd + 1);
   const rest = block.slice(openEnd + 1);
   const safeVal = escapeXml(newValue);
-  const re = new RegExp(`(\\b${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
+  let re = XML_ATTR_RE_CACHE.get(attrName);
+  if (!re) {
+    re = new RegExp(`(\\b${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, "i");
+    XML_ATTR_RE_CACHE.set(attrName, re);
+  }
   const updatedOpen = re.test(openTag)
     ? openTag.replace(re, `$1"${safeVal}"`)
     : openTag.replace(/(\s*\/?>)$/, ` ${attrName}="${safeVal}"$1`);
@@ -3214,6 +3451,7 @@ function buildPlaylistMatchIndex(items: Record<string, unknown>[]): PlaylistMatc
     const item = items[i];
     const itemId = String(item.id || `item-${i}`);
     const meta = (item.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+    if (meta.radio === true) continue;
     const existingTvgId = String(meta.tvg_id || meta.tvgId || "").trim();
     const callsignMeta = String(meta.callsign || "").trim();
     const title = String(item.title || "").trim();
@@ -3796,7 +4034,9 @@ async function rebuildFilteredPlaylistGuide(
     itemById.set(String(item.id || ""), item);
   }
 
-  const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, Date.now());
+  const tFilterStart = Date.now();
+  const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, tFilterStart);
+  const filterMs = Date.now() - tFilterStart;
 
   if (shouldPreserveExistingGuide(
     existingProgrammeCount,
@@ -3816,13 +4056,27 @@ async function rebuildFilteredPlaylistGuide(
     throw new Error(detail);
   }
 
-  // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing
+  // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing.
+  // In background cron mode, re-read fresh item metadata first so concurrent channel-number edits are never overwritten.
   if (filtered.autoMatchedItems.size > 0) {
+    if (options.isBackgroundRebuild) {
+      const freshPl = await supabaseJson(
+        env,
+        `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,playlist_items(id,metadata)`
+      ).catch(() => []) as Record<string, unknown>[];
+      const freshItems = Array.isArray(freshPl[0]?.playlist_items) ? (freshPl[0].playlist_items as Record<string, unknown>[]) : [];
+      if (freshItems.length > 0) {
+        itemById.clear();
+        for (const fi of freshItems) itemById.set(String(fi.id || ""), fi);
+      }
+    }
     const entries = [...filtered.autoMatchedItems.entries()].slice(0, 500);
     for (let i = 0; i < entries.length; i += 25) {
       await Promise.all(entries.slice(i, i + 25).map(([itemId, matchedTvgId]) => {
         const item = itemById.get(itemId);
-        const prevMeta = (item?.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+        if (!item) return Promise.resolve(undefined);
+        const prevMeta = (item.metadata && typeof item.metadata === "object") ? (item.metadata as Record<string, unknown>) : {};
+        if (String(prevMeta.tvg_id || "").trim()) return Promise.resolve(undefined);
         return supabaseJson(
           env,
           `/rest/v1/playlist_items?id=eq.${encodeURIComponent(itemId)}&playlist_id=eq.${encodeURIComponent(playlistId)}`,
@@ -3836,11 +4090,14 @@ async function rebuildFilteredPlaylistGuide(
     }
   }
 
+  const tR2Start = Date.now();
   const objectKey = managedGuideObjectKey(playlistId);
   await env.EPG_BUCKET.put(objectKey, filtered.xml, {
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
   });
+  const r2Ms = Date.now() - tR2Start;
 
+  const tDbStart = Date.now();
   const publishedAt = new Date().toISOString();
   const guideName = options.customName || `${String(playlist.title || "GLZ TV")} Guide`;
   const rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
@@ -3867,6 +4124,20 @@ async function rebuildFilteredPlaylistGuide(
     body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
   });
   await invalidateManagedGuideCache(origin, playlistId);
+  const dbMs = Date.now() - tDbStart;
+
+  console.log(JSON.stringify({
+    event: "epg_rebuild_completed",
+    playlistId,
+    isBackground: Boolean(options.isBackgroundRebuild),
+    channels: filtered.channelCount,
+    programmes: filtered.programmeCount,
+    sourcesScanned: filtered.sourcesUsed.length,
+    failedSources: filtered.failedSources.length,
+    filterMs,
+    r2Ms,
+    dbMs
+  }));
 
   return {
     guide: rows[0] ?? {
@@ -4006,17 +4277,27 @@ async function addPoolChannelsToPlaylistsHandler(
   if (!channels.length || channels.length > 500) return json({ error: "Select between 1 and 500 channels to add." }, 400);
 
   const origin = new URL(request.url).origin;
-  const summary: { playlistId: string; title: string; added: number; skippedDuplicates: number }[] = [];
+  const autoNumber = input.autoNumber === true;
+  const summary: {
+    playlistId: string;
+    title: string;
+    added: number;
+    skippedDuplicates: number;
+    autoNumbered: number;
+    clearedCollisions: number;
+    needsReview: number;
+  }[] = [];
   const playlistsToRebuild: string[] = [];
 
   for (const playlistId of playlistIds) {
     const rows = await supabaseJson(
       env,
-      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,title,playlist_items(*)`
+      `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(user.id)}&select=*,playlist_items(*)`
     ) as Record<string, unknown>[];
     const pl = rows[0];
     if (!pl) continue;
 
+    const policy = resolvePlaylistNumberingPolicy(pl);
     const existing = Array.isArray(pl.playlist_items) ? (pl.playlist_items as Record<string, unknown>[]) : [];
     const existingUrls = new Set(existing.map((it) => String(it.media_url || "").trim().toLowerCase()).filter(Boolean));
     const existingTvgTitle = new Set(existing.map((it) => {
@@ -4028,6 +4309,7 @@ async function addPoolChannelsToPlaylistsHandler(
 
     const toInsert: Record<string, unknown>[] = [];
     let skippedDuplicates = 0;
+    let hasExternalPoolItems = false;
 
     for (const raw of channels) {
       if (!raw || typeof raw !== "object") continue;
@@ -4066,7 +4348,10 @@ async function addPoolChannelsToPlaylistsHandler(
       const tvgChno = String(hasExplicitChno ? (ch.tvgChno ?? ch.tvg_chno ?? "") : (metadata.tvg_chno ?? "")).trim().slice(0, 20);
       if (tvgChno) metadata.tvg_chno = tvgChno;
       else delete metadata.tvg_chno;
-      if (ch.sourceId) metadata.pool_source_id = String(ch.sourceId).slice(0, 64);
+      if (ch.sourceId) {
+        metadata.pool_source_id = String(ch.sourceId).slice(0, 64);
+        hasExternalPoolItems = true;
+      }
 
       const durationSeconds = Number.isFinite(Number(ch.durationSeconds ?? ch.duration_seconds))
         ? Number(ch.durationSeconds ?? ch.duration_seconds)
@@ -4082,7 +4367,16 @@ async function addPoolChannelsToPlaylistsHandler(
       });
     }
 
+    const shouldAutoNumberPool =
+      policy === "regional" && (autoNumber || (hasExternalPoolItems && input.autoNumber !== false));
+    const batchStats = prepareBatchChannelNumbers(toInsert, existing, {
+      policy,
+      autoNumberMissing: shouldAutoNumberPool,
+      stripProviderCollisions: true,
+      isExternalPoolSource: (row) => Boolean(channelMetadata(row).pool_source_id)
+    });
     validatePlaylistNumberBatch(toInsert, existing);
+
     if (toInsert.length > 1) {
       const basePos = existing.reduce((acc, it) => Math.max(acc, Number(it.position || 0)), 0);
       toInsert.sort(comparePlaylistItemsByChannelNumberGlobal);
@@ -4107,7 +4401,7 @@ async function addPoolChannelsToPlaylistsHandler(
         if (orderedIds.length === existing.length + insertedRows.length) {
           await supabaseJson(env, "/rest/v1/rpc/reorder_playlist_items", {
             method: "POST",
-            body: JSON.stringify({ p_playlist_id: playlistId, p_item_ids: orderedIds })
+            body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_item_ids: orderedIds })
           }).catch(() => undefined);
         }
       }
@@ -4126,7 +4420,10 @@ async function addPoolChannelsToPlaylistsHandler(
       playlistId,
       title: String(pl.title || "Playlist"),
       added: toInsert.length,
-      skippedDuplicates
+      skippedDuplicates,
+      autoNumbered: batchStats.autoNumbered,
+      clearedCollisions: batchStats.clearedCollisions,
+      needsReview: batchStats.needsReview
     });
   }
 
@@ -4145,8 +4442,14 @@ async function addPoolChannelsToPlaylistsHandler(
   }, 201);
 }
 
+/**
+ * Defers automatic EPG rebuilding to the scheduled 15-minute `performAutoEpgPublishSweep` cron invocation
+ * rather than streaming/gunzipping multi-megabyte XMLTV feeds inside the HTTP request's `ctx.waitUntil()` CPU quota.
+ * Because callers already bumped `playlists.updated_at`, `evaluatePlaylistEpgNeed` automatically selects the
+ * playlist (`reason: "missing" | "playlist_updated"`) on the next cron sweep.
+ */
 function queuePlaylistAutoEpgRebuild(
-  env: Env,
+  _env: Env,
   ctx: ExecutionContext,
   ownerId: string,
   playlistIds: string[],
@@ -4154,19 +4457,18 @@ function queuePlaylistAutoEpgRebuild(
 ): void {
   const uniqueIds = [...new Set(playlistIds.map((id) => String(id || "").trim()).filter(Boolean))];
   if (!uniqueIds.length) return;
-  ctx.waitUntil((async () => {
-    for (const pid of uniqueIds) {
-      try {
-        await rebuildFilteredPlaylistGuide(env, ownerId, pid, origin, [], { isBackgroundRebuild: true });
-      } catch (err) {
-        console.error(JSON.stringify({
-          event: "playlist_auto_epg_rebuild_failed",
-          playlistId: pid,
-          error: err instanceof Error ? err.message : String(err)
-        }));
-      }
-    }
-  })());
+  ctx.waitUntil(
+    Promise.resolve().then(() => {
+      console.log(
+        JSON.stringify({
+          event: "playlist_auto_epg_deferred_to_cron",
+          ownerId,
+          playlistIds: uniqueIds,
+          origin
+        })
+      );
+    })
+  );
 }
 
 async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glztech.com"): Promise<void> {
@@ -4789,8 +5091,9 @@ async function exportManagedGuide(
   ]);
   if (!rows[0]) return json({ error: "Guide not found." }, 404);
   const row = rows[0];
-  const stale = row.source_url && Date.now() - new Date(String(row.updated_at)).getTime() >= 6 * 60 * 60_000;
-  if (stale) ctx.waitUntil(refreshManagedGuideSource(env, row, new URL(request.url).origin));
+  // Stale managed guides (>= 6h) are refreshed by the dedicated 15-minute `performAutoEpgPublishSweep` cron
+  // so device HTTP GET requests never exhaust Worker request CPU quota inside `ctx.waitUntil()`.
+  void ctx;
 
   // Lightweight metadata ETag avoids hashing multi-megabyte XMLTV payloads inside the Worker
   const etagInput = [

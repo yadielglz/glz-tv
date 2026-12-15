@@ -24,9 +24,11 @@ const {
 } = syncMod;
 
 const guideUri = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
+const numberingUri = uri(transpile(readFileSync(new URL('../src/channel-numbering.ts', import.meta.url), 'utf8')));
 const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')).replace('"./subscriber-sync"', JSON.stringify(syncUri)));
 const workerSource = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
   .replace('"./roku-guide"', JSON.stringify(guideUri))
+  .replace('"./channel-numbering"', JSON.stringify(numberingUri))
   .replace('"./subscriber-sync"', JSON.stringify(syncUri))
   .replace('"./web-tv"', JSON.stringify(webTvUri));
 const worker = (await import(uri(workerSource))).default;

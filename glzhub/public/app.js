@@ -30,7 +30,11 @@ async function api(path, options = {}) {
     state.session = null;
     showApp();
   }
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const err = new Error(result.error || `Request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
+  }
   return result;
 }
 
@@ -2772,6 +2776,29 @@ async function publishAllPlaylistsEpg() {
 
 $("#studioPublishAllEpgBtn")?.addEventListener("click", () => publishAllPlaylistsEpg());
 
+function resolvePlaylistPolicyClient(pl) {
+  const raw = String(pl?.numbering_policy || "").trim().toLowerCase();
+  if (raw === "regional" || raw === "curated" || raw === "manual") return raw;
+  const name = String(pl?.title || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.m3u8?$/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (["main", "main playlist", "main list", "glz main", "glz main list", "glz main playlist", "glz tv main", "glz tv main playlist", "glz tv main list"].includes(name)) {
+    return "curated";
+  }
+  return "regional";
+}
+
+function playlistPolicyLabel(policy) {
+  if (policy === "curated") return "Curated (Protected)";
+  if (policy === "manual") return "Manual Only";
+  return "Regional Auto";
+}
+
 function renderPlaylists() {
   const container = $("#playlistList");
   const sidebar = $("#studioSidebar");
@@ -2845,6 +2872,7 @@ function renderPlaylists() {
   card.dataset.playlistId = pl.id;
   const items = sortPlaylistItemsByChannelNumber(pl.playlist_items);
   const usage = getPlaylistUsageSummary(pl.id);
+  const policy = resolvePlaylistPolicyClient(pl);
   const epgMappedCount = items.filter((i) => String(i.metadata?.tvg_id || "").trim()).length;
   const groups = [...new Set(items.map((i) => String(i.metadata?.group || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
@@ -2855,6 +2883,7 @@ function renderPlaylists() {
         <div style="min-width: 0;">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <h4 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text-main);">${escapeHtml(pl.title)}</h4>
+            <span class="playlist-policy-badge ${policy === "curated" ? "is-curated" : policy === "regional" ? "is-regional" : ""}">${escapeHtml(playlistPolicyLabel(policy))}</span>
             <span class="status-pill ${usage ? "online" : "offline"}">${usage ? escapeHtml(usage) : "Unassigned"}</span>
           </div>
           <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description")} • <strong>${items.length} channels</strong> • ${epgMappedCount}/${items.length} EPG IDs${pl.epg_url ? " • Guide live" : ""}</small>
@@ -3118,7 +3147,13 @@ async function saveInlineChannelField(input) {
       const key = isChannelNumber ? "tvg_chno"
         : input.classList.contains("inline-channel-callsign") ? "callsign"
         : input.classList.contains("inline-channel-epg") ? "tvg_id" : "group";
-      payload = { metadata: { ...(item.metadata || {}), [key]: value || null } };
+      payload = {
+        metadata: {
+          ...(item.metadata || {}),
+          [key]: value || null,
+          ...(isChannelNumber ? { numbering_mode: "manual" } : {})
+        }
+      };
     }
     const result = await api(`/api/v1/admin/playlists/${playlist.id}/items/${item.id}`, { method: "PATCH", body: JSON.stringify(payload) });
     if (result.item) Object.assign(item, result.item);
@@ -3127,7 +3162,7 @@ async function saveInlineChannelField(input) {
     const row = input.closest(".studio-channel-row");
     if (row) {
       const meta = item.metadata || {};
-      row.dataset.search = [item.title, item.media_url, meta.group, meta.tvg_id, meta.tvg_chno ?? meta.tvgChno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
+      row.dataset.search = [item.title, item.media_url, meta.group, meta.tvg_id, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
     }
     if (isChannelNumber) {
       const reordered = await sortAndPersistPlaylistByChannelNumber(playlist.id, { silent: true });
@@ -3335,7 +3370,11 @@ $("#m3uFileInput")?.addEventListener("change", async (event) => {
       method: "POST",
       body: JSON.stringify({ items, replace: true, autoNumberMissing })
     });
-    toast(`${result.imported} channels imported.`);
+    const notes = [];
+    if (result.autoNumbered) notes.push(`${result.autoNumbered} auto-numbered`);
+    if (result.clearedCollisions) notes.push(`${result.clearedCollisions} duplicate${result.clearedCollisions === 1 ? "" : "s"} cleared`);
+    if (result.needsReview) notes.push(`${result.needsReview} need review`);
+    toast(`${result.imported} channels imported${notes.length ? ` (${notes.join(", ")})` : ""}.`);
     await loadPlaylists();
   } catch (error) {
     toast(error.message);
@@ -3385,6 +3424,7 @@ function openPlaylistDialog(id = null) {
   $("#playlistId").value = pl ? pl.id : "";
   $("#playlistTitle").value = pl ? pl.title : "";
   $("#playlistCategory").value = pl ? pl.category : "";
+  if ($("#playlistNumberingPolicy")) $("#playlistNumberingPolicy").value = pl ? resolvePlaylistPolicyClient(pl) : "regional";
   $("#playlistTargetApp").value = "tv";
   $("#playlistDescription").value = pl ? pl.description || "" : "";
   $("#playlistArtworkUrl").value = pl ? pl.artwork_url || "" : "";
@@ -3405,6 +3445,7 @@ $("#playlistForm")?.addEventListener("submit", async (event) => {
   const payload = {
     title: $("#playlistTitle").value,
     category: $("#playlistCategory").value,
+    numbering_policy: $("#playlistNumberingPolicy")?.value || "regional",
     targetApp: $("#playlistTargetApp").value,
     description: $("#playlistDescription").value || null,
     artworkUrl: $("#playlistArtworkUrl").value || null,
@@ -3955,6 +3996,7 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
   $("#createPlaylistModeTabs")?.classList.toggle("hidden", isAddingToExisting);
   $("#createPlaylistMetaGrid")?.classList.toggle("hidden", isAddingToExisting);
   $("#createPlaylistTitle").required = !isAddingToExisting;
+  if ($("#createPlaylistNumberingPolicy")) $("#createPlaylistNumberingPolicy").value = "regional";
 
   if (isAddingToExisting && targetPl) {
     $("#createPlaylistEyebrow").textContent = "CHANNEL POOL";
@@ -4112,18 +4154,20 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     if (!title) throw new Error("Please enter a playlist title.");
     const category = $("#createPlaylistCategory").value.trim() || "Live TV";
     const description = $("#createPlaylistDescription").value.trim() || null;
+    const numbering_policy = $("#createPlaylistNumberingPolicy")?.value || "regional";
 
     if (mode === "duplicate") {
       const sourceId = $("#createPlaylistSourceSelect").value;
       if (!sourceId) throw new Error("Select a source playlist to duplicate.");
       const result = await api(`/api/v1/admin/playlists/${sourceId}/duplicate`, {
         method: "POST",
-        body: JSON.stringify({ title, category, description, is_published: true })
+        body: JSON.stringify({ title, category, description, numbering_policy, is_published: true })
       });
       if (result?.playlist?.id) state.selectedStudioPlaylistId = result.playlist.id;
       $("#createPlaylistDialog").close();
       const copiedCount = Number(result?.copiedItems ?? result?.playlist?.playlist_items?.length ?? 0);
-      showToast(`Created "${result?.playlist?.title || title}" with ${copiedCount} copied channel${copiedCount === 1 ? "" : "s"}.`, "success");
+      const clearedNote = result?.clearedLegacyDuplicates ? ` (${result.clearedLegacyDuplicates} duplicate number${result.clearedLegacyDuplicates === 1 ? "" : "s"} cleared)` : "";
+      showToast(`Created "${result?.playlist?.title || title}" with ${copiedCount} copied channel${copiedCount === 1 ? "" : "s"}${clearedNote}.`, "success");
       await loadPlaylists();
       return;
     }
@@ -4136,6 +4180,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
           title,
           category,
           description,
+          numbering_policy,
           targetApp: "tv",
           is_published: true
         })
@@ -4166,6 +4211,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
         title,
         category,
         description,
+        numbering_policy,
         targetApp: "tv",
         is_published: true
       })
@@ -4595,115 +4641,758 @@ async function deletePlaylist(id) {
 
 
 async function openBulkNumbering(playlistId) {
-  const playlist = state.playlists.find(p => p.id === playlistId);
+  const playlist = state.playlists.find((p) => p.id === playlistId);
   if (!playlist || playlistId !== state.selectedStudioPlaylistId) {
     showToast("Playlist selection changed. Select the playlist again.");
     return;
   }
+
+  const existing = document.querySelector("dialog.bulk-numbering-dialog");
+  if (existing?.open) {
+    existing.focus();
+    return;
+  }
+  existing?.remove();
+
+  const initialPolicy = resolvePlaylistPolicyClient(playlist);
   const dialog = document.createElement("dialog");
   dialog.className = "bulk-numbering-dialog";
+  dialog.setAttribute("aria-labelledby", "bnDialogTitle");
   dialog.innerHTML = `
-    <header class="bn-header"><div><div class="bn-eyebrow">PLAYLIST STUDIO / CHANNEL MANAGEMENT</div><h3>Automatic Channel Numbering</h3><p>Review the proposed lineup. Your playlist stays unchanged until you approve.</p></div><button type="button" data-cancel aria-label="Close preview" class="bn-close">×</button></header>
+    <header class="bn-header">
+      <div class="bn-header-main">
+        <div class="bn-eyebrow-row">
+          <span class="bn-eyebrow">PLAYLIST STUDIO · CHANNEL NUMBERING</span>
+          <span id="bnPolicyBadge" class="playlist-policy-badge ${initialPolicy === "curated" ? "is-curated" : initialPolicy === "regional" ? "is-regional" : ""}">${escapeHtml(playlistPolicyLabel(initialPolicy))}</span>
+        </div>
+        <div class="bn-title-row">
+          <h3 id="bnDialogTitle"></h3>
+        </div>
+        <p class="bn-subtitle">Review proposed channel numbers before saving. Only this playlist is affected; stream URLs &amp; EPG mappings are preserved.</p>
+      </div>
+      <div class="bn-header-right">
+        <div class="bn-mode-switch" role="tablist" aria-label="Numbering scope">
+          <button type="button" class="bn-mode-btn" data-mode="missing_only" role="tab" aria-selected="false">Missing / Invalid Only</button>
+          <button type="button" class="bn-mode-btn is-active" data-mode="reorganize" role="tab" aria-selected="true">Full Reorganize</button>
+        </div>
+        <button type="button" data-cancel aria-label="Close preview" class="bn-close">×</button>
+      </div>
+    </header>
     <div class="bn-summary" data-summary></div>
-    <div class="bn-tools"><input data-search type="search" placeholder="Search channel or group…" aria-label="Search preview"><select data-filter aria-label="Filter preview"><option value="all">All channels</option><option value="change">Proposed changes</option><option value="review">Needs review</option><option value="conflict">Conflicts</option><option value="protected">Protected</option><option value="unchanged">Unchanged</option><option value="manual">Manual override</option></select><button type="button" data-preview>Refresh preview</button></div>
-    <p class="bn-status" data-status role="status" aria-live="polite"></p><div class="bn-scroll" data-rows></div>
-    <footer class="bn-footer"><div><strong>Review before saving</strong><small>Overrides require a refreshed preview. Only this playlist will change.</small></div><div class="bn-actions"><button type="button" data-cancel>Cancel</button><button type="button" data-apply disabled>Approve &amp; apply</button></div></footer>`;
-  const style = document.createElement("style");
-  style.textContent = `
-    .bulk-numbering-dialog{box-sizing:border-box;width:min(1120px,96vw);max-width:96vw;max-height:92dvh;padding:0;border:1px solid var(--border-color,#344155);border-radius:16px;background:var(--bg-card,#101b2d);color:var(--text-main,#edf3fc);overflow:hidden;box-shadow:0 24px 90px #0007}
-    .bulk-numbering-dialog[open]{display:flex;flex-direction:column}.bulk-numbering-dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
-    .bn-header,.bn-footer{padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px}.bn-header{border-bottom:1px solid #8192ae30}.bn-header h3{font-size:21px;margin:5px 0}.bn-header p,.bn-footer small{margin:4px 0 0;color:var(--text-muted,#a4b2c8);font-size:12px}.bn-eyebrow{font-size:10px;letter-spacing:.12em;color:var(--text-muted,#a4b2c8);font-weight:700}.bn-close{font-size:22px;line-height:1;padding:8px 12px}
-    .bn-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:16px 24px 4px}.bn-stat{padding:11px 14px;border:1px solid #8192ae40;border-radius:9px}.bn-stat strong{display:block;font-size:23px;font-variant-numeric:tabular-nums}.bn-stat small{color:var(--text-muted,#a4b2c8);font-size:12px}
-    .bn-tools{display:flex;gap:10px;padding:14px 24px 4px;flex-wrap:wrap}.bn-tools input{flex:1;min-width:150px}.bn-tools select{width:auto;max-width:100%}.bn-status{font-size:12px;padding:0 24px;margin:8px 0 12px;min-height:18px;color:var(--text-muted,#a4b2c8)}.bn-scroll{flex:1;min-height:100px;overflow:auto;padding:0 24px}.bn-table{width:100%;border-collapse:separate;border-spacing:0;min-width:680px;table-layout:fixed;font-size:13px}.bn-table th{position:sticky;top:0;z-index:1;background:var(--bg-card,#101b2d);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted,#a4b2c8)}.bn-table td,.bn-table th{padding:12px 9px;border-bottom:1px solid #8192ae26;vertical-align:middle}.bn-table th:nth-child(1){width:36%}.bn-table th:nth-child(2),.bn-table th:nth-child(3){width:11%}.bn-table th:nth-child(4){width:14%}.bn-table th:nth-child(5){width:28%}.bn-channel{font-weight:600;overflow-wrap:anywhere}.bn-group{display:block;font-size:11px;color:var(--text-muted,#a4b2c8);margin-top:3px}.bn-table input{width:100%;min-width:0;box-sizing:border-box;text-align:center;font-variant-numeric:tabular-nums}.bn-num{font-variant-numeric:tabular-nums}.bn-changed{color:#5ccda2;font-weight:700}.bn-pill{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.035em;border:1px solid #8192ae55;border-radius:5px;padding:3px 6px}.bn-reason{font-size:11px;display:block;margin-top:5px;color:var(--text-muted,#a4b2c8);overflow-wrap:anywhere}.bn-footer{border-top:1px solid #8192ae30}.bn-footer small{display:block}.bn-actions{display:flex;gap:9px;flex-shrink:0}.bn-actions [data-apply]{font-weight:700}
-    @media(max-width:600px){.bulk-numbering-dialog{max-height:96dvh;width:98vw;max-width:98vw}.bn-header,.bn-footer{padding:12px}.bn-header h3{font-size:16px}.bn-summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 12px 0}.bn-stat{padding:5px 10px}.bn-stat strong{font-size:17px}.bn-tools{padding:8px 12px 0;gap:6px}.bn-tools input{width:100%;flex-basis:100%}.bn-status,.bn-scroll{padding-left:12px;padding-right:12px}.bn-footer{flex-wrap:wrap}.bn-actions{width:100%;justify-content:flex-end}}
-  `;
-  dialog.append(style);
-  dialog.querySelector("h3").textContent = "Automatic Channel Numbering — " + playlist.title;
+    <details class="bn-tiers-details" data-tiers-details>
+      <summary>
+        <span>Tier Utilization &amp; Quick Filter</span>
+        <span class="bn-tiers-chevron">▾</span>
+      </summary>
+      <div class="bn-tiers-grid" data-tiers-grid></div>
+    </details>
+    <div class="bn-tools">
+      <div class="bn-search-wrap">
+        <input data-search type="search" placeholder="Search channel, callsign, number, market, or group…" aria-label="Search preview">
+      </div>
+      <select data-filter aria-label="Filter preview">
+        <option value="all">All channels</option>
+        <option value="change">Proposed changes</option>
+        <option value="review">Needs review</option>
+        <option value="conflict">Conflicts</option>
+        <option value="manual">Manual / locked</option>
+        <option value="unchanged">Unchanged</option>
+        <option value="protected">Protected / Radio</option>
+      </select>
+      <button type="button" data-reset-edits class="bn-tool-btn" disabled>Reset edits</button>
+      <button type="button" data-preview class="bn-tool-btn">Refresh preview</button>
+    </div>
+    <div class="bn-status-bar" data-status-bar role="status" aria-live="polite">
+      <span data-status>Calculating proposed channel order…</span>
+      <span class="bn-sync-pill" data-sync-pill>Loading…</span>
+    </div>
+    <div class="bn-scroll" data-rows></div>
+    <footer class="bn-footer">
+      <div class="bn-footer-left">
+        <div class="bn-footer-note" data-footer-note><strong>Preview only</strong> — existing assignments remain unchanged until you click Approve &amp; apply.</div>
+        <label class="bn-ack-label hidden" data-ack-wrap>
+          <input type="checkbox" id="bnAckReview">
+          <span data-ack-text>Keep unresolved review channels unchanged</span>
+        </label>
+      </div>
+      <div class="bn-actions">
+        <button type="button" class="secondary" data-cancel>Cancel</button>
+        <button type="button" class="primary" data-apply disabled>Approve &amp; apply</button>
+      </div>
+    </footer>`;
+
+  dialog.querySelector("#bnDialogTitle").textContent = "Auto Number — " + playlist.title;
   document.body.append(dialog);
-  const status = dialog.querySelector("[data-status]");
-  const rows = dialog.querySelector("[data-rows]");
-  const apply = dialog.querySelector("[data-apply]");
-  const preview = dialog.querySelector("[data-preview]");
+
+  const statusBar = dialog.querySelector("[data-status-bar]");
+  const statusEl = dialog.querySelector("[data-status]");
+  const syncPill = dialog.querySelector("[data-sync-pill]");
+  const summaryEl = dialog.querySelector("[data-summary]");
+  const tiersGrid = dialog.querySelector("[data-tiers-grid]");
+  const rowsWrap = dialog.querySelector("[data-rows]");
+  const applyBtn = dialog.querySelector("[data-apply]");
+  const previewBtn = dialog.querySelector("[data-preview]");
+  const resetEditsBtn = dialog.querySelector("[data-reset-edits]");
+  const searchInput = dialog.querySelector("[data-search]");
+  const filterSelect = dialog.querySelector("[data-filter]");
+  const ackWrap = dialog.querySelector("[data-ack-wrap]");
+  const ackCheckbox = dialog.querySelector("#bnAckReview");
+  const ackText = dialog.querySelector("[data-ack-text]");
+  const footerNote = dialog.querySelector("[data-footer-note]");
+  const modeButtons = [...dialog.querySelectorAll(".bn-mode-btn")];
+
   const overrides = Object.create(null);
-  let token = null, busy = false, activePlan = [];
+  const lockOverrides = Object.create(null);
+  const metaOverrides = Object.create(null);
+  let planMode = "reorganize";
+  let activeTierFilter = "";
+  let token = null;
+  let busy = false;
+  let requestSeq = 0;
+  let refreshTimer = null;
+  let lastData = null;
+
   const endpoint = "/api/v1/admin/playlists/" + encodeURIComponent(playlistId) + "/bulk-numbering";
-  dialog.addEventListener("close", () => dialog.remove(), { once:true });
-  dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
-  dialog.querySelectorAll("[data-cancel]").forEach(button => button.onclick = () => { if (!busy) dialog.close(); });
-  const search = dialog.querySelector("[data-search]");
-  const filter = dialog.querySelector("[data-filter]");
-  const filterRows = () => { const q = search.value.trim().toLowerCase(); rows.querySelectorAll("tbody tr").forEach(tr => { tr.hidden = (filter.value !== "all" && tr.dataset.status !== filter.value) || (q && !tr.dataset.search.includes(q)); }); };
-  search.addEventListener("input", filterRows); filter.addEventListener("change", filterRows);
+
+  const hasLocalEdits = () =>
+    Object.keys(overrides).length > 0 ||
+    Object.keys(lockOverrides).length > 0 ||
+    Object.keys(metaOverrides).length > 0;
+
+  const initialsFor = (title) => {
+    const words = String(title || "?").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return "?";
+    return words.slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
+  };
+
+  function updateApplyState() {
+    resetEditsBtn.disabled = busy || !hasLocalEdits();
+    if (!lastData || busy || !token || lastData.protected === true) {
+      applyBtn.disabled = true;
+      return;
+    }
+    const reviewCount = Number(lastData.review ?? lastData.plan?.filter((r) => r.status === "review").length ?? 0);
+    const conflictCount = Number(lastData.conflicts || 0);
+    const changeCount = Number(lastData.changes || 0);
+    const needsAck = reviewCount > 0 && !ackCheckbox.checked;
+    applyBtn.disabled = conflictCount > 0 || changeCount === 0 || needsAck;
+  }
+
+  function filterRows() {
+    const q = searchInput.value.trim().toLowerCase();
+    const statusFilter = filterSelect.value || "all";
+    let visible = 0;
+    const allRows = rowsWrap.querySelectorAll("tbody tr");
+    allRows.forEach((tr) => {
+      const statusOk =
+        statusFilter === "all" ||
+        tr.dataset.status === statusFilter ||
+        (statusFilter === "manual" && (tr.dataset.status === "manual" || tr.dataset.locked === "true"));
+      const tierOk = !activeTierFilter || tr.dataset.tierId === activeTierFilter;
+      const qOk = !q || (tr.dataset.search || "").includes(q);
+      const show = statusOk && tierOk && qOk;
+      tr.hidden = !show;
+      if (show) visible++;
+    });
+    const emptyEl = rowsWrap.querySelector(".bn-empty");
+    if (emptyEl) emptyEl.hidden = visible > 0 || allRows.length === 0;
+    summaryEl.querySelectorAll(".bn-stat").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.filterKey === statusFilter);
+    });
+    tiersGrid.querySelectorAll(".bn-tier-chip").forEach((btn) => {
+      btn.classList.toggle("is-active", Boolean(activeTierFilter) && btn.dataset.tierId === activeTierFilter);
+    });
+  }
+
+  function scheduleRefresh(delayMs = 400) {
+    token = null;
+    updateApplyState();
+    clearTimeout(refreshTimer);
+    syncPill.textContent = "Pending recalculate…";
+    if (delayMs <= 0) {
+      refresh();
+    } else {
+      refreshTimer = setTimeout(refresh, delayMs);
+    }
+  }
+
+  function captureFocusState() {
+    const active = document.activeElement;
+    if (!active || !rowsWrap.contains(active) || !active.dataset?.rowId || !active.dataset?.control) return null;
+    return {
+      rowId: active.dataset.rowId,
+      control: active.dataset.control,
+      selStart: typeof active.selectionStart === "number" ? active.selectionStart : null,
+      selEnd: typeof active.selectionEnd === "number" ? active.selectionEnd : null
+    };
+  }
+
+  function restoreFocusState(focusInfo) {
+    if (!focusInfo) return;
+    const esc = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape
+      : (v) => String(v).replace(/["\\]/g, "\\$&");
+    const target = rowsWrap.querySelector(
+      `[data-row-id="${esc(focusInfo.rowId)}"][data-control="${esc(focusInfo.control)}"]`
+    );
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (focusInfo.selStart !== null && typeof target.setSelectionRange === "function") {
+      try {
+        target.setSelectionRange(focusInfo.selStart, focusInfo.selEnd ?? focusInfo.selStart);
+      } catch {
+        // Ignore non-text selection errors (e.g. number input)
+      }
+    }
+  }
+
+  function renderPlan(data) {
+    const prevScroll = rowsWrap.scrollTop;
+    const focusInfo = captureFocusState();
+
+    const policyBadge = dialog.querySelector("#bnPolicyBadge");
+    if (policyBadge && data.numberingPolicy) {
+      policyBadge.className = `playlist-policy-badge ${data.numberingPolicy === "curated" ? "is-curated" : data.numberingPolicy === "regional" ? "is-regional" : ""}`;
+      policyBadge.textContent = playlistPolicyLabel(data.numberingPolicy);
+    }
+
+    const reviewCount = Number(data.review ?? data.plan.filter((r) => r.status === "review").length);
+    const manualCount = data.plan.filter((r) => r.status === "manual" || r.locked === true).length;
+    const protectedCount = data.plan.filter((r) => r.status === "protected" || r.isRadio === true).length;
+
+    summaryEl.replaceChildren();
+    const kpis = [
+      ["all", "Total channels", data.channelCount, ""],
+      ["change", "Will change", data.changes, "is-change"],
+      ["review", "Needs review", reviewCount, "is-review"],
+      ["conflict", "Conflicts", data.conflicts, "is-conflict"],
+      ["manual", "Manual / locked", manualCount, "is-manual"],
+      ["protected", "Protected / Radio", protectedCount, ""]
+    ];
+    for (const [key, label, value, tone] of kpis) {
+      const stat = document.createElement("button");
+      stat.type = "button";
+      stat.className = `bn-stat ${tone}`.trim();
+      stat.dataset.filterKey = key;
+      const strong = document.createElement("strong");
+      strong.textContent = String(value);
+      const small = document.createElement("small");
+      small.textContent = label;
+      stat.append(strong, small);
+      stat.addEventListener("click", () => {
+        filterSelect.value = filterSelect.value === key && key !== "all" ? "all" : key;
+        filterRows();
+      });
+      summaryEl.append(stat);
+    }
+
+    tiersGrid.replaceChildren();
+    if (Array.isArray(data.tiers)) {
+      for (const tier of data.tiers) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "bn-tier-chip";
+        chip.dataset.tierId = tier.id;
+        chip.title = `${tier.label} (${tier.rangeLabel}) — click to filter`;
+        const pct = Math.min(100, Math.max(0, Number(tier.percentage || 0)));
+        const barTone = tier.used >= tier.capacity ? "is-full" : pct >= 80 ? "is-high" : "";
+        chip.innerHTML = `
+          <div class="bn-tier-top">
+            <span>${escapeHtml(tier.shortLabel || tier.label)}</span>
+            <span class="bn-tier-count">${escapeHtml(tier.rangeLabel)} · ${tier.used}/${tier.capacity}</span>
+          </div>
+          <div class="bn-tier-bar"><span class="${barTone}" style="width:${pct}%"></span></div>
+        `;
+        chip.addEventListener("click", () => {
+          activeTierFilter = activeTierFilter === tier.id ? "" : tier.id;
+          filterRows();
+        });
+        tiersGrid.append(chip);
+      }
+    }
+
+    const statusLabels = {
+      change: "Will change",
+      review: "Needs review",
+      protected: "Protected",
+      conflict: "Conflict",
+      unchanged: "Unchanged",
+      manual: "Manual"
+    };
+
+    rowsWrap.innerHTML = `
+      <table class="bn-table">
+        <thead>
+          <tr>
+            <th class="col-channel">Channel</th>
+            <th class="col-diff">Number Diff</th>
+            <th class="col-controls">Lock &amp; Override</th>
+            <th class="col-status">Status &amp; Reason</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="bn-empty" hidden>No channels match the current search or filter.</div>
+    `;
+    const tbody = rowsWrap.querySelector("tbody");
+
+    for (const row of data.plan) {
+      const tr = document.createElement("tr");
+      tr.dataset.status = row.status;
+      tr.dataset.locked = row.locked ? "true" : "false";
+      tr.dataset.tierId = row.tierId || "";
+      tr.dataset.search = [row.title, row.group, row.callsign, row.market, row.category, row.networkFamily, row.old, row.proposed, row.reason]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (row.status === "conflict") tr.classList.add("is-row-conflict");
+      else if (row.status === "review") tr.classList.add("is-row-review");
+
+      // Col 1: Channel identity
+      const chTd = document.createElement("td");
+      const wrap = document.createElement("div");
+      wrap.className = "bn-ch-wrap";
+
+      const logoBox = document.createElement("div");
+      logoBox.className = "bn-ch-logo";
+      if (row.logo && /^https?:\/\//i.test(row.logo)) {
+        const img = document.createElement("img");
+        img.src = row.logo;
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("error", () => {
+          logoBox.textContent = initialsFor(row.title);
+        });
+        logoBox.append(img);
+      } else {
+        logoBox.textContent = initialsFor(row.title);
+      }
+
+      const info = document.createElement("div");
+      info.className = "bn-ch-info";
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "bn-channel";
+      nameDiv.textContent = row.title;
+
+      const tags = document.createElement("div");
+      tags.className = "bn-meta-tags";
+      const addTag = (text, cls = "") => {
+        if (!text) return;
+        const span = document.createElement("span");
+        span.className = `bn-tag ${cls}`.trim();
+        span.textContent = text;
+        tags.append(span);
+      };
+      addTag(row.group || "Unclassified");
+      if (row.callsign) addTag(row.callsign, "is-callsign");
+      if (row.market) addTag(row.market, "is-market");
+      if (row.networkFamily) addTag(row.networkFamily);
+      else if (row.category) addTag(row.category);
+
+      info.append(nameDiv, tags);
+      wrap.append(logoBox, info);
+      chTd.append(wrap);
+      tr.append(chTd);
+
+      // Col 2: Number diff
+      const diffTd = document.createElement("td");
+      const diffBox = document.createElement("div");
+      diffBox.className = "bn-diff-box";
+      const oldSpan = document.createElement("span");
+      oldSpan.className = "bn-num-old";
+      oldSpan.textContent = row.old || "—";
+      const arrow = document.createElement("span");
+      arrow.className = "bn-num-arrow";
+      arrow.textContent = "→";
+      const newSpan = document.createElement("span");
+      const newCls = ["bn-num-new"];
+      if (row.status === "conflict") newCls.push("is-conflict");
+      else if (row.status === "manual") newCls.push("is-manual");
+      else if (row.old !== row.proposed) newCls.push("is-changed");
+      newSpan.className = newCls.join(" ");
+      newSpan.textContent = row.proposed || "—";
+      diffBox.append(oldSpan, arrow, newSpan);
+      diffTd.append(diffBox);
+      tr.append(diffTd);
+
+      // Col 3: Lock, override, quick-classify & suggestion chips
+      const ctrlTd = document.createElement("td");
+      const stack = document.createElement("div");
+      stack.className = "bn-controls-stack";
+
+      const primary = document.createElement("div");
+      primary.className = "bn-controls-primary";
+
+      const lockBtn = document.createElement("button");
+      lockBtn.type = "button";
+      lockBtn.className = `bn-lock-btn${row.locked ? " is-locked" : ""}`;
+      lockBtn.dataset.rowId = row.id;
+      lockBtn.dataset.control = "lock";
+      lockBtn.disabled = data.protected === true || row.isRadio === true || (data.preserveExisting === true && Boolean(row.old));
+      lockBtn.title = row.locked ? "Unlock channel for automatic numbering" : "Lock channel number";
+      lockBtn.textContent = row.locked ? "🔒 Locked" : "🔓 Auto";
+      lockBtn.addEventListener("click", () => {
+        lockOverrides[row.id] = !row.locked;
+        scheduleRefresh(0);
+      });
+
+      const overrideInput = document.createElement("input");
+      overrideInput.type = "text";
+      overrideInput.inputMode = "numeric";
+      overrideInput.maxLength = 4;
+      overrideInput.className = `bn-override-input${overrides[row.id] ? " has-value" : ""}`;
+      overrideInput.dataset.rowId = row.id;
+      overrideInput.dataset.control = "override";
+      overrideInput.setAttribute("aria-label", "Override number for " + row.title);
+      overrideInput.placeholder = "Auto";
+      overrideInput.value = overrides[row.id] || "";
+      overrideInput.disabled = data.protected === true || row.isRadio === true || (data.preserveExisting === true && Boolean(row.old));
+      overrideInput.addEventListener("input", () => {
+        const val = overrideInput.value.trim();
+        if (val) overrides[row.id] = val;
+        else delete overrides[row.id];
+        overrideInput.classList.toggle("has-value", Boolean(val));
+        scheduleRefresh(400);
+      });
+
+      primary.append(lockBtn, overrideInput);
+
+      if (overrides[row.id]) {
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "bn-clear-override";
+        clearBtn.title = "Clear manual override";
+        clearBtn.textContent = "✕";
+        clearBtn.addEventListener("click", () => {
+          delete overrides[row.id];
+          scheduleRefresh(0);
+        });
+        primary.append(clearBtn);
+      }
+
+      stack.append(primary);
+
+      const currentMetaOv = metaOverrides[row.id];
+      if (!data.protected && !row.isRadio && (row.status === "review" || row.status === "conflict" || currentMetaOv)) {
+        const quick = document.createElement("div");
+        quick.className = "bn-quick-classify";
+
+        const catSel = document.createElement("select");
+        catSel.className = "bn-quick-select";
+        catSel.dataset.rowId = row.id;
+        catSel.dataset.control = "cat";
+        catSel.setAttribute("aria-label", "Category override for " + row.title);
+        for (const [val, lbl] of [
+          ["", "Category…"],
+          ["local", "Local"],
+          ["entertainment", "Entertainment"],
+          ["latino", "Latino"],
+          ["international", "International"],
+          ["sports", "Sports"],
+          ["kids", "Kids"],
+          ["news", "News & Weather"],
+          ["premium", "Premium"],
+          ["music", "Music"]
+        ]) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = lbl;
+          catSel.append(opt);
+        }
+        catSel.value = currentMetaOv?.numbering_category ?? "";
+
+        const mktSel = document.createElement("select");
+        mktSel.className = "bn-quick-select";
+        mktSel.dataset.rowId = row.id;
+        mktSel.dataset.control = "mkt";
+        mktSel.setAttribute("aria-label", "Market override for " + row.title);
+        for (const [val, lbl] of [
+          ["", "Market…"],
+          ["MCO", "Orlando (MCO)"],
+          ["PR", "Puerto Rico (PR)"],
+          ["TPA", "Tampa Bay (TPA)"],
+          ["MIA", "Miami (MIA)"],
+          ["ATL", "Atlanta (ATL)"],
+          ["RIC", "Richmond (RIC)"]
+        ]) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = lbl;
+          mktSel.append(opt);
+        }
+        mktSel.value = currentMetaOv?.market_code ?? "";
+
+        const otaInput = document.createElement("input");
+        otaInput.type = "number";
+        otaInput.min = "1";
+        otaInput.max = "99";
+        otaInput.className = "bn-quick-ota";
+        otaInput.dataset.rowId = row.id;
+        otaInput.dataset.control = "ota";
+        otaInput.placeholder = "OTA";
+        otaInput.title = "OTA major channel (1–99)";
+        otaInput.setAttribute("aria-label", "OTA major channel for " + row.title);
+        otaInput.value = currentMetaOv?.ota_major_channel ?? "";
+
+        const updateMetaOverride = (delay) => {
+          const nextOv = {};
+          if (catSel.value) nextOv.numbering_category = catSel.value;
+          if (mktSel.value) nextOv.market_code = mktSel.value;
+          if (otaInput.value.trim()) nextOv.ota_major_channel = otaInput.value.trim();
+          if (Object.keys(nextOv).length) metaOverrides[row.id] = nextOv;
+          else delete metaOverrides[row.id];
+          scheduleRefresh(delay);
+        };
+
+        catSel.addEventListener("change", () => updateMetaOverride(0));
+        mktSel.addEventListener("change", () => updateMetaOverride(0));
+        otaInput.addEventListener("input", () => updateMetaOverride(450));
+
+        quick.append(catSel, mktSel, otaInput);
+        stack.append(quick);
+      }
+
+      if (!data.protected && Array.isArray(row.suggestions) && row.suggestions.length > 0) {
+        const sugBox = document.createElement("div");
+        sugBox.className = "bn-suggestions";
+        const lbl = document.createElement("span");
+        lbl.className = "bn-suggest-label";
+        lbl.textContent = "Free:";
+        sugBox.append(lbl);
+        for (const num of row.suggestions) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "bn-suggest-chip";
+          chip.textContent = num;
+          chip.title = "Assign " + num;
+          chip.addEventListener("click", () => {
+            overrides[row.id] = num;
+            scheduleRefresh(0);
+          });
+          sugBox.append(chip);
+        }
+        stack.append(sugBox);
+      }
+
+      ctrlTd.append(stack);
+      tr.append(ctrlTd);
+
+      // Col 4: Status pill & explanation
+      const infoTd = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = `bn-pill is-${row.status}`;
+      pill.textContent = statusLabels[row.status] || row.status;
+      infoTd.append(pill);
+      if (row.reason) {
+        const reason = document.createElement("small");
+        reason.className = "bn-reason";
+        reason.textContent = row.reason.replace(/^Invalid (?:local|automatic) assignment:\s*/i, "");
+        reason.title = row.reason;
+        infoTd.append(reason);
+      }
+      tr.append(infoTd);
+
+      tbody.append(tr);
+    }
+
+    rowsWrap.scrollTop = prevScroll;
+    restoreFocusState(focusInfo);
+    filterRows();
+  }
+
   async function refresh() {
-    if (busy) return;
-    busy = true; apply.disabled = true; preview.disabled = true; token = null;
-    status.textContent = "Calculating proposed channel order…";
+    clearTimeout(refreshTimer);
+    const seq = ++requestSeq;
+    busy = true;
+    token = null;
+    statusBar.classList.remove("is-error");
+    syncPill.textContent = "Recalculating…";
+    statusEl.textContent = "Calculating proposed channel order…";
+    updateApplyState();
+    modeButtons.forEach((btn) => {
+      btn.disabled = true;
+    });
+    previewBtn.disabled = true;
     try {
-      const data = await api(endpoint, { method:"POST", body:JSON.stringify({overrides}) });
+      const data = await api(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ planMode, overrides, lockOverrides, metaOverrides })
+      });
+      if (seq !== requestSeq || !dialog.open) return;
       if (data.playlistId !== playlistId || state.selectedStudioPlaylistId !== playlistId || !Array.isArray(data.plan) || data.plan.length !== data.channelCount) {
-        rows.replaceChildren();
+        rowsWrap.replaceChildren();
         throw new Error("Playlist scope mismatch. Close the preview and select the intended playlist again.");
       }
-      const expectedIds = new Set((playlist.playlist_items || []).map(item => String(item.id)));
-      const returnedIds = new Set(data.plan.map(row => String(row.id)));
-      if (expectedIds.size !== returnedIds.size || returnedIds.size !== data.plan.length || [...returnedIds].some(id => !expectedIds.has(id))) {
-        rows.replaceChildren();
+      const expectedIds = new Set((playlist.playlist_items || []).map((item) => String(item.id)));
+      const returnedIds = new Set(data.plan.map((row) => String(row.id)));
+      if (expectedIds.size !== returnedIds.size || returnedIds.size !== data.plan.length || [...returnedIds].some((id) => !expectedIds.has(id))) {
+        rowsWrap.replaceChildren();
         throw new Error("Playlist membership changed or does not match the selected lineup. Close the preview and reload playlists.");
       }
+      lastData = data;
       token = data.token;
-      if (data.preserveExisting) {
-        dialog.querySelector(".bn-header p").textContent = "Fill missing channel numbers. Existing main playlist numbers are reserved.";
-      }
-      const review = data.plan.filter(row => row.status === "review").length;
-      status.textContent = data.channelCount + " channels in this playlist • " + data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
-      const summary = dialog.querySelector("[data-summary]");
-      summary.replaceChildren();
-      for (const [label,value] of [["Total channels",data.channelCount],["Proposed changes",data.changes],["Needs review",review],["Conflicts",data.conflicts]]) {
-        const stat = document.createElement("div"); stat.className = "bn-stat";
-        const n = document.createElement("strong"); n.textContent = value;
-        const l = document.createElement("small"); l.textContent = label; stat.append(n,l); summary.append(stat);
-      }
-      activePlan = data.plan;
-      rows.innerHTML = '<table class="bn-table"><thead><tr><th>Channel</th><th>Current</th><th>Proposed</th><th>Override</th><th>Status</th></tr></thead><tbody></tbody></table>';
-      const tbody = rows.querySelector("tbody");
-      for (const row of data.plan) {
-        const tr = document.createElement("tr");
-        tr.dataset.status = row.status; tr.dataset.search = [row.title,row.group,row.old,row.proposed,row.reason].join(" ").toLowerCase();
-        const channel = document.createElement("td"); const name = document.createElement("div"); name.className = "bn-channel"; name.textContent = row.title;
-        const group = document.createElement("small"); group.className = "bn-group"; group.textContent = row.group || "Unclassified"; channel.append(name,group); tr.append(channel);
-        for (const [index,value] of [row.old || "—",row.proposed || "—"].entries()) {
-          const td = document.createElement("td"); td.textContent = value; td.className = "bn-num" + (index === 1 && row.old !== row.proposed ? " bn-changed" : ""); tr.append(td);
+      renderPlan(data);
+
+      const reviewCount = Number(data.review ?? data.plan.filter((r) => r.status === "review").length);
+      if (data.protected === true) {
+        statusEl.textContent = `${data.channelCount} channels · ${playlistPolicyLabel(data.numberingPolicy)} policy protects bulk auto-numbering.`;
+        syncPill.textContent = "Protected";
+        ackWrap.classList.add("hidden");
+        ackCheckbox.checked = false;
+        footerNote.innerHTML = `<strong>Protected lineup</strong> — switch Numbering Policy in Playlist Settings to enable bulk numbering.`;
+      } else {
+        statusEl.textContent = `${data.channelCount} channels · ${data.changes} update${data.changes === 1 ? "" : "s"} · ${data.conflicts} conflict${data.conflicts === 1 ? "" : "s"} · ${reviewCount} need review`;
+        syncPill.textContent = data.conflicts > 0 ? "Resolve conflicts" : "Preview ready";
+        if (reviewCount > 0) {
+          ackText.textContent = `Keep ${reviewCount} unresolved review channel${reviewCount === 1 ? "" : "s"} unchanged`;
+          ackWrap.classList.remove("hidden");
+        } else {
+          ackWrap.classList.add("hidden");
+          ackCheckbox.checked = false;
         }
-        const cell = document.createElement("td"), field = document.createElement("input");
-        field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4;
-        field.setAttribute("aria-label","Override for " + row.title);
-        field.value = overrides[row.id] || ""; field.placeholder = "Auto"; field.disabled = data.protected === true || (data.preserveExisting && Boolean(row.old));
-        field.addEventListener("input", () => {
-          if (field.value.trim()) overrides[row.id] = field.value.trim(); else delete overrides[row.id];
-          token = null; apply.disabled = true; status.textContent = "Overrides changed. Refresh preview before approving.";
-        });
-        cell.append(field); tr.append(cell);
-        const info = document.createElement("td"); const pill = document.createElement("span"); pill.className = "bn-pill"; pill.textContent = ({change:"Will change",review:"Needs review",protected:"Protected",conflict:"Conflict",unchanged:"Unchanged",manual:"Manual"})[row.status] || row.status; info.append(pill); if (row.reason) { const reason = document.createElement("small"); reason.className = "bn-reason"; reason.textContent = row.reason.replace(/^Invalid (?:local|automatic) assignment:\s*/i,""); reason.title = row.reason; info.append(reason); } tr.append(info);
-        tbody.append(tr);
+        if (data.conflicts > 0) {
+          footerNote.innerHTML = `<strong>Resolve ${data.conflicts} conflict${data.conflicts === 1 ? "" : "s"}</strong> using overrides or Free chips before approving.`;
+        } else if (data.changes === 0) {
+          footerNote.innerHTML = `<strong>No changes pending</strong> — channels match the current numbering rules.`;
+        } else {
+          footerNote.innerHTML = `Ready to apply <strong>${data.changes} update${data.changes === 1 ? "" : "s"}</strong> to “${escapeHtml(playlist.title)}”.`;
+        }
       }
-      filterRows();
-      apply.textContent = data.changes ? "Apply " + data.changes + " changes" : "Approve & apply";
-      apply.disabled = data.protected === true || data.conflicts > 0 || data.changes === 0;
-    } catch (err) { status.textContent = err.message; }
-    finally { busy = false; preview.disabled = false; }
+      applyBtn.textContent = data.changes ? `Approve & apply (${data.changes})` : "Approve & apply";
+    } catch (err) {
+      if (seq !== requestSeq || !dialog.open) return;
+      statusBar.classList.add("is-error");
+      syncPill.textContent = "Error";
+      statusEl.textContent = err.message;
+    } finally {
+      if (seq === requestSeq) {
+        busy = false;
+        previewBtn.disabled = false;
+        modeButtons.forEach((btn) => {
+          btn.disabled = false;
+          const active = btn.dataset.mode === planMode;
+          btn.classList.toggle("is-active", active);
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        updateApplyState();
+      }
+    }
   }
-  preview.onclick = refresh;
-  apply.onclick = async () => {
-    if (!token || busy || state.selectedStudioPlaylistId !== playlistId || !confirm("Apply exactly the previewed channel numbers to “" + playlist.title + "” only?")) return;
-    busy = true; apply.disabled = true; preview.disabled = true;
+
+  dialog.addEventListener("close", () => {
+    clearTimeout(refreshTimer);
+    dialog.remove();
+  }, { once: true });
+  dialog.addEventListener("cancel", (event) => {
+    if (busy) event.preventDefault();
+  });
+  dialog.querySelectorAll("[data-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!busy) dialog.close();
+    });
+  });
+
+  modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (busy || btn.dataset.mode === planMode) return;
+      planMode = btn.dataset.mode;
+      ackCheckbox.checked = false;
+      modeButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      scheduleRefresh(0);
+    });
+  });
+
+  searchInput.addEventListener("input", filterRows);
+  filterSelect.addEventListener("change", filterRows);
+  ackCheckbox.addEventListener("change", updateApplyState);
+  previewBtn.addEventListener("click", () => scheduleRefresh(0));
+  resetEditsBtn.addEventListener("click", () => {
+    for (const k of Object.keys(overrides)) delete overrides[k];
+    for (const k of Object.keys(lockOverrides)) delete lockOverrides[k];
+    for (const k of Object.keys(metaOverrides)) delete metaOverrides[k];
+    ackCheckbox.checked = false;
+    scheduleRefresh(0);
+  });
+
+  applyBtn.addEventListener("click", async () => {
+    if (!token || busy || !lastData || state.selectedStudioPlaylistId !== playlistId) return;
+    const reviewCount = Number(lastData.review ?? 0);
+    if (reviewCount > 0 && !ackCheckbox.checked) {
+      showToast("Confirm keeping unresolved review channels unchanged first.", "warning");
+      return;
+    }
+    if (!confirm(`Apply exactly the previewed channel numbers to “${playlist.title}” only?`)) return;
+
+    const expectedSnapshot = new Map(
+      lastData.plan
+        .filter((r) => /^[1-9]\d{3}$/.test(r.proposed) && r.status !== "protected" && !r.isRadio)
+        .map((r) => [String(r.id), String(r.proposed)])
+    );
+
+    busy = true;
+    updateApplyState();
+    previewBtn.disabled = true;
+    modeButtons.forEach((b) => { b.disabled = true; });
+    statusBar.classList.remove("is-error");
+    syncPill.textContent = "Applying…";
+    statusEl.textContent = "Applying approved channel numbers atomically…";
+
     try {
-      const result = await api(endpoint,{method:"POST",body:JSON.stringify({overrides,token,apply:true})});
-      dialog.close(); showToast(result.updated + " channel numbers updated.");
+      const result = await api(endpoint, {
+        method: "POST",
+        body: JSON.stringify({
+          planMode,
+          overrides,
+          lockOverrides,
+          metaOverrides,
+          token,
+          apply: true,
+          acknowledgeReview: ackCheckbox.checked
+        })
+      });
+      dialog.close();
+      showToast(`${result.updated} channel number${result.updated === 1 ? "" : "s"} updated.`, "success");
       await loadPlaylists();
-    } catch (err) { token = null; status.textContent = err.message + " Refresh preview before retrying."; }
-    finally { busy = false; preview.disabled = false; }
-  };
-  dialog.showModal(); await refresh();
+    } catch (err) {
+      if (err.status == null || err.status >= 500) {
+        statusEl.textContent = "Verifying whether channel numbers already saved on server…";
+        syncPill.textContent = "Verifying…";
+        try {
+          await loadPlaylists();
+          const refreshed = state.playlists.find((p) => p.id === playlistId);
+          if (refreshed && expectedSnapshot.size > 0) {
+            const byId = new Map((refreshed.playlist_items || []).map((it) => [String(it.id), String(it.metadata?.tvg_chno || it.metadata?.tvgChno || "").trim()]));
+            const allMatched = [...expectedSnapshot.entries()].every(([id, expectedNum]) => byId.get(id) === expectedNum);
+            if (allMatched) {
+              dialog.close();
+              showToast("Channel numbers were saved successfully.", "success");
+              return;
+            }
+          }
+        } catch {
+          // Fall through to showing original error
+        }
+      }
+      token = null;
+      statusBar.classList.add("is-error");
+      syncPill.textContent = "Failed";
+      statusEl.textContent = `${err.message} Refresh preview before retrying.`;
+    } finally {
+      if (dialog.isConnected) {
+        busy = false;
+        previewBtn.disabled = false;
+        modeButtons.forEach((b) => { b.disabled = false; });
+        updateApplyState();
+      }
+    }
+  });
+
+  dialog.showModal();
+  await refresh();
 }
 
 function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = null) {
@@ -4711,13 +5400,29 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   const playlist = state.playlists.find((entry) => entry.id === playlistId);
   const item = playlist?.playlist_items?.find((entry) => entry.id === itemId);
   const metadata = item?.metadata || {};
+  const policy = resolvePlaylistPolicyClient(playlist);
+
   $("#itemPlaylistId").value = playlistId;
   $("#itemId").value = item?.id || "";
   $("#itemTitle").value = item?.title || "";
   if ($("#itemCallsign")) $("#itemCallsign").value = metadata.callsign || "";
   $("#itemTvgId").value = metadata.tvg_id || "";
   $("#itemTvgChno").value = metadata.tvg_chno || metadata.tvgChno || "";
-  $("#itemNumberingMode").value = metadata.numbering_mode || (item && $("#itemTvgChno").value ? "manual" : "auto");
+
+  const modeSelect = $("#itemNumberingMode");
+  const preserveOpt = modeSelect?.querySelector('option[value="preserve"]');
+  if (preserveOpt) preserveOpt.disabled = !item;
+
+  let initialMode = "auto";
+  if (item) {
+    if (metadata.number_locked === true || metadata.numbering_mode === "manual") initialMode = "manual";
+    else if (metadata.numbering_mode === "auto") initialMode = "auto";
+    else initialMode = "preserve";
+  } else {
+    initialMode = policy === "regional" ? "auto" : "manual";
+  }
+  if (modeSelect) modeSelect.value = initialMode;
+
   $("#itemNumberingCategory").value = metadata.numbering_category || "";
   $("#itemMarketCode").value = metadata.market_code || "";
   $("#itemOtaMajor").value = metadata.ota_major_channel || "";
@@ -4738,25 +5443,28 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
 }
 
 function syncItemNumberingMode() {
-  const manual = $("#itemNumberingMode").value === "manual";
+  const mode = $("#itemNumberingMode").value;
+  const manual = mode === "manual";
   $("#itemTvgChno").readOnly = !manual;
-  $("#itemNumberingReset").disabled = manual;
-  if (manual) $("#itemNumberingReset").checked = false;
+  $("#itemNumberingReset").disabled = mode !== "auto";
+  if (mode !== "auto") $("#itemNumberingReset").checked = false;
 }
 let numberPreviewVersion = 0;
 let numberPreviewTimer;
 let numberPreviewValue = null;
+let numberPreviewError = null;
 function itemNumberingMetadata() {
+  const mode = $("#itemNumberingMode").value;
   return {
-    callsign: $("#itemCallsign")?.value.trim() || null,
     tvg_chno: $("#itemTvgChno").value || null,
-    numbering_mode: $("#itemNumberingMode").value,
+    ...(mode !== "preserve" ? { numbering_mode: mode } : {}),
     numbering_category: $("#itemNumberingCategory").value || null,
     market_code: $("#itemMarketCode").value || null,
     ota_major_channel: $("#itemOtaMajor").value || null,
     ota_minor_channel: $("#itemOtaMinor").value || null,
     network_family: $("#itemNetworkFamily").value.trim() || null,
     numbering_reset: $("#itemNumberingReset").checked,
+    callsign: $("#itemCallsign")?.value?.trim() || null,
     group: $("#itemGroup").value || null
   };
 }
@@ -4764,19 +5472,39 @@ function scheduleNumberPreview() {
   const version = ++numberPreviewVersion;
   clearTimeout(numberPreviewTimer);
   numberPreviewValue = null;
+  numberPreviewError = null;
   const status = $("#itemNumberPreview");
   if (!status) return;
+  status.classList.remove("is-ok", "is-err");
   status.textContent = "Checking channel number…";
   numberPreviewTimer = setTimeout(async () => {
     try {
       const result = await api(`/api/v1/admin/playlists/${$("#itemPlaylistId").value}/number-preview`, {
-        method: "POST", body: JSON.stringify({ itemId: $("#itemId").value || null, title: $("#itemTitle").value, metadata: itemNumberingMetadata() })
+        method: "POST",
+        body: JSON.stringify({
+          itemId: $("#itemId").value || null,
+          title: $("#itemTitle").value,
+          metadata: itemNumberingMetadata()
+        })
       });
       if (version !== numberPreviewVersion || !$("#playlistItemDialog").open) return;
       numberPreviewValue = result.channelNumber;
-      status.textContent = "Available / retained: " + result.channelNumber + " (confirmed again on save)";
+      numberPreviewError = null;
+      status.classList.remove("is-err");
+      status.classList.add("is-ok");
+      const inf = result.inferred || {};
+      const detailParts = [inf.callsign, inf.market_code, inf.network_family, inf.station_source].filter(Boolean);
+      const detail = detailParts.length ? ` · ${detailParts.join(" · ")}` : "";
+      status.textContent = result.channelNumber
+        ? `Assigned / kept: ${result.channelNumber}${detail}`
+        : `No channel number assigned yet (unnumbered)`;
     } catch (error) {
-      if (version === numberPreviewVersion && $("#playlistItemDialog").open) status.textContent = error.message;
+      if (version === numberPreviewVersion && $("#playlistItemDialog").open) {
+        numberPreviewError = error.message;
+        status.classList.remove("is-ok");
+        status.classList.add("is-err");
+        status.textContent = error.message;
+      }
     }
   }, 250);
 }
@@ -4785,8 +5513,13 @@ $("#itemNumberingMode")?.addEventListener("change", () => {
   syncItemNumberingMode();
   scheduleNumberPreview();
 });
-for (const id of ["itemTitle","itemCallsign","itemTvgChno","itemNumberingCategory","itemMarketCode","itemOtaMajor","itemOtaMinor","itemNetworkFamily","itemNumberingReset","itemGroup"]) {
-  $(`#${id}`)?.addEventListener("input", scheduleNumberPreview);
+for (const id of ["itemTitle", "itemCallsign", "itemTvgChno", "itemNumberingCategory", "itemMarketCode", "itemOtaMajor", "itemOtaMinor", "itemNetworkFamily", "itemNumberingReset", "itemGroup"]) {
+  const el = $(`#${id}`);
+  if (!el) continue;
+  el.addEventListener("input", scheduleNumberPreview);
+  if (el.tagName === "SELECT" || el.type === "checkbox") {
+    el.addEventListener("change", scheduleNumberPreview);
+  }
 }
 
 $("[data-close-playlist-item]")?.addEventListener("click", () => $("#playlistItemDialog").close());
@@ -4799,8 +5532,13 @@ $("#previewCurrentItemBtn")?.addEventListener("click", () => {
 $("#playlistItemForm")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   $("#itemError").textContent = "";
+  if ($("#itemNumberingMode").value === "auto" && numberPreviewError) {
+    $("#itemError").textContent = numberPreviewError;
+    return;
+  }
   const playlistId = $("#itemPlaylistId").value;
   const itemId = $("#itemId").value;
+  const callsignVal = $("#itemCallsign")?.value?.trim() || null;
   const payload = {
     title: $("#itemTitle").value,
     mediaUrl: $("#itemMediaUrl").value,
@@ -4808,7 +5546,8 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     metadata: {
       tvg_id: $("#itemTvgId").value || null,
       ...itemNumberingMetadata(),
-      numbering_expected: numberPreviewValue,
+      ...(numberPreviewValue ? { numbering_expected: numberPreviewValue } : {}),
+      callsign: callsignVal,
       tvg_logo: $("#itemTvgLogo").value || null,
       group: $("#itemGroup").value || null,
       hidden: $("#itemHidden").checked

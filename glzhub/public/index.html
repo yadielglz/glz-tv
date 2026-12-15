@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.51.2.10-r3-numberfix3">
+  <link rel="stylesheet" href="/styles.css?v=1.51.2.10-r4">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -2226,6 +2226,7 @@
       <div class="form-grid">
         <label>Title<input id="playlistTitle" required maxlength="120" placeholder="Main TV Lineup"></label>
         <label>Category<input id="playlistCategory" required maxlength="60" placeholder="Live TV"></label>
+        <label class="wide">Channel Numbering Policy<select id="playlistNumberingPolicy"><option value="regional">Regional Auto-Numbering (11XX local + national tiers)</option><option value="curated">Curated / Protected (Main lineup — block bulk auto-numbering)</option><option value="manual">Manual Only (preserve numbers, no auto-assignment)</option></select></label>
         <input id="playlistTargetApp" type="hidden" value="tv">
         <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Primary M3U channel stream lineup for television screens."></textarea></label>
         <label class="wide">Artwork / Group Logo URL<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
@@ -2275,6 +2276,7 @@
       <div id="createPlaylistMetaGrid" class="form-grid" style="margin-top:14px;">
         <label>Playlist Title<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Main Cable Lineup, Sports HD, Family Pack"></label>
         <label>Category<input id="createPlaylistCategory" maxlength="50" placeholder="Live TV"></label>
+        <label class="wide">Channel Numbering Policy<select id="createPlaylistNumberingPolicy"><option value="regional">Regional Auto-Numbering (11XX local + national tiers)</option><option value="curated">Curated / Protected (Main lineup — block bulk auto-numbering)</option><option value="manual">Manual Only (preserve numbers, no auto-assignment)</option></select></label>
         <label class="wide">Description<input id="createPlaylistDescription" maxlength="500" placeholder="Optional note about which TVs or viewers use this lineup"></label>
       </div>
 
@@ -2635,15 +2637,15 @@
         <label>Channel Title<input id="itemTitle" required maxlength="120" placeholder="WKAQ-TV | TELEMUNDO"></label>
         <label>EPG Callsign (x-callsign)<input id="itemCallsign" maxlength="32" placeholder="WKAQ, ESPN, HBO (blank = auto)"></label>
         <label>EPG ID (tvg-id)<input id="itemTvgId" maxlength="120" placeholder="WKAQ.us"></label>
-        <label>Numbering mode<select id="itemNumberingMode"><option value="auto">Automatic</option><option value="manual">Manual override</option></select></label>
+        <label>Numbering mode<select id="itemNumberingMode"><option value="preserve">Keep existing</option><option value="auto">Automatic</option><option value="manual">Manual override</option></select></label>
         <label>Channel Number (tvg-chno)<input id="itemTvgChno" maxlength="20" placeholder="Assigned on save"></label>
         <label>Numbering category<select id="itemNumberingCategory"><option value="">Use group</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
         <label>Local market<select id="itemMarketCode"><option value="">Infer from group</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
         <label>OTA major channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
         <label>OTA minor channel<input id="itemOtaMinor" type="number" min="1" max="99" placeholder="1"></label>
         <label>Network family<input id="itemNetworkFamily" maxlength="80" placeholder="ESPN, HBO, FX"></label>
-        <label><input id="itemNumberingReset" type="checkbox"> Recalculate number on save (automatic)</label>
-        <p id="itemNumberPreview" class="wide" role="status" aria-live="polite"></p>
+        <label><input id="itemNumberingReset" type="checkbox"> Recalculate number on save</label>
+        <p id="itemNumberPreview" class="wide item-number-preview-box" role="status" aria-live="polite"></p>
         <label>Group<input id="itemGroup" maxlength="100" placeholder="Local / News / Sports"></label>
         <label>Position / Order<input id="itemPosition" type="number" value="0"></label>
         <label class="wide">Stream URL<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
@@ -2692,7 +2694,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=1.51.2.10-r3-numberfix4"></script>
+  <script type="module" src="/app.js?v=1.51.2.10-r4"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 

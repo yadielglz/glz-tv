@@ -1,102 +1,245 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { workerModule } from './worker-fixture.mjs';
 
-const { assignPlaylistChannelNumber: assign, channelNumberKey: key, validatePlaylistNumberBatch: batch, planBulkNumbering: plan, assignNumberForPlaylist: assignForPlaylist, lookupLocalStation: lookup } = workerModule;
+// Load the centralized Channel Numbering Engine directly without booting the Worker runtime.
+const source = readFileSync(new URL('../src/channel-numbering.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+}).outputText;
+
+const {
+  assignPlaylistChannelNumber: assign,
+  channelNumberKey: key,
+  validatePlaylistNumberBatch: batch,
+  planBulkNumbering: plan,
+  assignNumberForPlaylist: assignForPlaylist,
+  lookupLocalStation: lookup,
+  resolvePlaylistNumberingPolicy: resolvePolicy,
+  prepareBatchChannelNumbers: prepareBatch,
+  summarizeTierUtilization: summarizeTiers
+} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+
 const item = (id, number, extra = {}) => ({ id, metadata: { tvg_chno: number, ...extra } });
+
 test('normalizes numeric and OTA legacy aliases', () => {
   assert.equal(key('001102'), '1102');
   assert.equal(key('02-01'), '2.1');
   assert.equal(key(null), '');
 });
-test('automatic sports allocation skips occupied numbers and excludes local tier', () => {
-  const occupied = Array.from({length: 15}, (_, i) => item(String(i), String(1300+i)));
-  assert.equal(assign({numbering_mode:'auto', group:'Sports'}, occupied).tvg_chno, '1315');
+
+test('approved national tier ranges assign without overlapping local tier', () => {
+  const occupiedSports = Array.from({ length: 15 }, (_, i) => item(String(i), String(1300 + i)));
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Sports' }, occupiedSports).tvg_chno, '1315');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Entertainment' }, []).tvg_chno, '1200');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Latino' }, []).tvg_chno, '1250');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'International' }, []).tvg_chno, '1275');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Kids' }, []).tvg_chno, '1350');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'News' }, []).tvg_chno, '1370');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Premium' }, []).tvg_chno, '1400');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Music' }, []).tvg_chno, '1800');
 });
-test('local markets use station numbers, PR offset, and no sequential fallback', () => {
-  assert.equal(assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10}, []).tvg_chno,'1110');
-  assert.equal(assign({numbering_mode:'auto', market_code:'PR', ota_major_channel:2}, [item('a','1102')]).tvg_chno,'1152');
-  assert.throws(() => assign({numbering_mode:'auto', market_code:'PR', ota_major_channel:20}, []), /outside/);
-  assert.throws(() => assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10, ota_minor_channel:2}, []), /subchannel/);
-  assert.throws(() => assign({numbering_mode:'auto', market_code:'MIA', ota_major_channel:10}, [item('a','1110')]), /already in use/);
-  assert.throws(() => assign({numbering_mode:'auto', market_code:'TPA', ota_major_channel:55}, []), /reserved Puerto Rico/);
+
+test('local markets use station numbers, PR offset 1150–1174, and no sequential fallback', () => {
+  assert.equal(assign({ numbering_mode: 'auto', market_code: 'MIA', ota_major_channel: 10 }, []).tvg_chno, '1110');
+  assert.equal(assign({ numbering_mode: 'auto', market_code: 'PR', ota_major_channel: 2 }, [item('a', '1102')]).tvg_chno, '1152');
+  assert.equal(assign({ numbering_mode: 'auto', market_code: 'PR', ota_major_channel: 16 }, []).tvg_chno, '1166');
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'PR', ota_major_channel: 17 }, []), /outside/);
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'PR', ota_major_channel: 20 }, []), /outside/);
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'MIA', ota_major_channel: 10, ota_minor_channel: 2 }, []), /subchannel/);
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'MIA', ota_major_channel: 10 }, [item('a', '1110')]), /already in use/);
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'TPA', ota_major_channel: 55 }, []), /reserved Puerto Rico/);
+  assert.throws(() => assign({ numbering_mode: 'auto', market_code: 'TPA', ota_major_channel: 74 }, []), /reserved Puerto Rico/);
+  assert.equal(assign({ numbering_mode: 'auto', market_code: 'TPA', ota_major_channel: 75 }, []).tvg_chno, '1175');
 });
+
 test('manual override outside allocation, collision and invalid number', () => {
-  assert.equal(assign({numbering_mode:'manual', tvg_chno:'9999'}, []).number_locked,true);
-  assert.throws(() => assign({numbering_mode:'manual', tvg_chno:'1102'}, [item('a','01102')]), /already in use/);
-  for (const n of ['999', '10000', '1102.1', '', 'abcd']) assert.throws(() => assign({numbering_mode:'manual',tvg_chno:n}, []), /four-digit/);
+  assert.equal(assign({ numbering_mode: 'manual', tvg_chno: '9999' }, []).number_locked, true);
+  assert.throws(() => assign({ numbering_mode: 'manual', tvg_chno: '1102' }, [item('a', '01102')]), /already in use/);
+  for (const n of ['999', '10000', '1102.1', '', 'abcd']) {
+    assert.throws(() => assign({ numbering_mode: 'manual', tvg_chno: n }, []), /four-digit/);
+  }
 });
-test('ordinary edit preserves old number and unrelated metadata', () => {
-  const current = item('a','1204',{numbering_mode:'manual',number_locked:true,user_agent:'example'});
-  const result = assign({group:'Kids',tvg_chno:null}, [current],current);
-  assert.equal(result.tvg_chno,'1204');
-  assert.equal(result.user_agent,'example');
+
+test('ordinary edit preserves old number, avoids locking, and keeps unrelated metadata', () => {
+  const current = item('a', '1204', { numbering_mode: 'manual', number_locked: true, user_agent: 'example' });
+  const result = assign({ group: 'Kids', tvg_chno: null }, [current], current);
+  assert.equal(result.tvg_chno, '1204');
+  assert.equal(result.user_agent, 'example');
+
+  const unlocked = item('u', '1205', { numbering_mode: 'auto', number_locked: false });
+  const edited = assign({ group: 'Kids', callsign: 'TOON' }, [unlocked], unlocked);
+  assert.equal(edited.tvg_chno, '1205');
+  assert.equal(edited.number_locked, false);
 });
+
 test('explicit auto reset can reallocate, unchanged automatic edits cannot', () => {
-  const current = item('a','1204',{numbering_mode:'auto'});
-  assert.equal(assign({group:'Kids'},[current],current).tvg_chno,'1204');
-  assert.equal(assign({numbering_mode:'auto',group:'Kids',numbering_reset:true},[current],current).tvg_chno,'1350');
+  const current = item('a', '1204', { numbering_mode: 'auto' });
+  assert.equal(assign({ group: 'Kids' }, [current], current).tvg_chno, '1204');
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Kids', numbering_reset: true }, [current], current).tvg_chno, '1350');
 });
+
 test('unknown categories, exhausted ranges and malformed modes fail safely', () => {
-  assert.throws(() => assign({numbering_mode:'auto',group:'constructor'},[]), /category/);
-  assert.throws(() => assign({numbering_mode:'auto',group:'Kids'},Array.from({length:20},(_,i)=>item(String(i),1350+i))), /full/);
-  assert.throws(() => assign({numbering_mode:'bogus'},[]), /mode/);
+  assert.throws(() => assign({ numbering_mode: 'auto', group: 'constructor' }, []), /category/);
+  assert.throws(
+    () => assign({ numbering_mode: 'auto', group: 'Kids' }, Array.from({ length: 20 }, (_, i) => item(String(i), 1350 + i))),
+    /full/
+  );
+  assert.throws(() => assign({ numbering_mode: 'bogus' }, []), /mode/);
 });
+
 test('batch rejects internal or existing collisions before writes', () => {
-  assert.throws(() => batch([item('a','2.1'),item('b','02-01')],[]), /already in use/);
-  assert.throws(() => batch([item('a','1102')],[item('b','1102')]), /already in use/);
-  assert.doesNotThrow(() => batch([item('a','2.1'),item('b','2.2'),item('c',''),item('d','')],[]));
+  assert.throws(() => batch([item('a', '2.1'), item('b', '02-01')], []), /already in use/);
+  assert.throws(() => batch([item('a', '1102')], [item('b', '1102')]), /already in use/);
+  assert.doesNotThrow(() => batch([item('a', '2.1'), item('b', '2.2'), item('c', ''), item('d', '')], []));
 });
 
 test('family adjacency stays within range without displacing channels', () => {
-  const occupied = [item('a','1307',{network_family:'ESPN'}),item('b','1308')];
-  assert.equal(assign({numbering_mode:'auto',group:'Sports',network_family:'espn'},occupied).tvg_chno,'1306');
+  const occupied = [item('a', '1307', { network_family: 'ESPN' }), item('b', '1308')];
+  assert.equal(assign({ numbering_mode: 'auto', group: 'Sports', network_family: 'espn' }, occupied).tvg_chno, '1306');
 });
+
 test('stale preview rejects a different automatic assignment', () => {
-  assert.throws(() => assign({numbering_mode:'auto',group:'Sports',numbering_expected:'1300'},[item('a','1300')]),/availability changed/);
-  const result = assign({numbering_mode:'auto',group:'Sports',numbering_expected:'1300'},[]);
-  assert.equal(result.tvg_chno,'1300');
-  assert.equal(result.numbering_expected,undefined);
+  assert.throws(() => assign({ numbering_mode: 'auto', group: 'Sports', numbering_expected: '1300' }, [item('a', '1300')]), /availability changed/);
+  const result = assign({ numbering_mode: 'auto', group: 'Sports', numbering_expected: '1300' }, []);
+  assert.equal(result.tvg_chno, '1300');
+  assert.equal(result.numbering_expected, undefined);
 });
 
 test('bulk migrates identifiable imported locals using station identity, not legacy numbers', () => {
   const items = [
-    {...item('orlando','1102',{group:'Local MCO'}),title:'NBC Orlando'},
-    {...item('atlanta','135',{group:'Local ATL'}),title:'Telemundo Atlanta'},
-    {...item('tampa','108',{group:'Tampa Bay'}),title:'NBC'},
-    {...item('miami','1510',{group:'Local MIA',callsign:'WPLG-TV'}),title:'Local 10'},
-    {...item('richmond','1712',{group:'Local VA',callsign:'WWBT'}),title:'NBC'},
-    {...item('pr','111',{group:'Local PR'}),title:'Telemundo Puerto Rico'},
-    item('sports','1121',{group:'Sports'}),
-    item('news','1180',{group:'News'})
+    { ...item('orlando', '1102', { group: 'Local MCO' }), title: 'NBC Orlando' },
+    { ...item('atlanta', '135', { group: 'Local ATL' }), title: 'Telemundo Atlanta' },
+    { ...item('tampa', '108', { group: 'Tampa Bay' }), title: 'NBC' },
+    { ...item('miami', '1510', { group: 'Local MIA', callsign: 'WPLG-TV' }), title: 'Local 10' },
+    { ...item('richmond', '1712', { group: 'Local VA', callsign: 'WWBT' }), title: 'NBC' },
+    { ...item('pr', '111', { group: 'Local PR' }), title: 'Telemundo Puerto Rico' },
+    item('sports', '1121', { group: 'Sports' }),
+    item('news', '1180', { group: 'News' })
   ];
   const result = plan(items);
-  const expected = {orlando:'1102',atlanta:'1147',tampa:'1108',miami:'1110',richmond:'1112',pr:'1152',sports:'1300',news:'1370'};
-  for (const [id,number] of Object.entries(expected)) assert.equal(result.find(x=>x.id===id).proposed,number,id);
-  assert.equal(new Set(result.map(x=>x.proposed)).size,result.length);
-  assert.equal(result.filter(x=>x.status==='review').length,0);
-  const unknown = plan([{...item('unknown','1602',{group:'Local ATL'}),title:'Unknown station'}])[0];
-  assert.equal(unknown.proposed,'1602');
-  assert.equal(unknown.status,'review');
+  const expected = { orlando: '1102', atlanta: '1147', tampa: '1108', miami: '1110', richmond: '1112', pr: '1152', sports: '1300', news: '1370' };
+  for (const [id, number] of Object.entries(expected)) assert.equal(result.find((x) => x.id === id).proposed, number, id);
+  assert.equal(new Set(result.map((x) => x.proposed)).size, result.length);
+  assert.equal(result.filter((x) => x.status === 'review').length, 0);
+  const unknown = plan([{ ...item('unknown', '1602', { group: 'Local ATL' }), title: 'Unknown station' }])[0];
+  assert.equal(unknown.proposed, '1602');
+  assert.equal(unknown.status, 'review');
 });
-test('Puerto Rico special feeds have distinct reserved numbers', () => {
-  const result = plan(['WAPA América','Punto2','Telemundo Puerto Rico (Alt)','Telemundo Puerto Rico'].map((title,i)=>({...item(String(i),String(101+i),{group:'Local PR'}),title})));
-  assert.deepEqual(Object.fromEntries(result.map(x=>[x.title,x.proposed])),{'Telemundo Puerto Rico':'1152','WAPA América':'1167','Punto2':'1168','Telemundo Puerto Rico (Alt)':'1169'});
-  assert.throws(()=>assign({numbering_mode:'auto',market_code:'PR',ota_major_channel:17},[]),/outside/);
+
+test('Puerto Rico special feeds work under generic Locals group and preserve 1150–1174 block', () => {
+  const prItems = ['WAPA América', 'Punto2', 'Telemundo Puerto Rico (Alt)', 'Telemundo Puerto Rico'].map((title, i) => ({
+    ...item(String(i), String(101 + i), { group: 'Local PR' }),
+    title
+  }));
+  const result = plan(prItems);
+  assert.deepEqual(Object.fromEntries(result.map((x) => [x.title, x.proposed])), {
+    'Telemundo Puerto Rico': '1152',
+    'WAPA América': '1167',
+    'Punto2': '1168',
+    'Telemundo Puerto Rico (Alt)': '1169'
+  });
+
+  const genericGroupPr = assign({ numbering_mode: 'auto', group: 'Locals', numbering_title: 'WAPA América' }, []);
+  assert.equal(genericGroupPr.tvg_chno, '1167');
+  assert.equal(genericGroupPr.market_code, 'PR');
 });
-test('main playlist preserves curated numbers even during automatic reset', () => {
-  const current=item('a','1602',{group:'Local ATL'});
-  assert.equal(assignForPlaylist({title:'GLZ Main List'},{numbering_mode:'auto',numbering_reset:true},[current],current).tvg_chno,'1602');
+
+test('subchannels route to review in bulk plan and station title aliases resolve accurately', () => {
+  const aliasOnly = plan([{ ...item('alias', '999', { group: 'Locals' }), title: 'NBC 2 Orlando' }])[0];
+  assert.equal(aliasOnly.proposed, '1102');
+  assert.equal(aliasOnly.status, 'change');
+
+  const standaloneSub = plan([{ ...item('subonly', '104', { group: 'Local MCO' }), title: 'WESH 2.2' }])[0];
+  assert.equal(standaloneSub.status, 'review');
+  assert.match(standaloneSub.reason, /subchannel/i);
+
+  const colliding = plan([
+    { ...item('sub', '1102', { group: 'Local MCO' }), title: 'WESH 2.2 MeTV' },
+    { ...item('alias', '999', { group: 'Locals' }), title: 'NBC 2 Orlando' }
+  ]);
+  assert.equal(colliding.find((r) => r.id === 'alias').proposed, '1102');
+  assert.equal(colliding.find((r) => r.id === 'sub').status, 'conflict');
+  assert.match(colliding.find((r) => r.id === 'sub').reason, /1102|subchannel/);
 });
+
+test('verified station priority claims slot over unverified squatter without losing OTA number', () => {
+  const rows = plan([
+    { ...item('squatter', '1102', { group: 'Sports' }), title: 'Regional Sports Feed' },
+    { ...item('wesh', '1200', { group: 'Local MCO' }), title: 'NBC Orlando' }
+  ]);
+  assert.equal(rows.find((r) => r.id === 'wesh').proposed, '1102');
+  assert.equal(rows.find((r) => r.id === 'squatter').proposed, '1300');
+  assert.equal(rows.filter((r) => r.status === 'conflict').length, 0);
+});
+
+test('missing_only plan mode preserves valid existing 4-digit numbers and only assigns missing/invalid ones', () => {
+  const rows = plan(
+    [
+      { ...item('keep', '1888', { group: 'Sports' }), title: 'ESPN' },
+      { ...item('miss', '', { group: 'Kids' }), title: 'Disney' },
+      { ...item('legacy', '42', { group: 'Local MCO' }), title: 'WFTV ABC' }
+    ],
+    {},
+    { planMode: 'missing_only' }
+  );
+  assert.equal(rows.find((r) => r.id === 'keep').proposed, '1888');
+  assert.equal(rows.find((r) => r.id === 'keep').status, 'unchanged');
+  assert.equal(rows.find((r) => r.id === 'miss').proposed, '1350');
+  assert.equal(rows.find((r) => r.id === 'miss').status, 'change');
+  assert.equal(rows.find((r) => r.id === 'legacy').proposed, '1109');
+  assert.equal(rows.find((r) => r.id === 'legacy').status, 'change');
+
+  const tiers = summarizeTiers(rows);
+  assert.ok(Array.isArray(tiers) && tiers.some((t) => t.id === 'local' && t.used === 1));
+});
+
+test('playlist numbering_policy protects curated playlists and allows explicit override of title fallback', () => {
+  assert.equal(resolvePolicy({ title: 'GLZ Main List' }), 'curated');
+  assert.equal(resolvePolicy({ title: 'Orlando Guests' }), 'regional');
+  assert.equal(resolvePolicy({ title: 'GLZ Main List', numbering_policy: 'regional' }), 'regional');
+  assert.equal(resolvePolicy({ title: 'Custom List', numbering_policy: 'manual' }), 'manual');
+
+  const current = item('a', '1602', { group: 'Local ATL' });
+  assert.equal(assignForPlaylist({ title: 'GLZ Main List' }, { numbering_mode: 'auto', numbering_reset: true }, [current], current).tvg_chno, '1602');
+  assert.equal(
+    assignForPlaylist({ title: 'Renamed Main', numbering_policy: 'curated' }, { numbering_mode: 'auto', numbering_reset: true }, [current], current).tvg_chno,
+    '1602'
+  );
+});
+
 test('station lookup accepts actual callsigns and rejects contradictory callsigns', () => {
-  assert.equal(lookup({group:'Local ATL'},'Telemundo Atlanta').major,47);
-  assert.equal(lookup({group:'Local ATL',callsign:'WFLA'},'Telemundo Atlanta'),null);
+  assert.equal(lookup({ group: 'Local ATL' }, 'Telemundo Atlanta').major, 47);
+  assert.equal(lookup({ group: 'Local ATL', callsign: 'WFLA' }, 'Telemundo Atlanta'), null);
 });
+
 test('manual overrides remain explicit and locked local exceptions are visible', () => {
-  const items=[item('a','1504',{group:'Local MIA',number_locked:true}),item('b','1605',{group:'Local ATL'})];
-  assert.equal(plan(items).find(x=>x.id==='a').proposed,'1504');
-  assert.match(plan(items).find(x=>x.id==='a').reason,/outside local tier/);
-  assert.equal(plan(items,{a:'1104'}).find(x=>x.id==='a').proposed,'1104');
+  const items = [item('a', '1504', { group: 'Local MIA', number_locked: true }), item('b', '1605', { group: 'Local ATL' })];
+  assert.equal(plan(items).find((x) => x.id === 'a').proposed, '1504');
+  assert.match(plan(items).find((x) => x.id === 'a').reason, /outside local tier/);
+  assert.equal(plan(items, { a: '1104' }).find((x) => x.id === 'a').proposed, '1104');
+});
+
+test('prepareBatchChannelNumbers handles collisions and unmapped groups without aborting batch', () => {
+  const existing = [item('e1', '1102', { group: 'Local MCO' })];
+  const incoming = [
+    { id: 'n1', title: 'Duplicate Number Channel', metadata: { tvg_chno: '1102', group: 'Sports' } },
+    { id: 'n2', title: 'Unknown Group Channel', metadata: { group: 'Mystery Folder' } },
+    { id: 'n3', title: 'Nickelodeon', metadata: { group: 'Kids' } }
+  ];
+  const stats = prepareBatch(incoming, existing, {
+    policy: 'regional',
+    autoNumberMissing: true,
+    stripProviderCollisions: true
+  });
+  assert.equal(stats.clearedCollisions, 1);
+  assert.equal(stats.autoNumbered, 2);
+  assert.equal(stats.needsReview, 1);
+  assert.equal(incoming[0].metadata.tvg_chno, '1300');
+  assert.equal(incoming[1].metadata.tvg_chno, undefined);
+  assert.equal(incoming[2].metadata.tvg_chno, '1350');
 });
 
 test('Studio list, bulk approval and station edits use the full selected lineup', async (t) => {
@@ -120,7 +263,7 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
       }
       assert.equal(searchParams.get('playlist_id'), 'eq.' + playlistId);
       const cursor = searchParams.get('id')?.slice(3) || '';
-      return Response.json(items.filter(row => row.id > cursor).slice(0, 1));
+      return Response.json(items.filter((row) => row.id > cursor).slice(0, 1));
     }
     if (pathname.endsWith('/rpc/apply_playlist_channel_numbers')) {
       approved = JSON.parse(init.body);
@@ -130,7 +273,9 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   });
   async function request(path, payload, method = 'POST') {
     const res = await workerModule.default.fetch(new Request('https://hub.test/api/v1/admin/playlists' + path, {
-      method, headers: { authorization: 'Bearer test', 'content-type': 'application/json' }, body: JSON.stringify(payload)
+      method,
+      headers: { authorization: 'Bearer test', 'content-type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload)
     }), env, { waitUntil(task) { background.push(task); } });
     const data = await res.json();
     assert.equal(res.status, 200, JSON.stringify(data));
@@ -141,7 +286,7 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   const bulk = '/' + playlistId + '/bulk-numbering';
   const preview = await request(bulk, {});
   assert.equal(preview.channelCount, 2);
-  assert.equal(preview.plan.find(row => row.id === '02').proposed, '1111');
+  assert.equal(preview.plan.find((row) => row.id === '02').proposed, '1111');
   await request(bulk, { apply: true, token: preview.token });
   assert.equal(approved.p_snapshot.length, 2);
   assert.deepEqual(approved.p_updates, [{ id: '02', number: '1111', mode: 'auto' }]);
@@ -159,7 +304,7 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   items.push({ ...item('03', '', { group: 'Entertainment' }), title: 'Animal Planet (East) US', playlist_id: playlistId });
   const main = await request(bulk, {});
   assert.equal(main.changes, 2);
-  assert.equal(main.plan.find(row => row.id === '01').status, 'protected');
+  assert.equal(main.plan.find((row) => row.id === '01').status, 'protected');
   await request(bulk, { apply: true, token: main.token });
   assert.deepEqual(approved.p_updates, [
     { id: '02', number: '1201', mode: 'auto' },
