@@ -54,3 +54,14 @@ test('batch rejects internal or existing collisions before writes', () => {
   assert.throws(() => batch([item('a','1102')],[item('b','1102')]), /already in use/);
   assert.doesNotThrow(() => batch([item('a','2.1'),item('b','2.2'),item('c',''),item('d','')],[]));
 });
+
+test('family adjacency stays within range without displacing channels', () => {
+  const occupied = [item('a','1127',{network_family:'ESPN'}),item('b','1128')];
+  assert.equal(assign({numbering_mode:'auto',group:'Sports',network_family:'espn'},occupied).tvg_chno,'1126');
+});
+test('stale preview rejects a different automatic assignment', () => {
+  assert.throws(() => assign({numbering_mode:'auto',group:'Sports',numbering_expected:'1120'},[item('a','1120')]),/availability changed/);
+  const result = assign({numbering_mode:'auto',group:'Sports',numbering_expected:'1120'},[]);
+  assert.equal(result.tvg_chno,'1120');
+  assert.equal(result.numbering_expected,undefined);
+});
