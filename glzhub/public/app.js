@@ -4987,9 +4987,23 @@ function epgNotice(message, error = false) {
   el.classList.toggle("error", error);
 }
 
+function repairXmlTvText(raw) {
+  return String(raw || "")
+    .replace(/^\uFEFF/, "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+    .replace(/&(?:[a-zA-Z]{1,6}|#[0-9]{1,7}|#x[0-9a-fA-F]{1,6})?(?=<)/g, "")
+    .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;");
+}
+
 function parseXmlTv(text) {
-  const doc = new DOMParser().parseFromString(text, "application/xml");
-  if (doc.querySelector("parsererror") || doc.documentElement?.tagName.toLowerCase() !== "tv") throw new Error("This is not a valid XMLTV guide.");
+  let doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.querySelector("parsererror") || doc.documentElement?.tagName.toLowerCase() !== "tv") {
+    const repaired = repairXmlTvText(text);
+    doc = new DOMParser().parseFromString(repaired, "application/xml");
+  }
+  if (doc.querySelector("parsererror") || doc.documentElement?.tagName.toLowerCase() !== "tv") {
+    throw new Error("This is not a valid XMLTV guide.");
+  }
   return doc;
 }
 

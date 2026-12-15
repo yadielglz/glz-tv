@@ -557,10 +557,41 @@ function parseXmltvStampMs(raw) {
 
 function escapeXml(str) {
   return String(str || "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function decodeXmlEntities(str) {
+  return String(str || "").replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, code) => {
+    if (code === "amp") return "&";
+    if (code === "lt") return "<";
+    if (code === "gt") return ">";
+    if (code === "quot") return '"';
+    if (code === "apos") return "'";
+    const num = code.startsWith("#x") || code.startsWith("#X")
+      ? parseInt(code.slice(2), 16)
+      : parseInt(code.slice(1), 10);
+    if (!Number.isFinite(num) || num < 0x20 && num !== 0x09 && num !== 0x0A && num !== 0x0D) return "";
+    if (num > 0x10FFFF || (num >= 0xD800 && num <= 0xDFFF)) return "";
+    try { return String.fromCodePoint(num); } catch { return ""; }
+  });
+}
+
+export function sanitizeXmlText(raw, maxLen = 0) {
+  let plain = decodeXmlEntities(raw).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").trim();
+  if (!plain) return "";
+  if (maxLen > 0 && plain.length > maxLen) {
+    // Avoid splitting a UTF-16 surrogate pair when truncating
+    let end = maxLen;
+    const code = plain.charCodeAt(end - 1);
+    if (code >= 0xD800 && code <= 0xDBFF) end--;
+    plain = plain.slice(0, end).trimEnd();
+  }
+  return escapeXml(plain);
 }
 
 function extractFirstTagText(block, tagName) {
@@ -573,32 +604,32 @@ function extractFirstTagText(block, tagName) {
   return block.slice(openEnd + 1, close).trim();
 }
 
-function compactProgrammeXml(rawBlock, channelId) {
+export function compactProgrammeXml(rawBlock, channelId) {
   const openEnd = rawBlock.indexOf(">");
   if (openEnd === -1) return "";
-  const start = fastExtractAttr(rawBlock, 0, openEnd, "start");
-  const stop = fastExtractAttr(rawBlock, 0, openEnd, "stop");
+  const start = sanitizeXmlText(fastExtractAttr(rawBlock, 0, openEnd, "start"));
+  const stop = sanitizeXmlText(fastExtractAttr(rawBlock, 0, openEnd, "stop"));
   if (!start || !stop) return "";
-  const title = extractFirstTagText(rawBlock, "title");
+  const title = sanitizeXmlText(extractFirstTagText(rawBlock, "title"));
   if (!title) return "";
-  const subTitle = extractFirstTagText(rawBlock, "sub-title");
-  const desc = extractFirstTagText(rawBlock, "desc");
-  const category = extractFirstTagText(rawBlock, "category");
+  const subTitle = sanitizeXmlText(extractFirstTagText(rawBlock, "sub-title"));
+  const desc = sanitizeXmlText(extractFirstTagText(rawBlock, "desc"), 260);
+  const category = sanitizeXmlText(extractFirstTagText(rawBlock, "category"));
   const iconIdx = rawBlock.indexOf("<icon");
   let iconSrc = "";
   if (iconIdx !== -1) {
     const iconEnd = rawBlock.indexOf(">", iconIdx + 5);
     if (iconEnd !== -1) {
-      const candidate = fastExtractAttr(rawBlock, iconIdx + 5, iconEnd, "src");
+      const candidate = decodeXmlEntities(fastExtractAttr(rawBlock, iconIdx + 5, iconEnd, "src")).trim();
       if (/^https?:\/\//i.test(candidate)) iconSrc = candidate;
     }
   }
   const isNew = rawBlock.includes("<new") || rawBlock.includes("<premiere");
   const isLive = rawBlock.includes("<live");
 
-  let out = `<programme start="${start}" stop="${stop}" channel="${escapeXml(channelId)}"><title>${title}</title>`;
+  let out = `<programme start="${start}" stop="${stop}" channel="${sanitizeXmlText(channelId)}"><title>${title}</title>`;
   if (subTitle) out += `<sub-title>${subTitle}</sub-title>`;
-  if (desc) out += `<desc>${desc.length > 260 ? desc.slice(0, 260) : desc}</desc>`;
+  if (desc) out += `<desc>${desc}</desc>`;
   if (category) out += `<category>${category}</category>`;
   if (iconSrc) out += `<icon src="${escapeXml(iconSrc)}"/>`;
   if (isNew) out += `<new/>`;
@@ -1104,9 +1135,9 @@ export async function buildMasterEpg({
     if (emittedChannels.has(canonKey)) continue;
     emittedChannels.set(canonKey, true);
 
-    const names = [...new Set([target.title, ...entry.displayNames].filter(Boolean))].slice(0, 3);
+    const names = [...new Set([target.title, ...entry.displayNames].map((n) => decodeXmlEntities(n).trim()).filter(Boolean))].slice(0, 3);
     const dnXml = names.map((n) => `<display-name>${escapeXml(n)}</display-name>`).join("");
-    channelBlocks.push(`<channel id="${escapeXml(canonId)}">${dnXml}</channel>`);
+    channelBlocks.push(`<channel id="${sanitizeXmlText(canonId)}">${dnXml}</channel>`);
     for (const rawProg of entry.progs) {
       const compact = compactProgrammeXml(rawProg, canonId);
       if (compact) programmeBlocks.push(compact);
@@ -1116,9 +1147,9 @@ export async function buildMasterEpg({
   for (const [k, p] of passthroughMaster.entries()) {
     if (emittedChannels.has(k) || !p.progs.length) continue;
     emittedChannels.set(k, true);
-    const names = p.displayNames.slice(0, 2);
+    const names = [...new Set(p.displayNames.map((n) => decodeXmlEntities(n).trim()).filter(Boolean))].slice(0, 2);
     const dnXml = names.map((n) => `<display-name>${escapeXml(n)}</display-name>`).join("");
-    channelBlocks.push(`<channel id="${escapeXml(p.id)}">${dnXml}</channel>`);
+    channelBlocks.push(`<channel id="${sanitizeXmlText(p.id)}">${dnXml}</channel>`);
     for (const compact of p.progs) programmeBlocks.push(compact);
   }
 
@@ -1127,6 +1158,9 @@ export async function buildMasterEpg({
   }
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ TV Master Pre-Compiled EPG" generator-info-url="https://glzhub.glztech.com">\n${channelBlocks.join("\n")}\n${programmeBlocks.join("\n")}\n</tv>\n`;
+  if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(xml) || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml)) {
+    throw new Error("Master EPG XML validation failed: malformed entity or illegal control character detected!");
+  }
   const gz = gzipSync(Buffer.from(xml, "utf8"), { level: 9 });
 
   // Group coverage breakdown for transparency

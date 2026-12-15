@@ -196,3 +196,15 @@ test("orderEpgSourceUrlsForWorker prioritizes GLZ Master EPG first, then fresh W
   assert.ok(ordered.slice(4).includes("https://epg.tvnow.best/utc.xml.gz"));
 });
 
+test("compactProgrammeXml truncates long descriptions without slicing mid-XML-entity or leaving bare ampersands", async () => {
+  const { compactProgrammeXml } = await import("../../scripts/build-master-epg.mjs");
+  const { JSDOM } = await import("jsdom");
+  const prefix = "A".repeat(257);
+  const rawBlock = `<programme start="20261215000000 +0000" stop="20261215010000 +0000" channel="Test.us"><title>Joe &amp; Jill&apos;s Show</title><desc>${prefix}Joe&apos;s &quot;Big&quot; &amp; Bold Adventure</desc><category>Series</category></programme>`;
+  const out = compactProgrammeXml(rawBlock, "Test.us");
+  assert.ok(!/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(out), `Malformed entity in output: ${out}`);
+  const dom = new JSDOM("");
+  const doc = new dom.window.DOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?><tv>${out}</tv>`, "application/xml");
+  assert.equal(doc.querySelector("parsererror"), null, "Compacted XML must parse cleanly with strict DOMParser");
+  assert.equal(doc.querySelector("title")?.textContent, "Joe & Jill's Show");
+});

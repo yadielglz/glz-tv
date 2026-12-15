@@ -185,6 +185,15 @@ function managedGuideObjectKey(playlistId: string): string {
   return `guides/${playlistId}.xml`;
 }
 
+function sanitizeXmlTvString(raw: string): string {
+  return raw
+    .replace(/^\uFEFF/, "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+    .replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+)?(?=<)/gi, "")
+    .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;")
+    .trim();
+}
+
 function validateXmlTv(value: unknown): { xml: string; channelCount: number; programmeCount: number } {
   if (typeof value !== "string" || value.length < 20) throw new Error("Invalid XMLTV guide");
   // Measure UTF-8 bytes without allocating another guide-sized Uint8Array.
@@ -192,7 +201,7 @@ function validateXmlTv(value: unknown): { xml: string; channelCount: number; pro
   if (size > MAX_XMLTV_BYTES) {
     throw new Error(`XMLTV guide is ${(size / 1024 / 1024).toFixed(1)} MB after decompression; maximum is 40 MB`);
   }
-  const xml = value.replace(/^\uFEFF/, "").trim();
+  const xml = sanitizeXmlTvString(value);
   if (!/<tv(?:\s|>)/i.test(xml) || !/<\/tv>/i.test(xml)) throw new Error("Invalid XMLTV guide");
   let channelCount = 0;
   let programmeCount = 0;
