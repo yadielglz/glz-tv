@@ -2292,8 +2292,10 @@ input::placeholder, textarea::placeholder {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.inline-channel-number {
-  max-width: 65px;
+.studio-table input.inline-channel-number {
+  width: auto;
+  min-width: calc(5ch + 18px);
+  field-sizing: content;
   text-align: center;
   font-family: var(--font-mono);
   font-weight: 600;

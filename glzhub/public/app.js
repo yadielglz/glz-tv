@@ -2925,7 +2925,7 @@ function renderPlaylists() {
           <table class="studio-table">
             <thead>
               <tr>
-                <th style="width:74px;">CH #</th>
+                <th>CH #</th>
                 <th>Channel</th>
                 <th class="col-callsign-desktop" style="width:104px;">Callsign</th>
                 <th style="width:136px;">Group</th>
@@ -2939,9 +2939,10 @@ function renderPlaylists() {
                 const meta = item.metadata || {};
                 const groupVal = String(meta.group || "").trim();
                 const tvgIdVal = String(meta.tvg_id || "").trim();
-                const searchable = [item.title, item.media_url, groupVal, tvgIdVal, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
-                return `<tr class="studio-channel-row" draggable="true" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-search="${escapeHtml(searchable)}" data-group="${escapeHtml(groupVal.toLowerCase())}" data-vis="${meta.hidden === true ? "hidden" : "visible"}">
-                  <td><input class="studio-inline-field inline-channel-number" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.tvg_chno || "")}" aria-label="Channel number" placeholder="—" maxlength="20"></td>
+                const channelNumber = String(meta.tvg_chno ?? meta.tvgChno ?? "");
+                const searchable = [item.title, item.media_url, groupVal, tvgIdVal, channelNumber, meta.callsign].filter(Boolean).join(" ").toLowerCase();
+                return `<tr class="studio-channel-row" draggable="true" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-search="${escapeHtml(searchable).replace(/"/g, "&quot;")}" data-group="${escapeHtml(groupVal.toLowerCase())}" data-vis="${meta.hidden === true ? "hidden" : "visible"}">
+                  <td><input class="studio-inline-field inline-channel-number" data-playlist-id="${pl.id}" data-item-id="${item.id}" size="${Math.max(4, channelNumber.length)}" value="${escapeHtml(channelNumber).replace(/"/g, "&quot;")}" aria-label="Channel number" placeholder="—" maxlength="20"></td>
                   <td><div class="studio-channel-title">${meta.tvg_logo ? `<img class="channel-logo-thumb" src="${escapeHtml(meta.tvg_logo)}" alt="">` : `<span class="channel-logo-thumb" style="display:inline-grid;place-items:center;"><svg class="icon" style="width:14px;height:14px;color:var(--text-muted);"><use href="#icon-screens"/></svg></span>`}<input class="studio-inline-field inline-channel-name" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(item.title)}" aria-label="Channel name" maxlength="120"></div></td>
                   <td class="col-callsign-desktop"><input class="studio-inline-field inline-channel-callsign" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.callsign || "")}" aria-label="EPG Callsign" placeholder="Auto" maxlength="32"></td>
                   <td><input class="studio-inline-field inline-channel-group" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(groupVal)}" aria-label="Channel group" placeholder="—" maxlength="100"></td>
@@ -3126,7 +3127,7 @@ async function saveInlineChannelField(input) {
     const row = input.closest(".studio-channel-row");
     if (row) {
       const meta = item.metadata || {};
-      row.dataset.search = [item.title, item.media_url, meta.group, meta.tvg_id, meta.tvg_chno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
+      row.dataset.search = [item.title, item.media_url, meta.group, meta.tvg_id, meta.tvg_chno ?? meta.tvgChno, meta.callsign].filter(Boolean).join(" ").toLowerCase();
     }
     if (isChannelNumber) {
       const reordered = await sortAndPersistPlaylistByChannelNumber(playlist.id, { silent: true });
