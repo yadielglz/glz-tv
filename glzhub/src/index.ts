@@ -350,6 +350,7 @@ async function supabaseJson(
   const response = await supabase(env, path, init);
   if (!response.ok) {
     const detail = await response.text();
+    if (response.status === 409 && detail.includes("playlist_channel_number_conflict")) throw new Error("Invalid channel number: already assigned in this lineup. Refresh and try another number.");
     throw new Error(`Database request failed (${response.status}): ${detail.slice(0, 300)}`);
   }
   const text = await response.text();
@@ -1979,22 +1980,37 @@ async function deletePlaylist(request: Request, env: Env, playlistId: string): P
 }
 
 
-/** Numbering is scoped to a lineup; imported legacy numbers remain valid. */
-function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>) {
-  const previous = (current?.metadata || {}) as Record<string, unknown>;
-  const mode = metadata.numbering_mode;
-  const old = String(previous.tvg_chno ?? previous.tvgChno ?? "");
-  const used = new Set(items.filter(it => it.id !== current?.id).map(it => {
-    const m = (it.metadata || {}) as Record<string, unknown>;
-    return String(m.tvg_chno ?? m.tvgChno ?? "").trim();
-  }));
-  if (mode !== "auto" && mode !== "manual") return metadata;
+/** Stable numbering per playlist. Legacy imported numbers are preserved verbatim. */
+export function channelNumberKey(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  const m = raw.match(/^(\d+)(?:\s*[-._:]\s*(\d+))?$/);
+  if (!m) return raw.toLowerCase();
+  const canonical = (n: string) => n.replace(/^0+(?=\d)/, "");
+  return canonical(m[1]) + (m[2] === undefined ? "" : "." + canonical(m[2]));
+}
+function channelMetadata(item?: Record<string, unknown>): Record<string, unknown> {
+  return item?.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata)
+    ? item.metadata as Record<string, unknown> : {};
+}
+function channelNumberOf(meta: Record<string, unknown>): string {
+  return String(meta.tvg_chno ?? meta.tvgChno ?? "").trim();
+}
+export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
+  const previous = channelMetadata(current);
   const next = { ...previous, ...metadata };
-  const requested = String(metadata.tvg_chno ?? "").trim();
-  if (old && !metadata.numbering_reset && (mode === "auto" || requested === old)) {
+  const old = channelNumberOf(previous);
+  const mode = metadata.numbering_mode ?? previous.numbering_mode;
+  const used = new Set(items.filter(it => !current || it.id !== current.id).map(it => channelNumberKey(channelNumberOf(channelMetadata(it)))));
+  const reset = metadata.numbering_reset === true;
+  delete next.numbering_reset;
+  if (mode !== undefined && mode !== null && mode !== "auto" && mode !== "manual") throw new Error("Invalid numbering mode.");
+  const requested = channelNumberOf(next);
+  // Legacy API clients do not need to send the new fields. A locked number
+  // can only change through an explicit manual assignment or auto reset.
+  if (old && !reset && (mode === "auto" || metadata.numbering_mode == null && previous.number_locked === true || requested === old)) {
     next.tvg_chno = old;
-    next.number_locked = mode === "manual";
-    delete next.numbering_reset;
+    delete next.tvgChno;
+    if (mode === "auto" || mode === "manual") next.number_locked = mode === "manual";
     return next;
   }
   let number = requested;
@@ -2002,34 +2018,46 @@ function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: R
     const group = String(next.group || "").trim().toLowerCase();
     const category = String(next.numbering_category || group).trim().toLowerCase();
     const markets: Record<string, [number, number]> = { MCO:[1100,1149], PR:[1150,1169], TPA:[1300,1399], MIA:[1500,1599], ATL:[1600,1699], RIC:[1700,1799] };
-    const aliases: Record<string,string> = {"local mco":"MCO","local pr":"PR","tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local atl":"ATL","local va":"RIC","local ric":"RIC"};
-    const market = String(next.market_code || aliases[group] || "").toUpperCase();
-    const ranges: Record<string,[number,number]> = {sports:[1120,1149],kids:[1170,1179],news:[1180,1199],"news & weather":[1180,1199],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],music:[1800,1899]};
+    const aliases: Record<string,string> = {"local mco":"MCO","local orlando":"MCO","local pr":"PR","puerto rico":"PR","tampa bay":"TPA","local tpa":"TPA","local mia":"MIA","local atl":"ATL","local va":"RIC","local ric":"RIC"};
+    const market = String(next.market_code || aliases[group] || "").trim().toUpperCase();
+    const ranges: Record<string,[number,number]> = {sports:[1120,1149],kids:[1170,1179],children:[1170,1179],news:[1180,1199],weather:[1180,1199],"news & weather":[1180,1199],entertainment:[1200,1219],international:[1220,1239],latino:[1240,1259],premium:[1400,1499],movies:[1400,1499],music:[1800,1899]};
     if (market) {
-      const range = markets[market];
+      const range = Object.hasOwn(markets, market) ? markets[market] : undefined;
       const raw = String(next.ota_major_channel ?? "").trim();
-      if (!range || !/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99) throw new Error("Select a supported market and enter the OTA major channel, or use manual numbering.");
+      if (!range || !/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99) throw new Error("Invalid OTA assignment: select a supported market and OTA major channel, or use manual override.");
+      if (next.ota_minor_channel != null && !["", "1"].includes(String(next.ota_minor_channel))) throw new Error("Invalid automatic OTA subchannel assignment; use manual override.");
       const candidate = range[0] + Number(raw);
-      if (candidate > range[1]) throw new Error("OTA number is outside the market allocation; use manual override.");
+      if (candidate > range[1]) throw new Error("Invalid OTA assignment: outside market allocation; use manual override.");
       number = String(candidate);
     } else {
-      const range = ranges[category];
-      if (!range) throw new Error("Select a numbering category or use manual override.");
+      const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
+      if (!range) throw new Error("Invalid numbering category: select a category or use manual override.");
       number = "";
       for (let n = range[0]; n <= range[1]; n++) {
-        // Orlando OTA 35 is reserved even when absent from the lineup.
         if (n === 1135 || used.has(String(n))) continue;
         number = String(n); break;
       }
-      if (!number) throw new Error("Numbering allocation is full; use manual override.");
+      if (!number) throw new Error("Invalid automatic assignment: allocation is full; use manual override.");
     }
   }
-  if (!/^[1-9]\d{3}$/.test(number)) throw new Error("Channel number must be a four-digit integer (1000–9999).");
-  if (used.has(number)) throw new Error("Channel number " + number + " is already in use in this lineup.");
-  next.tvg_chno = number;
-  next.number_locked = mode === "manual";
-  delete next.numbering_reset;
+  if (mode === "manual" || mode === "auto") {
+    if (!/^[1-9]\d{3}$/.test(number)) throw new Error("Invalid channel number: enter a four-digit integer (1000–9999).");
+    next.number_locked = mode === "manual";
+  }
+  if (number && used.has(channelNumberKey(number))) throw new Error("Invalid channel number: " + number + " is already in use in this lineup.");
+  if (number) { next.tvg_chno = number; delete next.tvgChno; }
   return next;
+}
+
+/** Preflight batch before any writes, including duplicates within the batch. */
+export function validatePlaylistNumberBatch(rows: Record<string, unknown>[], existing: Record<string, unknown>[]): void {
+  const occupied = new Set(existing.map(it => channelNumberKey(channelNumberOf(channelMetadata(it)))).filter(Boolean));
+  for (const row of rows) {
+    const key = channelNumberKey(channelNumberOf(channelMetadata(row)));
+    if (!key) continue;
+    if (occupied.has(key)) throw new Error("Invalid channel number: " + key + " is already in use (" + String(row.title || "channel") + "). Resolve the conflict before importing.");
+    occupied.add(key);
+  }
 }
 
 async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
@@ -2098,9 +2126,8 @@ async function updatePlaylistItem(
     const existing = (playlists[0].playlist_items || []) as Record<string, unknown>[];
     const current = existing.find(it => String(it.id) === itemId);
     if (!current) return json({ error: "Channel not found." }, 404);
-    const previous = (current.metadata || {}) as Record<string, unknown>;
     const incoming = input.metadata as Record<string, unknown>;
-    patch.metadata = assignPlaylistChannelNumber({ ...previous, ...incoming }, existing, current);
+    patch.metadata = assignPlaylistChannelNumber(incoming, existing, current);
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 
@@ -2152,7 +2179,7 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
   }
   const playlists = await supabaseJson(
     env,
-    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id`
+    `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,playlist_items(*)`
   ) as Record<string, unknown>[];
   if (!playlists[0]) return json({ error: "Playlist not found." }, 404);
   const imported = input.items.map((item, index) => ({
@@ -2160,6 +2187,7 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     ...importedPlaylistItem(item, index + 1)
   }));
 
+  validatePlaylistNumberBatch(imported, input.replace === true ? [] : (playlists[0].playlist_items || []) as Record<string, unknown>[]);
   let count = 0;
   if (input.replace === true) {
     count = await supabaseJson(env, "/rest/v1/rpc/replace_playlist_items", {
@@ -3785,7 +3813,7 @@ async function addPoolChannelsToPlaylistsHandler(
       // Preserve safe extra metadata fields when copying channels from another playlist
       for (const [k, v] of Object.entries(rawMeta)) {
         if (v === undefined || v === null || v === "") continue;
-        if (["callsign", "group", "tvg_id", "tvg_logo", "tvg_chno", "user_agent", "referer", "origin", "hidden", "proxy", "force_hls", "network", "market", "pool_source_id"].includes(k)) {
+        if (["callsign", "group", "tvg_id", "tvg_logo", "tvg_chno", "user_agent", "referer", "origin", "hidden", "proxy", "force_hls", "network", "market", "pool_source_id", "numbering_mode", "numbering_category", "market_code", "ota_major_channel", "ota_minor_channel", "network_family", "number_locked"].includes(k)) {
           metadata[k] = typeof v === "string" ? v.slice(0, 1024) : v;
         }
       }
@@ -3815,6 +3843,7 @@ async function addPoolChannelsToPlaylistsHandler(
       });
     }
 
+    validatePlaylistNumberBatch(toInsert, existing);
     if (toInsert.length > 1) {
       const basePos = existing.reduce((acc, it) => Math.max(acc, Number(it.position || 0)), 0);
       toInsert.sort(comparePlaylistItemsByChannelNumberGlobal);
@@ -3822,7 +3851,7 @@ async function addPoolChannelsToPlaylistsHandler(
     }
 
     const insertedRows: Record<string, unknown>[] = [];
-    const CHUNK = 200;
+    const CHUNK = Math.max(1, toInsert.length); // one atomic insert per lineup
     for (let i = 0; i < toInsert.length; i += CHUNK) {
       const created = await supabaseJson(env, "/rest/v1/playlist_items?select=id,title,position,metadata", {
         method: "POST",
