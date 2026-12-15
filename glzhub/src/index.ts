@@ -1993,6 +1993,7 @@ function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: R
   const requested = String(metadata.tvg_chno ?? "").trim();
   if (old && !metadata.numbering_reset && (mode === "auto" || requested === old)) {
     next.tvg_chno = old;
+    next.number_locked = mode === "manual";
     delete next.numbering_reset;
     return next;
   }
