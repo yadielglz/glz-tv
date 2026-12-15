@@ -2017,7 +2017,7 @@ const localStationDirectory: Record<string, Record<string, [number, string[]]>> 
   RIC: { WTVR:[6,["CBS"]], WRIC:[8,["ABC"]], WWBT:[12,["NBC"]], WRLH:[35,["FOX"]] },
   MIA: { WFOR:[4,["CBS"]], WSVN:[7,["FOX"]], WPLG:[10,["LOCAL 10"]], WPBT:[2,["PBS"]] }
 };
-export function lookupLocalStation(meta: Record<string, unknown>, title: unknown = ""): { major: number; callsign: string } | null {
+export function lookupLocalStation(meta: Record<string, unknown>, title: unknown = ""): { major: number; callsign: string; market: string } | null {
   const market = localNumberingMarket(meta);
   const directory = Object.hasOwn(localStationDirectory, market) ? localStationDirectory[market] : undefined;
   const normalize = (value: unknown) => String(value ?? "").toUpperCase().replace(/(?:-TV|-DT|-CD|-LD)(?=$|[^A-Z0-9])/g,"").trim();
@@ -2026,14 +2026,14 @@ export function lookupLocalStation(meta: Record<string, unknown>, title: unknown
   if (call) {
     const matches = Object.entries(localStationDirectory).flatMap(([code, stations]) => Object.entries(stations).filter(([key]) => key === call).map(([callsign,[major]]) => ({code,callsign,major})));
     const filtered = matches.filter(m => !market || market === "LOCAL" || m.code === market);
-    if (filtered.length === 1) return filtered[0];
+    if (filtered.length === 1) return { major: filtered[0].major, callsign: filtered[0].callsign, market: filtered[0].code };
     return null; // a conflicting or unknown explicit callsign is not a network match
   }
   if (!directory) return null;
   const marketWords: Record<string, RegExp> = { MCO:/\bORLANDO\b/g, TPA:/\bTAMPA(?: BAY)?\b/g, PR:/\bPUERTO RICO\b/g, ATL:/\bATLANTA\b/g, RIC:/\bRICHMOND\b/g, MIA:/\bMIAMI\b/g };
   const short = label.replace(marketWords[market] || /$^/g,"").replace(/\bHD\b/g,"").replace(/\s+/g," ").trim();
   const matches = Object.entries(directory).filter(([key, [,aliases]]) => label.split(" ").includes(key) || aliases.includes(label) || aliases.includes(short));
-  return matches.length === 1 ? {callsign:matches[0][0],major:matches[0][1][0]} : null;
+  return matches.length === 1 ? {callsign:matches[0][0],major:matches[0][1][0],market} : null;
 }
 export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, items: Record<string, unknown>[], current?: Record<string, unknown>): Record<string, unknown> {
   const previous = channelMetadata(current);
@@ -2069,7 +2069,17 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
       if (station && raw && Number(raw) !== station.major) throw new Error("Invalid local assignment: entered OTA channel conflicts with verified " + station.callsign + " virtual channel " + station.major + ". Confirm manually.");
       if (!station && !raw) throw new Error("Invalid local assignment: station not found in verified directory. Enter confirmed OTA major or use manual override.");
-      number = String(1100 + (station?.major ?? Number(raw)));
+      const major = station?.major ?? Number(raw);
+      // Puerto Rico retains a permanent reserved allocation in every regional lineup.
+      // Never move a station to an arbitrary free channel to resolve a collision.
+      if (market === "PR" || station?.market === "PR") {
+        if (major > 19) throw new Error("Invalid local assignment: Puerto Rico virtual channel exceeds reserved 1150–1169 block; use manual override.");
+        number = String(1150 + major);
+      } else {
+        number = String(1100 + major);
+        if (Number(number) >= 1150 && Number(number) <= 1169) throw new Error("Invalid local assignment: station falls in the reserved Puerto Rico block; use manual override.");
+      }
+      if (next.ota_minor_channel != null && !["", "1"].includes(String(next.ota_minor_channel))) throw new Error("Invalid local assignment: digital subchannel requires manual override.");
       if (station) { next.ota_major_channel = station.major; next.numbering_station_source = "RabbitEars verified directory"; }
       if (used.has(number)) throw new Error("Invalid local assignment: station number " + number + " is already in use. Resolve the station collision manually.");
     } else {
