@@ -2885,6 +2885,7 @@ function renderPlaylists() {
           <summary>More ▾</summary>
           <div class="studio-actions-dropdown">
             <button type="button" class="edit-playlist" data-id="${pl.id}">Playlist Settings</button>
+            <button type="button" class="bulk-number-playlist" data-id="${pl.id}">Automatic Numbering (Preview)…</button>
             <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
             <button type="button" class="duplicate-playlist" data-id="${pl.id}">Duplicate Playlist</button>
             <div class="studio-menu-divider"></div>
@@ -3001,7 +3002,8 @@ function renderPlaylists() {
     e.stopPropagation();
     previewStream(btn.dataset.url, btn.dataset.title, false);
   }));
-  $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
+  $(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(btn.dataset.id); }));
+  $(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
   $$(".add-from-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCopyFromPlaylistDialog(btn.dataset.id); }));
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
@@ -4588,6 +4590,68 @@ async function deletePlaylist(id) {
   } catch (error) {
     showToast(error.message);
   }
+}
+
+
+async function openBulkNumbering(playlistId) {
+  const dialog = document.createElement("dialog");
+  dialog.style.cssText = "width:min(900px,95vw);max-height:90vh;overflow:auto";
+  dialog.innerHTML = '<h3>Automatic Channel Numbering</h3><p>Review the proposed lineup. Locked channels are retained. Enter a four-digit override to change an assignment, then refresh the preview.</p><p data-status role="status" aria-live="polite"></p><div data-rows style="overflow:auto;max-height:55vh"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button type="button" data-preview>Refresh preview</button><button type="button" data-apply disabled>Approve & apply</button><button type="button" data-cancel>Cancel</button></div>';
+  document.body.append(dialog);
+  const status = dialog.querySelector("[data-status]");
+  const rows = dialog.querySelector("[data-rows]");
+  const apply = dialog.querySelector("[data-apply]");
+  const preview = dialog.querySelector("[data-preview]");
+  const overrides = Object.create(null);
+  let token = null, busy = false;
+  const endpoint = "/api/v1/admin/playlists/" + encodeURIComponent(playlistId) + "/bulk-numbering";
+  dialog.addEventListener("close", () => dialog.remove(), { once:true });
+  dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+  dialog.querySelector("[data-cancel]").onclick = () => { if (!busy) dialog.close(); };
+  async function refresh() {
+    if (busy) return;
+    busy = true; apply.disabled = true; preview.disabled = true; token = null;
+    status.textContent = "Calculating proposed channel order…";
+    try {
+      const data = await api(endpoint, { method:"POST", body:JSON.stringify({overrides}) });
+      token = data.token;
+      const review = data.plan.filter(row => row.status === "review").length;
+      status.textContent = data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
+      rows.innerHTML = '<table style="width:100%"><thead><tr><th>Channel</th><th>Current</th><th>Proposed</th><th>Override</th><th>Status</th></tr></thead><tbody></tbody></table>';
+      const tbody = rows.querySelector("tbody");
+      for (const row of data.plan) {
+        const tr = document.createElement("tr");
+        for (const value of [row.title + (row.group ? " — " + row.group : ""),row.old || "—",row.proposed || "—"]) {
+          const td = document.createElement("td"); td.textContent = value; tr.append(td);
+        }
+        const cell = document.createElement("td"), field = document.createElement("input");
+        field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4; field.style.width = "6em";
+        field.setAttribute("aria-label","Override for " + row.title);
+        field.value = overrides[row.id] || ""; field.placeholder = "Auto";
+        field.addEventListener("input", () => {
+          if (field.value.trim()) overrides[row.id] = field.value.trim(); else delete overrides[row.id];
+          token = null; apply.disabled = true; status.textContent = "Overrides changed. Refresh preview before approving.";
+        });
+        cell.append(field); tr.append(cell);
+        const info = document.createElement("td"); info.textContent = row.status + (row.reason ? ": " + row.reason : ""); tr.append(info);
+        tbody.append(tr);
+      }
+      apply.disabled = data.conflicts > 0 || data.changes === 0;
+    } catch (err) { status.textContent = err.message; }
+    finally { busy = false; preview.disabled = false; }
+  }
+  preview.onclick = refresh;
+  apply.onclick = async () => {
+    if (!token || busy || !confirm("Apply exactly the previewed channel numbers to this playlist?")) return;
+    busy = true; apply.disabled = true; preview.disabled = true;
+    try {
+      const result = await api(endpoint,{method:"POST",body:JSON.stringify({overrides,token,apply:true})});
+      dialog.close(); showToast(result.updated + " channel numbers updated.");
+      await loadPlaylists();
+    } catch (err) { token = null; status.textContent = err.message + " Refresh preview before retrying."; }
+    finally { busy = false; preview.disabled = false; }
+  };
+  dialog.showModal(); await refresh();
 }
 
 function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = null) {
