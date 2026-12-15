@@ -4600,8 +4600,23 @@ async function openBulkNumbering(playlistId) {
     return;
   }
   const dialog = document.createElement("dialog");
-  dialog.style.cssText = "width:min(900px,95vw);max-height:90vh;overflow:auto";
-  dialog.innerHTML = '<h3>Automatic Channel Numbering</h3><p>Review the proposed lineup. Locked channels are retained. Enter a four-digit override to change an assignment, then refresh the preview.</p><p data-status role="status" aria-live="polite"></p><div data-rows style="overflow:auto;max-height:55vh"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button type="button" data-preview>Refresh preview</button><button type="button" data-apply disabled>Approve & apply</button><button type="button" data-cancel>Cancel</button></div>';
+  dialog.className = "bulk-numbering-dialog";
+  dialog.innerHTML = `
+    <header class="bn-header"><div><div class="bn-eyebrow">PLAYLIST STUDIO / CHANNEL MANAGEMENT</div><h3>Automatic Channel Numbering</h3><p>Review the proposed lineup. Your playlist stays unchanged until you approve.</p></div><button type="button" data-cancel aria-label="Close preview" class="bn-close">×</button></header>
+    <div class="bn-summary" data-summary></div>
+    <div class="bn-tools"><input data-search type="search" placeholder="Search channel or group…" aria-label="Search preview"><select data-filter aria-label="Filter preview"><option value="all">All channels</option><option value="change">Proposed changes</option><option value="review">Needs review</option><option value="conflict">Conflicts</option><option value="protected">Protected</option><option value="unchanged">Unchanged</option><option value="manual">Manual override</option></select><button type="button" data-preview>Refresh preview</button></div>
+    <p class="bn-status" data-status role="status" aria-live="polite"></p><div class="bn-scroll" data-rows></div>
+    <footer class="bn-footer"><div><strong>Review before saving</strong><small>Overrides require a refreshed preview. Only this playlist will change.</small></div><div class="bn-actions"><button type="button" data-cancel>Cancel</button><button type="button" data-apply disabled>Approve &amp; apply</button></div></footer>`;
+  const style = document.createElement("style");
+  style.textContent = `
+    .bulk-numbering-dialog{box-sizing:border-box;width:min(1120px,96vw);max-width:96vw;max-height:92dvh;padding:0;border:1px solid var(--border-color,#344155);border-radius:16px;background:var(--bg-card,#101b2d);color:var(--text-main,#edf3fc);overflow:hidden;box-shadow:0 24px 90px #0007}
+    .bulk-numbering-dialog[open]{display:flex;flex-direction:column}.bulk-numbering-dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
+    .bn-header,.bn-footer{padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px}.bn-header{border-bottom:1px solid #8192ae30}.bn-header h3{font-size:21px;margin:5px 0}.bn-header p,.bn-footer small{margin:4px 0 0;color:var(--text-muted,#a4b2c8);font-size:12px}.bn-eyebrow{font-size:10px;letter-spacing:.12em;color:var(--text-muted,#a4b2c8);font-weight:700}.bn-close{font-size:22px;line-height:1;padding:8px 12px}
+    .bn-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:16px 24px 4px}.bn-stat{padding:11px 14px;border:1px solid #8192ae40;border-radius:9px}.bn-stat strong{display:block;font-size:23px;font-variant-numeric:tabular-nums}.bn-stat small{color:var(--text-muted,#a4b2c8);font-size:12px}
+    .bn-tools{display:flex;gap:10px;padding:14px 24px 4px;flex-wrap:wrap}.bn-tools input{flex:1;min-width:150px}.bn-tools select{width:auto;max-width:100%}.bn-status{font-size:12px;padding:0 24px;margin:8px 0 12px;min-height:18px;color:var(--text-muted,#a4b2c8)}.bn-scroll{flex:1;min-height:100px;overflow:auto;padding:0 24px}.bn-table{width:100%;border-collapse:separate;border-spacing:0;min-width:680px;table-layout:fixed;font-size:13px}.bn-table th{position:sticky;top:0;z-index:1;background:var(--bg-card,#101b2d);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted,#a4b2c8)}.bn-table td,.bn-table th{padding:12px 9px;border-bottom:1px solid #8192ae26;vertical-align:middle}.bn-table th:nth-child(1){width:36%}.bn-table th:nth-child(2),.bn-table th:nth-child(3){width:11%}.bn-table th:nth-child(4){width:14%}.bn-table th:nth-child(5){width:28%}.bn-channel{font-weight:600;overflow-wrap:anywhere}.bn-group{display:block;font-size:11px;color:var(--text-muted,#a4b2c8);margin-top:3px}.bn-table input{width:100%;min-width:0;box-sizing:border-box;text-align:center;font-variant-numeric:tabular-nums}.bn-num{font-variant-numeric:tabular-nums}.bn-changed{color:#5ccda2;font-weight:700}.bn-pill{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.035em;border:1px solid #8192ae55;border-radius:5px;padding:3px 6px}.bn-reason{font-size:11px;display:block;margin-top:5px;color:var(--text-muted,#a4b2c8);overflow-wrap:anywhere}.bn-footer{border-top:1px solid #8192ae30}.bn-footer small{display:block}.bn-actions{display:flex;gap:9px;flex-shrink:0}.bn-actions [data-apply]{font-weight:700}
+    @media(max-width:600px){.bulk-numbering-dialog{max-height:96dvh;width:98vw;max-width:98vw}.bn-header,.bn-footer{padding:12px}.bn-header h3{font-size:16px}.bn-summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 12px 0}.bn-stat{padding:5px 10px}.bn-stat strong{font-size:17px}.bn-tools{padding:8px 12px 0;gap:6px}.bn-tools input{width:100%;flex-basis:100%}.bn-status,.bn-scroll{padding-left:12px;padding-right:12px}.bn-footer{flex-wrap:wrap}.bn-actions{width:100%;justify-content:flex-end}}
+  `;
+  dialog.append(style);
   dialog.querySelector("h3").textContent = "Automatic Channel Numbering — " + playlist.title;
   document.body.append(dialog);
   const status = dialog.querySelector("[data-status]");
@@ -4609,11 +4624,15 @@ async function openBulkNumbering(playlistId) {
   const apply = dialog.querySelector("[data-apply]");
   const preview = dialog.querySelector("[data-preview]");
   const overrides = Object.create(null);
-  let token = null, busy = false;
+  let token = null, busy = false, activePlan = [];
   const endpoint = "/api/v1/admin/playlists/" + encodeURIComponent(playlistId) + "/bulk-numbering";
   dialog.addEventListener("close", () => dialog.remove(), { once:true });
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
-  dialog.querySelector("[data-cancel]").onclick = () => { if (!busy) dialog.close(); };
+  dialog.querySelectorAll("[data-cancel]").forEach(button => button.onclick = () => { if (!busy) dialog.close(); });
+  const search = dialog.querySelector("[data-search]");
+  const filter = dialog.querySelector("[data-filter]");
+  const filterRows = () => { const q = search.value.trim().toLowerCase(); rows.querySelectorAll("tbody tr").forEach(tr => { tr.hidden = (filter.value !== "all" && tr.dataset.status !== filter.value) || (q && !tr.dataset.search.includes(q)); }); };
+  search.addEventListener("input", filterRows); filter.addEventListener("change", filterRows);
   async function refresh() {
     if (busy) return;
     busy = true; apply.disabled = true; preview.disabled = true; token = null;
@@ -4633,15 +4652,26 @@ async function openBulkNumbering(playlistId) {
       token = data.token;
       const review = data.plan.filter(row => row.status === "review").length;
       status.textContent = data.channelCount + " channels in this playlist • " + data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
-      rows.innerHTML = '<table style="width:100%"><thead><tr><th>Channel</th><th>Current</th><th>Proposed</th><th>Override</th><th>Status</th></tr></thead><tbody></tbody></table>';
+      const summary = dialog.querySelector("[data-summary]");
+      summary.replaceChildren();
+      for (const [label,value] of [["Total channels",data.channelCount],["Proposed changes",data.changes],["Needs review",review],["Conflicts",data.conflicts]]) {
+        const stat = document.createElement("div"); stat.className = "bn-stat";
+        const n = document.createElement("strong"); n.textContent = value;
+        const l = document.createElement("small"); l.textContent = label; stat.append(n,l); summary.append(stat);
+      }
+      activePlan = data.plan;
+      rows.innerHTML = '<table class="bn-table"><thead><tr><th>Channel</th><th>Current</th><th>Proposed</th><th>Override</th><th>Status</th></tr></thead><tbody></tbody></table>';
       const tbody = rows.querySelector("tbody");
       for (const row of data.plan) {
         const tr = document.createElement("tr");
-        for (const value of [row.title + (row.group ? " — " + row.group : ""),row.old || "—",row.proposed || "—"]) {
-          const td = document.createElement("td"); td.textContent = value; tr.append(td);
+        tr.dataset.status = row.status; tr.dataset.search = [row.title,row.group,row.old,row.proposed,row.reason].join(" ").toLowerCase();
+        const channel = document.createElement("td"); const name = document.createElement("div"); name.className = "bn-channel"; name.textContent = row.title;
+        const group = document.createElement("small"); group.className = "bn-group"; group.textContent = row.group || "Unclassified"; channel.append(name,group); tr.append(channel);
+        for (const [index,value] of [row.old || "—",row.proposed || "—"].entries()) {
+          const td = document.createElement("td"); td.textContent = value; td.className = "bn-num" + (index === 1 && row.old !== row.proposed ? " bn-changed" : ""); tr.append(td);
         }
         const cell = document.createElement("td"), field = document.createElement("input");
-        field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4; field.style.width = "6em";
+        field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4;
         field.setAttribute("aria-label","Override for " + row.title);
         field.value = overrides[row.id] || ""; field.placeholder = "Auto"; field.disabled = data.protected === true;
         field.addEventListener("input", () => {
@@ -4649,9 +4679,11 @@ async function openBulkNumbering(playlistId) {
           token = null; apply.disabled = true; status.textContent = "Overrides changed. Refresh preview before approving.";
         });
         cell.append(field); tr.append(cell);
-        const info = document.createElement("td"); info.textContent = row.status + (row.reason ? ": " + row.reason : ""); tr.append(info);
+        const info = document.createElement("td"); const pill = document.createElement("span"); pill.className = "bn-pill"; pill.textContent = ({change:"Will change",review:"Needs review",protected:"Protected",conflict:"Conflict",unchanged:"Unchanged",manual:"Manual"})[row.status] || row.status; info.append(pill); if (row.reason) { const reason = document.createElement("small"); reason.className = "bn-reason"; reason.textContent = row.reason.replace(/^Invalid (?:local|automatic) assignment:\s*/i,""); reason.title = row.reason; info.append(reason); } tr.append(info);
         tbody.append(tr);
       }
+      filterRows();
+      apply.textContent = data.changes ? "Apply " + data.changes + " changes" : "Approve & apply";
       apply.disabled = data.protected === true || data.conflicts > 0 || data.changes === 0;
     } catch (err) { status.textContent = err.message; }
     finally { busy = false; preview.disabled = false; }
