@@ -4651,6 +4651,9 @@ async function openBulkNumbering(playlistId) {
         throw new Error("Playlist membership changed or does not match the selected lineup. Close the preview and reload playlists.");
       }
       token = data.token;
+      if (data.preserveExisting) {
+        dialog.querySelector(".bn-header p").textContent = "Fill missing channel numbers. Existing main playlist numbers are reserved.";
+      }
       const review = data.plan.filter(row => row.status === "review").length;
       status.textContent = data.channelCount + " channels in this playlist • " + data.changes + " changes • " + data.conflicts + " conflicting channels • " + review + " need review (retained)";
       const summary = dialog.querySelector("[data-summary]");
@@ -4674,7 +4677,7 @@ async function openBulkNumbering(playlistId) {
         const cell = document.createElement("td"), field = document.createElement("input");
         field.type = "text"; field.inputMode = "numeric"; field.maxLength = 4;
         field.setAttribute("aria-label","Override for " + row.title);
-        field.value = overrides[row.id] || ""; field.placeholder = "Auto"; field.disabled = data.protected === true;
+        field.value = overrides[row.id] || ""; field.placeholder = "Auto"; field.disabled = data.protected === true || (data.preserveExisting && Boolean(row.old));
         field.addEventListener("input", () => {
           if (field.value.trim()) overrides[row.id] = field.value.trim(); else delete overrides[row.id];
           token = null; apply.disabled = true; status.textContent = "Overrides changed. Refresh preview before approving.";

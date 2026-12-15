@@ -152,5 +152,18 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   await request('/' + playlistId + '/items/02', edit, 'PATCH');
   assert.equal(saved.metadata.tvg_chno, '1147');
   assert.equal(saved.metadata.numbering_title, undefined);
+  playlist.title = 'GLZ-MAIN-LIST';
+  items[0].metadata = { group: 'Entertainment', tvg_chno: '1200' };
+  items[1].title = 'A&E (East) US';
+  items[1].metadata = { group: 'Entertainment' };
+  items.push({ ...item('03', '', { group: 'Entertainment' }), title: 'Animal Planet (East) US', playlist_id: playlistId });
+  const main = await request(bulk, {});
+  assert.equal(main.changes, 2);
+  assert.equal(main.plan.find(row => row.id === '01').status, 'protected');
+  await request(bulk, { apply: true, token: main.token });
+  assert.deepEqual(approved.p_updates, [
+    { id: '02', number: '1201', mode: 'auto' },
+    { id: '03', number: '1202', mode: 'auto' }
+  ]);
   await Promise.all(background);
 });

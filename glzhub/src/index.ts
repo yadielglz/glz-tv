@@ -2182,11 +2182,10 @@ export function assignNumberForPlaylist(playlist: Record<string, unknown>, metad
     (next as Record<string, unknown>).number_locked = previous.number_locked ?? true;
     return next;
   }
-  if (metadata.numbering_mode === "auto") throw new Error("Invalid automatic assignment: the main playlist uses curated numbering. Select manual override.");
   return assignPlaylistChannelNumber(metadata, items, current);
 }
 
-export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}) {
+export function planBulkNumbering(items: Record<string, unknown>[], overrides: Record<string, unknown> = {}, preserveExisting = false) {
   const ordered = [...items].sort((a,b) => {
     const rank = (row: Record<string, unknown>) => {
       const meta = channelMetadata(row);
@@ -2200,6 +2199,13 @@ export function planBulkNumbering(items: Record<string, unknown>[], overrides: R
   for (const id of Object.keys(overrides)) if (!rows.some(row => row.id === id)) throw new Error("Invalid bulk override: unknown channel.");
   for (const row of rows) {
     const meta = channelMetadata(row.item);
+    if (preserveExisting && row.old) {
+      if (Object.hasOwn(overrides, row.id)) throw new Error("Invalid bulk override: edit an existing main playlist number individually.");
+      row.status = "protected";
+      row.reason = "Existing main playlist number";
+      reserve(row);
+      continue;
+    }
     if (Object.hasOwn(overrides, row.id)) {
       const n = String(overrides[row.id] ?? "").trim();
       if (meta.radio === true || !/^[1-9]\d{3}$/.test(n)) throw new Error("Invalid bulk override for " + row.title);
@@ -2243,16 +2249,13 @@ async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionC
   const scope = { playlistId, playlistTitle: String(playlists[0].title || ""), channelCount: items.length };
   const overrides = input.overrides ?? {};
   if (typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("Invalid bulk overrides.");
-  if (isMainNumberingPlaylist(playlists[0])) {
-    if (input.apply === true || Object.keys(overrides as Record<string, unknown>).length) return json({ error: "Main playlist numbering is protected. Edit individual channels manually." }, 409);
-    return json({ ...scope, protected: true, plan: [...items].sort(comparePlaylistItemsByChannelNumberGlobal).map(row => ({ id: String(row.id), title: String(row.title || ""), group: String(channelMetadata(row).group || ""), old: channelNumberOf(channelMetadata(row)), proposed: channelNumberOf(channelMetadata(row)), status: "protected", reason: "Main playlist — curated multi-market numbering", mode: "" })), token: null, conflicts: 0, changes: 0 });
-  }
-  const plan = planBulkNumbering(items, overrides as Record<string, unknown>);
+  const preserveExisting = isMainNumberingPlaylist(playlists[0]);
+  const plan = planBulkNumbering(items, overrides as Record<string, unknown>, preserveExisting);
   const snapshot = items.map(row => ({ id: String(row.id), metadata: row.metadata, title: row.title })).sort((a,b) => a.id.localeCompare(b.id));
   const token = await sha256(JSON.stringify({ playlistId, snapshot, plan }));
   const conflicts = plan.filter(row => row.status === "conflict").length;
   const updates = plan.filter(row => row.old !== row.proposed || row.status === "manual").map(row => ({ id: row.id, number: row.proposed, mode: row.mode }));
-  if (input.apply !== true) return json({ ...scope, plan, token, conflicts, changes: updates.length });
+  if (input.apply !== true) return json({ ...scope, preserveExisting, plan, token, conflicts, changes: updates.length });
   if (input.token !== token) return json({ error: "Playlist or proposed order changed. Preview again." }, 409);
   if (conflicts) throw new Error("Invalid bulk numbering: resolve duplicate proposals first.");
   if (updates.length) {
@@ -2415,7 +2418,6 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
 
   const existing = input.replace === true ? [] : (playlist.playlist_items || []) as Record<string, unknown>[];
   validatePlaylistNumberBatch(imported, existing);
-  if (input.autoNumberMissing === true && isMainNumberingPlaylist(playlist)) throw new Error("Invalid automatic assignment: main playlist numbering is protected; import explicit channel numbers.");
   if (input.autoNumberMissing === true) {
     const occupied: Record<string, unknown>[] = [...existing, ...imported.filter(row => channelNumberOf(row.metadata))];
     for (const row of imported) {
