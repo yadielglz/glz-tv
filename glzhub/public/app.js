@@ -3002,8 +3002,8 @@ function renderPlaylists() {
     e.stopPropagation();
     previewStream(btn.dataset.url, btn.dataset.title, false);
   }));
-  $(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(btn.dataset.id); }));
-  $(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
+  $$(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(btn.dataset.id); }));
+  $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
   $$(".add-from-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCopyFromPlaylistDialog(btn.dataset.id); }));
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
