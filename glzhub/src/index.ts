@@ -2227,7 +2227,18 @@ async function bulkPlaylistNumbering(request: Request, env: Env, ctx: ExecutionC
   if (input.token !== token) return json({ error: "Playlist or proposed order changed. Preview again." }, 409);
   if (conflicts) throw new Error("Invalid bulk numbering: resolve duplicate proposals first.");
   if (updates.length) {
-    await supabaseJson(env, "/rest/v1/rpc/apply_playlist_channel_numbers", { method: "POST", body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_snapshot: snapshot, p_updates: updates }) });
+    const response = await supabase(env, "/rest/v1/rpc/apply_playlist_channel_numbers", { method: "POST", body: JSON.stringify({ p_owner_id: user.id, p_playlist_id: playlistId, p_snapshot: snapshot, p_updates: updates }) });
+    if (!response.ok) {
+      const detail = await response.json<{code?: string; message?: string}>().catch(() => ({} as {code?: string; message?: string}));
+      console.error(JSON.stringify({ event: "bulk_numbering_apply_failed", playlistId, status: response.status, code: detail.code, message: detail.message }));
+      if (detail.code === "PGRST202" || response.status === 404 || detail.code === "42883") return json({ error: "Bulk numbering database migration is missing or outdated. Apply both channel numbering migrations to the GLZHub Supabase project." }, 503);
+      if (detail.code === "40001" || detail.code === "40P01") return json({ error: "Playlist changed or another write is in progress. Refresh the preview and retry." }, 409);
+      if (detail.code === "23505") return json({ error: "Database rejected a duplicate assignment or position. No changes were saved. Refresh the preview." }, 409);
+      if (detail.code === "42501") return json({ error: "Bulk numbering database permission is missing. Check the migration service_role grant." }, 503);
+      return json({ error: "Database rejected bulk numbering (HTTP " + response.status + ", " + (detail.code || "unknown code") + "). No changes were saved. Check Worker logs." }, 502);
+    }
+    const count = await response.json().catch(() => null);
+    if (count !== updates.length) return json({ error: "Database returned an unexpected update count. Reload the playlist to verify its state before retrying." }, 502);
     queuePlaylistAutoEpgRebuild(env, ctx, user.id, [playlistId], new URL(request.url).origin);
   }
   return json({ ...scope, updated: updates.length });
