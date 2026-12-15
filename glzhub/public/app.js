@@ -4598,7 +4598,13 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemTitle").value = item?.title || "";
   if ($("#itemCallsign")) $("#itemCallsign").value = metadata.callsign || "";
   $("#itemTvgId").value = metadata.tvg_id || "";
-  $("#itemTvgChno").value = metadata.tvg_chno || "";
+  $("#itemTvgChno").value = metadata.tvg_chno || metadata.tvgChno || "";
+  $("#itemNumberingMode").value = metadata.numbering_mode || (item && $("#itemTvgChno").value ? "manual" : "auto");
+  $("#itemNumberingCategory").value = metadata.numbering_category || "";
+  $("#itemMarketCode").value = metadata.market_code || "";
+  $("#itemOtaMajor").value = metadata.ota_major_channel || "";
+  $("#itemNumberingReset").checked = false;
+  syncItemNumberingMode();
   $("#itemGroup").value = metadata.group || "";
   $("#itemMediaUrl").value = item?.media_url || "";
   $("#itemTvgLogo").value = metadata.tvg_logo || "";
@@ -4609,6 +4615,14 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemError").textContent = "";
   $("#playlistItemDialog").showModal();
 }
+
+function syncItemNumberingMode() {
+  const manual = $("#itemNumberingMode").value === "manual";
+  $("#itemTvgChno").readOnly = !manual;
+  $("#itemNumberingReset").disabled = manual;
+  if (manual) $("#itemNumberingReset").checked = false;
+}
+$("#itemNumberingMode")?.addEventListener("change", syncItemNumberingMode);
 
 $("[data-close-playlist-item]")?.addEventListener("click", () => $("#playlistItemDialog").close());
 $("#previewCurrentItemBtn")?.addEventListener("click", () => {
@@ -4630,6 +4644,11 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     metadata: {
       tvg_id: $("#itemTvgId").value || null,
       tvg_chno: $("#itemTvgChno").value || null,
+      numbering_mode: $("#itemNumberingMode").value,
+      numbering_category: $("#itemNumberingCategory").value || null,
+      market_code: $("#itemMarketCode").value || null,
+      ota_major_channel: $("#itemOtaMajor").value || null,
+      numbering_reset: $("#itemNumberingReset").checked,
       callsign: callsignVal,
       tvg_logo: $("#itemTvgLogo").value || null,
       group: $("#itemGroup").value || null,
