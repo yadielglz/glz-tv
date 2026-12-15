@@ -2037,16 +2037,16 @@ export function assignPlaylistChannelNumber(metadata: Record<string, unknown>, i
       const raw = String(next.ota_major_channel ?? "").trim();
       if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
       const prior = channelNumberOf(next);
-      const preferred = [];
-      // Keep an existing 11XX assignment where possible; imported channels
-      // without OTA metadata can still receive an available local number.
-      if (/^11\d{2}$/.test(prior)) preferred.push(Number(prior));
-      if (raw) preferred.push(1100 + Number(raw));
-      else if (/^(13|15|16|17)\d{2}$/.test(prior)) preferred.push(1100 + Number(prior.slice(2)));
-      for (let n = 1100; n <= 1199; n++) preferred.push(n);
-      const candidate = preferred.find(n => !used.has(String(n)));
-      if (candidate === undefined) throw new Error("Invalid automatic assignment: local 1100–1199 tier is full; use manual override.");
-      number = String(candidate);
+      // Explicit virtual major is authoritative. Legacy regional 1XX and
+      // former market-specific 13XX/15XX/16XX/17XX retain their station suffix.
+      // Never invent a station identity by taking the next free local number.
+      if (raw) number = String(1100 + Number(raw));
+      else if (/^11\d{2}$/.test(prior)) number = prior;
+      else if (/^1\d{2}$/.test(prior)) number = String(1000 + Number(prior));
+      else if (/^(13|15|16|17)\d{2}$/.test(prior)) number = "11" + prior.slice(2);
+      else if (/^[1-9]\d?$/.test(prior)) number = String(1100 + Number(prior));
+      else throw new Error("Invalid local assignment: station number unavailable. Enter its OTA major or a manual override.");
+      if (used.has(number)) throw new Error("Invalid local assignment: station number " + number + " is already in use. Resolve the station collision manually.");
     } else {
       const range = Object.hasOwn(ranges, category) ? ranges[category] : undefined;
       if (!range) throw new Error("Invalid numbering category: select a category or use manual override.");
