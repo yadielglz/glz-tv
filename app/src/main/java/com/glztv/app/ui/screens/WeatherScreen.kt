@@ -5,18 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -393,17 +387,6 @@ private fun DtvForecastTableRow(
             )
         }
     }
-}
-
-private fun weatherGlyph(code: Int): String = when (code) {
-    0 -> "☀️"
-    1, 2 -> "⛅"
-    3 -> "☁️"
-    45, 48 -> "🌫️"
-    51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧️"
-    71, 73, 75, 85, 86 -> "❄️"
-    95, 96, 99 -> "⛈️"
-    else -> "🌤️"
 }
 
 private fun weatherLabel(code: Int): String = when (code) {

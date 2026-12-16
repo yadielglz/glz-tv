@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,7 +126,6 @@ enum class DtvNavTab(val label: String) {
 
 private val dtvHourMinFmt = SimpleDateFormat("h:mm", Locale.getDefault())
 private val dtvAmPmFmt = SimpleDateFormat("a", Locale.getDefault())
-private val dtvDateFmt = SimpleDateFormat("EEE M/d", Locale.getDefault())
 
 fun formatDtvCompactTime(millis: Long): String {
     val date = Date(millis)
@@ -138,10 +136,6 @@ fun formatDtvCompactTime(millis: Long): String {
         ?.toString()
         .orEmpty()
     return "$hm$suffix"
-}
-
-fun formatDtvCompactDate(millis: Long): String = synchronized(dtvDateFmt) {
-    dtvDateFmt.format(Date(millis))
 }
 
 /**

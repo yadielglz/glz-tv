@@ -1230,53 +1230,6 @@ private fun DtvScoreboardGameRow(
 }
 
 @Composable
-private fun DtvScoreboardTeamLine(
-    team: com.glztv.app.data.SportsTeam,
-    showScore: Boolean,
-    isLeader: Boolean,
-    isFocused: Boolean
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (team.logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = team.logoUrl,
-                contentDescription = team.shortName,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(15.dp)
-            )
-        }
-        Text(
-            text = team.rankedShortName,
-            color = when {
-                isFocused -> Color.White
-                isLeader -> Color.White
-                else -> DtvChrome.SecondaryText
-            },
-            fontSize = 11.sp,
-            fontWeight = if (isLeader || isFocused) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = if (showScore) team.score.ifBlank { "0" } else "—",
-            color = when {
-                !showScore -> DtvChrome.MutedText
-                isLeader || isFocused -> Color.White
-                else -> DtvChrome.SecondaryText
-            },
-            fontSize = 12.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = if (isLeader) FontWeight.Bold else FontWeight.SemiBold
-        )
-    }
-}
-
-@Composable
 private fun DtvCompactEventRow(
     channel: Channel,
     progress: Float,
@@ -1843,15 +1796,4 @@ internal fun DtvMoviePosterCard(
             }
         }
     }
-}
-
-private fun homeWeatherIcon(code: Int): String = when (code) {
-    0 -> "☀️"
-    1, 2 -> "⛅"
-    3 -> "☁️"
-    45, 48 -> "🌫️"
-    51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧️"
-    71, 73, 75, 85, 86 -> "❄️"
-    95, 96, 99 -> "⛈️"
-    else -> "🌤️"
 }
