@@ -129,6 +129,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -319,6 +320,36 @@ private fun panelEnter(fromLeft: Boolean) =
 private fun panelExit(fromLeft: Boolean) =
     fadeOut(tween(PANEL_ANIM_OUT)) +
         slideOutHorizontally(tween(PANEL_ANIM_OUT)) { width -> if (fromLeft) -width else width }
+
+/**
+ * Modal flyout focus behavior: D-pad focus is contained inside the drawer so
+ * it can never escape geometrically into the UI behind it, any focus entry
+ * lands on [enterTarget], and [closeKeyCode] (the direction back toward the
+ * screen edge the flyout came from) closes it, mirroring Back.
+ */
+private fun Modifier.drawerFocusContainment(
+    enterTarget: FocusRequester?,
+    closeKeyCode: Int,
+    onClose: () -> Unit
+): Modifier = this
+    .onPreviewKeyEvent { event ->
+        if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+            event.nativeKeyEvent.keyCode == closeKeyCode &&
+            event.nativeKeyEvent.repeatCount == 0
+        ) {
+            onClose()
+            true
+        } else {
+            false
+        }
+    }
+    .focusProperties {
+        if (enterTarget != null) {
+            enter = { enterTarget }
+        }
+        exit = { FocusRequester.Cancel }
+    }
+    .focusGroup()
 
 private enum class PlayerDrawer { None, Channels, Services, Apps, Recent, MiniGuide }
 
@@ -1400,6 +1431,10 @@ internal fun TvScreen(
     val lifecycleOwner = context as? LifecycleOwner
     val focusManager = LocalFocusManager.current
     val livePipFocusRequester = remember { FocusRequester() }
+    // Deterministic focus anchors: the LIVE pill in the top bar (PiP focus
+    // returns here) and Home's primary action (exit banner restores here).
+    val livePipPillFocusRequester = remember { FocusRequester() }
+    val homeActionFocusRequester = remember { FocusRequester() }
 
     val latestLiveStreamChannel by rememberUpdatedState(liveStreamChannel)
     val latestSelectedMovie by rememberUpdatedState(selectedMovie)
@@ -1464,16 +1499,50 @@ internal fun TvScreen(
     LaunchedEffect(isLivePip) {
         if (!isLivePip && livePipFocused) {
             livePipFocused = false
+            // The PiP left composition while it held focus (radio/movie took
+            // over). Recover focus instead of leaving it dropped; immersive
+            // playback claims focus itself, so don't fight it there.
+            if (!immersive) {
+                val moved = focusManager.moveFocus(FocusDirection.Up) ||
+                    focusManager.moveFocus(FocusDirection.Left)
+                if (!moved) {
+                    focusManager.clearFocus()
+                }
+            }
         }
     }
 
     fun exitLivePipFocus() {
-        val moved = focusManager.moveFocus(FocusDirection.Up) ||
-            focusManager.moveFocus(FocusDirection.Left)
-        if (!moved) {
-            focusManager.clearFocus()
+        // Deterministic hand-off: back to the LIVE pill in the top bar, which
+        // is also the way in (Down from the pill focuses the PiP). Geometric
+        // movement is only a fallback for sections without the top bar, and
+        // focus is cleared only when nothing can take it.
+        val restored = runCatching { livePipPillFocusRequester.requestFocus() }
+            .getOrDefault(false)
+        if (!restored) {
+            val moved = focusManager.moveFocus(FocusDirection.Up) ||
+                focusManager.moveFocus(FocusDirection.Left) ||
+                focusManager.moveFocus(FocusDirection.Right)
+            if (!moved) {
+                focusManager.clearFocus()
+            }
         }
         livePipFocused = false
+    }
+
+    fun closeLivePip() {
+        // Move focus out before the PiP (and its header pill) leave
+        // composition, otherwise focus is dropped entirely.
+        if (livePipFocused) {
+            val moved = focusManager.moveFocus(FocusDirection.Up) ||
+                focusManager.moveFocus(FocusDirection.Left) ||
+                focusManager.moveFocus(FocusDirection.Right)
+            if (!moved) {
+                focusManager.clearFocus()
+            }
+            livePipFocused = false
+        }
+        stopLiveStream(reportIdle = true)
     }
 
     val livePipNav = persistentLiveChannel?.takeIf { isLivePip }?.let { pipChannel ->
@@ -1491,7 +1560,7 @@ internal fun TvScreen(
                 runCatching { livePipFocusRequester.requestFocus() }
             },
             onToggleMute = { livePipMuted = !livePipMuted },
-            onClose = { stopLiveStream(reportIdle = true) }
+            onClose = { closeLivePip() }
         )
     }
 
@@ -1719,7 +1788,7 @@ internal fun TvScreen(
                             playerActive = true
                         },
                         onToggleMute = { livePipMuted = !livePipMuted },
-                        onClose = { stopLiveStream(reportIdle = true) }
+                        onClose = { closeLivePip() }
                     )
                 }
             }
@@ -1823,7 +1892,8 @@ internal fun TvScreen(
                 onOpenSettings = { showSettings = true },
                 networkLabel = lastSpeedTestResult?.takeIf { it.isSuccess }?.let {
                     "${String.format(Locale.US, "%.0f", it.speedMbps)} Mbps"
-                } ?: networkInfo?.connection?.takeIf { it.isNotBlank() }
+                } ?: networkInfo?.connection?.takeIf { it.isNotBlank() },
+                livePipPillFocusRequester = livePipPillFocusRequester
             )
         }
         Box(Modifier.fillMaxSize().padding(if (immersive || isDtvFullScreenSection) PaddingValues(0.dp) else padding)) {
@@ -2222,6 +2292,8 @@ internal fun TvScreen(
                         speedTestTargetUrl = null
                         showSpeedTestDialog = true
                     },
+                    homeFocusRequester = homeActionFocusRequester,
+                    livePipPillFocusRequester = livePipPillFocusRequester,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -2289,6 +2361,7 @@ internal fun TvScreen(
             action = exitDialogAction,
             activeMediaLabel = activeMediaLabel,
             isMobile = isMobileExperience,
+            restoreFocusRequester = homeActionFocusRequester,
             onDismiss = { pendingExitDialog = null },
             onKeepRadio = {
                 pendingExitDialog = null
@@ -5598,7 +5671,14 @@ private fun LiveMiniPlayerOverlay(
                 focused = expandFocused,
                 modifier = Modifier
                     .focusRequester(expandFocusRequester)
-                    .focusProperties { right = muteFocusRequester },
+                    .focusProperties {
+                        right = muteFocusRequester
+                        // Contained: focus leaves the PiP only via Up/Back
+                        // (root key handler), never by geometric escape.
+                        left = FocusRequester.Cancel
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                    },
                 onFocusChanged = { expandFocused = it },
                 onClick = onExpand
             )
@@ -5612,6 +5692,8 @@ private fun LiveMiniPlayerOverlay(
                     .focusProperties {
                         left = expandFocusRequester
                         right = closeFocusRequester
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
                     },
                 onFocusChanged = { muteFocused = it },
                 onClick = onToggleMute
@@ -5622,7 +5704,12 @@ private fun LiveMiniPlayerOverlay(
                 focused = closeFocused,
                 modifier = Modifier
                     .focusRequester(closeFocusRequester)
-                    .focusProperties { left = muteFocusRequester },
+                    .focusProperties {
+                        left = muteFocusRequester
+                        right = FocusRequester.Cancel
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                    },
                 onFocusChanged = { closeFocused = it },
                 onClick = onClose
             )
@@ -5737,6 +5824,7 @@ private fun ImmersivePlayerScreen(
     val selectedChannelFocus = remember { FocusRequester() }
     val firstServiceFocus = remember { FocusRequester() }
     val firstAppDrawerFocus = remember { FocusRequester() }
+    val firstRecentFocus = remember { FocusRequester() }
     val osdActionFocus = remember { FocusRequester() }
     val drawerRows = remember(channels, collapsedPpvPrefixes) {
         ppvDrawerRows(channels, collapsedPpvPrefixes)
@@ -5920,6 +6008,9 @@ private fun ImmersivePlayerScreen(
             onExit()
         }
     }
+    // Focus moves into a drawer as soon as it opens — no animation delay.
+    // Waiting out the slide-in left focus on the player, so quick D-pad
+    // presses leaked through to channel surf / OSD behind the flyout.
     LaunchedEffect(channel.id, drawer) {
         when (drawer) {
             PlayerDrawer.None -> playerFocus.requestFocus()
@@ -5932,18 +6023,22 @@ private fun ImmersivePlayerScreen(
                     .indexOfFirst { it.second?.id == channel.id }
                     .coerceAtLeast(0)
                 runCatching { channelListState.scrollToItem((focusIndex - 2).coerceAtLeast(0)) }
-                delay(PANEL_ANIM_IN.toLong())
                 runCatching { selectedChannelFocus.requestFocus() }
             }
             PlayerDrawer.Services -> {
-                delay(PANEL_ANIM_IN.toLong())
+                // One frame for the drawer content to attach, then focus.
+                withFrameNanos { }
                 runCatching { firstServiceFocus.requestFocus() }
             }
             PlayerDrawer.Apps -> {
-                delay(PANEL_ANIM_IN.toLong())
+                withFrameNanos { }
                 runCatching { firstAppDrawerFocus.requestFocus() }
             }
-            PlayerDrawer.Recent -> Unit
+            PlayerDrawer.Recent -> {
+                withFrameNanos { }
+                runCatching { firstRecentFocus.requestFocus() }
+            }
+            // MiniGuide focuses its active channel itself.
             PlayerDrawer.MiniGuide -> Unit
         }
     }
@@ -6048,8 +6143,10 @@ private fun ImmersivePlayerScreen(
                 }
 
                 when (keyCode) {
+                    // repeatCount guard: holding the key that closed a drawer
+                    // must not immediately reopen one on key repeat.
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (drawer == PlayerDrawer.None) {
+                        if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
                             surfChannel = null
                             surfIndex = null
@@ -6060,7 +6157,7 @@ private fun ImmersivePlayerScreen(
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (drawer == PlayerDrawer.None) {
+                        if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
                             surfChannel = null
                             surfIndex = null
@@ -6112,7 +6209,7 @@ private fun ImmersivePlayerScreen(
                     KeyEvent.KEYCODE_MENU,
                     KeyEvent.KEYCODE_BUTTON_START,
                     KeyEvent.KEYCODE_BUTTON_Y -> {
-                        if (drawer == PlayerDrawer.None) {
+                        if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
                             surfChannel = null
                             digitBuffer = ""
@@ -6326,18 +6423,24 @@ private fun ImmersivePlayerScreen(
             enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
             exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it }
         ) {
-            GoogleTvMiniGuide(
-                currentChannel = channel,
-                channels = channels,
-                guide = guide,
-                now = now,
-                favorites = favorites,
-                onTune = { newCh ->
+            Box(
+                Modifier.drawerFocusContainment(null, KeyEvent.KEYCODE_DPAD_DOWN) {
                     drawer = PlayerDrawer.None
-                    onTune(newCh)
-                },
-                onDismiss = { drawer = PlayerDrawer.None }
-            )
+                }
+            ) {
+                GoogleTvMiniGuide(
+                    currentChannel = channel,
+                    channels = channels,
+                    guide = guide,
+                    now = now,
+                    favorites = favorites,
+                    onTune = { newCh ->
+                        drawer = PlayerDrawer.None
+                        onTune(newCh)
+                    },
+                    onDismiss = { drawer = PlayerDrawer.None }
+                )
+            }
         }
 
         // Smooth Bottom App Drawer (triggered from OSD "Apps" button)
@@ -6355,6 +6458,9 @@ private fun ImmersivePlayerScreen(
                             listOf(Color(0xF5151A22), Color(0xFA090C11))
                         )
                     )
+                    .drawerFocusContainment(firstAppDrawerFocus, KeyEvent.KEYCODE_DPAD_DOWN) {
+                        drawer = PlayerDrawer.None
+                    }
             ) {
                 Box(
                     Modifier
@@ -6521,6 +6627,9 @@ private fun ImmersivePlayerScreen(
                     .width(drawerWidth)
                     .fillMaxHeight()
                     .background(DtvPanelBgGradient)
+                    .drawerFocusContainment(selectedChannelFocus, KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        drawer = PlayerDrawer.None
+                    }
             ) {
                 // Crisp DirecTV 1dp vertical border on the right inner edge
                 Box(
@@ -6882,6 +6991,9 @@ private fun ImmersivePlayerScreen(
                     .width(drawerWidth)
                     .fillMaxHeight()
                     .background(DtvPanelBgGradient)
+                    .drawerFocusContainment(firstServiceFocus, KeyEvent.KEYCODE_DPAD_LEFT) {
+                        drawer = PlayerDrawer.None
+                    }
             ) {
                 // Crisp DirecTV 1dp vertical border on the left inner edge
                 Box(
@@ -7045,7 +7157,10 @@ private fun ImmersivePlayerScreen(
         if (drawer == PlayerDrawer.Recent) {
             Surface(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 48.dp, vertical = 30.dp),
+                    .padding(horizontal = 48.dp, vertical = 30.dp)
+                    .drawerFocusContainment(firstRecentFocus, KeyEvent.KEYCODE_DPAD_DOWN) {
+                        drawer = PlayerDrawer.None
+                    },
                 color = GoogleTvTokens.SurfaceCardTranslucent,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(24.dp),
@@ -7077,7 +7192,7 @@ private fun ImmersivePlayerScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        itemsIndexed(recentChannels, key = { index, recent -> "recent-${recent.id}-$index" }) { _, recent ->
+                        itemsIndexed(recentChannels, key = { index, recent -> "recent-${recent.id}-$index" }) { index, recent ->
                             val programme = guide.forChannel(recent)
                                 .firstOrNull { it.startMillis <= now && it.endMillis > now }
                             var isFocused by remember(recent.id) { mutableStateOf(false) }
@@ -7087,6 +7202,10 @@ private fun ImmersivePlayerScreen(
                                     drawer = PlayerDrawer.None
                                 },
                                 modifier = Modifier
+                                    .then(
+                                        if (index == 0) Modifier.focusRequester(firstRecentFocus)
+                                        else Modifier
+                                    )
                                     .googleTvFocusable(
                                         shape = RoundedCornerShape(14.dp),
                                         focusedScale = 1.04f,

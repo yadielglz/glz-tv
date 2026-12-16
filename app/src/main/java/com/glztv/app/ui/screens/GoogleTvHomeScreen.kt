@@ -148,6 +148,8 @@ fun GoogleTvHomeScreen(
     tickerOptions: com.glztv.app.ui.components.TickerDisplayOptions = com.glztv.app.ui.components.TickerDisplayOptions(),
     trafficIncidents: List<com.glztv.app.model.TrafficIncident> = emptyList(),
     onOpenSpeedTest: () -> Unit = {},
+    homeFocusRequester: FocusRequester? = null,
+    livePipPillFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
@@ -192,7 +194,9 @@ fun GoogleTvHomeScreen(
         }.distinctBy { it.id }.take(limit)
     }
 
-    val watchLiveFocus = remember { FocusRequester() }
+    // The caller may own this requester so overlays (exit banner) can hand
+    // focus back to Home's primary action when they dismiss.
+    val watchLiveFocus = remember(homeFocusRequester) { homeFocusRequester ?: FocusRequester() }
     LaunchedEffect(Unit) {
         delay(100)
         runCatching { watchLiveFocus.requestFocus() }
@@ -240,7 +244,8 @@ fun GoogleTvHomeScreen(
             },
             onOpenUpdate = onOpenUpdate,
             onOpenWelcome = onOpenWelcome,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            livePipPillFocusRequester = livePipPillFocusRequester
         )
 
         // ── 2. DirecTV HD Hero Bar (GlzHub Preview Video OR Hero Image / GlzTV Wallpaper + Bled Weather)

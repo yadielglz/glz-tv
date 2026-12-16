@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -175,6 +177,7 @@ fun DtvTopCommandBar(
     onOpenWelcome: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     networkLabel: String? = null,
+    livePipPillFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
@@ -264,7 +267,8 @@ fun DtvTopCommandBar(
                     DtvLivePipHeaderChip(
                         label = pillLabel,
                         onExpand = livePipNav.onExpand,
-                        onFocusPip = livePipNav.onFocusPip
+                        onFocusPip = livePipNav.onFocusPip,
+                        focusRequester = livePipPillFocusRequester
                     )
                 }
 
@@ -466,7 +470,8 @@ private fun DtvTopStatusChip(
 private fun DtvLivePipHeaderChip(
     label: String,
     onExpand: () -> Unit,
-    onFocusPip: () -> Unit
+    onFocusPip: () -> Unit,
+    focusRequester: FocusRequester? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -479,6 +484,10 @@ private fun DtvLivePipHeaderChip(
     ) {
         Row(
             modifier = Modifier
+                .then(
+                    if (focusRequester != null) Modifier.focusRequester(focusRequester)
+                    else Modifier
+                )
                 .clip(pillShape)
                 .background(
                     if (isFocused) DtvChrome.ElectricBlue
