@@ -14,7 +14,7 @@ sub ReportHeartbeat(config as Object, syncState as String, message as String)
         "appVersion": m.version
         "lastError": m.top.lastError
         "activity": { "type": m.top.activityType, "label": m.top.activityLabel }
-        "sync": { "status": syncState, "progress": progress, "message": message }
+        "sync": { "status": syncState, "progress": progress, "message": message, "refreshToken": Text(config.forceRefreshToken) }
     }
     Http(m.hub + "/api/v1/devices/heartbeat", "POST", HubHeaders(), FormatJson(payload))
 end sub

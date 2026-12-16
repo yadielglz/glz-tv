@@ -27,6 +27,7 @@ sub Main()
     Assert(m.store.data.paired = "true" and not m.store.data.DoesExist("code"), "successful pairing clears code")
     heartbeat = ParseJson(m.requests[2].payload)
     Assert(heartbeat.sync.status = "complete", "successful sync reports completion to Hub")
+    Assert(heartbeat.sync["refreshToken"] = "a", "heartbeat acknowledges the delivered refresh token")
 
     m.top.knownVersion = "1"
     m.top.knownRefresh = "a"

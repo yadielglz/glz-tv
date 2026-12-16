@@ -73,6 +73,7 @@ interface Env {
   SUPABASE_PUBLISHABLE_KEY: string;
   SUPABASE_SECRET_KEY: string;
   TMDB_API_TOKEN: string;
+  HUB_COORDINATED_GUIDE?: string;
 }
 
 type JsonValue = Record<string, unknown> | unknown[];
@@ -1428,6 +1429,9 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
     patch.sync_progress = syncProgress;
     patch.sync_message = optionalString(sync.message, "sync message", 160);
     patch.sync_updated_at = new Date().toISOString();
+    const refreshToken = sync.refreshToken;
+    if (guideWriteEnabled(env) && syncStatus === "complete" && typeof refreshToken === "string" &&
+      refreshToken && refreshToken === device.force_refresh_token) patch.applied_refresh_token = refreshToken;
   }
   if (activityType) {
     patch.activity_type = activityType;
@@ -2730,10 +2734,76 @@ async function ownedPlaylist(request: Request, env: Env, playlistId: string): Pr
   return { user, playlist: rows[0] };
 }
 
+function guideWriteEnabled(env: Env): boolean {
+  return env.HUB_COORDINATED_GUIDE === "1";
+}
+
+class GuideWriteError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function withGuideWrite<T>(env: Env, ownerId: string, playlistId: string, action: (token?: string) => Promise<T>): Promise<T> {
+  if (!guideWriteEnabled(env)) return action();
+  const started = Date.now();
+  const token = crypto.randomUUID();
+  const path = `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`;
+  const now = new Date(started).toISOString();
+  const rows = await supabaseJson(env, `${path}&or=(epg_write_expires_at.is.null,epg_write_expires_at.lt.${encodeURIComponent(now)})&select=id`, {
+    method: "PATCH", headers: { prefer: "return=representation" },
+    body: JSON.stringify({ epg_write_token: token, epg_write_expires_at: new Date(started + 10 * 60_000).toISOString() })
+  }) as Record<string, unknown>[];
+  if (!rows[0]) {
+    console.log(JSON.stringify({ event: "epg_write_busy", playlistId }));
+    throw new GuideWriteError("Another guide refresh is running for this playlist. Try again when it finishes.", 409);
+  }
+  try {
+    return await action(token);
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "epg_write_failed", playlistId, wallMs: Date.now() - started,
+      message: error instanceof Error ? error.message : String(error)
+    }));
+    throw error;
+  } finally {
+    await supabaseJson(env, `${path}&epg_write_token=eq.${token}`, {
+      method: "PATCH", body: JSON.stringify({ epg_write_token: null, epg_write_expires_at: null })
+    }).catch((error) => console.error(JSON.stringify({ event: "epg_lease_release_failed", playlistId, error: String(error) })));
+  }
+}
+
+async function commitGuideRevision(
+  env: Env, ownerId: string, playlistId: string, token: string, publicUrl: string,
+  name: string, sourceUrl: string | null, guide: { xml: string; channelCount: number; programmeCount: number },
+  warning: string | null
+): Promise<Record<string, unknown>> {
+  const start = Date.now();
+  const key = `guides/${playlistId}/${token}.xml`;
+  await env.EPG_BUCKET.put(key, guide.xml, { httpMetadata: { contentType: "application/xml; charset=utf-8" } });
+  const dbStart = Date.now();
+  // A transport failure can happen after the database commits. Keep the staged object in that case.
+  const result = await supabaseJson(env, "/rest/v1/rpc/commit_managed_guide", {
+    method: "POST", body: JSON.stringify({
+      p_playlist_id: playlistId, p_owner_id: ownerId, p_token: token, p_public_url: publicUrl,
+      p_name: name, p_source_url: sourceUrl, p_object_key: key, p_channel_count: guide.channelCount,
+      p_programme_count: guide.programmeCount, p_refresh_error: warning
+    })
+  }) as { guide: Record<string, unknown>; obsolete?: string };
+  console.log(JSON.stringify({
+    event: "epg_revision_committed", playlistId, programmes: guide.programmeCount,
+    r2Ms: dbStart - start, dbMs: Date.now() - dbStart
+  }));
+  if (result.obsolete?.startsWith(`guides/${playlistId}/`) && result.obsolete !== key) {
+    await env.EPG_BUCKET.delete(result.obsolete).catch((error) => console.error(JSON.stringify({
+      event: "epg_revision_cleanup_failed", playlistId, error: String(error)
+    })));
+  }
+  return result.guide;
+}
+
 async function getManagedGuide(request: Request, env: Env, playlistId: string): Promise<Response> {
   const { user } = await ownedPlaylist(request, env, playlistId);
   const rows = await supabaseJson(env,
-    `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,name,source_url,channel_count,programme_count,updated_at`
+    `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id,name,source_url,channel_count,programme_count,updated_at,refresh_error`
   ) as Record<string, unknown>[];
   return json({ guide: rows[0] ?? null });
 }
@@ -2741,18 +2811,25 @@ async function getManagedGuide(request: Request, env: Env, playlistId: string): 
 async function saveManagedGuide(request: Request, env: Env, playlistId: string): Promise<Response> {
   const { user, playlist } = await ownedPlaylist(request, env, playlistId);
   const input = await body(request);
+  return withGuideWrite(env, user.id, playlistId, (token) =>
+    saveManagedGuideInput(env, user.id, playlist, playlistId, new URL(request.url).origin, input, token));
+}
+
+async function saveManagedGuideInput(
+  env: Env, ownerId: string, playlist: Record<string, unknown>, playlistId: string, origin: string,
+  input: Record<string, unknown>, token?: string
+): Promise<Response> {
   const rawSourceUrl = optionalString(input.sourceUrl || input.source_url, "EPG source URL", 4096);
   const sourceUrls = parseEpgSourceUrls(rawSourceUrl);
   const sourceUrl = sourceUrls.length ? sourceUrls.join("\n") : null;
   const customName = optionalString(input.name, "guide name", 120);
-  const origin = new URL(request.url).origin;
   let rawXml = input.xml;
 
   if (sourceUrls.length && typeof rawXml !== "string") {
     try {
-      const rebuilt = await rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin, sourceUrls, {
+      const rebuilt = await rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, sourceUrls, {
         useOnlyProvidedUrls: true,
-        customName: customName || undefined
+        customName: customName || undefined, token
       });
       return json({
         guide: rebuilt.guide,
@@ -2773,9 +2850,16 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
   }
   const guide = validateXmlTv(rawXml);
   if (guide.programmeCount <= 0) {
-    throw new Error("EPG guide contains 0 current programmes — existing guide preserved. Check that your EPG sources are up to date.");
+    throw new GuideWriteError("No programmes were available. The published guide remains available.", 422);
   }
   const name = customName || `${String(playlist.title)} Guide`;
+  const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
+  if (token) {
+    const warning = optionalString(input.sourceWarning, "source warning", 500);
+    const revision = await commitGuideRevision(env, ownerId, playlistId, token, publicUrl, name, sourceUrl, guide, warning);
+    await invalidateManagedGuideCache(origin, playlistId);
+    return json({ guide: revision, url: publicUrl });
+  }
   const objectKey = managedGuideObjectKey(playlistId);
   await env.EPG_BUCKET.put(objectKey, guide.xml, {
     httpMetadata: { contentType: "application/xml; charset=utf-8" }
@@ -2787,7 +2871,7 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
       method: "POST",
       headers: { prefer: "resolution=merge-duplicates,return=representation" },
       body: JSON.stringify({
-        owner_id: user.id, playlist_id: playlistId, name, source_url: sourceUrl,
+        owner_id: ownerId, playlist_id: playlistId, name, source_url: sourceUrl,
         xml_content: null, object_key: objectKey,
         channel_count: guide.channelCount, programme_count: guide.programmeCount,
         updated_at: publishedAt, refresh_started_at: null, refresh_error: null
@@ -2797,8 +2881,7 @@ async function saveManagedGuide(request: Request, env: Env, playlistId: string):
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`EPG publish failed: ${detail}`);
   }
-  const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
-  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`, {
+  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${ownerId}`, {
     method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
   });
   await invalidateManagedGuideCache(origin, playlistId);
@@ -3926,7 +4009,7 @@ async function filterXmlTvForPlaylistItems(
   }
 
   if (!sourcesUsed.length) {
-    throw new Error(`Could not fetch any EPG source (${failedSources.join("; ")})`);
+    throw new GuideWriteError(`Could not fetch any EPG source (${failedSources.join("; ")}). The published guide was preserved.`, 502);
   }
 
   // Emit deduplicated canonical <channel> and <programme> blocks keyed by targetCanonicalId
@@ -3971,7 +4054,7 @@ async function rebuildFilteredPlaylistGuide(
   playlistId: string,
   origin: string,
   extraEpgUrls: string[] = [],
-  options: { useOnlyProvidedUrls?: boolean; customName?: string; isBackgroundRebuild?: boolean } = {}
+  options: { useOnlyProvidedUrls?: boolean; customName?: string; isBackgroundRebuild?: boolean; token?: string } = {}
 ): Promise<{
   guide: Record<string, unknown>;
   channelCount: number;
@@ -3984,6 +4067,10 @@ async function rebuildFilteredPlaylistGuide(
   failedSources: string[];
   url: string;
 }> {
+  if (guideWriteEnabled(env) && !options.token) {
+    return withGuideWrite(env, ownerId, playlistId, (token) =>
+      rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, extraEpgUrls, { ...options, token }));
+  }
   const [playlists, existingGuides, poolSources] = await Promise.all([
     supabaseJson(
       env,
@@ -4034,8 +4121,19 @@ async function rebuildFilteredPlaylistGuide(
     itemById.set(String(item.id || ""), item);
   }
 
+  const recordRefreshFailure = async (detail: string) => {
+    if (!existingGuide?.id) return;
+    const publishedFilter = existingGuide.updated_at ? `&updated_at=eq.${encodeURIComponent(String(existingGuide.updated_at))}` : "";
+    await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(String(existingGuide.id))}${publishedFilter}`, {
+      method: "PATCH",
+      body: JSON.stringify({ refresh_started_at: null, refresh_error: detail.slice(0, 500) })
+    }).catch(() => undefined);
+  };
   const tFilterStart = Date.now();
-  const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, tFilterStart);
+  const filtered = await filterXmlTvForPlaylistItems(items, epgUrls, tFilterStart).catch(async (error: unknown) => {
+    if (error instanceof GuideWriteError) await recordRefreshFailure(error.message);
+    throw error;
+  });
   const filterMs = Date.now() - tFilterStart;
 
   if (shouldPreserveExistingGuide(
@@ -4047,18 +4145,31 @@ async function rebuildFilteredPlaylistGuide(
     const detail = filtered.programmeCount <= 0
       ? `EPG rebuild yielded 0 current programmes (${filtered.failedSources.join("; ") || "sources had no current listings"}) — existing guide preserved`
       : `Background EPG rebuild dropped programmes (${existingProgrammeCount} -> ${filtered.programmeCount}) with partial source failures — existing guide preserved`;
-    if (existingGuide?.id) {
-      await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(String(existingGuide.id))}`, {
-        method: "PATCH",
-        body: JSON.stringify({ refresh_started_at: null, refresh_error: detail.slice(0, 500) })
-      }).catch(() => undefined);
-    }
-    throw new Error(detail);
+    await recordRefreshFailure(detail);
+    throw new GuideWriteError(detail, 422);
   }
 
   // Persist auto-matched tvg_ids back to playlist_items whose tvg_id was missing.
   // In background cron mode, re-read fresh item metadata first so concurrent channel-number edits are never overwritten.
-  if (filtered.autoMatchedItems.size > 0) {
+  const persistAutoMatches = async () => {
+    if (!filtered.autoMatchedItems.size) return 0;
+    const entries = [...filtered.autoMatchedItems.entries()].slice(0, 500);
+    if (options.token) {
+      const matches = entries.flatMap(([id, tvg_id]) => {
+        const item = itemById.get(id);
+        return item ? [{ id, previous: item.metadata ?? null, tvg_id }] : [];
+      });
+      if (!matches.length) return 0;
+      try {
+        return Number(await supabaseJson(env, "/rest/v1/rpc/apply_guide_mappings", {
+          method: "POST",
+          body: JSON.stringify({ p_playlist_id: playlistId, p_owner_id: ownerId, p_matches: matches })
+        })) || 0;
+      } catch (error) {
+        console.error(JSON.stringify({ event: "epg_match_batch_failed", playlistId, error: String(error) }));
+        return 0;
+      }
+    }
     if (options.isBackgroundRebuild) {
       const freshPl = await supabaseJson(
         env,
@@ -4070,7 +4181,6 @@ async function rebuildFilteredPlaylistGuide(
         for (const fi of freshItems) itemById.set(String(fi.id || ""), fi);
       }
     }
-    const entries = [...filtered.autoMatchedItems.entries()].slice(0, 500);
     for (let i = 0; i < entries.length; i += 25) {
       await Promise.all(entries.slice(i, i + 25).map(([itemId, matchedTvgId]) => {
         const item = itemById.get(itemId);
@@ -4088,41 +4198,54 @@ async function rebuildFilteredPlaylistGuide(
         ).catch(() => undefined);
       }));
     }
-  }
+    return filtered.autoMatchedItems.size;
+  };
 
   const tR2Start = Date.now();
-  const objectKey = managedGuideObjectKey(playlistId);
-  await env.EPG_BUCKET.put(objectKey, filtered.xml, {
-    httpMetadata: { contentType: "application/xml; charset=utf-8" }
-  });
-  const r2Ms = Date.now() - tR2Start;
-
-  const tDbStart = Date.now();
-  const publishedAt = new Date().toISOString();
+  let r2Ms = 0;
+  let tDbStart = tR2Start;
   const guideName = options.customName || `${String(playlist.title || "GLZ TV")} Guide`;
-  const rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
-    method: "POST",
-    headers: { prefer: "resolution=merge-duplicates,return=representation" },
-    body: JSON.stringify({
-      owner_id: ownerId,
-      playlist_id: playlistId,
-      name: guideName,
-      source_url: epgUrls.join("\n"),
-      xml_content: null,
-      object_key: objectKey,
-      channel_count: filtered.channelCount,
-      programme_count: filtered.programmeCount,
-      updated_at: publishedAt,
-      refresh_started_at: null,
-      refresh_error: filtered.failedSources.length ? `Skipped unreachable sources: ${filtered.failedSources.join("; ")}`.slice(0, 500) : null
-    })
-  }) as Record<string, unknown>[];
-
   const publicUrl = `${origin}/api/v1/guides/${playlistId}.xml.gz`;
-  await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
-  });
+  let rows: Record<string, unknown>[];
+  let autoMatchedTvgIds: number;
+  if (options.token) {
+    rows = [await commitGuideRevision(env, ownerId, playlistId, options.token, publicUrl, guideName, epgUrls.join("\n"), filtered,
+      filtered.failedSources.length ? `Skipped unreachable sources: ${filtered.failedSources.join("; ")}`.slice(0, 500) : null)];
+    tDbStart = Date.now();
+    autoMatchedTvgIds = await persistAutoMatches();
+  } else {
+    autoMatchedTvgIds = await persistAutoMatches();
+    const objectKey = managedGuideObjectKey(playlistId);
+    await env.EPG_BUCKET.put(objectKey, filtered.xml, {
+      httpMetadata: { contentType: "application/xml; charset=utf-8" }
+    });
+    r2Ms = Date.now() - tR2Start;
+
+    tDbStart = Date.now();
+    const publishedAt = new Date().toISOString();
+    rows = await supabaseJson(env, "/rest/v1/epg_guides?on_conflict=playlist_id&select=id,name,source_url,channel_count,programme_count,updated_at", {
+      method: "POST",
+      headers: { prefer: "resolution=merge-duplicates,return=representation" },
+      body: JSON.stringify({
+        owner_id: ownerId,
+        playlist_id: playlistId,
+        name: guideName,
+        source_url: epgUrls.join("\n"),
+        xml_content: null,
+        object_key: objectKey,
+        channel_count: filtered.channelCount,
+        programme_count: filtered.programmeCount,
+        updated_at: publishedAt,
+        refresh_started_at: null,
+        refresh_error: filtered.failedSources.length ? `Skipped unreachable sources: ${filtered.failedSources.join("; ")}`.slice(0, 500) : null
+      })
+    }) as Record<string, unknown>[];
+
+    await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ epg_url: publicUrl, is_published: true, updated_at: publishedAt })
+    });
+  }
   await invalidateManagedGuideCache(origin, playlistId);
   const dbMs = Date.now() - tDbStart;
 
@@ -4151,7 +4274,7 @@ async function rebuildFilteredPlaylistGuide(
     programmeCount: filtered.programmeCount,
     matchedItemCount: filtered.matchedItemCount,
     totalItems: filtered.totalItems,
-    autoMatchedTvgIds: filtered.autoMatchedItems.size,
+    autoMatchedTvgIds,
     rewrittenCount: filtered.rewrittenCount,
     sourcesUsed: filtered.sourcesUsed,
     failedSources: filtered.failedSources,
@@ -4525,7 +4648,7 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
         continue;
       }
 
-      if (guide?.id) {
+      if (guide?.id && !guideWriteEnabled(env)) {
         await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
           method: "PATCH",
           body: JSON.stringify({ refresh_started_at: new Date().toISOString() })
@@ -4547,7 +4670,7 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
         }));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (guide?.id) {
+        if (guide?.id && !guideWriteEnabled(env)) {
           await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
             method: "PATCH",
             body: JSON.stringify({ refresh_started_at: null, refresh_error: message.slice(0, 500) })
@@ -4623,74 +4746,6 @@ async function syncPlaylistPoolEpgHandler(request: Request, env: Env, playlistId
   const origin = new URL(request.url).origin;
   const result = await rebuildFilteredPlaylistGuide(env, user.id, playlistId, origin, extraUrls);
   return json({ ok: true, ...result });
-}
-
-async function refreshManagedGuideSource(env: Env, row: Record<string, unknown>, origin: string): Promise<void> {
-  const guideId = encodeURIComponent(String(row.id));
-  try {
-    // Conditional update provides a cross-isolate lock. Abandoned locks expire.
-    const lockBefore = new Date(Date.now() - 10 * 60_000).toISOString();
-    const claimed = await supabaseJson(env,
-      `/rest/v1/epg_guides?id=eq.${guideId}&or=(refresh_started_at.is.null,refresh_started_at.lt.${encodeURIComponent(lockBefore)})&select=id,owner_id,playlist_id,source_url`,
-      {
-        method: "PATCH",
-        headers: { prefer: "return=representation" },
-        body: JSON.stringify({ refresh_started_at: new Date().toISOString(), refresh_error: null })
-      }
-    ) as Record<string, unknown>[];
-    if (!claimed[0]) return;
-
-    const urls = parseEpgSourceUrls(String(row.source_url || ""));
-    if (!urls.length) throw new Error("No valid EPG source URLs configured");
-
-    // Use streaming filtered EPG rebuild when the playlist has items so 60-80MB Big EPGs never OOM
-    const ownerId = String(claimed[0].owner_id || "");
-    const playlistId = String(claimed[0].playlist_id || row.playlist_id || "");
-    if (ownerId && playlistId) {
-      try {
-        await rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, urls, {
-          isBackgroundRebuild: true
-        });
-        return;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("Playlist has no channels")) throw err;
-      }
-    }
-
-    const refreshed = await fetchAndMergeXmlTvSources(urls);
-    if (refreshed.programmeCount <= 0) {
-      throw new Error("EPG refresh returned 0 programmes — existing guide preserved");
-    }
-    const objectKey = managedGuideObjectKey(String(row.playlist_id));
-    await env.EPG_BUCKET.put(objectKey, refreshed.xml, {
-      httpMetadata: { contentType: "application/xml; charset=utf-8" }
-    });
-    await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${guideId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        xml_content: null,
-        object_key: objectKey,
-        channel_count: refreshed.channelCount,
-        programme_count: refreshed.programmeCount,
-        updated_at: new Date().toISOString(),
-        refresh_started_at: null,
-        refresh_error: refreshed.failed.length ? `Partial refresh warning: ${refreshed.failed.join("; ")}`.slice(0, 500) : null
-      })
-    });
-    await invalidateManagedGuideCache(origin, String(row.playlist_id));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${guideId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ refresh_started_at: null, refresh_error: message.slice(0, 500) })
-    }).catch(() => undefined);
-    console.error(JSON.stringify({
-      event: "managed_epg_background_refresh_failed",
-      guideId: String(row.id),
-      error: message
-    }));
-  }
 }
 
 function managedGuideResponse(body: string | ReadableStream, playlistId: string, gzip: boolean, etag?: string): Response {
@@ -5137,6 +5192,91 @@ async function exportManagedGuide(
   const response = managedGuideResponse(outputBody, playlistId, gzip, etag);
   response.headers.set("x-glzhub-cache", "BYPASS");
   return response;
+}
+
+async function playlistDelivery(request: Request, env: Env, playlistId: string): Promise<Response> {
+  const { user, playlist } = await ownedPlaylist(request, env, playlistId);
+  if (!guideWriteEnabled(env)) return json({ error: "Reviewed delivery is unavailable on this environment." }, 404);
+  const owner = encodeURIComponent(user.id);
+  const id = encodeURIComponent(playlistId);
+  if (request.method === "POST") {
+    const input = await body(request);
+    const guideTime = requiredString(input.guideTime, "guide publish time", 64);
+    if (!Number.isFinite(Date.parse(guideTime))) throw new Error("Invalid guide publish time");
+    const ids = input.deviceIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 1000 ||
+      ids.some((id) => typeof id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) ||
+      new Set(ids).size !== ids.length) throw new Error("Invalid reviewed devices");
+    const token = crypto.randomUUID();
+    const response = await supabase(env, "/rest/v1/rpc/queue_playlist_delivery", {
+      method: "POST", body: JSON.stringify({
+        p_playlist_id: playlistId, p_owner_id: user.id, p_guide_time: guideTime,
+        p_device_ids: [...ids].sort(), p_token: token
+      })
+    });
+    if (response.status === 409) return json({ error: "Delivery scope changed. Review the current guide and devices again." }, 409);
+    if (!response.ok) throw new Error(`Playlist delivery queue failed (${response.status})`);
+    const result = await response.json<{ changed?: boolean; devices?: Record<string, unknown>[] }>();
+    if (result.changed) return json({ error: "Delivery scope changed. Review the current guide and devices again." }, 409);
+    return json({ devices: result.devices || [], token });
+  }
+
+  const [groups, guide, viewers, delivery] = await Promise.all([
+    supabaseJson(env, `/rest/v1/box_groups?owner_id=eq.${owner}&playlist_id=eq.${id}&select=id,name`) as Promise<Record<string, unknown>[]>,
+    supabaseJson(env, `/rest/v1/epg_guides?owner_id=eq.${owner}&playlist_id=eq.${id}&select=updated_at,programme_count`) as Promise<Record<string, unknown>[]>,
+    supabaseJson(env, `/rest/v1/web_viewers?owner_id=eq.${owner}&playlist_id=eq.${id}&allow_live_tv=eq.true&status=eq.active&select=display_name,expires_at`) as Promise<Record<string, unknown>[]>,
+    supabaseJson(env, `/rest/v1/playlists?owner_id=eq.${owner}&id=eq.${id}&select=last_guide_delivery`) as Promise<{
+      last_guide_delivery?: { token: string; deviceIds: string[]; queuedAt: string; guideTime: string };
+    }[]>
+  ]);
+  const byGroup = new Map(groups.map((group) => [String(group.id), group.name]));
+  let filter = `assigned_playlist_id=eq.${id}`;
+  if (byGroup.size) {
+    filter = `or=(assigned_playlist_id.eq.${id},and(assigned_playlist_id.is.null,box_group_id.in.(${[...byGroup.keys()].map(encodeURIComponent).join(",")})))`;
+  }
+  const devices = await supabaseJson(env,
+    `/rest/v1/devices?owner_id=eq.${owner}&${filter}&select=id,name,platform,assigned_playlist_id,box_group_id,last_seen_at,sync_status,sync_message,force_refresh_token,applied_refresh_token&order=name.asc,id.asc`
+  ) as Record<string, unknown>[];
+  const lastDelivery = delivery[0]?.last_guide_delivery;
+  const interestedToken = lastDelivery?.token;
+  const deliveredIds = new Set(lastDelivery?.deviceIds);
+  return json({
+    playlist: { title: playlist.title },
+    guideTime: Number(guide[0]?.programme_count) > 0 ? guide[0].updated_at : null,
+    lastDelivery: lastDelivery ? { deviceIds: lastDelivery.deviceIds, queuedAt: lastDelivery.queuedAt, guideTime: lastDelivery.guideTime } : null,
+    devices: devices.map((device) => ({
+      id: device.id, name: device.name, platform: device.platform, lastSeenAt: device.last_seen_at,
+      assignment: device.assigned_playlist_id ? "Direct assignment" : byGroup.get(String(device.box_group_id)),
+      receiptStatus: !interestedToken || !deliveredIds.has(String(device.id)) ? null
+        : interestedToken !== device.force_refresh_token ? "superseded"
+        : interestedToken === device.applied_refresh_token ? "confirmed"
+        : device.sync_status === "failed" ? "reported_failure"
+        : device.sync_status === "complete" ? "unverified_complete"
+        : device.sync_status === "syncing" ? "syncing" : "queued"
+    })),
+    viewers: viewers.filter((viewer) => !viewer.expires_at || Date.parse(String(viewer.expires_at)) > Date.now()).map((viewer) => viewer.display_name)
+  });
+}
+
+async function deliveryScope(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const url = new URL(request.url);
+  const scope = url.searchParams.get("scope");
+  const owner = encodeURIComponent(user.id);
+  let filter;
+  if (scope === "shared") filter = "";
+  else if (scope === "fleet") filter = `owner_id=eq.${owner}&`;
+  else if (scope === "location") {
+    const siteId = requiredString(url.searchParams.get("site"), "location", 64);
+    const onlineSince = new Date(Date.now() - 10 * 60_000).toISOString();
+    filter = `owner_id=eq.${owner}&site_id=eq.${encodeURIComponent(siteId)}&last_seen_at=gt.${encodeURIComponent(onlineSince)}&`;
+  } else throw new Error("Invalid delivery scope");
+  const response = await supabase(env, `/rest/v1/devices?${filter}select=id&limit=1`, {
+    headers: { prefer: "count=exact" }
+  });
+  const total = response.headers.get("content-range")?.split("/").at(-1);
+  if (!response.ok || !total || !/^\d+$/.test(total)) throw new Error("Delivery target count unavailable");
+  return json({ count: Number(total) });
 }
 
 async function pushPlaylist(request: Request, env: Env, ctx: ExecutionContext, playlistId: string): Promise<Response> {
@@ -6839,7 +6979,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return getExternalM3UPlaylist(request, env, externalM3u[1]);
   }
   if (path === "/api/v1/public-config") {
-    return json({ supabaseUrl: env.SUPABASE_URL, publishableKey: env.SUPABASE_PUBLISHABLE_KEY });
+    return json({ supabaseUrl: env.SUPABASE_URL, publishableKey: env.SUPABASE_PUBLISHABLE_KEY, coordinatedGuide: guideWriteEnabled(env) });
   }
   if (path === "/api/v1/enrollment" && request.method === "POST") return enroll(request, env);
   if (path === "/api/v1/enrollment/claim" && request.method === "POST") return claimEnrollment(request, env);
@@ -6958,6 +7098,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (playlistGuide && request.method === "PUT") return saveManagedGuide(request, env, playlistGuide[1]);
   const playlistGuideExport = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/guide\.xml(\.gz)?$/i);
   if (playlistGuideExport && request.method === "GET") return exportManagedGuide(request, env, ctx, playlistGuideExport[1], Boolean(playlistGuideExport[2]), true);
+  const reviewedDelivery = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/delivery$/i);
+  if (reviewedDelivery && (request.method === "GET" || request.method === "POST")) return playlistDelivery(request, env, reviewedDelivery[1]);
+  if (path === "/api/v1/admin/delivery-scope" && request.method === "GET") return deliveryScope(request, env);
   const playlistPush = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/push$/i);
   if (playlistPush && request.method === "POST") return pushPlaylist(request, env, ctx, playlistPush[1]);
   const playlistSyncPoolEpg = path.match(/^\/api\/v1\/admin\/playlists\/([0-9a-f-]+)\/sync-pool-epg$/i);
@@ -7165,6 +7308,7 @@ export default {
       return await route(request, env, ctx);
     } catch (error) {
       if (error instanceof Response) return error;
+      if (error instanceof GuideWriteError) return json({ error: error.message }, error.status);
       console.error(error);
       const message = error instanceof Error ? error.message : "Unexpected error";
       const isInputError = message.startsWith("Invalid") || message.startsWith("Expected");

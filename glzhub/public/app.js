@@ -20,6 +20,146 @@ const APP_CATALOG = [
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+const requestedPilot = new Set(new URLSearchParams(location.search).get("interface")?.split(",") || []);
+const pilotViews = {
+  devices: "fleet", "device-editor": "fleet", groups: "fleet", sites: "fleet", "web-viewers": "fleet",
+  studio: "broadcast", epg: "broadcast", events: "library", radio: "library", movies: "library",
+  experience: "administration", apps: "administration", settings: "administration"
+};
+const pilotViewIds = { "device-editor": "deviceEditor", "web-viewers": "webViewers" };
+const catalogSearch = {
+  apps: { input: "appSearchInput", render: renderApps },
+  movies: { input: "movieSearchInput", render: renderMovies },
+  radio: { input: "radioSearchInput", render: renderRadioStations },
+  "web-viewers": { input: "viewerSearchInput", render: renderWebViewers }
+};
+let operatorView = "devices";
+
+function pilot(workflow) {
+  return requestedPilot.has("all") || requestedPilot.has(workflow);
+}
+
+function guidePilot() {
+  return pilot("broadcast") && state.config?.coordinatedGuide === true;
+}
+
+function matchesCatalog(view, ...fields) {
+  const search = catalogSearch[view];
+  const query = pilot(pilotViews[view]) ? document.getElementById(search.input)?.value.trim().toLowerCase() : "";
+  return !query || fields.filter(Boolean).join(" ").toLowerCase().includes(query);
+}
+
+function renderOperatorScope() {
+  const view = operatorView;
+  const strip = $("#operatorScope");
+  if (!strip) return;
+  const enabled = view === "epg" ? guidePilot() : pilot(pilotViews[view]);
+  strip.classList.toggle("hidden", !enabled || view === "device-editor");
+  const section = document.getElementById(`${pilotViewIds[view] || (view === "epg" ? "studio" : view)}View`);
+  section?.classList.toggle("operator-pilot", enabled);
+  if (!enabled) return;
+  const playlist = state.playlists.find((item) => item.id === state.selectedStudioPlaylistId);
+  const locationName = state.sites.find((item) => item.id === state.selectedSiteId)?.name;
+  const info = {
+    devices: ["Fleet", "Paired devices", `${state.devices.length} devices · ${state.devices.filter(isOnline).length} online`],
+    groups: ["Fleet", "Device groups", `${state.groups.length} groups`],
+    sites: ["Fleet", "Locations", `${state.sites.length} locations`],
+    "web-viewers": ["Fleet", "Web TV and iOS accounts", `${state.webViewers?.length || 0} viewers`],
+    studio: ["Playlist", playlist?.title || "Choose a playlist", playlist ? `${playlist.playlist_items?.length || 0} channels` : ""],
+    epg: ["Playlist", playlist?.title || "Choose a playlist", playlist ? `${playlist.playlist_items?.length || 0} channels` : ""],
+    events: ["Shared broadcast", "Live events", `${state.events.length} events`],
+    movies: ["Account catalog", "Movies", `${state.movies.length} titles`],
+    radio: ["Account catalog", "Radio", `${state.stations.length} stations · active stations appear in the public catalog`],
+    experience: ["Location", locationName || "Choose a location", `${state.devices.filter((device) => device.site_id && device.site_id === state.selectedSiteId && isOnline(device)).length} online devices`],
+    apps: ["Account library", "Managed apps", `${state.apps.length} apps · install from the device editor`],
+    settings: ["This browser", "Hub preferences", "Fleet templates affect devices when applied"]
+  }[view];
+  if (info) ["#operatorScopeType", "#operatorScopeName", "#operatorScopeDetail"].forEach((id, index) => { $(id).textContent = info[index]; });
+}
+
+function reviewOperatorAction({ title, summary, targets = [], action = "Continue", disabled = false }) {
+  const dialog = $("#operatorReview");
+  if (dialog.open) return Promise.resolve(false);
+  $("#operatorReviewTitle").textContent = title;
+  $("#operatorReviewSummary").textContent = summary;
+  $("#operatorReviewTargets").replaceChildren(...targets.map((label) => {
+    const row = document.createElement("li");
+    row.textContent = label;
+    return row;
+  }));
+  $("#operatorReviewTargets").classList.toggle("hidden", !targets.length);
+  const button = $("#operatorReviewConfirm");
+  button.textContent = action;
+  button.disabled = disabled;
+  dialog.returnValue = "";
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+    dialog.showModal();
+  });
+}
+
+async function reviewScope(workflow, scope, title, action, site = "") {
+  if (!pilot(workflow)) return true;
+  const query = new URLSearchParams({ scope, ...(site ? { site } : {}) });
+  const { count } = await api(`/api/v1/admin/delivery-scope?${query}`);
+  const audience = scope === "shared" ? "shared fleet devices" : scope === "location" ? "online devices at this location" : "devices in this account";
+  return reviewOperatorAction({ title, summary: `${count} ${audience} may receive a configuration refresh.`, action });
+}
+
+for (const [view, search] of Object.entries(catalogSearch)) {
+  const input = document.getElementById(search.input);
+  input?.closest(".operator-search")?.classList.toggle("hidden", !pilot(pilotViews[view]));
+  input?.addEventListener("input", search.render);
+}
+for (const group of $$("[data-operator-tabs]")) {
+  const section = group.closest("section");
+  const workflow = section?.id === "deviceEditorView" ? "fleet" : "administration";
+  if (!pilot(workflow)) continue;
+  group.setAttribute("role", "tablist");
+  const tabs = [...group.querySelectorAll("button")];
+  const selectTab = (tab) => {
+    tabs.forEach((button) => {
+      const selected = button === tab;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+  };
+  tabs.forEach((tab) => {
+    const panelId = tab.dataset.tab || tab.dataset.setTab;
+    const panel = document.getElementById(panelId);
+    tab.id ||= `operatorTab-${panelId}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panelId);
+    panel?.setAttribute("role", "tabpanel");
+    panel?.setAttribute("aria-labelledby", tab.id);
+  });
+  selectTab(tabs.find((button) => button.classList.contains("active")));
+  group.addEventListener("click", (event) => {
+    const tab = event.target.closest("button");
+    if (tabs.includes(tab)) selectTab(tab);
+  });
+  group.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    const next = { Home: 0, End: tabs.length - 1, ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+  });
+}
+
+const interfaceLink = $("#hubInterfaceLink");
+if (interfaceLink) {
+  const url = new URL(location.href);
+  const active = ["fleet", "broadcast", "library", "administration"].some(pilot);
+  if (active) url.searchParams.delete("interface");
+  else url.searchParams.set("interface", "all");
+  interfaceLink.href = url.pathname + url.search + url.hash;
+  interfaceLink.textContent = active ? "Use previous interface" : "Try redesigned Hub";
+  interfaceLink.classList.remove("hidden");
+}
+
 async function api(path, options = {}) {
   const headers = { "content-type": "application/json", ...(options.headers || {}) };
   if (state.session?.access_token) headers.authorization = `Bearer ${state.session.access_token}`;
@@ -64,6 +204,7 @@ function restoreSession() {
 function showApp() {
   const authed = Boolean(state.session) && !inviteToken;
   if (!authed) { stopStreamPreview(); closePairDialog(); }
+  toggleMobileNav(false, false);
   const shell = $(".shell");
   if (shell) shell.classList.toggle("unauthed", !authed);
   $("#inviteView")?.classList.toggle("hidden", !inviteToken);
@@ -133,7 +274,8 @@ function showView(name) {
   if (openEpgTab) {
     name = "studio";
   }
-  toggleMobileNav(false);
+  const drawerWasOpen = $("#mainRail").classList.contains("open");
+  toggleMobileNav(false, false);
   $("#mainAppHeader").classList.toggle("hidden", name === "device-editor");
   $("#devicesView").classList.toggle("hidden", name !== "devices");
   $("#deviceEditorView").classList.toggle("hidden", name !== "device-editor");
@@ -147,7 +289,9 @@ function showView(name) {
   $("#moviesView")?.classList.toggle("hidden", name !== "movies");
   $("#studioView").classList.toggle("hidden", name !== "studio");
   $("#settingsView")?.classList.toggle("hidden", name !== "settings");
-  $("#pairButton").classList.toggle("hidden", name === "device-editor" || name === "settings" || name === "web-viewers");
+  ["#pairButton", "#refreshDashboardButton", "#syncAllScreensButton"].forEach((id) => {
+    $(id)?.classList.toggle("hidden", name !== "devices");
+  });
 
   const pageTitles = {
     "web-viewers": "Web & iOS Viewers",
@@ -158,43 +302,54 @@ function showView(name) {
     radio: "Radio Streams",
     events: "Live Event Channels",
     movies: "Movie Library",
-    studio: "Playlists & EPG Studio",
+    studio: "Lineups",
     settings: "Hub Settings & Administration",
     devices: "Your TVs"
   };
   $("#pageTitle").textContent = pageTitles[name] || "Your TVs";
 
   const breadcrumbSections = {
-    devices: { section: "Fleet Management", current: "Devices" },
-    groups: { section: "Fleet Management", current: "Device Groups" },
-    sites: { section: "Fleet Management", current: "Locations" },
-    "web-viewers": { section: "Fleet Management", current: "Web Viewers" },
-    studio: { section: "Broadcast & Channels", current: "Playlists & EPG" },
-    events: { section: "Broadcast & Channels", current: "Live Events" },
-    movies: { section: "Broadcast & Channels", current: "Movies" },
-    radio: { section: "Broadcast & Channels", current: "Radio Streams" },
-    experience: { section: "Branding & Apps", current: "Home Branding" },
-    apps: { section: "Branding & Apps", current: "App Library" },
-    settings: { section: "System", current: "Hub Settings & Administration" }
+    devices: { section: "Fleet", current: "Devices" },
+    groups: { section: "Fleet", current: "Device Groups" },
+    sites: { section: "Fleet", current: "Locations" },
+    "web-viewers": { section: "Fleet", current: "Web Viewers" },
+    studio: { section: "Broadcast", current: "Lineups" },
+    events: { section: "Broadcast", current: "Live Events" },
+    movies: { section: "Library", current: "Movies" },
+    radio: { section: "Library", current: "Radio Streams" },
+    experience: { section: "Administration", current: "Home Branding" },
+    apps: { section: "Administration", current: "App Library" },
+    settings: { section: "Administration", current: "Settings" }
   };
-  const bc = breadcrumbSections[name] || { section: "Fleet Management", current: "Your TVs" };
+  const bc = breadcrumbSections[name] || { section: "Fleet", current: "Your TVs" };
   const bcSectionEl = $("#bcSection");
   const bcCurrentEl = $("#bcCurrent");
   if (bcSectionEl) bcSectionEl.textContent = bc.section;
   if (bcCurrentEl) bcCurrentEl.textContent = bc.current;
 
-  $$(".nav[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === (name === "device-editor" ? "devices" : name)));
+  setActiveRailLink(openEpgTab ? "epg" : name === "device-editor" ? "devices" : name);
   if (name === "web-viewers") loadWebViewers();
   if (name === "radio") loadRadioStations();
   if (name === "events") loadEventChannels();
   if (name === "movies") loadMovies();
   if (name === "studio") {
-    loadPlaylists();
-    if (openEpgTab) switchStudioTab("epg");
+    if (!openEpgTab || state.playlists.length) loadPlaylists();
+    switchStudioTab(openEpgTab ? "epg" : "lineups");
   }
   if (name === "groups") loadDevices();
   if (name === "settings") renderSettings();
+  operatorView = openEpgTab ? "epg" : name;
   updateNavBadges();
+  if (drawerWasOpen) $("#pageTitle").focus();
+}
+
+function setActiveRailLink(view) {
+  $$(".nav[data-view]").forEach((button) => {
+    const active = button.dataset.view === view;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
 }
 
 function isOnline(device) {
@@ -713,7 +868,8 @@ function renderApps() {
   $("#appEmpty")?.classList.toggle("hidden", state.apps.length > 0);
   const container = $("#appList");
   if (!container) return;
-  container.innerHTML = state.apps.map((app) => `
+  const apps = state.apps.filter((app) => matchesCatalog("apps", app.name, app.package_name, app.version_name));
+  container.innerHTML = apps.map((app) => `
     <article class="group-card" data-app-id="${app.id}">
       <div class="card-main-info">
         <div class="card-glyph-badge">
@@ -732,7 +888,7 @@ function renderApps() {
         <button type="button" class="secondary edit-app" data-app-id="${app.id}">Edit</button>
       </div>
     </article>
-  `).join("");
+  `).join("") || (state.apps.length ? '<p class="operator-empty">No apps match your search.</p>' : "");
   $$(".edit-app").forEach((button) => button.addEventListener("click", () => openApp(button.dataset.appId)));
   updateNavBadges();
 }
@@ -909,6 +1065,10 @@ function showToast(message, type = "info", duration = 3000) {
   const iconEl = $("#toastIcon");
   if (!toastEl) return;
 
+  if (pilot(pilotViews[operatorView])) {
+    if (type === "error") message = `Failed · ${message}`;
+    if (type === "warning") message = `Warning · ${message}`;
+  }
   if (msgEl) msgEl.textContent = message;
   else toastEl.textContent = message;
 
@@ -1039,11 +1199,12 @@ function setDesktopRailCollapsed(collapsed, persist = true) {
   if (!shell) return;
   const isCollapsed = Boolean(collapsed);
   shell.classList.toggle("rail-collapsed", isCollapsed);
-  const toggleBtn = $("#desktopRailToggleBtn");
-  if (toggleBtn) {
+  $$("[data-toggle-desktop-rail]").forEach((toggleBtn) => {
     toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
     toggleBtn.title = isCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)";
-  }
+    toggleBtn.setAttribute("aria-label", isCollapsed ? "Expand sidebar" : "Collapse sidebar");
+  });
+  if (isCollapsed && $("#mainRail")?.contains(document.activeElement)) $("#desktopRailToggleBtn")?.focus();
   if (persist) {
     try { localStorage.setItem(DESKTOP_RAIL_KEY, isCollapsed ? "1" : "0"); } catch {}
   }
@@ -1076,15 +1237,52 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-function toggleMobileNav(open) {
+const mobileRailMedia = window.matchMedia?.("(max-width: 768px)");
+
+function toggleMobileNav(open, restoreFocus = true) {
   const rail = $("#mainRail");
   const backdrop = $("#railBackdrop");
   if (!rail || !backdrop) return;
-  const shouldOpen = open ?? !rail.classList.contains("open");
+  const wasOpen = rail.classList.contains("open");
+  const isMobile = mobileRailMedia?.matches ?? window.innerWidth <= 768;
+  const shouldOpen = isMobile && open;
+  const trigger = $("#mobileNavToggle");
   rail.classList.toggle("open", shouldOpen);
+  rail.inert = isMobile && !shouldOpen;
   backdrop.classList.toggle("hidden", !shouldOpen);
+  trigger.setAttribute("aria-expanded", String(shouldOpen));
+  $("main").inert = shouldOpen;
+  if (shouldOpen) {
+    rail.setAttribute("role", "dialog");
+    rail.setAttribute("aria-modal", "true");
+    $("#closeRailButton").focus();
+  } else {
+    rail.removeAttribute("role");
+    rail.removeAttribute("aria-modal");
+    if (wasOpen && restoreFocus && isMobile) trigger.focus();
+  }
 }
 
+mobileRailMedia?.addEventListener("change", () => toggleMobileNav(false));
+$("#mainRail")?.addEventListener("keydown", (event) => {
+  if (!$("#mainRail").classList.contains("open")) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    toggleMobileNav(false);
+  }
+  if (event.key !== "Tab") return;
+  const controls = $$("#mainRail :is(a[href], button, [tabindex='0'])")
+    .filter((control) => !control.disabled && control.getClientRects().length);
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+});
 $("#mobileNavToggle")?.addEventListener("click", () => toggleMobileNav(true));
 $("#closeRailButton")?.addEventListener("click", () => toggleMobileNav(false));
 $("#railBackdrop")?.addEventListener("click", () => toggleMobileNav(false));
@@ -1183,6 +1381,7 @@ function toggleTheme() {
 }
 
 function updateNavBadges() {
+  renderOperatorScope();
   const onlineCount = state.devices.filter(isOnline).length;
   const total = state.devices.length;
   const devBadge = $("#navCountDevices");
@@ -1489,9 +1688,9 @@ async function applyDefaultsToFleet() {
     showToast("No televisions connected to apply baseline to.", "warning");
     return;
   }
-  if (!confirm(`Apply provisioning baseline across all ${count} connected televisions?`)) {
-    return;
-  }
+  if (pilot("administration")) {
+    if (!await reviewOperatorAction({ title: "Apply provisioning baseline", summary: `Save baseline settings and queue sync for ${count} devices in this account.`, action: "Apply baseline" })) return;
+  } else if (!confirm(`Apply provisioning baseline across all ${count} connected televisions?`)) return;
   showToast(`Applying baseline to ${count} televisions…`, "info");
   let updatedCount = 0;
   for (const device of state.devices) {
@@ -1519,13 +1718,14 @@ async function applyDefaultsToFleet() {
     }
   }
   await loadDevices();
-  showToast(`Baseline provisioned to ${updatedCount} televisions!`, "success");
+  showToast(`Baseline saved for ${updatedCount} of ${count} devices · ${count - updatedCount} failed.`, updatedCount === count ? "success" : "warning");
 }
 
 async function syncAllDevices() {
   const btn = $("#syncAllScreensButton");
   if (btn) btn.disabled = true;
   try {
+    if (!await reviewScope("fleet", "fleet", "Queue full fleet sync", "Queue fleet sync")) return;
     const res = await api("/api/v1/admin/devices/sync-all", { method: "POST" });
     showToast(`Broadcast sync queued for ${res.syncedCount ?? res.queued ?? state.devices.length} screens`, "success");
     await loadDevices();
@@ -1565,20 +1765,7 @@ $("#refreshDashboardButton")?.addEventListener("click", async () => {
   }
 });
 
-$("#syncAllScreensButton")?.addEventListener("click", async () => {
-  const btn = $("#syncAllScreensButton");
-  if (!btn) return;
-  btn.disabled = true;
-  try {
-    const res = await api("/api/v1/admin/devices/sync-all", { method: "POST" });
-    showToast(`Fleet sync broadcasted to ${res.syncedCount || 0} screens`, "success");
-    await refreshDeviceActivity();
-  } catch (err) {
-    showToast(err.message, "error");
-  } finally {
-    btn.disabled = false;
-  }
-});
+$("#syncAllScreensButton")?.addEventListener("click", syncAllDevices);
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -1894,11 +2081,15 @@ async function saveGuestExperience(syncToTvs = true) {
     showToast("Please select a location first.", "warning");
     return;
   }
+  const siteId = state.selectedSiteId;
+  const siteName = state.sites.find((site) => site.id === siteId)?.name || "Selected location";
   try {
+    if (syncToTvs && !await reviewScope("administration", "location", `Publish branding · ${siteName}`, "Publish and queue", siteId)) return;
+    if (state.selectedSiteId !== siteId) return;
     const result = await api("/api/v1/admin/guest-experience", {
       method: "PATCH",
       body: JSON.stringify({
-        site_id: state.selectedSiteId,
+        site_id: siteId,
         property_name: $("#propertyName").value,
         welcome_message: $("#welcomeMessage").value,
         logo_url: $("#logoUrl").value || null,
@@ -1913,12 +2104,12 @@ async function saveGuestExperience(syncToTvs = true) {
         queue_sync: syncToTvs
       })
     });
-    state.experience = result.profile;
+    if (state.selectedSiteId === siteId) state.experience = result.profile;
     if (syncToTvs) {
       const count = result.pushedDevices || 0;
       showToast(count > 0 ? `Home branding published & queued on ${count} online TV${count === 1 ? "" : "s"}.` : `Home branding saved (no online TVs currently assigned to this location).`, "success");
     } else {
-      showToast("Home branding saved as draft (TV sync postponed)", "success");
+      showToast("Home branding saved · immediate TV sync postponed", "success");
     }
   } catch (error) {
     $("#experienceError").textContent = error.message;
@@ -1937,6 +2128,7 @@ $("#saveExperienceDraftBtn")?.addEventListener("click", () => saveGuestExperienc
 
 $("#experienceSite").addEventListener("change", async (event) => {
   state.selectedSiteId = event.target.value || null;
+  renderOperatorScope();
   $("#experienceError").textContent = "";
   try {
     await loadExperience();
@@ -2046,6 +2238,11 @@ $("#deployButton").addEventListener("click", async () => {
   if (!deviceId || !appId) return;
   $("#deviceError").textContent = "";
   try {
+    const device = state.devices.find((item) => item.id === deviceId);
+    const app = state.apps.find((item) => item.id === appId);
+    if ((pilot("fleet") || pilot("administration")) && !await reviewOperatorAction({
+      title: `Queue install · ${app?.name || "Managed app"}`, summary: `1 device · ${device?.name || "Selected device"}`, action: "Queue install"
+    })) return;
     await api(`/api/v1/admin/devices/${deviceId}/commands`, {
       method: "POST", body: JSON.stringify({ appId })
     });
@@ -2215,6 +2412,7 @@ restartPollingIntervals();
 await loadPublicConfig();
 restoreSession();
 showApp();
+renderOperatorScope();
 if (state.session) {
   loadDevices().catch((err) => {
     console.warn("Session expired or rejected:", err);
@@ -2246,7 +2444,9 @@ function renderRadioStations() {
   container.innerHTML = "";
   empty.classList.toggle("hidden", state.stations.length > 0);
 
-  if (state.stations.length > 0) {
+  const stations = state.stations.filter((station) => matchesCatalog("radio", station.name, station.station_code, station.genre));
+  if (state.stations.length && !stations.length) container.innerHTML = '<p class="operator-empty">No stations match your search.</p>';
+  if (stations.length > 0) {
     const card = document.createElement("article");
     card.className = "editor-card";
     card.style.padding = "0";
@@ -2259,7 +2459,7 @@ function renderRadioStations() {
             <svg class="icon"><use href="#icon-radio"/></svg>
           </div>
           <div>
-            <h4 style="margin: 0; font-size: 14px;">Active Radio Broadcast Streams (${state.stations.length})</h4>
+            <h4 style="margin: 0; font-size: 14px;">Radio stations (${stations.length} of ${state.stations.length})</h4>
             <small style="color: var(--text-muted); font-size: 11.5px;">Live audio streams broadcasted to GLZ Radio mobile and web engines</small>
           </div>
         </div>
@@ -2276,12 +2476,12 @@ function renderRadioStations() {
             </tr>
           </thead>
           <tbody>
-            ${state.stations.map((station) => `
+            ${stations.map((station) => `
               <tr>
                 <td style="font-weight: 600; color: var(--text-main);">
                   <div style="display: flex; align-items: center; gap: 10px;">
                     ${station.logo_url ? `<img src="${escapeHtml(station.logo_url)}" style="width: 24px; height: 24px; object-fit: contain; border-radius: 4px;" onerror="this.style.display='none'">` : ''}
-                    <span>${escapeHtml(station.name)}</span>
+                    <span>${escapeHtml(station.name)}${station.is_active === false ? ' <small class="meta-pill">Inactive</small>' : ""}</span>
                   </div>
                 </td>
                 <td><code style="color: var(--accent); font-weight: 700;">${escapeHtml(station.station_code)}</code></td>
@@ -2321,6 +2521,8 @@ function openRadioDialog(id = null) {
   $("#radioBitrate").value = station ? station.bitrate : 128;
   $("#radioStreamUrl").value = station ? station.stream_url : "";
   $("#radioLogoUrl").value = station ? station.logo_url || "" : "";
+  $("#radioActiveField").classList.toggle("hidden", !pilot("library"));
+  $("#radioActive").checked = station?.is_active !== false;
   $("#radioDialogTitle").textContent = station ? "Edit radio station" : "Add radio station";
   $("#radioError").textContent = "";
   dialog.showModal();
@@ -2339,9 +2541,11 @@ $("#radioForm")?.addEventListener("submit", async (event) => {
     genre: $("#radioGenre").value,
     bitrate: Number($("#radioBitrate").value),
     streamUrl: $("#radioStreamUrl").value,
-    logoUrl: $("#radioLogoUrl").value || null
+    logoUrl: $("#radioLogoUrl").value || null,
+    ...(pilot("library") ? { is_active: $("#radioActive").checked } : {})
   };
   try {
+    if (!await reviewScope("library", "shared", "Save radio station", "Save station")) return;
     if (id) {
       await api(`/api/v1/admin/radio-stations/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
     } else {
@@ -2356,8 +2560,9 @@ $("#radioForm")?.addEventListener("submit", async (event) => {
 });
 
 async function deleteRadioStation(id) {
-  if (!confirm("Are you sure you want to delete this radio station?")) return;
+  if (!pilot("library") && !confirm("Are you sure you want to delete this radio station?")) return;
   try {
+    if (!await reviewScope("library", "shared", "Delete radio station", "Delete station")) return;
     await api(`/api/v1/admin/radio-stations/${id}`, { method: "DELETE" });
     toast("Radio station deleted.");
     await loadRadioStations();
@@ -2381,7 +2586,8 @@ function renderMovies() {
   const empty = $("#movieEmpty");
   if (!container || !empty) return;
   empty.classList.toggle("hidden", state.movies.length > 0);
-  container.innerHTML = state.movies.map((movie) => `
+  const movies = state.movies.filter((movie) => matchesCatalog("movies", movie.title, movie.release_year, ...(movie.genres || [])));
+  container.innerHTML = movies.map((movie) => `
     <article class="movie-admin-card ${movie.is_active && movie.show_on_home ? "" : "movie-muted"}">
       <div class="movie-admin-poster">
         ${movie.poster_url ? `<img src="${escapeHtml(movie.poster_url)}" alt="" loading="lazy">` : `<div class="movie-poster-placeholder"><svg class="icon-lg"><use href="#icon-play"/></svg></div>`}
@@ -2398,7 +2604,7 @@ function renderMovies() {
         </div>
       </div>
     </article>
-  `).join("");
+  `).join("") || (state.movies.length ? '<p class="operator-empty">No movies match your search.</p>' : "");
   $$(".edit-movie").forEach((button) => button.addEventListener("click", () => openMovieDialog(button.dataset.id)));
   $$(".preview-movie").forEach((button) => button.addEventListener("click", () => {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
@@ -2408,6 +2614,7 @@ function renderMovies() {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
     if (!movie) return;
     try {
+      if (!await reviewScope("library", "fleet", "Change Home movie visibility", "Save visibility")) return;
       await api(`/api/v1/admin/movies/${movie.id}`, { method: "PATCH", body: JSON.stringify({ showOnHome: !movie.show_on_home }) });
       await loadMovies();
       showToast(movie.show_on_home ? "Movie removed from TV Home." : "Movie added to TV Home.", "success");
@@ -2498,17 +2705,19 @@ $("#movieForm")?.addEventListener("submit", async (event) => {
     showOnHome: $("#movieShowOnHome").checked
   };
   try {
+    if (!await reviewScope("library", "fleet", "Save movie", "Save movie")) return;
     await api(id ? `/api/v1/admin/movies/${id}` : "/api/v1/admin/movies", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
     $("#movieDialog").close();
     await loadMovies();
-    showToast("Movie saved and TV sync queued.", "success");
+    showToast("Movie saved. Device catalog versions updated.", "success");
   } catch (error) { $("#movieError").textContent = error.message; }
 });
 
 $("#deleteMovieButton")?.addEventListener("click", async () => {
   const id = $("#movieId").value;
-  if (!id || !confirm("Delete this movie from GLZ Hub?")) return;
+  if (!id || (!pilot("library") && !confirm("Delete this movie from GLZ Hub?"))) return;
   try {
+    if (!await reviewScope("library", "fleet", "Delete movie", "Delete movie")) return;
     await api(`/api/v1/admin/movies/${id}`, { method: "DELETE" });
     $("#movieDialog").close();
     await loadMovies();
@@ -2681,15 +2890,38 @@ async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeli
 
 async function publishAllPlaylistsEpg() {
   if (!state.playlists.length) await loadPlaylists().catch(() => {});
-  const targets = (state.playlists || []).filter((p) => Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
+  const reviewed = guidePilot();
+  const targets = (state.playlists || []).filter((p) => (!reviewed || p.target_app !== "radio") &&
+    Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
   if (!targets.length) {
     showToast("No playlists with channels found to publish EPG.", "error");
     return;
   }
   const btn = $("#studioPublishAllEpgBtn");
   if (btn) btn.disabled = true;
-  showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
   try {
+    if (reviewed) {
+      if (!await reviewOperatorAction({
+        title: "Rebuild and publish guides", summary: `${targets.length} playlists · Device pushes are reviewed separately.`,
+        targets: targets.map((playlist) => playlist.title), action: "Publish guides"
+      })) return;
+      const failed = [];
+      for (const [index, playlist] of targets.entries()) {
+        showToast(`Publishing ${index + 1} of ${targets.length} · ${playlist.title}`, "info");
+        try {
+          await api(`/api/v1/admin/playlists/${playlist.id}/sync-pool-epg`, { method: "POST", body: "{}" });
+        } catch (error) {
+          failed.push(`${playlist.title} · ${error.message}`);
+        }
+      }
+      const summary = `Published ${targets.length - failed.length} of ${targets.length} guides.`;
+      if (failed.length) {
+        await reviewOperatorAction({ title: "Guide publish results", summary, targets: failed, action: "Done" });
+      } else showToast(summary, "success");
+      await loadPlaylists();
+      return;
+    }
+    showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
     if (typeof DecompressionStream !== "undefined") {
       const poolRes = await api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] }));
       const baseUrls = [GLZ_MASTER_EPG_URL];
@@ -2845,7 +3077,7 @@ function renderPlaylists() {
       const isActive = state.selectedStudioPlaylistId === pl.id;
       const usage = getPlaylistUsageSummary(pl.id);
       return `
-        <button type="button" class="studio-playlist-tab${isActive ? " is-active" : ""}" data-select-playlist="${escapeHtml(pl.id)}">
+        <button type="button" class="studio-playlist-tab${isActive ? " is-active" : ""}" data-select-playlist="${escapeHtml(pl.id)}" aria-pressed="${isActive}">
           <div class="studio-playlist-tab-top">
             <span class="studio-playlist-tab-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>
             <span class="studio-badge ${usage ? "published" : ""}">${usage ? "In Use" : "Unassigned"}</span>
@@ -2861,7 +3093,9 @@ function renderPlaylists() {
     selector.querySelectorAll("[data-select-playlist]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedStudioPlaylistId = btn.dataset.selectPlaylist;
+        const wasFocused = document.activeElement === btn;
         renderPlaylists();
+        if (wasFocused) selector.querySelector("[aria-pressed='true']")?.focus();
       });
     });
   }
@@ -2903,13 +3137,13 @@ function renderPlaylists() {
         <details class="studio-actions-menu">
           <summary>EPG ▾</summary>
           <div class="studio-actions-dropdown">
-            <button type="button" class="sync-pool-epg" data-id="${pl.id}">Sync EPG Now (Master + Pool)</button>
+            <button type="button" class="sync-pool-epg" data-id="${pl.id}">${guidePilot() ? "Review Master guide preview" : "Sync EPG Now (Master + Pool)"}</button>
             <button type="button" class="edit-guide" data-id="${pl.id}">Open in EPG Guide Tab</button>
             <div class="studio-menu-divider"></div>
             <button type="button" class="publish-all-epg">Publish EPG for All Playlists</button>
           </div>
         </details>
-        <button type="button" class="secondary push-playlist" data-id="${pl.id}">Push to Fleet</button>
+        <button type="button" class="secondary push-playlist" data-id="${pl.id}">${guidePilot() ? "Review device push" : "Push to Fleet"}</button>
         <details class="studio-actions-menu">
           <summary>More ▾</summary>
           <div class="studio-actions-dropdown">
@@ -3039,6 +3273,12 @@ function renderPlaylists() {
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
   $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
+    if (guidePilot()) {
+      state.selectedStudioPlaylistId = btn.dataset.id;
+      switchStudioTab("epg");
+      epgNotice("Select Refresh Master preview to review updated listings.");
+      return;
+    }
     await syncSinglePlaylistEpg(btn.dataset.id);
   }));
   $$(".publish-all-epg").forEach((btn) => btn.addEventListener("click", async () => {
@@ -3097,12 +3337,16 @@ function renderPlaylists() {
   $$(".export-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); exportPlaylist(btn.dataset.id); }));
   $$(".edit-guide").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
-    epgState.playlistId = btn.dataset.id;
+    state.selectedStudioPlaylistId = btn.dataset.id;
     switchStudioTab("epg");
   }));
   $$(".push-playlist").forEach((btn) => btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
+      if (guidePilot()) {
+        await guideDeliveryReview(btn.dataset.id, btn);
+        return;
+      }
       const result = await api(`/api/v1/admin/playlists/${btn.dataset.id}/push`, { method: "POST" });
       const count = result.totalDevices || result.pushedDevices || 0;
       const onlineCount = result.onlineDevices || 0;
@@ -4247,10 +4491,29 @@ const bigPoolState = {
 
 function switchStudioTab(tab) {
   const activeTab = tab === "pool" || tab === "epg" ? tab : "lineups";
-  $("#studioTabLineups")?.classList.toggle("is-active", activeTab === "lineups");
-  $("#studioTabPool")?.classList.toggle("is-active", activeTab === "pool");
-  $("#studioTabEpg")?.classList.toggle("is-active", activeTab === "epg");
+  $$("[data-studio-tab]").forEach((button) => {
+    const active = button.dataset.studioTab === activeTab;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+  if (!$("#studioView").classList.contains("hidden")) {
+    const title = { lineups: "Lineups", pool: "Channel Pool", epg: "Guide" }[activeTab];
+    $("#pageTitle").textContent = title;
+    $("#bcCurrent").textContent = title;
+    setActiveRailLink(activeTab === "epg" ? "epg" : "studio");
+    operatorView = activeTab === "epg" ? "epg" : "studio";
+    renderOperatorScope();
+  }
+  const revisedGuide = activeTab === "epg" && guidePilot();
+  $("#studioView").classList.toggle("guide-pilot", revisedGuide);
+  $("#guideDelivery")?.classList.toggle("hidden", !revisedGuide);
+  if (activeTab === "epg") {
+    $("#epgSyncMasterBtn span").textContent = revisedGuide ? "Refresh Master preview" : "Sync Master EPG";
+    $("#epgSyncMasterBtn").title = revisedGuide ? "Review fresh listings from Master EPG" : "Sync this playlist from the Master EPG + configured pool feeds";
+  }
   $("#studioLineupsPanel")?.classList.toggle("hidden", activeTab !== "lineups");
+  $("#studioLineupActions")?.classList.toggle("hidden", activeTab === "epg");
   $("#studioBigPoolPanel")?.classList.toggle("hidden", activeTab !== "pool");
   $("#studioEpgPanel")?.classList.toggle("hidden", activeTab !== "epg");
   if (activeTab === "pool") {
@@ -4259,16 +4522,30 @@ function switchStudioTab(tab) {
       loadBigPoolChannels({ page: 1 });
     }
   } else if (activeTab === "epg") {
-    if (!epgState.playlistId && state.selectedStudioPlaylistId) {
-      epgState.playlistId = state.selectedStudioPlaylistId;
-    }
     openEpgStudio();
+  } else {
+    renderPlaylists();
   }
 }
 
 $$("[data-studio-tab]").forEach((btn) =>
   btn.addEventListener("click", () => switchStudioTab(btn.dataset.studioTab))
 );
+$(".studio-subtabs")?.addEventListener("keydown", (event) => {
+  const tabs = $$("[data-studio-tab]");
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const target = {
+    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    ArrowRight: (index + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1
+  }[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  switchStudioTab(tabs[target].dataset.studioTab);
+  tabs[target].focus();
+});
 
 function getPlaylistMembershipMap() {
   const byUrl = new Map();
@@ -4655,6 +4932,7 @@ async function openBulkNumbering(playlistId) {
   existing?.remove();
 
   const initialPolicy = resolvePlaylistPolicyClient(playlist);
+  const curatedPilot = pilot("broadcast") && initialPolicy === "curated";
   const dialog = document.createElement("dialog");
   dialog.className = "bulk-numbering-dialog";
   dialog.setAttribute("aria-labelledby", "bnDialogTitle");
@@ -4672,8 +4950,8 @@ async function openBulkNumbering(playlistId) {
       </div>
       <div class="bn-header-right">
         <div class="bn-mode-switch" role="tablist" aria-label="Numbering scope">
-          <button type="button" class="bn-mode-btn" data-mode="missing_only" role="tab" aria-selected="false">Missing / Invalid Only</button>
-          <button type="button" class="bn-mode-btn is-active" data-mode="reorganize" role="tab" aria-selected="true">Full Reorganize</button>
+          <button type="button" class="bn-mode-btn${curatedPilot ? " is-active" : ""}" data-mode="missing_only" role="tab" aria-selected="${curatedPilot}">${curatedPilot ? "Fill eligible blanks" : "Missing / Invalid Only"}</button>
+          <button type="button" class="bn-mode-btn${curatedPilot ? "" : " is-active"}" data-mode="reorganize" role="tab" aria-selected="${!curatedPilot}" ${curatedPilot ? "hidden" : ""}>Full Reorganize</button>
         </div>
         <button type="button" data-cancel aria-label="Close preview" class="bn-close">×</button>
       </div>
@@ -4744,7 +5022,7 @@ async function openBulkNumbering(playlistId) {
   const overrides = Object.create(null);
   const lockOverrides = Object.create(null);
   const metaOverrides = Object.create(null);
-  let planMode = "reorganize";
+  let planMode = curatedPilot ? "missing_only" : "reorganize";
   let activeTierFilter = "";
   let token = null;
   let busy = false;
@@ -5657,6 +5935,10 @@ function renderBoxGroups() {
         showToast("No boxes assigned to this group.", "warning");
         return;
       }
+      if (pilot("fleet") && !await reviewOperatorAction({
+        title: `Refresh lineup · ${group.name}`, summary: `Queue ${groupBoxes.length} assigned devices.`,
+        targets: groupBoxes.map((device) => device.name || "Unnamed device"), action: "Queue refresh"
+      })) return;
       const token = new Date().toISOString();
       const onlineBoxes = groupBoxes.filter(isOnline);
       await Promise.all(groupBoxes.map((d) => api(`/api/v1/admin/devices/${d.id}`, {
@@ -5733,7 +6015,14 @@ $("#clearAllBoxesBtn")?.addEventListener("click", () => {
 async function saveBoxGroupData(syncToBoxes = true) {
   const oldId = $("#boxGroupId").value;
   $("#boxGroupError").textContent = "";
+  const selected = new Set($$("#boxGroupDevices input:checked").map((input) => input.value));
+  const affectedDevices = state.devices.filter((device) => selected.has(device.id) || (oldId && device.box_group_id === oldId));
   try {
+    if (syncToBoxes && pilot("fleet") && !await reviewOperatorAction({
+      title: `Save assignments · ${$("#boxGroupName").value}`, summary: `Save group settings and queue ${affectedDevices.length} devices.`,
+      targets: affectedDevices.map((device) => `${device.name || "Unnamed device"} · ${selected.has(device.id) ? "Assign to group" : "Remove membership"}`),
+      action: "Save and queue"
+    })) return;
     const result = await api(oldId ? `/api/v1/admin/box-groups/${oldId}` : "/api/v1/admin/box-groups", {
       method: oldId ? "PATCH" : "POST",
       body: JSON.stringify({
@@ -5743,24 +6032,27 @@ async function saveBoxGroupData(syncToBoxes = true) {
       })
     });
     const groupId = result.group.id;
-    const selected = new Set($$("#boxGroupDevices input:checked").map((input) => input.value));
     
     // Update member box assignments
-    const affectedDevices = state.devices.filter((device) => selected.has(device.id) || device.box_group_id === groupId);
     if (affectedDevices.length) {
-      await Promise.all(affectedDevices.map((device) => api(`/api/v1/admin/devices/${device.id}`, {
+      const results = await Promise.allSettled(affectedDevices.map((device) => api(`/api/v1/admin/devices/${device.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           box_group_id: selected.has(device.id) ? groupId : null,
           queue_sync: syncToBoxes
         })
       })));
+      const failed = results.filter((result) => result.status === "rejected").length;
+      if (failed) {
+        if (!oldId) $("#boxGroupId").value = groupId;
+        throw new Error(`Group saved. ${failed} of ${affectedDevices.length} device assignments failed. Review membership and retry.`);
+      }
     }
 
     $("#boxGroupDialog").close();
     await loadDevices();
     await loadBoxGroups();
-    showToast(syncToBoxes ? "Box group saved and sync queued for assigned screens." : "Box group saved as draft (No sync).", "success");
+    showToast(syncToBoxes ? `Group saved. Sync queued for ${affectedDevices.length} devices.` : "Group saved · immediate device sync postponed.", "success");
   } catch (error) {
     $("#boxGroupError").textContent = error.message;
     showToast(error.message, "error");
@@ -5852,6 +6144,10 @@ $$('[data-close-channel-policy]').forEach((button) => button.addEventListener("c
 async function saveChannelPolicyData(syncToDevices = true) {
   $("#channelPolicyError").textContent = "";
   try {
+    const targets = activePolicy.targetType === "group" ? state.devices.filter((device) => device.box_group_id === activePolicy.targetId).length : 1;
+    if (syncToDevices && pilot("fleet") && !await reviewOperatorAction({
+      title: "Save channel policy", summary: `${activePolicy.playlist.title} · Queue ${targets} devices.`, action: "Save and queue"
+    })) return;
     const result = await api(`/api/v1/admin/channel-policy/${activePolicy.targetType}/${activePolicy.targetId}`, {
       method: "PUT",
       body: JSON.stringify({
@@ -5866,7 +6162,7 @@ async function saveChannelPolicyData(syncToDevices = true) {
     await loadBoxGroups();
     const count = result.pushedDevices || 0;
     if (syncToDevices) {
-      showToast(count > 0 ? `Channel policy saved and pushed to ${count} online screen${count === 1 ? "" : "s"}.` : `Channel policy saved.`, "success");
+      showToast(count > 0 ? `Channel policy saved and queued for ${count} device${count === 1 ? "" : "s"}.` : `Channel policy saved.`, "success");
     } else {
       showToast("Channel policy saved as draft (No sync).", "success");
     }
@@ -5893,12 +6189,12 @@ async function openEpgStudio() {
   if (!state.playlists.length) await loadPlaylists();
   const select = $("#epgPlaylistSelect");
   if (!select) return;
-  const preferred = epgState.playlistId || state.selectedStudioPlaylistId || select.value || state.playlists[0]?.id || "";
+  const preferred = state.selectedStudioPlaylistId || state.playlists[0]?.id || "";
   select.innerHTML = `<option value="">Select a TV playlist…</option>` + state.playlists.map((playlist) =>
     `<option value="${playlist.id}">${escapeHtml(playlist.title)} · ${(playlist.playlist_items || []).length} channels</option>`
   ).join("");
   if (preferred && state.playlists.some((playlist) => playlist.id === preferred)) select.value = preferred;
-  if (select.value && (!epgState.doc || epgState.playlistId !== select.value)) await loadManagedEpg(select.value);
+  if (epgState.playlistId !== select.value || (!epgState.doc && select.value)) await loadManagedEpg(select.value);
 }
 
 function epgNotice(message, error = false) {
@@ -5961,9 +6257,89 @@ function scrollEpgTimelineToNow(smooth = false) {
   timeline.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
 }
 
-function setEpgDocument(doc, message) {
+const guideReceipts = new Map();
+
+function guideProgrammeKeys(doc) {
+  const serializer = new XMLSerializer();
+  return new Set([...doc.querySelectorAll("programme")].map((node) => serializer.serializeToString(node)));
+}
+
+function guideChanges(doc) {
+  const previous = epgState.publishedProgrammes || new Set();
+  const next = guideProgrammeKeys(doc);
+  let added = 0;
+  let removed = 0;
+  for (const key of next) if (!previous.has(key)) added++;
+  for (const key of previous) if (!next.has(key)) removed++;
+  return `${added} new or changed listings · ${removed} replaced or removed listings`;
+}
+
+function renderGuideDeliveryStatus() {
+  if (!guidePilot()) return;
+  const published = epgState.publishedGuide;
+  const receipt = guideReceipts.get(epgState.playlistId);
+  const pending = epgState.doc && (!epgState.isPublishedView || epgState.dirty);
+  const status = published?.programme_count > 0
+    ? `Published ${new Date(published.updated_at).toLocaleString()}` : "Awaiting first publish";
+  $("#guideDeliveryStatus").textContent = status +
+    (pending ? " · Guide preview ready for review" : "") +
+    (receipt ? ` · Last push queued for ${receipt.ids.length} device${receipt.ids.length === 1 ? "" : "s"}` : "") +
+    (published?.refresh_error ? ` · Source warning: ${published.refresh_error}` : "");
+  $("#guideReviewPush").disabled = !epgState.playlistId;
+  $("#epgPublish").disabled = !pending || !epgState.doc?.querySelector("programme");
+}
+
+const deliveryLabels = {
+  queued: "Queued · awaiting a revision receipt",
+  syncing: "Device syncing · awaiting a revision receipt",
+  confirmed: "Device acknowledged this refresh",
+  unverified_complete: "Device reported a sync · push receipt pending",
+  superseded: "A newer refresh was queued",
+  reported_failure: "Device reported a sync failure"
+};
+
+async function guideDeliveryReview(id, button) {
+  if (!id) return;
+  button.disabled = true;
+  const endpoint = `/api/v1/admin/playlists/${encodeURIComponent(id)}/delivery`;
+  try {
+    const delivery = await api(endpoint);
+    if (button.id === "guideReviewPush" && epgState.playlistId !== id) return;
+    const expected = new Set(delivery.lastDelivery?.deviceIds || []);
+    if (expected.size) guideReceipts.set(id, { ids: [...expected] });
+    const targets = delivery.devices.map((device) => {
+      const status = expected.has(device.id) ? deliveryLabels[device.receiptStatus] : "";
+      return [device.name, device.platform, device.assignment, status].filter(Boolean).join(" · ");
+    });
+    const missingReceipts = [...expected].filter((id) => !delivery.devices.some((device) => device.id === id)).length;
+    const webCount = delivery.viewers.length;
+    const summary = `${delivery.playlist.title} · ${delivery.devices.length} device targets · ${webCount} Web TV accounts read the guide when they open it.` +
+      (delivery.guideTime ? ` Published ${new Date(delivery.guideTime).toLocaleString()}.` : " Publish a guide before queueing devices.") +
+      (missingReceipts ? ` ${missingReceipts} previously queued devices have since left this assignment.` : "");
+    if (!await reviewOperatorAction({
+      title: "Review playlist delivery", summary, targets, action: "Queue push",
+      disabled: !delivery.guideTime || !delivery.devices.length
+    })) return;
+    const queued = await api(endpoint, { method: "POST", body: JSON.stringify({
+      guideTime: delivery.guideTime, deviceIds: delivery.devices.map((device) => device.id)
+    }) });
+    guideReceipts.set(id, { ids: queued.devices.map((device) => device.id) });
+    showToast(`Push queued for ${queued.devices.length} device${queued.devices.length === 1 ? "" : "s"}. Open delivery to review device reports.`, "success");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    button.disabled = false;
+    renderGuideDeliveryStatus();
+  }
+}
+$("#guideReviewPush")?.addEventListener("click", (event) => guideDeliveryReview(epgState.playlistId, event.currentTarget));
+
+function setEpgDocument(doc, message, { published = false, sourceWarning = "" } = {}) {
   epgState.doc = doc;
   epgState.dirty = false;
+  epgState.isPublishedView = published;
+  epgState.sourceWarning = sourceWarning;
+  if (published && guidePilot()) epgState.publishedProgrammes = guideProgrammeKeys(doc);
   const programmeDates = [...doc.querySelectorAll("programme")].flatMap((node) => [xmlTvDate(node.getAttribute("start")), xmlTvDate(node.getAttribute("stop"))]).filter(Boolean).sort((a, b) => a - b);
   const now = new Date();
   const initialDate = programmeDates.length && (now < programmeDates[0] || now > programmeDates.at(-1)) ? programmeDates[0] : now;
@@ -5975,6 +6351,7 @@ function setEpgDocument(doc, message) {
   const dates = [...doc.querySelectorAll("programme")].flatMap((node) => [xmlTvDate(node.getAttribute("start")), xmlTvDate(node.getAttribute("stop"))]).filter(Boolean).sort((a, b) => a - b);
   const coverage = dates.length ? ` Coverage: ${dates[0].toLocaleString()} through ${dates.at(-1).toLocaleString()}.` : " This guide contains no programmes.";
   epgNotice(message + coverage);
+  renderGuideDeliveryStatus();
 }
 
 const GLZ_MASTER_EPG_URL = "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz";
@@ -5984,16 +6361,31 @@ const DEFAULT_SMART_EPG_URLS = [
   "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
 ].join("\n");
 
+let managedEpgRead = 0;
+
 async function loadManagedEpg(playlistId) {
+  const read = ++managedEpgRead;
   epgState.playlistId = playlistId;
+  epgState.doc = null;
+  epgState.publishedGuide = null;
+  epgState.publishedProgrammes = null;
+  epgState.sourceUrl = "";
+  epgState.dirty = false;
+  ["#epgPublish", "#epgExportXml", "#epgExportGz", "#epgAutoMatch", "#epgAddChannel", "#epgAddProgramme"].forEach((id) => {
+    const control = $(id);
+    if (control) control.disabled = true;
+  });
+  renderGuideDeliveryStatus();
   if (!playlistId) {
-    epgState.doc = null;
     $("#epgTimeline").innerHTML = `<div class="epg-empty">Select a TV playlist to begin.</div>`;
     return;
   }
+  $("#epgTimeline").innerHTML = '<div class="epg-empty">Loading managed guide…</div>';
   epgNotice("Loading managed guide…");
   try {
     const meta = await api(`/api/v1/admin/playlists/${playlistId}/guide`);
+    if (read !== managedEpgRead) return;
+    epgState.publishedGuide = meta.guide;
     if (!meta.guide) {
       epgState.doc = document.implementation.createDocument(null, "tv");
       epgState.sourceUrl = "";
@@ -6008,8 +6400,13 @@ async function loadManagedEpg(playlistId) {
     $("#epgFetchUrl").value = epgState.sourceUrl || DEFAULT_SMART_EPG_URLS;
     const response = await fetch(`/api/v1/admin/playlists/${playlistId}/guide.xml`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
     if (!response.ok) throw new Error("Could not load the managed guide.");
-    setEpgDocument(parseXmlTv(await response.text()), `${meta.guide.channel_count} channels · ${meta.guide.programme_count} programmes · last published ${new Date(meta.guide.updated_at).toLocaleString()}`);
-  } catch (error) { epgNotice(error.message, true); }
+    const xml = await response.text();
+    if (read === managedEpgRead) setEpgDocument(parseXmlTv(xml), `${meta.guide.channel_count} channels · ${meta.guide.programme_count} programmes · last published ${new Date(meta.guide.updated_at).toLocaleString()}`, { published: true });
+  } catch (error) {
+    if (read !== managedEpgRead) return;
+    $("#epgTimeline").innerHTML = '<div class="epg-empty">Managed guide could not be loaded.</div>';
+    epgNotice(error.message, true);
+  }
 }
 
 const CLIENT_NON_CALLSIGN_TOKENS = new Set([
@@ -6282,7 +6679,8 @@ function renderEpgTimeline() {
   if (!epgState.doc) return;
   const dateText = $("#epgScheduleDate").value || new Date().toISOString().slice(0, 10);
   const dayStart = new Date(`${dateText}T00:00:00`);
-  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayStart.getDate() + 1);
   const query = $("#epgChannelFilter").value.trim().toLowerCase();
   const allProgrammes = [...epgState.doc.querySelectorAll("programme")];
   const guideChannels = [...epgState.doc.querySelectorAll("channel")];
@@ -6332,10 +6730,14 @@ function renderEpgTimeline() {
     const label = `${id} ${item?.title || channel?.querySelector("display-name")?.textContent || ""} ${item?.metadata?.tvg_chno || ""}`.toLowerCase();
     return label.includes(query);
   });
-  const hours = Array.from({ length: 24 }, (_, hour) => `<span class="epg-hour" style="left:${hour * 100}px">${String(hour).padStart(2, "0")}:00</span>`).join("");
+  const dayHours = Math.round((dayEnd.getTime() - dayStart.getTime()) / 3_600_000);
+  const hours = Array.from({ length: dayHours }, (_, hour) => {
+    const time = new Date(dayStart.getTime() + hour * 3_600_000);
+    return `<span class="epg-hour" style="left:${hour * 100}px">${time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>`;
+  }).join("");
   const rows = channels.map(({ channel, item, id, programmes, hasGuide }) => {
     const name = item?.title || channel?.querySelector("display-name")?.textContent || id || "Unmapped channel";
-    const number = item?.metadata?.tvg_chno || item?.position || "—";
+    const number = item?.metadata?.tvg_chno || (guidePilot() ? "—" : item?.position || "—");
     const icon = item?.metadata?.tvg_logo || channel?.querySelector("icon")?.getAttribute("src");
     const canAssign = Boolean(item && !hasGuide);
     return `<div class="epg-channel-line${hasGuide ? "" : " is-unmatched"}">
@@ -6350,7 +6752,19 @@ function renderEpgTimeline() {
   }).join("");
   const now = new Date();
   const nowLine = now >= dayStart && now < dayEnd ? `<div class="epg-now-line" style="left:${240 + (now - dayStart) / 36_000}px"></div>` : "";
-  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "ASSIGNED CH" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">${filterMode === "unmatched" && !query ? "Every channel in this playlist has schedule data!" : "No channels match this filter."}</div>`;
+  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid" style="--epg-day-width:${dayHours * 100}px">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "ASSIGNED CH" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">${filterMode === "unmatched" && !query ? "Every channel in this playlist has schedule data!" : "No channels match this filter."}</div>`;
+  if (guidePilot() && channels.length) {
+    $("#epgTimeline").insertAdjacentHTML("beforeend", `<div class="operator-programmes">${channels.map(({channel, item, id, programmes, hasGuide}) => {
+      const title = item?.title || channel?.querySelector("display-name")?.textContent || id;
+      const number = item?.metadata?.tvg_chno || "—";
+      const entries = [...programmes].sort((a, b) => a.start - b.start).map(({ node, index, start }) =>
+        `<li><time datetime="${start.toISOString()}">${start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><button type="button" class="secondary" data-mobile-programme="${index}">${escapeHtml(node.querySelector("title")?.textContent || "Untitled programme")}</button></li>`).join("");
+      const mapping = item ? `<button type="button" class="secondary operator-mobile-mapping" data-mobile-mapping="${escapeHtml(item.id)}">EPG mapping</button>` : "";
+      return `<details><summary>${escapeHtml(number)} · ${escapeHtml(title)}${hasGuide ? "" : " · Unmatched"}</summary>${entries ? `<ol>${entries}</ol>` : "<p>No guide listings for this date.</p>"}${mapping}</details>`;
+    }).join("")}</div>`);
+    $$("[data-mobile-programme]").forEach((button) => button.addEventListener("click", () => openEpgProgrammeEditor(Number(button.dataset.mobileProgramme))));
+    $$("[data-mobile-mapping]").forEach((button) => button.addEventListener("click", () => openEpgAssignDialog(button.dataset.mobileMapping)));
+  }
   $$(".epg-channel-label:not([disabled])").forEach((button) => button.addEventListener("click", () => {
     if (button.dataset.assignItemId) openEpgAssignDialog(button.dataset.assignItemId);
     else if (button.dataset.channelId) openEpgChannelEditor(button.dataset.channelId);
@@ -6358,7 +6772,12 @@ function renderEpgTimeline() {
   $$(".epg-programme").forEach((button) => button.addEventListener("click", () => openEpgProgrammeEditor(Number(button.dataset.programmeIndex))));
 }
 
-function markEpgDirty() { epgState.dirty = true; epgNotice("Unsaved guide changes · Publish EPG when ready."); renderEpgTimeline(); }
+function markEpgDirty() {
+  epgState.dirty = true;
+  epgNotice("Unsaved guide changes · Publish EPG when ready.");
+  renderEpgTimeline();
+  renderGuideDeliveryStatus();
+}
 
 function openEpgChannelEditor(channelId = "") {
   const channel = channelId ? [...epgState.doc.querySelectorAll("channel")].find((node) => node.getAttribute("id") === channelId) : null;
@@ -6407,14 +6826,32 @@ function downloadEpgDocument(gzip) {
   new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob().then((result) => finish(result, "xml.gz"));
 }
 
-$("#epgPlaylistSelect")?.addEventListener("change", (event) => loadManagedEpg(event.target.value));
+$("#epgPlaylistSelect")?.addEventListener("change", (event) => {
+  state.selectedStudioPlaylistId = event.target.value;
+  renderOperatorScope();
+  loadManagedEpg(event.target.value);
+});
 $("#epgScheduleDate")?.addEventListener("change", renderEpgTimeline);
 $("#epgChannelFilter")?.addEventListener("input", renderEpgTimeline);
 $("#epgOpenButton")?.addEventListener("click", () => {
   $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
   $("#epgOpenInput").click();
 });
-$("#epgOpenInput")?.addEventListener("change", async (event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; try { epgState.sourceUrl = ""; setEpgDocument(parseXmlTv(await readGuideFile(file)), `Loaded ${file.name} · review and publish when ready.`); } catch (error) { epgNotice(error.message, true); } });
+$("#epgOpenInput")?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  const read = managedEpgRead;
+  try {
+    const guide = parseXmlTv(await readGuideFile(file));
+    if (read !== managedEpgRead) return;
+    if (guidePilot() && !guide.querySelector("programme")) throw new Error("No programmes found. The previous guide remains available.");
+    epgState.sourceUrl = "";
+    setEpgDocument(guide, `Loaded ${file.name} · review and publish when ready.`);
+  } catch (error) {
+    if (read === managedEpgRead) epgNotice(error.message, true);
+  }
+});
 function clientEscapeXml(value = "") {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -6979,6 +7416,8 @@ async function clientStreamFilterEpgUrls(items, urls, onProgress) {
 }
 
 $("#epgFetchButton")?.addEventListener("click", async () => {
+  const playlistId = epgState.playlistId;
+  const guideRead = managedEpgRead;
   const raw = $("#epgFetchUrl").value.trim();
   const urls = raw.split(/[\r\n]+/).map((u) => u.trim()).filter(Boolean);
   if (!urls.length) return epgNotice("Enter one or more HTTPS XMLTV URLs (one per line).", true);
@@ -6987,11 +7426,15 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
   if (btn) { btn.disabled = true; btn.textContent = "Filtering…"; }
   const normalizedMulti = urls.join("\n");
   try {
-    const playlist = state.playlists.find((p) => p.id === epgState.playlistId);
+    const playlist = state.playlists.find((p) => p.id === playlistId);
     const items = playlist?.playlist_items || [];
     if (items.length > 0 && typeof DecompressionStream !== "undefined") {
       // Stream raw bytes through zero-CPU Worker proxy and gunzip/filter/rewrite in browser
-      const filtered = await clientStreamFilterEpgUrls(items, urls, (statusText) => epgNotice(statusText));
+      const filtered = await clientStreamFilterEpgUrls(items, urls, (statusText) => {
+        if (guideRead === managedEpgRead) epgNotice(statusText);
+      });
+      if (guideRead !== managedEpgRead) return;
+      if (!filtered.programmeCount) throw new Error("No matching programmes were found. The published guide remains available.");
       epgState.sourceUrl = normalizedMulti;
       $("#epgFetchUrl").value = normalizedMulti;
       const hosts = filtered.sourcesUsed.join(" + ");
@@ -6999,57 +7442,101 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
       const rewriteNote = filtered.rewrittenCount > 0 ? ` (${filtered.rewrittenCount} ID${filtered.rewrittenCount === 1 ? "" : "s"} normalized)` : "";
       setEpgDocument(
         parseXmlTv(filtered.xml),
-        `Matched ${filtered.matchedItemCount}/${filtered.totalItems} channels${rewriteNote} · ${filtered.programmeCount} programmes from ${hosts}${failedNote} · review and click Publish EPG.`
+        `Matched ${filtered.matchedItemCount}/${filtered.totalItems} channels${rewriteNote} · ${filtered.programmeCount} programmes from ${hosts}${failedNote} · review and click Publish EPG.`,
+        { sourceWarning: filtered.failedSources.join("; ") }
       );
       return;
     }
 
     epgNotice(urls.length > 1 ? `Fetching & merging ${urls.length} EPG sources…` : "Fetching and validating guide…");
     const query = new URLSearchParams({ url: normalizedMulti });
-    if (epgState.playlistId) query.set("playlistId", epgState.playlistId);
+    if (playlistId) query.set("playlistId", playlistId);
     const response = await fetch(`/api/v1/admin/epg/fetch?${query.toString()}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error || "Could not fetch guide.");
     }
+    const xmlText = await response.text();
+    if (guideRead !== managedEpgRead) return;
     epgState.sourceUrl = normalizedMulti;
     $("#epgFetchUrl").value = normalizedMulti;
-    const xmlText = await response.text();
     const hosts = [...new Set(urls.map((u) => { try { return new URL(u).hostname; } catch { return u; } }))].join(" + ");
-    setEpgDocument(parseXmlTv(xmlText), `Merged ${urls.length} source${urls.length === 1 ? "" : "s"} (${hosts}) · review, click Auto-Match tvg-id, and Publish EPG.`);
-  } catch (error) { epgNotice(error.message, true); } finally {
+    const guide = parseXmlTv(xmlText);
+    if (!guide.querySelector("programme")) throw new Error("No matching programmes were found. The published guide remains available.");
+    const failed = response.headers.get("x-epg-failed-sources") || "";
+    setEpgDocument(guide, `Merged ${urls.length} sources (${hosts})${failed ? ` · Sources skipped: ${failed}` : ""} · review and publish when ready.`, { sourceWarning: failed });
+  } catch (error) {
+    if (guideRead === managedEpgRead) epgNotice(error.message, true);
+  } finally {
     if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
   }
 });
 $("#epgPublish")?.addEventListener("click", async () => {
   if (!epgState.playlistId || !epgState.doc) return epgNotice("Select a playlist and load a guide first.", true);
+  const { playlistId, sourceUrl } = epgState;
+  const guideRead = managedEpgRead;
   $("#epgPublish").disabled = true;
   try {
     const serialized = serializeEpg();
     if (!serialized.includes("<programme")) {
       throw new Error("Guide contains 0 current programmes — fetch fresh EPG sources before publishing.");
     }
-    const shouldIncludeXml = !epgState.sourceUrl || epgState.dirty || serialized.length <= 25_000_000;
+    const reviewed = guidePilot();
+    if (reviewed) {
+      const playlist = state.playlists.find((item) => item.id === playlistId);
+      if (!await reviewOperatorAction({
+        title: "Publish reviewed guide",
+        summary: `${playlist?.title || "Selected playlist"} · ${guideChanges(epgState.doc)}.`,
+        targets: epgState.sourceWarning ? [`Source warning: ${epgState.sourceWarning}`] : [],
+        action: "Publish guide"
+      }) || guideRead !== managedEpgRead) return;
+    }
+    const shouldIncludeXml = reviewed || !epgState.sourceUrl || epgState.dirty || serialized.length <= 25_000_000;
     const payload = {
-      name: `${state.playlists.find((p) => p.id === epgState.playlistId)?.title || "GLZ TV"} Guide`,
-      sourceUrl: epgState.sourceUrl || null,
+      name: `${state.playlists.find((p) => p.id === playlistId)?.title || "GLZ TV"} Guide`,
+      sourceUrl: sourceUrl || null,
+      ...(reviewed && epgState.sourceWarning ? { sourceWarning: epgState.sourceWarning.slice(0, 500) } : {}),
       ...(shouldIncludeXml ? { xml: serialized } : {})
     };
-    const result = await api(`/api/v1/admin/playlists/${epgState.playlistId}/guide`, { method: "PUT", body: JSON.stringify(payload) });
-    const pushed = await api(`/api/v1/admin/playlists/${epgState.playlistId}/push`, { method: "POST" });
+    const result = await api(`/api/v1/admin/playlists/${playlistId}/guide`, { method: "PUT", body: JSON.stringify(payload) });
+    if (reviewed) {
+      if (guideRead === managedEpgRead) {
+        epgState.publishedGuide = result.guide;
+        setEpgDocument(epgState.doc, "Guide published. Review device delivery to queue a push.", { published: true });
+      }
+      showToast("Guide published.", "success");
+      return;
+    }
+    const pushed = await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" });
+    if (guideRead !== managedEpgRead) return;
     epgState.dirty = false;
     if (result.autoMatchedTvgIds > 0 && typeof loadPlaylists === "function") {
       await loadPlaylists().catch(() => {});
       renderEpgTimeline();
     }
-    epgNotice(`${result.guide.channel_count} channels · ${result.guide.programme_count} programmes published and pushed to ${pushed.pushedDevices} TV${pushed.pushedDevices === 1 ? "" : "s"}.${epgState.sourceUrl ? " Automatic 6h source refresh is active." : ""}`);
+    if (guideRead !== managedEpgRead) return;
+    epgNotice(`${result.guide.channel_count} channels · ${result.guide.programme_count} programmes published and pushed to ${pushed.pushedDevices} TV${pushed.pushedDevices === 1 ? "" : "s"}.${sourceUrl ? " Automatic 6h source refresh is active." : ""}`);
     toast("EPG published.");
-  } catch (error) { epgNotice(error.message, true); } finally { $("#epgPublish").disabled = false; }
+  } catch (error) {
+    if (guideRead === managedEpgRead) epgNotice(error.message, true);
+    else showToast(error.message, "error");
+  } finally {
+    if (guideRead === managedEpgRead) {
+      if (guidePilot()) renderGuideDeliveryStatus();
+      else $("#epgPublish").disabled = false;
+    }
+  }
 });
 const closeEpgMenus = () => $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
 $("#epgSyncMasterBtn")?.addEventListener("click", async () => {
   const playlistId = $("#epgPlaylistSelect")?.value || epgState.playlistId;
   if (!playlistId) return epgNotice("Select a TV playlist first.", true);
+  if (guidePilot()) {
+    const current = $("#epgFetchUrl").value;
+    $("#epgFetchUrl").value = [...new Set([GLZ_MASTER_EPG_URL, ...current.split(/[\r\n]+/).filter(Boolean)])].join("\n");
+    $("#epgFetchButton").click();
+    return;
+  }
   const btn = $("#epgSyncMasterBtn");
   if (btn) btn.disabled = true;
   try {
@@ -7393,6 +7880,7 @@ function renderProviderStreams() {
       btn.disabled = true;
       btn.textContent = "Injecting…";
       try {
+        if (!await reviewScope("library", "shared", "Add provider stream", "Add stream")) { btn.disabled = false; btn.textContent = "Inject Stream"; return; }
         const s = getSettings();
         await api("/api/v1/admin/event-channels/inject-single", {
           method: "POST",
@@ -7439,6 +7927,12 @@ $("#injectAllVisibleBtn")?.addEventListener("click", async () => {
     return;
   }
 
+  try {
+    if (!await reviewScope("library", "shared", `Add ${toInject.length} provider streams`, "Add streams")) return;
+  } catch (error) {
+    showToast(error.message, "error");
+    return;
+  }
   const btn = $("#injectAllVisibleBtn");
   if (btn) btn.disabled = true;
   showToast(`Injecting ${toInject.length} streams...`, "info");
@@ -7481,6 +7975,7 @@ async function ingestConMeFeed() {
   const postBufferHours = Number(s.providerPostBuffer ?? DEFAULT_SETTINGS.providerPostBuffer);
   showToast("Syncing provider feed…", "info");
   try {
+    if (!await reviewScope("library", "shared", "Import live feed", "Import feed")) return;
     const res = await api("/api/v1/admin/event-channels/ingest", {
       method: "POST",
       body: JSON.stringify({ url: feedUrl, preBufferHours, postBufferHours })
@@ -7500,6 +7995,7 @@ async function checkAllStreamHealth() {
   const timeoutMs = getConfiguredHealthTimeoutMs();
   showToast(`Checking live stream health (${Math.round(timeoutMs / 1000)}s timeout)…`, "info");
   try {
+    if (!await reviewScope("library", "shared", "Check live stream health and publish results", "Check streams")) return;
     const res = await api(`/api/v1/admin/event-channels/check-health?timeoutMs=${timeoutMs}`, {
       method: "POST",
       body: JSON.stringify({ timeoutMs })
@@ -7523,6 +8019,7 @@ async function checkSingleEventHealth(eventId, btn = null) {
   }
   const timeoutMs = getConfiguredHealthTimeoutMs();
   try {
+    if (!await reviewScope("library", "shared", "Check event health and publish the result", "Check stream")) return;
     const res = await api(`/api/v1/admin/event-channels/check-health?timeoutMs=${timeoutMs}`, {
       method: "POST",
       body: JSON.stringify({ eventId, timeoutMs })
@@ -7551,6 +8048,7 @@ async function extendEventWindow(eventId) {
   const currentEnd = new Date(event.end_time);
   const newEnd = new Date(currentEnd.getTime() + 60 * 60_000).toISOString();
   try {
+    if (!await reviewScope("library", "shared", "Extend live event", "Extend event")) return;
     await api(`/api/v1/admin/event-channels/${eventId}`, {
       method: "PATCH",
       body: JSON.stringify({ endTime: newEnd, status: "active" })
@@ -7609,6 +8107,7 @@ async function saveEventChannel(e) {
   };
 
   try {
+    if (!await reviewScope("library", "shared", "Save live event", "Save event")) return;
     if (id) {
       await api(`/api/v1/admin/event-channels/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
       showToast("Event channel updated.", "success");
@@ -7624,8 +8123,9 @@ async function saveEventChannel(e) {
 }
 
 async function deleteEventChannel(id) {
-  if (!confirm("Delete this temporary event channel?")) return;
+  if (!pilot("library") && !confirm("Delete this temporary event channel?")) return;
   try {
+    if (!await reviewScope("library", "shared", "Delete live event", "Delete event")) return;
     await api(`/api/v1/admin/event-channels/${id}`, { method: "DELETE" });
     showToast("Event channel deleted.", "success");
     if ($("#eventDialog").open) $("#eventDialog").close();
@@ -7687,6 +8187,8 @@ async function saveEventChannelRanges() {
     ppv: Number($("#eventRangePpv")?.value || 29)
   };
   try {
+    const workflow = pilot("administration") ? "administration" : "library";
+    if (!await reviewScope(workflow, "shared", "Save ranges and renumber live events", "Save ranges")) return;
     const res = await api("/api/v1/admin/event-channels/ranges", {
       method: "PUT",
       body: JSON.stringify(payload)
@@ -7839,11 +8341,11 @@ function openWebViewerModal(viewer = null) {
     magicBox?.classList.add("hidden");
   }
 
-  $("#webViewerModal")?.classList.remove("hidden");
+  $("#webViewerModal")?.showModal();
 }
 
 function closeWebViewerModal() {
-  $("#webViewerModal")?.classList.add("hidden");
+  $("#webViewerModal")?.close();
 }
 
 function renderWebViewers() {
@@ -7853,6 +8355,7 @@ function renderWebViewers() {
   if (!state.webViewers.length) {
     list.innerHTML = "";
     empty.classList.remove("hidden");
+    renderOperatorScope();
     return;
   }
   empty.classList.add("hidden");
@@ -7871,6 +8374,14 @@ function renderWebViewers() {
     return "Custom Preview";
   };
 
+  const viewers = state.webViewers.filter((viewer) => matchesCatalog(
+    "web-viewers", viewer.display_name, viewer.username, siteName(viewer.site_id), playlistName(viewer.playlist_id), viewer.status
+  ));
+  renderOperatorScope();
+  if (!viewers.length) {
+    list.innerHTML = '<p class="operator-empty">No web viewers match your search.</p>';
+    return;
+  }
   list.innerHTML = `
     <div class="panel" style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -7885,7 +8396,7 @@ function renderWebViewers() {
           </tr>
         </thead>
         <tbody>
-          ${state.webViewers.map((v) => {
+          ${viewers.map((v) => {
             const magicUrl = `https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`;
             const statusColor = v.status === "active" ? "#22c55e" : v.status === "paused" ? "#f59e0b" : "#ef4444";
             const seen = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "Never";

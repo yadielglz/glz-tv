@@ -922,6 +922,11 @@ main {
 .bc-root {
   color: var(--accent);
   cursor: pointer;
+  font: inherit;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: none;
 }
 .bc-root:hover {
   text-decoration: underline;
@@ -2363,7 +2368,7 @@ input::placeholder, textarea::placeholder {
   --epg-label-width: 240px;
   --epg-hour-width: 100px;
   position: relative;
-  width: calc(var(--epg-label-width) + 2400px);
+  width: calc(var(--epg-label-width) + var(--epg-day-width, 2400px));
   min-width: 100%;
   background: var(--panel-card);
 }
@@ -2371,7 +2376,7 @@ input::placeholder, textarea::placeholder {
 .epg-hours,
 .epg-channel-line {
   display: grid;
-  grid-template-columns: var(--epg-label-width) 2400px;
+  grid-template-columns: var(--epg-label-width) var(--epg-day-width, 2400px);
 }
 
 .epg-hours {
@@ -4834,4 +4839,102 @@ dialog.bulk-numbering-dialog::backdrop {
     width: 100%;
     justify-content: flex-end;
   }
+}
+
+:where(button, a[href], input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent, #62cdf8);
+  outline-offset: 3px;
+}
+
+@media (min-width: 769px) {
+  .rail-collapsed #mainRail { visibility: hidden; }
+}
+
+/* Operator views are enabled independently during rollout. */
+.operator-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  min-height: 48px;
+  margin: 0 0 16px;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--panel-card);
+}
+.operator-scope > span, .operator-delivery p { color: var(--text-muted); }
+#operatorScopeType { font-weight: 600; }
+#operatorScopeDetail { margin-inline-start: auto; font-size: 13px; }
+.operator-pilot > .editor-header .eyebrow { display: none; }
+.operator-pilot .editor-header h3 { font-size: 18px; }
+.operator-pilot :is(.group-card, .site-card, .movie-admin-card, .editor-card) {
+  box-shadow: none;
+  border-radius: var(--radius-sm);
+}
+.operator-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 14px;
+}
+.operator-search label { font-weight: 650; }
+.operator-search input { width: min(100%, 350px); }
+.operator-pilot .operator-empty { padding: 15px; color: var(--text-muted); }
+.operator-pilot .studio-channel-row > :first-child,
+.operator-pilot .policy-channel-row > :first-child {
+  white-space: nowrap;
+  max-width: none;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+}
+.operator-delivery {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-card);
+}
+.operator-review { width: min(560px, calc(100vw - 24px)); }
+.operator-review-body { padding: 14px 20px; }
+#operatorReviewTargets {
+  margin: 12px 0 0;
+  padding-inline-start: 20px;
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+#operatorReviewTargets li { padding: 5px 0; }
+.operator-programmes { display: none; }
+.operator-pilot .epg-channel-label strong { white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 650px) {
+  #operatorScopeDetail { flex-basis: 100%; margin-inline-start: 0; }
+  .operator-delivery { align-items: flex-start; flex-direction: column; }
+  .operator-pilot.guide-pilot .epg-grid { display: none; }
+  .guide-pilot .operator-programmes { display: block; }
+  .guide-pilot .operator-programmes details { padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .guide-pilot .operator-programmes summary { min-height: 44px; padding: 11px 0; cursor: pointer; color: var(--text-main); }
+  .guide-pilot .operator-programmes :is(ol, p) { padding: 0 0 10px; margin: 0; }
+  .guide-pilot .operator-programmes li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 3px 0; list-style: none; }
+  .guide-pilot .operator-programmes li time { flex: 0 0 6em; }
+  .guide-pilot .operator-programmes button { max-width: 100%; white-space: normal; text-align: start; }
+  .guide-pilot .operator-programmes .operator-mobile-mapping { margin-bottom: 8px; }
+}
+
+#webViewerModal {
+  width: min(640px, calc(100vw - 24px));
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 460px) {
+  #webViewerForm > div { min-width: 0; }
+  #webViewerForm label { min-width: 0; overflow-wrap: anywhere; }
 }

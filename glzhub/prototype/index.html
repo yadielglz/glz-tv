@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lineups · GLZ Hub</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/prototype.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="rail" aria-label="Workspace navigation">
+    <div class="brand"><img src="/logo.png" alt=""><strong>GLZ <span>Hub</span></strong><button id="collapse" class="icon" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">⇤</button></div>
+    <nav aria-label="Broadcast">
+      <p class="nav-group">Broadcast</p>
+      <a class="rail-link" data-view="lineup" href="#lineup" aria-current="page"><span aria-hidden="true">☷</span><span>Lineups</span></a>
+      <a class="rail-link" data-view="guide" href="#guide"><span aria-hidden="true">▦</span><span>Guide</span></a>
+    </nav>
+    <div class="rail-foot"><i></i><span>Local sandbox</span></div>
+  </aside>
+  <dialog id="drawer" aria-labelledby="drawerTitle">
+    <div class="dialog-header"><strong id="drawerTitle">GLZ Hub</strong><button class="icon" data-close type="button" aria-label="Close menu">×</button></div>
+    <nav aria-label="Broadcast">
+      <p class="nav-group">Broadcast</p>
+      <a class="rail-link" data-view="lineup" href="#lineup"><span aria-hidden="true">☷</span><span>Lineups</span></a>
+      <a class="rail-link" data-view="guide" href="#guide"><span aria-hidden="true">▦</span><span>Guide</span></a>
+    </nav>
+  </dialog>
+  <div class="workspace">
+    <header class="toolbar">
+      <button id="openDrawer" class="icon" type="button" aria-label="Open menu" aria-haspopup="dialog">☰</button>
+      <div class="breadcrumb"><span>Broadcast</span><span aria-hidden="true">/</span><strong id="breadcrumb">Lineups</strong></div>
+      <button id="import" class="secondary" type="button">Import lineup copy</button>
+      <input id="m3uFile" type="file" accept=".m3u,.m3u8" hidden>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="page-header">
+        <div><h1 id="pageTitle" tabindex="-1">Lineups</h1><p id="pageDescription">Edit channels and review numbering for the selected playlist.</p></div>
+        <button class="primary" id="primaryAction" type="button">Preview numbering <span aria-hidden="true">→</span></button>
+      </div>
+      <div class="scope">
+        <div class="scope-icon" aria-hidden="true">☷</div>
+        <div><span class="label">Selected playlist</span><strong id="playlistTitle">GLZ-MAIN-LIST</strong></div>
+        <span id="dataMode" class="badge">Sample copy</span>
+        <span class="scope-count" id="scopeCount">90 channels</span>
+      </div>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <section id="lineupView" aria-label="Lineup">
+        <div class="metrics" id="lineupMetrics"></div>
+        <div class="panel">
+          <div class="section-head"><div><h2>Channels</h2><p id="channelCount"></p></div>
+            <div class="filters">
+              <label class="sr-only" for="channelSearch">Search channels</label><input id="channelSearch" type="search" placeholder="Search name, number, or EPG ID">
+              <label class="sr-only" for="channelGroup">Channel group</label><select id="channelGroup"></select>
+            </div>
+          </div>
+          <table class="lineup-table"><thead><tr><th scope="col">Number</th><th scope="col">Channel</th><th scope="col">Group</th><th scope="col">EPG ID</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody id="channelRows"></tbody></table>
+        </div>
+      </section>
+      <section id="guideView" aria-label="Guide" hidden>
+        <div class="metrics" id="guideMetrics"></div>
+        <div id="guideSources" class="panel section-head">
+          <div><h2>Guide sources</h2><p id="sourceStatus" role="status"></p><ul id="sourceErrors" class="warning" hidden></ul></div>
+          <div class="filters">
+            <label class="sr-only" for="sourceMode">Guide refresh source</label>
+            <select id="sourceMode"><option value="sample">Sample sources</option><option value="partial">Sample with one failed source</option><option value="failed">Failed sample source</option><option value="empty">Empty sample source</option></select>
+            <button class="secondary" id="refreshGuide" type="button">Refresh preview</button>
+            <button class="secondary" id="importGuide" type="button">Open XMLTV</button>
+            <input id="xmlFile" type="file" accept=".xml,.xmltv" hidden>
+          </div>
+        </div>
+        <div class="panel guide-panel">
+          <div class="section-head"><div><h2>Schedule</h2><p id="guideScope"></p></div>
+            <div class="filters">
+              <label class="sr-only" for="guideDay">Schedule date</label><input id="guideDay" type="date">
+              <label class="sr-only" for="guideFilter">Filter guide channels</label><select id="guideFilter"><option value="all">All channels</option><option value="unmatched">Unmatched</option></select>
+            </div>
+          </div>
+          <div id="schedule"></div>
+        </div>
+        <div class="panel" id="delivery">
+          <div class="section-head"><div><h2>Delivery</h2><p id="deliverySummary"></p></div><button class="secondary" id="openPush" type="button">Review push</button></div>
+          <ul class="delivery-list" id="deviceRows"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="preview" class="wide-dialog" aria-labelledby="previewTitle">
+    <div class="dialog-header"><div><h2 id="previewTitle">Numbering preview</h2><p>GLZ-MAIN-LIST <span aria-hidden="true">·</span> Fill eligible blanks</p></div><button class="icon" data-close type="button" aria-label="Close numbering preview">×</button></div>
+    <div class="dialog-tools"><div id="planSummary" role="status"></div><label class="sr-only" for="planFilter">Filter numbering results</label><select id="planFilter"><option value="all">All channels</option><option value="change">Proposed changes</option><option value="review">Needs review</option><option value="conflict">Conflicts</option></select></div>
+    <div class="dialog-scroll"><table class="plan-table"><thead><tr><th scope="col">Channel</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Result</th></tr></thead><tbody id="planRows"></tbody></table></div>
+    <div class="dialog-footer"><label id="reviewLabel"><input id="ackReview" type="checkbox"> Keep review channels unchanged</label><button class="secondary" type="button" data-close>Cancel</button><button class="primary" id="applyPlan" type="button">Approve and apply</button></div>
+  </dialog>
+  <dialog id="details" aria-labelledby="detailsTitle">
+    <div class="dialog-header"><h2 id="detailsTitle">Channel details</h2><button class="icon" data-close type="button" aria-label="Close channel details">×</button></div>
+    <form id="channelForm">
+      <div class="dialog-fields"><label>Channel name<input id="editTitle" required maxlength="120"></label><label>Channel number<input id="editNumber" maxlength="20"></label><label>EPG ID<input id="editMapping" maxlength="120"></label><p class="warning" id="editError" role="alert" hidden></p></div>
+      <div class="dialog-footer"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Save channel</button></div>
+    </form>
+  </dialog>
+  <dialog id="stream" aria-labelledby="streamTitle">
+    <div class="dialog-header"><h2 id="streamTitle">Stream test</h2><button class="icon" data-close type="button" aria-label="Close stream test">×</button></div>
+    <video id="player" controls playsinline muted></video>
+    <p class="dialog-body" id="streamStatus" role="status"></p>
+  </dialog>
+  <dialog id="publish" aria-labelledby="publishTitle">
+    <div class="dialog-header"><h2 id="publishTitle">Review guide publish</h2><button class="icon" data-close type="button" aria-label="Close publish review">×</button></div>
+    <div class="dialog-body"><p id="publishSummary"></p><p id="publishTargets"></p></div>
+    <div class="dialog-footer"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" id="commitPublish" type="button">Publish guide</button></div>
+  </dialog>
+  <dialog id="push" aria-labelledby="pushTitle">
+    <div class="dialog-header"><h2 id="pushTitle">Review device push</h2><button class="icon" data-close type="button" aria-label="Close push review">×</button></div>
+    <div class="dialog-body"><p id="pushSummary"></p><ul id="pushTargets"></ul></div>
+    <div class="dialog-footer"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" id="commitPush" type="button">Queue push</button></div>
+  </dialog>
+</body>
+</html>

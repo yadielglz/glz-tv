@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.51.2.10-r5">
+  <link rel="stylesheet" href="/styles.css?v=1.51.2.10-r7">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -190,7 +190,7 @@
 
   <div class="shell">
     <div id="railBackdrop" class="rail-backdrop hidden"></div>
-    <aside class="rail" id="mainRail">
+    <aside class="rail hidden" id="mainRail" aria-label="Hub sidebar">
       <div class="rail-header">
         <a class="brand" href="/" title="GLZ Hub Control Center">
           <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="brand-mark-img">
@@ -202,19 +202,19 @@
             <small class="brand-sub">Fleet &amp; TV Studio</small>
           </div>
         </a>
-        <button id="desktopRailCollapseBtn" class="icon-button desktop-only" type="button" data-toggle-desktop-rail title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar">
+        <button id="desktopRailCollapseBtn" class="icon-button desktop-only" type="button" data-toggle-desktop-rail title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar" aria-controls="mainRail" aria-expanded="true">
           <svg class="icon"><use href="#icon-sidebar"/></svg>
         </button>
         <button id="closeRailButton" class="icon-button mobile-only" aria-label="Close Menu">
           <svg class="icon"><use href="#icon-close"/></svg>
         </button>
       </div>
-      <nav>
+      <nav aria-label="Hub navigation">
         <div class="nav-group">
           <div class="nav-group-title">
-            <span>Fleet Management</span>
+            <span>Fleet</span>
           </div>
-          <button class="nav active" data-view="devices">
+          <button class="nav active" data-view="devices" aria-current="page">
             <svg class="icon"><use href="#icon-screens"/></svg>
             <span>Devices</span>
             <span class="nav-badge" id="navCountDevices">0</span>
@@ -238,7 +238,7 @@
 
         <div class="nav-group">
           <div class="nav-group-title">
-            <span>Broadcast &amp; Channels</span>
+            <span>Broadcast</span>
           </div>
           <a class="nav" href="https://tv.glztech.com" target="_blank" rel="noopener" style="text-decoration:none;" title="Open tv.glztech.com Web Interface">
             <svg class="icon"><use href="#icon-screens"/></svg>
@@ -247,14 +247,24 @@
           </a>
           <button class="nav" data-view="studio">
             <svg class="icon"><use href="#icon-studio"/></svg>
-            <span>Playlists &amp; EPG</span>
+            <span>Lineups</span>
             <span class="nav-badge" id="navCountPlaylists">0</span>
+          </button>
+          <button class="nav" data-view="epg">
+            <svg class="icon"><use href="#icon-epg"/></svg>
+            <span>Guide</span>
           </button>
           <button class="nav" data-view="events">
             <svg class="icon"><use href="#icon-events"/></svg>
             <span>Live events</span>
             <span class="nav-badge-live hidden" id="navLiveBadge">● LIVE</span>
           </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-title">
+            <span>Library</span>
+          </div>
           <button class="nav" data-view="movies">
             <svg class="icon"><use href="#icon-play"/></svg>
             <span>Movies</span>
@@ -269,7 +279,7 @@
 
         <div class="nav-group">
           <div class="nav-group-title">
-            <span>Branding &amp; Apps</span>
+            <span>Administration</span>
           </div>
           <button class="nav" data-view="experience">
             <svg class="icon"><use href="#icon-experience"/></svg>
@@ -280,12 +290,6 @@
             <span>App library</span>
             <span class="nav-badge" id="navCountApps">0</span>
           </button>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-title">
-            <span>System</span>
-          </div>
           <button class="nav" data-view="settings">
             <svg class="icon"><use href="#icon-settings"/></svg>
             <span>Settings</span>
@@ -305,6 +309,7 @@
           </button>
         </div>
         <div class="rail-foot-actions">
+          <a id="hubInterfaceLink" class="text-button hidden" href="?interface=all">Try redesigned Hub</a>
           <button id="signOut" class="text-button hidden" style="width:100%;justify-content:center;">
             <svg class="icon-sm"><use href="#icon-logout"/></svg>
             <span>Sign out</span>
@@ -314,8 +319,8 @@
     </aside>
 
     <main>
-      <div class="mobile-top-bar mobile-only">
-        <button id="mobileNavToggle" class="mobile-menu-btn" aria-label="Open Navigation">
+      <div class="mobile-top-bar mobile-only hidden">
+        <button id="mobileNavToggle" class="mobile-menu-btn" aria-label="Open navigation" aria-controls="mainRail" aria-expanded="false">
           <svg class="icon"><use href="#icon-menu"/></svg>
         </button>
         <div class="mobile-brand">
@@ -381,14 +386,14 @@
             </button>
             <div class="header-main-group">
               <div class="header-breadcrumbs" id="headerBreadcrumbs">
-                <span class="bc-root" data-view-jump="devices">GLZ Hub</span>
+                <button class="bc-root" type="button" data-view-jump="devices">GLZ Hub</button>
                 <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
-                <span class="bc-section" id="bcSection">Fleet Management</span>
+                <span class="bc-section" id="bcSection">Fleet</span>
                 <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
                 <span class="bc-current" id="bcCurrent">Your TVs</span>
               </div>
               <div class="header-title-row">
-                <h2 id="pageTitle">Your TVs</h2>
+                <h2 id="pageTitle" tabindex="-1">Your TVs</h2>
                 <span id="fleetHealthIndicator" class="fleet-health-indicator">
                   <span class="status-dot"></span>
                   <span id="fleetHealthText">Fleet Ready · v1.51.2.10</span>
@@ -418,6 +423,12 @@
             </div>
           </div>
         </header>
+
+        <div id="operatorScope" class="operator-scope hidden">
+          <span id="operatorScopeType"></span>
+          <strong id="operatorScopeName"></strong>
+          <span id="operatorScopeDetail"></span>
+        </div>
 
         <!-- Devices List View -->
         <section id="devicesView">
@@ -520,7 +531,7 @@
             </div>
           </div>
 
-          <div class="editor-nav-tabs">
+          <div class="editor-nav-tabs" data-operator-tabs aria-label="Device settings">
             <button type="button" class="editor-tab active" data-tab="tab-general">General &amp; Location</button>
             <button type="button" class="editor-tab" data-tab="tab-lineup">Channels &amp; Guide</button>
             <button type="button" class="editor-tab" data-tab="tab-playback">Playback &amp; Display</button>
@@ -745,6 +756,10 @@
               <span>Add app</span>
             </button>
           </div>
+          <div class="operator-search hidden">
+            <label for="appSearchInput">Search apps</label>
+            <input id="appSearchInput" type="search" placeholder="Name or package" autocomplete="off">
+          </div>
           <div id="appList"></div>
           <div id="appEmpty" class="empty hidden">
             <div class="empty-icon">
@@ -768,6 +783,10 @@
               <span>Add web viewer</span>
             </button>
           </div>
+          <div class="operator-search hidden">
+            <label for="viewerSearchInput">Search web viewers</label>
+            <input id="viewerSearchInput" type="search" placeholder="Name, username, location, or playlist" autocomplete="off">
+          </div>
           <div id="webViewersList"></div>
           <div id="webViewersEmpty" class="empty hidden">
             <div class="empty-icon">
@@ -778,7 +797,7 @@
           </div>
 
           <!-- Web Viewer Create/Edit Modal -->
-          <div id="webViewerModal" class="modal hidden" style="position:fixed;inset:0;z-index:1000;background:rgba(4,8,16,0.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;">
+          <dialog id="webViewerModal" aria-labelledby="webViewerModalTitle">
             <div class="web-viewer-modal-card" style="width:100%;max-width:640px;max-height:90vh;overflow-y:auto;padding:0;background:var(--panel-bg-solid);color:var(--text-main);border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 24px 64px rgba(0,0,0,0.55);">
               <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:var(--panel-header);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2;">
                 <div>
@@ -913,7 +932,7 @@
                 </div>
               </form>
             </div>
-          </div>
+          </dialog>
         </section>
 
         <!-- Radio Streams View -->
@@ -928,6 +947,10 @@
               <svg class="icon"><use href="#icon-pair"/></svg>
               <span>Add radio station</span>
             </button>
+          </div>
+          <div class="operator-search hidden">
+            <label for="radioSearchInput">Search radio stations</label>
+            <input id="radioSearchInput" type="search" placeholder="Station name, code, or genre" autocomplete="off">
           </div>
           <div id="radioList"></div>
           <div id="radioEmpty" class="empty hidden">
@@ -952,6 +975,10 @@
               <span>Add movie</span>
             </button>
           </div>
+          <div class="operator-search hidden">
+            <label for="movieSearchInput">Search movies</label>
+            <input id="movieSearchInput" type="search" placeholder="Title, year, or genre" autocomplete="off">
+          </div>
           <div id="movieList" class="movie-admin-grid"></div>
           <div id="movieEmpty" class="empty hidden">
             <div class="empty-icon"><svg class="icon-lg"><use href="#icon-play"/></svg></div>
@@ -968,7 +995,7 @@
               <h3>Playlists &amp; EPG Studio</h3>
               <p>Manage channel lineups, browse Big Source feeds, and inspect or publish XMLTV schedules in one workspace.</p>
             </div>
-            <div class="header-actions">
+            <div class="header-actions" id="studioLineupActions">
               <button id="studioPublishAllEpgBtn" type="button" class="secondary" title="Rebuild and publish fresh EPG guides across all TV playlists">
                 <svg class="icon"><use href="#icon-epg"/></svg>
                 <span>Publish All EPGs</span>
@@ -987,14 +1014,14 @@
             </div>
           </div>
 
-          <div class="studio-subtabs" role="tablist">
-            <button type="button" id="studioTabLineups" class="studio-subtab is-active" data-studio-tab="lineups" role="tab">
+          <div class="studio-subtabs" role="tablist" aria-label="Broadcast studio">
+            <button type="button" id="studioTabLineups" class="studio-subtab is-active" data-studio-tab="lineups" role="tab" aria-controls="studioLineupsPanel" aria-selected="true">
               Lineups <span id="studioTabLineupsCount" class="studio-badge">0</span>
             </button>
-            <button type="button" id="studioTabPool" class="studio-subtab" data-studio-tab="pool" role="tab">
+            <button type="button" id="studioTabPool" class="studio-subtab" data-studio-tab="pool" role="tab" aria-controls="studioBigPoolPanel" aria-selected="false" tabindex="-1">
               Channel Pool <span id="studioTabPoolCount" class="studio-badge">Big Source</span>
             </button>
-            <button type="button" id="studioTabEpg" class="studio-subtab" data-studio-tab="epg" role="tab">
+            <button type="button" id="studioTabEpg" class="studio-subtab" data-studio-tab="epg" role="tab" aria-controls="studioEpgPanel" aria-selected="false" tabindex="-1">
               EPG Guide <span id="studioTabEpgBadge" class="studio-badge">XMLTV</span>
             </button>
           </div>
@@ -1002,7 +1029,7 @@
           <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
 
           <!-- Tab 1: Lineups (Master-Detail) -->
-          <div id="studioLineupsPanel">
+          <div id="studioLineupsPanel" role="tabpanel" aria-labelledby="studioTabLineups">
             <div id="studioWorkspace" class="studio-workspace">
               <aside id="studioSidebar" class="studio-sidebar hidden">
                 <div class="studio-sidebar-head">
@@ -1023,7 +1050,7 @@
           </div>
 
           <!-- Tab 2: Big Source Channel Pool Browser -->
-          <div id="studioBigPoolPanel" class="hidden">
+          <div id="studioBigPoolPanel" role="tabpanel" aria-labelledby="studioTabPool" class="hidden">
             <article class="studio-playlist-card">
               <div class="studio-card-head">
                 <div>
@@ -1099,7 +1126,7 @@
           </div>
 
           <!-- Tab 3: Streamlined EPG Guide Editor -->
-          <div id="studioEpgPanel" class="hidden">
+          <div id="studioEpgPanel" role="tabpanel" aria-labelledby="studioTabEpg" class="hidden">
             <article class="studio-playlist-card">
               <div class="epg-command-bar">
                 <div class="epg-command-left">
@@ -1148,7 +1175,7 @@
                 </div>
               </div>
 
-              <div id="epgNotice" class="epg-notice epg-notice-inline">
+              <div id="epgNotice" role="status" class="epg-notice epg-notice-inline">
                 Select a playlist to inspect its managed guide, or click Sync Master EPG.
               </div>
 
@@ -1175,7 +1202,16 @@
                 </div>
               </div>
 
-              <div id="epgTimeline" class="epg-timeline epg-timeline-embedded">
+              <div id="guideDelivery" class="operator-delivery hidden">
+                <div>
+                  <strong>Guide delivery</strong>
+                  <p id="guideDeliveryStatus" role="status">Load a guide to see its publication and delivery status.</p>
+                </div>
+                <div class="header-actions">
+                  <button id="guideReviewPush" type="button" class="secondary">Review device push</button>
+                </div>
+              </div>
+              <div id="epgTimeline" class="epg-timeline epg-timeline-embedded" role="region" aria-label="Programme timeline" tabindex="0">
                 <div class="epg-empty">Select a playlist to view its 24-hour programme schedule.</div>
               </div>
             </article>
@@ -1248,7 +1284,7 @@
             </div>
           </div>
 
-          <div class="editor-nav-tabs">
+          <div class="editor-nav-tabs" data-operator-tabs aria-label="Home branding">
             <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Branding &amp; Welcome</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Wi-Fi &amp; Support</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-notices">Notices &amp; Announcements</button>
@@ -1488,7 +1524,7 @@
             </div>
           </div>
 
-          <div class="editor-nav-tabs">
+          <div class="editor-nav-tabs" data-operator-tabs aria-label="Hub settings">
             <button type="button" class="settings-tab active" data-set-tab="set-pane-general">
               <svg class="icon-sm"><use href="#icon-sliders"/></svg>
               <span>Telemetry</span>
@@ -2156,6 +2192,7 @@
         <label>Station code<input id="radioCode" required maxlength="40" placeholder="GLZ-LOUNGE"></label>
         <label>Genre<input id="radioGenre" required maxlength="60" placeholder="Chillout / Lounge"></label>
         <label>Bitrate (kbps)<input id="radioBitrate" type="number" value="128" min="32" max="320"></label>
+        <label class="check-card wide hidden" id="radioActiveField"><input id="radioActive" type="checkbox" checked> Active in the radio catalog</label>
         <label class="wide">Audio stream URL<input id="radioStreamUrl" type="url" required placeholder="https://stream.glztech.com/lounge"></label>
         <label class="wide">Logo URL (optional)<input id="radioLogoUrl" type="url" placeholder="https://…/logo.png"></label>
       </div>
@@ -2689,12 +2726,28 @@
   </dialog>
 
   <!-- Modern Notification Toast Container -->
+  <dialog id="operatorReview" class="operator-review" aria-labelledby="operatorReviewTitle">
+    <form method="dialog">
+      <div class="dialog-header">
+        <h3 id="operatorReviewTitle"></h3>
+      </div>
+      <div class="operator-review-body">
+        <p id="operatorReviewSummary"></p>
+        <ul id="operatorReviewTargets" class="hidden"></ul>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="secondary" autofocus>Cancel</button>
+        <button id="operatorReviewConfirm" type="submit" value="confirm" class="primary">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" role="status" class="toast">
     <span id="toastIcon" class="toast-icon">ℹ</span>
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=1.51.2.10-r5"></script>
+  <script type="module" src="/app.js?v=1.51.2.10-r7"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 
