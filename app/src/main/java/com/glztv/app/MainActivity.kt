@@ -118,6 +118,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -299,6 +300,7 @@ private fun panelExit(fromLeft: Boolean) =
  * lands on [enterTarget], and [closeKeyCode] (the direction back toward the
  * screen edge the flyout came from) closes it, mirroring Back.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 private fun Modifier.drawerFocusContainment(
     enterTarget: FocusRequester?,
     closeKeyCode: Int,
