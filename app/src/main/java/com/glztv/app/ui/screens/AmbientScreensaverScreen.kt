@@ -654,17 +654,6 @@ private fun ambientGradientColors(weatherCode: Int?, hour: Int, fallback: Color)
     else -> Color(0xFF3949AB) to Color(0xFF00ACC1)
 }
 
-private fun ambientWeatherSymbol(code: Int): String = when (code) {
-    0 -> "☀"
-    1, 2 -> "⛅"
-    3 -> "☁"
-    45, 48 -> "≋"
-    in 51..67, in 80..82 -> "☂"
-    in 71..77, 85, 86 -> "❄"
-    in 95..99 -> "ϟ"
-    else -> "☀"
-}
-
 private fun ambientWeatherDescription(code: Int): String = when (code) {
     0 -> "Clear Sky"
     1 -> "Mostly Clear"

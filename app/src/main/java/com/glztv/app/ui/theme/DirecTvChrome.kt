@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -125,7 +126,6 @@ enum class DtvNavTab(val label: String) {
 
 private val dtvHourMinFmt = SimpleDateFormat("h:mm", Locale.getDefault())
 private val dtvAmPmFmt = SimpleDateFormat("a", Locale.getDefault())
-private val dtvDateFmt = SimpleDateFormat("EEE M/d", Locale.getDefault())
 
 fun formatDtvCompactTime(millis: Long): String {
     val date = Date(millis)
@@ -136,10 +136,6 @@ fun formatDtvCompactTime(millis: Long): String {
         ?.toString()
         .orEmpty()
     return "$hm$suffix"
-}
-
-fun formatDtvCompactDate(millis: Long): String = synchronized(dtvDateFmt) {
-    dtvDateFmt.format(Date(millis))
 }
 
 /**
@@ -175,6 +171,7 @@ fun DtvTopCommandBar(
     onOpenWelcome: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     networkLabel: String? = null,
+    livePipPillFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
@@ -264,7 +261,8 @@ fun DtvTopCommandBar(
                     DtvLivePipHeaderChip(
                         label = pillLabel,
                         onExpand = livePipNav.onExpand,
-                        onFocusPip = livePipNav.onFocusPip
+                        onFocusPip = livePipNav.onFocusPip,
+                        focusRequester = livePipPillFocusRequester
                     )
                 }
 
@@ -466,7 +464,8 @@ private fun DtvTopStatusChip(
 private fun DtvLivePipHeaderChip(
     label: String,
     onExpand: () -> Unit,
-    onFocusPip: () -> Unit
+    onFocusPip: () -> Unit,
+    focusRequester: FocusRequester? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -479,6 +478,10 @@ private fun DtvLivePipHeaderChip(
     ) {
         Row(
             modifier = Modifier
+                .then(
+                    if (focusRequester != null) Modifier.focusRequester(focusRequester)
+                    else Modifier
+                )
                 .clip(pillShape)
                 .background(
                     if (isFocused) DtvChrome.ElectricBlue

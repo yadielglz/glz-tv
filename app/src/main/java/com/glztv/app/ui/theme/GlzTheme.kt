@@ -38,7 +38,6 @@ val BarlowCondensedFontFamily = FontFamily(
 )
 
 // Backwards-compatible alias so any legacy reference resolves to Barlow globally.
-val GoogleSansFlexFamily = BarlowFontFamily
 
 private val typography = Typography().run {
     copy(
