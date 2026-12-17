@@ -4071,7 +4071,7 @@ async function rebuildFilteredPlaylistGuide(
     return withGuideWrite(env, ownerId, playlistId, (token) =>
       rebuildFilteredPlaylistGuide(env, ownerId, playlistId, origin, extraEpgUrls, { ...options, token }));
   }
-  const [playlists, existingGuides, poolSources] = await Promise.all([
+  const [playlists, existingGuides, poolSources, ownerGuides] = await Promise.all([
     supabaseJson(
       env,
       `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,title,epg_url,playlist_items(*)`
@@ -4080,7 +4080,15 @@ async function rebuildFilteredPlaylistGuide(
       env,
       `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,source_url,programme_count,updated_at`
     ).catch(() => []) as Promise<Record<string, unknown>[]>,
-    options.useOnlyProvidedUrls ? Promise.resolve([] as ChannelPoolSource[]) : getOwnerPoolSources(env, ownerId)
+    options.useOnlyProvidedUrls ? Promise.resolve([] as ChannelPoolSource[]) : getOwnerPoolSources(env, ownerId),
+    // Every playlist's saved EPG sources are unioned into every rebuild, so a source
+    // entered on any one playlist is available to all of the owner's playlists.
+    options.useOnlyProvidedUrls
+      ? Promise.resolve([] as Record<string, unknown>[])
+      : supabaseJson(
+          env,
+          `/rest/v1/epg_guides?owner_id=eq.${encodeURIComponent(ownerId)}&select=playlist_id,source_url`
+        ).catch(() => []) as Promise<Record<string, unknown>[]>
   ]);
   const playlist = playlists[0];
   if (!playlist) throw new Error("Playlist not found.");
@@ -4106,6 +4114,11 @@ async function rebuildFilteredPlaylistGuide(
     addUrls([GLZ_MASTER_EPG_URL]);
     if (existingGuide?.source_url) {
       addUrls(String(existingGuide.source_url).split(/[\r\n]+/));
+    }
+    for (const guide of ownerGuides) {
+      if (guide?.source_url) {
+        addUrls(String(guide.source_url).split(/[\r\n]+/));
+      }
     }
     for (const src of poolSources) {
       if (src.enabled) addUrls(src.epgUrls);
