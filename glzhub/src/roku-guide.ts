@@ -171,9 +171,11 @@ export interface AutoEpgGuideRecord {
   updated_at?: string | null;
   refresh_started_at?: string | null;
   programme_count?: number | null;
+  refresh_attempted_at?: string | null;
+  refresh_failure_count?: number | null;
 }
 
-export type AutoEpgReason = "missing" | "unlinked" | "empty_guide" | "playlist_updated" | "stale";
+export type AutoEpgReason = "missing" | "unlinked" | "empty_guide" | "playlist_updated" | "master_updated" | "stale";
 
 export interface AutoEpgCandidate {
   playlist: AutoEpgPlaylistRecord;
@@ -186,6 +188,16 @@ export interface AutoEpgCandidate {
 export const EPG_STALE_MS = 6 * 60 * 60_000;
 export const EPG_LOCK_MS = 10 * 60_000;
 export const EPG_EDIT_COOLDOWN_MS = 2 * 60_000;
+export const EPG_RETRY_BASE_MS = 30 * 60_000;
+/** A guide is never rebuilt for a newer master EPG more often than this. */
+export const EPG_MASTER_MIN_AGE_MS = 30 * 60_000;
+
+/** Wait before retrying a playlist whose rebuild failed `failureCount` times in a row: 30m, 1h, 2h, 4h, then 6h. */
+export function epgRetryBackoffMs(failureCount: number): number {
+  const n = Math.floor(Number(failureCount) || 0);
+  if (n <= 0) return 0;
+  return Math.min(EPG_RETRY_BASE_MS * 2 ** Math.min(n - 1, 8), EPG_STALE_MS);
+}
 
 function toEpochMs(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -202,7 +214,8 @@ export function isOwnManagedGuideUrl(playlistId: string, epgUrl: string | null |
 export function evaluatePlaylistEpgNeed(
   playlist: AutoEpgPlaylistRecord,
   guide: AutoEpgGuideRecord | null,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  masterGeneratedAtMs = 0
 ): AutoEpgCandidate | null {
   if (!playlist.id || !playlist.owner_id || playlist.channelCount <= 0) return null;
   if (guide?.refresh_started_at) {
@@ -213,20 +226,32 @@ export function evaluatePlaylistEpgNeed(
     return { playlist, guide: null, priority: 1, reason: "missing", sortTimestamp: toEpochMs(playlist.updated_at) };
   }
   const guideUpdatedMs = toEpochMs(guide.updated_at);
+  const attemptedMs = toEpochMs(guide.refresh_attempted_at);
+  // Back off playlists whose rebuild keeps failing, unless the playlist was edited since the last attempt.
+  const backoffMs = epgRetryBackoffMs(Number(guide.refresh_failure_count ?? 0));
+  if (backoffMs > 0 && attemptedMs > 0 && nowMs - attemptedMs < backoffMs && !(toEpochMs(playlist.updated_at) > attemptedMs)) {
+    return null;
+  }
+  // Order by the most recent attempt as well as the last success, so a failing playlist goes to the back of the queue.
+  const queueTs = Math.max(guideUpdatedMs, attemptedMs);
   const programmeCount = Number(guide.programme_count ?? 0);
   if (!Number.isFinite(programmeCount) || programmeCount <= 0) {
     if (guideUpdatedMs > 0 && nowMs - guideUpdatedMs < 30 * 60_000) return null;
-    return { playlist, guide, priority: 1, reason: "empty_guide", sortTimestamp: guideUpdatedMs };
+    return { playlist, guide, priority: 1, reason: "empty_guide", sortTimestamp: queueTs };
   }
   if (!isOwnManagedGuideUrl(playlist.id, playlist.epg_url)) {
-    return { playlist, guide, priority: 1, reason: "unlinked", sortTimestamp: guideUpdatedMs };
+    return { playlist, guide, priority: 1, reason: "unlinked", sortTimestamp: queueTs };
   }
   const playlistUpdatedMs = toEpochMs(playlist.updated_at);
   if (playlistUpdatedMs > guideUpdatedMs + 5_000 && (guideUpdatedMs === 0 || nowMs - guideUpdatedMs >= EPG_EDIT_COOLDOWN_MS)) {
-    return { playlist, guide, priority: 2, reason: "playlist_updated", sortTimestamp: guideUpdatedMs };
+    return { playlist, guide, priority: 2, reason: "playlist_updated", sortTimestamp: queueTs };
   }
   if (guideUpdatedMs === 0 || nowMs - guideUpdatedMs >= EPG_STALE_MS) {
-    return { playlist, guide, priority: 3, reason: "stale", sortTimestamp: guideUpdatedMs };
+    return { playlist, guide, priority: 3, reason: "stale", sortTimestamp: queueTs };
+  }
+  // A newer master EPG was published after this guide was built.
+  if (masterGeneratedAtMs > guideUpdatedMs && nowMs - guideUpdatedMs >= EPG_MASTER_MIN_AGE_MS) {
+    return { playlist, guide, priority: 3, reason: "master_updated", sortTimestamp: queueTs };
   }
   return null;
 }
@@ -235,7 +260,8 @@ export function selectPlaylistsNeedingEpgPublish(
   playlists: AutoEpgPlaylistRecord[],
   guides: AutoEpgGuideRecord[],
   nowMs = Date.now(),
-  maxPerTick = 1
+  maxPerTick = 1,
+  masterGeneratedAtMs = 0
 ): AutoEpgCandidate[] {
   const guideByPlaylist = new Map<string, AutoEpgGuideRecord>();
   for (const g of guides) {
@@ -243,7 +269,7 @@ export function selectPlaylistsNeedingEpgPublish(
   }
   const candidates: AutoEpgCandidate[] = [];
   for (const pl of playlists) {
-    const need = evaluatePlaylistEpgNeed(pl, guideByPlaylist.get(pl.id) ?? null, nowMs);
+    const need = evaluatePlaylistEpgNeed(pl, guideByPlaylist.get(pl.id) ?? null, nowMs, masterGeneratedAtMs);
     if (need) candidates.push(need);
   }
   candidates.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.sortTimestamp - b.sortTimestamp));
@@ -289,6 +315,17 @@ export function shouldPreserveExistingGuide(
 
 export const GLZ_MASTER_EPG_URL =
   "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz";
+export const GLZ_MASTER_EPG_MANIFEST_URL =
+  "https://github.com/yadielglz/glz-tv/releases/download/epg-live/epg-manifest.json";
+
+/** Reads `generatedAt` from the master EPG manifest; returns 0 when missing or invalid. */
+export function parseMasterEpgGeneratedAt(manifest: unknown, nowMs = Date.now()): number {
+  if (!manifest || typeof manifest !== "object") return 0;
+  const ts = Date.parse(String((manifest as Record<string, unknown>).generatedAt ?? ""));
+  // Ignore timestamps in the future so a bad manifest cannot force constant rebuilds.
+  if (!Number.isFinite(ts) || ts <= 0 || ts > nowMs + 5 * 60_000) return 0;
+  return ts;
+}
 
 /**
  * Prioritizes the compact pre-compiled GLZ Master EPG (built every 4h on GitHub Actions
