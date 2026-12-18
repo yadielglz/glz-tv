@@ -32,10 +32,13 @@ export {
 };
 import {
   evaluatePlaylistEpgNeed,
+  epgRetryBackoffMs,
+  GLZ_MASTER_EPG_MANIFEST_URL,
   GLZ_MASTER_EPG_URL,
   isEpgHeaderStale,
   lineupChannels,
   orderEpgSourceUrlsForWorker,
+  parseMasterEpgGeneratedAt,
   projectGuide,
   selectPlaylistsNeedingEpgPublish,
   shouldPreserveExistingGuide,
@@ -4607,18 +4610,71 @@ function queuePlaylistAutoEpgRebuild(
   );
 }
 
-async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glztech.com"): Promise<void> {
+/** Max playlists rebuilt per sweep, and the wall-clock point after which no new rebuild starts. */
+const AUTO_EPG_MAX_PER_SWEEP = 3;
+/** Must match the second entry in wrangler.jsonc `triggers.crons`. */
+const AUTO_EPG_CRON = "5-59/15 * * * *";
+const AUTO_EPG_SWEEP_BUDGET_MS = 40_000;
+
+const AUTO_EPG_GUIDE_SELECT = "id,playlist_id,owner_id,source_url,updated_at,refresh_started_at,programme_count";
+
+/** Build time of the latest master EPG on the `epg-live` release, or 0 if it can't be read. */
+async function fetchMasterEpgGeneratedAt(nowMs = Date.now()): Promise<number> {
   try {
-    const [rawPlaylists, rawGuides] = await Promise.all([
+    const res = await fetch(GLZ_MASTER_EPG_MANIFEST_URL, {
+      signal: AbortSignal.timeout(5_000),
+      cf: { cacheTtl: 300, cacheEverything: true }
+    } as RequestInit);
+    if (!res.ok) return 0;
+    return parseMasterEpgGeneratedAt(await res.json(), nowMs);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "auto_epg_master_manifest_failed", error: err instanceof Error ? err.message : String(err) }));
+    return 0;
+  }
+}
+
+/** Reads guides with the backoff columns, falling back to the old columns if the migration isn't applied yet. */
+async function loadAutoEpgGuides(env: Env): Promise<{ rows: Record<string, unknown>[]; backoffColumns: boolean }> {
+  try {
+    const rows = await supabaseJson(
+      env,
+      `/rest/v1/epg_guides?select=${AUTO_EPG_GUIDE_SELECT},refresh_attempted_at,refresh_failure_count`
+    ) as Record<string, unknown>[];
+    return { rows: rows || [], backoffColumns: true };
+  } catch (err) {
+    console.error(JSON.stringify({
+      event: "auto_epg_backoff_columns_unavailable",
+      error: err instanceof Error ? err.message : String(err)
+    }));
+    const rows = await supabaseJson(env, `/rest/v1/epg_guides?select=${AUTO_EPG_GUIDE_SELECT}`) as Record<string, unknown>[];
+    return { rows: rows || [], backoffColumns: false };
+  }
+}
+
+async function patchAutoEpgGuide(env: Env, playlistId: string, patch: Record<string, unknown>): Promise<void> {
+  await supabaseJson(env, `/rest/v1/epg_guides?playlist_id=eq.${encodeURIComponent(playlistId)}`, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify(patch)
+  }).catch((err) => console.error(JSON.stringify({
+    event: "auto_epg_guide_patch_failed",
+    playlistId,
+    error: err instanceof Error ? err.message : String(err)
+  })));
+}
+
+async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glztech.com"): Promise<void> {
+  const sweepStart = Date.now();
+  try {
+    const [rawPlaylists, guideLoad, masterGeneratedAtMs] = await Promise.all([
       supabaseJson(
         env,
         `/rest/v1/playlists?target_app=in.(tv,both)&select=id,owner_id,title,epg_url,updated_at,playlist_items(id)`
       ) as Promise<Record<string, unknown>[]>,
-      supabaseJson(
-        env,
-        `/rest/v1/epg_guides?select=id,playlist_id,owner_id,source_url,updated_at,refresh_started_at,programme_count`
-      ) as Promise<Record<string, unknown>[]>
+      loadAutoEpgGuides(env),
+      fetchMasterEpgGeneratedAt(sweepStart)
     ]);
+    const { rows: rawGuides, backoffColumns } = guideLoad;
 
     const playlists: AutoEpgPlaylistRecord[] = (rawPlaylists || []).map((p) => ({
       id: String(p.id || ""),
@@ -4636,14 +4692,25 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
       source_url: typeof g.source_url === "string" ? g.source_url : null,
       updated_at: typeof g.updated_at === "string" ? g.updated_at : null,
       refresh_started_at: typeof g.refresh_started_at === "string" ? g.refresh_started_at : null,
-      programme_count: typeof g.programme_count === "number" ? g.programme_count : Number(g.programme_count || 0)
+      programme_count: typeof g.programme_count === "number" ? g.programme_count : Number(g.programme_count || 0),
+      refresh_attempted_at: typeof g.refresh_attempted_at === "string" ? g.refresh_attempted_at : null,
+      refresh_failure_count: Number(g.refresh_failure_count || 0)
     }));
 
-    // Process 1 playlist per 15-minute cron tick to stay comfortably under Worker CPU limits
-    const due = selectPlaylistsNeedingEpgPublish(playlists, guides, Date.now(), 1);
+    const due = selectPlaylistsNeedingEpgPublish(playlists, guides, sweepStart, AUTO_EPG_MAX_PER_SWEEP, masterGeneratedAtMs);
+    console.log(JSON.stringify({
+      event: "auto_epg_sweep_selected",
+      due: due.map((d) => ({ playlistId: d.playlist.id, reason: d.reason })),
+      masterGeneratedAt: masterGeneratedAtMs ? new Date(masterGeneratedAtMs).toISOString() : null,
+      backoffColumns
+    }));
     if (!due.length) return;
 
     for (const candidate of due) {
+      if (Date.now() - sweepStart > AUTO_EPG_SWEEP_BUDGET_MS) {
+        console.log(JSON.stringify({ event: "auto_epg_sweep_budget_reached", remaining: candidate.playlist.id }));
+        break;
+      }
       const { playlist, guide, reason } = candidate;
       // Fast-path: if the guide exists with programmes but playlist.epg_url was merely unlinked, link it directly
       if (reason === "unlinked" && guide && Number(guide.programme_count || 0) > 0) {
@@ -4661,17 +4728,25 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
         continue;
       }
 
-      if (guide?.id && !guideWriteEnabled(env)) {
-        await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ refresh_started_at: new Date().toISOString() })
-        }).catch(() => undefined);
+      // Record the attempt before rebuilding, so a run cut off mid-rebuild still counts toward backoff ordering.
+      if (guide?.id) {
+        const startPatch: Record<string, unknown> = {};
+        if (backoffColumns) startPatch.refresh_attempted_at = new Date().toISOString();
+        if (!guideWriteEnabled(env)) startPatch.refresh_started_at = new Date().toISOString();
+        if (Object.keys(startPatch).length) await patchAutoEpgGuide(env, playlist.id, startPatch);
       }
 
+      const previousFailures = Number(guide?.refresh_failure_count || 0);
       try {
         const result = await rebuildFilteredPlaylistGuide(env, playlist.owner_id, playlist.id, origin, [], {
           isBackgroundRebuild: true
         });
+        if (backoffColumns) {
+          await patchAutoEpgGuide(env, playlist.id, {
+            refresh_failure_count: 0,
+            refresh_attempted_at: new Date().toISOString()
+          });
+        }
         console.log(JSON.stringify({
           event: "auto_epg_sweep_published",
           playlistId: playlist.id,
@@ -4683,16 +4758,19 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
         }));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (guide?.id && !guideWriteEnabled(env)) {
-          await supabaseJson(env, `/rest/v1/epg_guides?id=eq.${encodeURIComponent(guide.id)}`, {
-            method: "PATCH",
-            body: JSON.stringify({ refresh_started_at: null, refresh_error: message.slice(0, 500) })
-          }).catch(() => undefined);
+        const failurePatch: Record<string, unknown> = { refresh_error: message.slice(0, 500) };
+        if (!guideWriteEnabled(env)) failurePatch.refresh_started_at = null;
+        if (backoffColumns) {
+          failurePatch.refresh_failure_count = previousFailures + 1;
+          failurePatch.refresh_attempted_at = new Date().toISOString();
         }
+        if (guide?.id) await patchAutoEpgGuide(env, playlist.id, failurePatch);
         console.error(JSON.stringify({
           event: "auto_epg_sweep_failed",
           playlistId: playlist.id,
           reason,
+          failureCount: previousFailures + 1,
+          nextRetryInMs: epgRetryBackoffMs(previousFailures + 1),
           error: message
         }));
       }
@@ -7332,9 +7410,14 @@ export default {
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil((async () => {
-      console.log("Running 15-minute scheduled event sync, stream health check & auto EPG publish sweep...");
+      // The EPG sweep has its own cron so it gets a full CPU budget instead of sharing one with event sync.
+      if (controller.cron === AUTO_EPG_CRON) {
+        console.log("Running scheduled auto EPG publish sweep...");
+        await performAutoEpgPublishSweep(env);
+        return;
+      }
+      console.log("Running 15-minute scheduled event sync & stream health check...");
       await performAutoIngestAndHealthCheck(env);
-      await performAutoEpgPublishSweep(env);
     })());
   }
 } satisfies ExportedHandler<Env>;

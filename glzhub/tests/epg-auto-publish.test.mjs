@@ -9,7 +9,9 @@ const code = ts.transpileModule(
 ).outputText;
 const {
   EPG_STALE_MS,
+  epgRetryBackoffMs,
   evaluatePlaylistEpgNeed,
+  parseMasterEpgGeneratedAt,
   isEpgHeaderStale,
   isOwnManagedGuideUrl,
   orderEpgSourceUrlsForWorker,
@@ -207,4 +209,103 @@ test("compactProgrammeXml truncates long descriptions without slicing mid-XML-en
   const doc = new dom.window.DOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?><tv>${out}</tv>`, "application/xml");
   assert.equal(doc.querySelector("parsererror"), null, "Compacted XML must parse cleanly with strict DOMParser");
   assert.equal(doc.querySelector("title")?.textContent, "Joe & Jill's Show");
+});
+
+const HOUR = 3600_000;
+const managedPl = (id, updatedAt) => ({
+  id,
+  owner_id: "u1",
+  title: id,
+  epg_url: `https://glzhub.glztech.com/api/v1/guides/${id}.xml.gz`,
+  updated_at: updatedAt,
+  channelCount: 20
+});
+
+test("a playlist whose rebuild always fails no longer starves the other playlists", () => {
+  let now = Date.parse("2026-12-18T12:00:00Z");
+  const playlists = ["broken", "pl-b", "pl-c"].map((id) => managedPl(id, "2026-12-01T00:00:00Z"));
+  // "broken" has the oldest guide, so it sorts first.
+  const guides = [
+    { id: "g-broken", playlist_id: "broken", updated_at: "2026-12-17T00:00:00Z", programme_count: 50 },
+    { id: "g-b", playlist_id: "pl-b", updated_at: "2026-12-17T01:00:00Z", programme_count: 50 },
+    { id: "g-c", playlist_id: "pl-c", updated_at: "2026-12-17T02:00:00Z", programme_count: 50 }
+  ];
+  const refreshed = [];
+  for (let tick = 0; tick < 3; tick++) {
+    const [pick] = selectPlaylistsNeedingEpgPublish(playlists, guides, now, 1);
+    assert.ok(pick, `tick ${tick} should pick a playlist`);
+    const guide = guides.find((g) => g.playlist_id === pick.playlist.id);
+    guide.refresh_attempted_at = new Date(now).toISOString();
+    if (pick.playlist.id === "broken") {
+      guide.refresh_failure_count = (guide.refresh_failure_count || 0) + 1;
+    } else {
+      guide.updated_at = new Date(now).toISOString();
+      guide.refresh_failure_count = 0;
+    }
+    refreshed.push(pick.playlist.id);
+    now += 15 * 60_000;
+  }
+  assert.deepEqual(refreshed, ["broken", "pl-b", "pl-c"]);
+});
+
+test("failed playlists back off 30m, 1h, 2h, 4h, capped at 6h", () => {
+  assert.equal(epgRetryBackoffMs(0), 0);
+  assert.equal(epgRetryBackoffMs(1), 0.5 * HOUR);
+  assert.equal(epgRetryBackoffMs(2), 1 * HOUR);
+  assert.equal(epgRetryBackoffMs(3), 2 * HOUR);
+  assert.equal(epgRetryBackoffMs(4), 4 * HOUR);
+  assert.equal(epgRetryBackoffMs(5), EPG_STALE_MS);
+  assert.equal(epgRetryBackoffMs(50), EPG_STALE_MS);
+
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const pl = managedPl("pl-1", "2026-12-01T00:00:00Z");
+  const guide = (attemptedAgoMs, failures) => ({
+    playlist_id: "pl-1",
+    updated_at: "2026-12-17T00:00:00Z",
+    programme_count: 40,
+    refresh_attempted_at: new Date(now - attemptedAgoMs).toISOString(),
+    refresh_failure_count: failures
+  });
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide(20 * 60_000, 1), now), null);
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide(31 * 60_000, 1), now)?.reason, "stale");
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide(90 * 60_000, 3), now), null);
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide(2 * HOUR + 60_000, 3), now)?.reason, "stale");
+});
+
+test("editing a playlist skips the retry wait", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const guide = {
+    playlist_id: "pl-1",
+    updated_at: "2026-12-17T00:00:00Z",
+    programme_count: 40,
+    refresh_attempted_at: new Date(now - 10 * 60_000).toISOString(),
+    refresh_failure_count: 4
+  };
+  const untouched = managedPl("pl-1", "2026-12-01T00:00:00Z");
+  const edited = managedPl("pl-1", new Date(now - 5 * 60_000).toISOString());
+  assert.equal(evaluatePlaylistEpgNeed(untouched, guide, now), null);
+  assert.equal(evaluatePlaylistEpgNeed(edited, guide, now)?.reason, "playlist_updated");
+});
+
+test("guides older than the latest master EPG build are refreshed before the 6h stale point", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const pl = managedPl("pl-1", "2026-12-01T00:00:00Z");
+  const guide = { playlist_id: "pl-1", updated_at: new Date(now - 2 * HOUR).toISOString(), programme_count: 40 };
+  // No master info -> 2h-old guide is still fresh.
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide, now), null);
+  // Master built 1h ago, after this guide -> refresh.
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide, now, now - HOUR)?.reason, "master_updated");
+  // Master older than the guide -> nothing to do.
+  assert.equal(evaluatePlaylistEpgNeed(pl, guide, now, now - 3 * HOUR), null);
+  // Guide built 10 minutes ago never rebuilds again just for the master.
+  const recent = { ...guide, updated_at: new Date(now - 10 * 60_000).toISOString() };
+  assert.equal(evaluatePlaylistEpgNeed(pl, recent, now, now - 5 * 60_000), null);
+});
+
+test("parseMasterEpgGeneratedAt ignores bad or future timestamps", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  assert.equal(parseMasterEpgGeneratedAt({ generatedAt: "2026-12-18T10:00:00Z" }, now), Date.parse("2026-12-18T10:00:00Z"));
+  assert.equal(parseMasterEpgGeneratedAt({ generatedAt: "nope" }, now), 0);
+  assert.equal(parseMasterEpgGeneratedAt({ generatedAt: "2027-01-01T00:00:00Z" }, now), 0);
+  assert.equal(parseMasterEpgGeneratedAt(null, now), 0);
 });
