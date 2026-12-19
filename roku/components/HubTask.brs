@@ -16,6 +16,9 @@ sub ReportHeartbeat(config as Object, syncState as String, message as String)
         "activity": { "type": m.top.activityType, "label": m.top.activityLabel }
         "sync": { "status": syncState, "progress": progress, "message": message, "refreshToken": Text(config.forceRefreshToken) }
     }
+    ' Roku plays one live stream at a time (multi-view shows guide info, not a second video).
+    ' GLZ Hub uses this to share the provider's concurrent stream limit with web viewers.
+    if m.top.activityType = "channel" then payload.activity["streams"] = 1
     Http(m.hub + "/api/v1/devices/heartbeat", "POST", HubHeaders(), FormatJson(payload))
 end sub
 

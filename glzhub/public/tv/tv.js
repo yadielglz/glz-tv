@@ -835,6 +835,9 @@ if (typeof document !== "undefined") {
     state.sessionToken = "";
     state.viewer = null;
     clearInterval(state.heartbeatId);
+    clearInterval(streamLease.timer);
+    streamLease.timer = null;
+    streamLease.granted = 0;
     stopAllVideo();
     $("tvApp").classList.add("hidden");
     forceHideOverlay($("playerOverlay"));
@@ -856,6 +859,173 @@ if (typeof document !== "undefined") {
     }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
+  }
+
+  // ── Live Stream Capacity (GLZ Hub stream leases) ───────────────────────────
+  // The provider account allows a fixed number of live streams shared with the TVs. Before web plays
+  // live TV it asks GLZ Hub for a lease, renews it while playing, and gives it back when it stops.
+  // If the Hub can't be reached or doesn't manage leases yet, playback is allowed as before.
+  const streamLease = {
+    granted: 0,
+    timer: null,
+    warnUntilMs: 0,
+    warnTimer: null,
+    serverOffsetMs: 0,
+    pending: null
+  };
+
+  function liveStreamDemand() {
+    let n = 0;
+    if (state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) n += 1;
+    if (state.multiView && state.paneBChannel && !state.paneBChannel.isMovie) n += 1;
+    const pipLive = Boolean(state.pipChannel && !state.playerOpen && !state.liveStreamActive && (state.pipHls || $("homePipVideo")?.currentSrc?.includes("/api/v1/web/stream") || (state.pipChannel?.media_url && $("homePipVideo")?.currentSrc === state.pipChannel.media_url)));
+    if (pipLive) n += 1;
+    return n;
+  }
+
+  async function requestStreamLease(streams) {
+    const label = state.paneAChannel && !state.paneAChannel.isMovie
+      ? `Watching ${state.paneAChannel.title}`
+      : state.pipChannel ? `Preview ${state.pipChannel.title}` : null;
+    const data = await webApi("/api/v1/web/stream-lease", {
+      method: "POST",
+      body: JSON.stringify({ streams, label })
+    });
+    if (data.serverTime) streamLease.serverOffsetMs = Date.parse(data.serverTime) - Date.now();
+    return data;
+  }
+
+  /** Resolves to how many live streams this viewer may play (0 = none). */
+  async function ensureLiveSlots(needed) {
+    if (needed <= 0) return 0;
+    if (streamLease.granted >= needed && !streamLease.warnUntilMs) return needed;
+    try {
+      const data = await requestStreamLease(needed);
+      if (data.unmanaged) return needed;
+      if (data.status !== "granted") {
+        streamLease.granted = 0;
+        showCapacityNotice(data.message);
+        return 0;
+      }
+      streamLease.granted = Number(data.streams || 0);
+      handleLeaseWarning(data.warnUntil);
+      scheduleLeaseRenewal(data.renewMs);
+      return Math.min(needed, streamLease.granted);
+    } catch {
+      return needed;
+    }
+  }
+
+  function scheduleLeaseRenewal(renewMs = 10_000) {
+    clearInterval(streamLease.timer);
+    streamLease.timer = setInterval(renewStreamLease, Math.max(5_000, Number(renewMs) || 10_000));
+  }
+
+  async function renewStreamLease() {
+    const demand = liveStreamDemand();
+    if (demand === 0) {
+      releaseStreamLease();
+      return;
+    }
+    try {
+      const data = await requestStreamLease(demand);
+      if (data.unmanaged) return;
+      if (data.status === "granted") {
+        streamLease.granted = Number(data.streams || 0);
+        handleLeaseWarning(data.warnUntil);
+        if (streamLease.granted < liveStreamDemand()) trimLiveStreamsTo(streamLease.granted);
+      } else {
+        endLiveForCapacity(data.message);
+      }
+    } catch {}
+  }
+
+  function releaseStreamLease({ keepalive = false } = {}) {
+    clearInterval(streamLease.timer);
+    streamLease.timer = null;
+    handleLeaseWarning(null);
+    if (!streamLease.granted || !state.sessionToken) { streamLease.granted = 0; return; }
+    streamLease.granted = 0;
+    fetch("/api/v1/web/stream-lease", {
+      method: "DELETE",
+      keepalive,
+      headers: { authorization: `Bearer ${state.sessionToken}` }
+    }).catch(() => {});
+  }
+
+  /** Called whenever live playback may have changed; starts or stops lease renewal to match. */
+  function syncStreamLease() {
+    const demand = liveStreamDemand();
+    if (demand === 0) {
+      if (streamLease.granted) releaseStreamLease();
+      return;
+    }
+    if (!streamLease.timer) scheduleLeaseRenewal();
+    if (demand !== streamLease.granted) renewStreamLease();
+  }
+
+  function handleLeaseWarning(warnUntil) {
+    clearTimeout(streamLease.warnTimer);
+    const banner = $("streamCapacityBanner");
+    if (!warnUntil) {
+      streamLease.warnUntilMs = 0;
+      banner?.classList.add("hidden");
+      return;
+    }
+    streamLease.warnUntilMs = Date.parse(warnUntil) - streamLease.serverOffsetMs;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((streamLease.warnUntilMs - Date.now()) / 1000));
+      if (banner) {
+        $("streamCapacityText").textContent = `Live TV is at capacity right now. Live TV will stop in ${left}s. Radio and Movies are still available.`;
+        banner.classList.remove("hidden");
+      }
+      if (left <= 0) {
+        endLiveForCapacity();
+        return;
+      }
+      streamLease.warnTimer = setTimeout(tick, 1000);
+    };
+    tick();
+  }
+
+  function trimLiveStreamsTo(allowed) {
+    if (allowed >= 1 && state.multiView) {
+      if (state.hlsB) { try { state.hlsB.destroy(); } catch {} state.hlsB = null; }
+      const vB = $("playerVideoB");
+      if (vB) { vB.pause(); vB.removeAttribute("src"); vB.load(); }
+      state.multiView = false;
+      state.paneBChannel = null;
+      applyMultiViewLayout();
+      showToast("Multi-view is unavailable right now.");
+      return;
+    }
+    if (allowed <= 0) endLiveForCapacity();
+  }
+
+  function showCapacityNotice(message) {
+    const banner = $("streamCapacityBanner");
+    if (!banner) { showToast(message || "Live TV is at capacity right now."); return; }
+    $("streamCapacityText").textContent = message || "Live TV is at capacity right now. Radio and Movies are still available.";
+    banner.classList.remove("hidden");
+    clearTimeout(showCapacityNotice._t);
+    showCapacityNotice._t = setTimeout(() => { if (!streamLease.warnUntilMs) banner.classList.add("hidden"); }, 8000);
+  }
+
+  function endLiveForCapacity(message) {
+    clearTimeout(streamLease.warnTimer);
+    streamLease.warnUntilMs = 0;
+    const hadLive = liveStreamDemand() > 0;
+    clearInterval(streamLease.timer);
+    streamLease.timer = null;
+    streamLease.granted = 0;
+    if (!hadLive) { $("streamCapacityBanner")?.classList.add("hidden"); return; }
+    stopPipVideo();
+    if (state.playerOpen || state.liveStreamActive) {
+      stopLiveStream();
+    }
+    const target = state.viewer?.allow_movies !== false ? "movies" : (state.viewer?.allow_radio !== false ? "radio" : "home");
+    if (state.activeTab !== target) switchTab(target);
+    showCapacityNotice(message);
   }
 
   function showApp() {
@@ -953,6 +1123,7 @@ if (typeof document !== "undefined") {
     if (state.pipHls) { try { state.pipHls.destroy(); } catch {} state.pipHls = null; }
     const v = $("homePipVideo");
     if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+    queueMicrotask(syncStreamLease);
   }
 
   function stopPlayerVideos() {
@@ -962,6 +1133,7 @@ if (typeof document !== "undefined") {
       const v = $(id);
       if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
     }
+    queueMicrotask(syncStreamLease);
   }
 
   function stopAllVideo() {
@@ -1362,7 +1534,11 @@ if (typeof document !== "undefined") {
     $("pipFullBtn").textContent = "Fullscreen";
     updatePipHeader();
     if (autoplay && !state.playerOpen && state.activeTab === "home" && ch?.media_url) {
-      state.pipHls = attachStream(v, ch.media_url, state.pipHls);
+      ensureLiveSlots(1).then((allowed) => {
+        if (allowed <= 0 || state.playerOpen || state.activeTab !== "home" || state.pipChannel !== ch) return;
+        state.pipHls = attachStream(v, ch.media_url, state.pipHls);
+        syncStreamLease();
+      });
     }
   }
 
@@ -2538,6 +2714,19 @@ if (typeof document !== "undefined") {
   // ── Fullscreen Player & 2-Screen Multi-View (Continuous Live Playback) ────
   function openPlayer(primary, secondary = null) {
     if (!primary) return;
+    if (primary.isMovie) { openPlayerNow(primary, secondary); return; }
+    const allowMv = state.viewer?.allow_multiview !== false && Number(state.viewer?.max_streams || 1) >= 2;
+    const needed = 1 + (secondary && allowMv ? 1 : 0);
+    ensureLiveSlots(needed).then((allowed) => {
+      if (allowed <= 0) return;
+      openPlayerNow(primary, allowed >= 2 ? secondary : null);
+      if (secondary && allowed < 2) showToast("Multi-view is unavailable right now.");
+      syncStreamLease();
+    });
+  }
+
+  function openPlayerNow(primary, secondary = null) {
+    if (!primary) return;
     if (state.playerOpen && state.paneAChannel?.isMovie) saveCurrentVodProgress(true);
     clearInterval(state.vodSaveTimer);
     state.vodSaveTimer = null;
@@ -3298,6 +3487,7 @@ if (typeof document !== "undefined") {
       }
     });
     window.addEventListener("pagehide", () => saveCurrentVodProgress(true));
+    window.addEventListener("pagehide", () => releaseStreamLease({ keepalive: true }));
 
     // Responsive Resize Handler (Nav Underline + Adaptive EPG Cards <-> Grid Auto-Switch)
     let resizeTimer = null;

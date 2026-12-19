@@ -30,6 +30,8 @@ object GlzHubManager {
     private const val ACTIVITY_TYPE = "hub_activity_type"
     private const val ACTIVITY_LABEL = "hub_activity_label"
     private const val ACTIVITY_PACKAGE = "hub_activity_package"
+    /** Live streams this device has open (multi-view = 2). GLZ Hub uses it to share the provider's stream limit. */
+    private const val ACTIVITY_STREAMS = "hub_activity_streams"
     private const val PREVIOUS_ACTIVITY_TYPE = "hub_previous_activity_type"
     private const val PREVIOUS_ACTIVITY_LABEL = "hub_previous_activity_label"
     private const val PREVIOUS_ACTIVITY_PACKAGE = "hub_previous_activity_package"
@@ -111,8 +113,20 @@ object GlzHubManager {
             .putString(ACTIVITY_TYPE, type)
             .putString(ACTIVITY_LABEL, label?.take(160))
             .putString(ACTIVITY_PACKAGE, packageName?.take(180))
+            .apply {
+                // Keep a multi-view count while still on a live channel; reset it for anything else.
+                if (type !in LIVE_ACTIVITY_TYPES) putInt(ACTIVITY_STREAMS, 0)
+                else if (prefs.getInt(ACTIVITY_STREAMS, 0) <= 0) putInt(ACTIVITY_STREAMS, 1)
+            }
             .apply()
     }
+
+    /** Report how many live streams are open right now (1 normally, 2 in multi-view). */
+    fun reportLiveStreamCount(prefs: SharedPreferences, streams: Int) {
+        prefs.edit().putInt(ACTIVITY_STREAMS, streams.coerceIn(0, 9)).apply()
+    }
+
+    private val LIVE_ACTIVITY_TYPES = setOf("channel", "sports_bar")
 
     fun reportLaunchedApp(prefs: SharedPreferences, label: String, packageName: String) {
         prefs.edit()
@@ -417,6 +431,11 @@ object GlzHubManager {
                 .put("type", prefs.getString(ACTIVITY_TYPE, "idle"))
                 .put("label", prefs.getString(ACTIVITY_LABEL, null))
                 .put("packageName", prefs.getString(ACTIVITY_PACKAGE, null))
+                .apply {
+                    if (prefs.getString(ACTIVITY_TYPE, "idle") in LIVE_ACTIVITY_TYPES) {
+                        put("streams", prefs.getInt(ACTIVITY_STREAMS, 1).coerceIn(1, 9))
+                    }
+                }
             )
         lastError?.take(200)?.let { payload.put("lastError", it) }
         syncProgress?.let { sync ->

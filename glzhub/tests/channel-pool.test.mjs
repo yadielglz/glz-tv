@@ -12,11 +12,15 @@ const syncUri = uri(transpile(readFileSync(new URL('../src/subscriber-sync.ts', 
 const guideUri = uri(transpile(readFileSync(new URL('../src/roku-guide.ts', import.meta.url), 'utf8')));
 const numberingUri = uri(transpile(readFileSync(new URL('../src/channel-numbering.ts', import.meta.url), 'utf8')));
 const webTvUri = uri(transpile(readFileSync(new URL('../src/web-tv.ts', import.meta.url), 'utf8')).replace('"./subscriber-sync"', JSON.stringify(syncUri)));
+const __capacityUri = uri(transpile(readFileSync(new URL('../src/stream-capacity.ts', import.meta.url), 'utf8')));
+const __leasesUri = (webTvModuleUri) => uri(transpile(readFileSync(new URL('../src/stream-leases.ts', import.meta.url), 'utf8'))
+  .replace('"./web-tv"', JSON.stringify(webTvModuleUri))
+  .replace('"./stream-capacity"', JSON.stringify(__capacityUri)));
 const workerSource = transpile(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'))
   .replace('"./roku-guide"', JSON.stringify(guideUri))
   .replace('"./channel-numbering"', JSON.stringify(numberingUri))
   .replace('"./subscriber-sync"', JSON.stringify(syncUri))
-  .replace('"./web-tv"', JSON.stringify(webTvUri));
+  .replace('"./web-tv"', JSON.stringify(webTvUri)).replace('"./stream-capacity"', JSON.stringify(__capacityUri)).replace('"./stream-leases"', JSON.stringify(__leasesUri(webTvUri)));
 const mod = await import(uri(workerSource));
 const worker = mod.default;
 

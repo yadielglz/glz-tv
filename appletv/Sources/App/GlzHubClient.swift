@@ -168,12 +168,16 @@ final class GlzHubClient {
         syncProgress: Int? = nil,
         syncMessage: String? = nil
     ) async -> HeartbeatResponse? {
+        var activity: [String: Any] = [
+            "type": activityType,
+            "label": activityLabel ?? ""
+        ]
+        // Apple TV plays one live stream at a time (no multi-view). GLZ Hub uses this to share the
+        // provider's concurrent stream limit with web viewers.
+        if activityType == "channel" { activity["streams"] = 1 }
         var payload: [String: Any] = [
             "appVersion": appVersion,
-            "activity": [
-                "type": activityType,
-                "label": activityLabel ?? ""
-            ]
+            "activity": activity
         ]
         if let syncStatus, let syncProgress {
             payload["sync"] = [
