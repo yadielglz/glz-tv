@@ -68,7 +68,8 @@ fun UpdateModalDialog(
     downloadStatus: String? = null,
     onUpdateNow: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    primaryLabel: String = "Update Now"
 ) {
     val cancelFocus = remember { FocusRequester() }
     val installFocus = remember { FocusRequester() }
@@ -392,7 +393,7 @@ fun UpdateModalDialog(
                             )
                     ) {
                         Text(
-                            text = if (downloading) "Downloading…" else "Update Now",
+                            text = if (downloading) "Downloading…" else primaryLabel,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 26.dp, vertical = 11.dp)

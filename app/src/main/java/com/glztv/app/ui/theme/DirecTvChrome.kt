@@ -164,6 +164,8 @@ fun DtvTopCommandBar(
     weather: WeatherInfo?,
     guestLabel: String,
     hasUpdate: Boolean = false,
+    /** The update is downloaded: the chip reads "Restart to update". */
+    updateReady: Boolean = false,
     showMoviesTab: Boolean = true,
     sportsBarKioskEnabled: Boolean = false,
     onSelectTab: (DtvNavTab) -> Unit,
@@ -268,7 +270,7 @@ fun DtvTopCommandBar(
 
                 if (hasUpdate) {
                     DtvTopStatusChip(
-                        label = "Update",
+                        label = if (updateReady) "Restart to update" else "Update",
                         accent = true,
                         onClick = onOpenUpdate
                     ) {

@@ -10,7 +10,13 @@ class BootReceiver : BroadcastReceiver() {
             intent?.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
 
         val preferences = context.getSharedPreferences("glz_tv", Context.MODE_PRIVATE)
-        if (!preferences.getBoolean("auto_start", false)) return
+        // After a "Restart to update" self-update, always reopen the app, even without auto-start.
+        val reopenAfterUpdate = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED &&
+            preferences.getBoolean(GithubUpdateManager.PREF_RELAUNCH_AFTER_UPDATE, false)
+        if (reopenAfterUpdate) {
+            preferences.edit().putBoolean(GithubUpdateManager.PREF_RELAUNCH_AFTER_UPDATE, false).apply()
+        }
+        if (!reopenAfterUpdate && !preferences.getBoolean("auto_start", false)) return
 
         runCatching {
             context.startActivity(

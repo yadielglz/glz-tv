@@ -124,6 +124,7 @@ fun GlzMobileRoot(
     weather: WeatherInfo?,
     loading: Boolean,
     hasUpdate: Boolean,
+    updateReady: Boolean = false,
     captionsEnabled: Boolean,
     sleepTimerRemainingMinutes: Int?,
     activeChannel: Channel?,
@@ -359,6 +360,7 @@ fun GlzMobileRoot(
                     radioCount = radioStations.size,
                     loading = loading,
                     hasUpdate = hasUpdate,
+                    updateReady = updateReady,
                     sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
                     onCycleSleepTimer = onCycleSleepTimer,
                     onRefreshSources = onRefreshSources,
@@ -1577,6 +1579,7 @@ private fun MobileMoreTab(
     radioCount: Int,
     loading: Boolean,
     hasUpdate: Boolean,
+    updateReady: Boolean = false,
     sleepTimerRemainingMinutes: Int?,
     onCycleSleepTimer: () -> Unit,
     onRefreshSources: () -> Unit,
@@ -1654,8 +1657,9 @@ private fun MobileMoreTab(
             item {
                 MobileActionRow(
                     icon = Icons.Default.SystemUpdate,
-                    title = "Mobile Update Available",
-                    subtitle = "Tap to view and install the latest GLZ TV Mobile release",
+                    title = if (updateReady) "Restart to update" else "Mobile Update Available",
+                    subtitle = if (updateReady) "The update is downloaded. Tap to restart GLZ TV on the new version"
+                        else "Tap to view and install the latest GLZ TV Mobile release",
                     accent = true,
                     onClick = onOpenUpdate
                 )

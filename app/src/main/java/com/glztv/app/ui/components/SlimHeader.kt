@@ -54,6 +54,8 @@ fun SlimHeader(
     onSettings: () -> Unit,
     onScreensaver: (() -> Unit)? = null,
     hasUpdate: Boolean = false,
+    /** The update is downloaded: the button reads "Restart to update". */
+    updateReady: Boolean = false,
     onOpenUpdate: (() -> Unit)? = null,
     /** When true, hide the network / weather / clock cluster (Home shows its own). */
     minimal: Boolean = false
@@ -227,7 +229,7 @@ fun SlimHeader(
                             tint = Color.White
                         )
                         Text(
-                            "Update",
+                            if (updateReady) "Restart to update" else "Update",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White

@@ -1069,6 +1069,12 @@ async function openDevice(id) {
     refreshBtn.style.opacity = isDevOnline ? "1" : "0.5";
   }
 
+  const updateNowBtn = $("#updateNowDevice");
+  if (updateNowBtn) {
+    updateNowBtn.disabled = !isDevOnline;
+    updateNowBtn.style.opacity = isDevOnline ? "1" : "0.5";
+  }
+
   const checkUpdateBtn = $("#checkUpdateDevice");
   if (checkUpdateBtn) {
     checkUpdateBtn.disabled = !isDevOnline;
@@ -1952,6 +1958,33 @@ $("#checkUpdateDevice")?.addEventListener("click", async () => {
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
+  }
+});
+
+$("#updateNowDevice")?.addEventListener("click", async () => {
+  const id = $("#deviceId").value;
+  if (!id) return;
+  $("#deviceError").textContent = "";
+  try {
+    await api(`/api/v1/admin/devices/${id}/update-now`, { method: "POST", body: JSON.stringify({}) });
+    showToast("Update queued · the TV installs it and restarts GLZ TV", "success");
+  } catch (error) {
+    $("#deviceError").textContent = error.message;
+    showToast(error.message, "error");
+  }
+});
+
+$("#updateAllScreensButton")?.addEventListener("click", async () => {
+  const btn = $("#updateAllScreensButton");
+  if (!confirm("Install the latest GLZ TV on every online Android TV now? Each TV restarts the app, including any that are playing.")) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api("/api/v1/admin/devices/update-all", { method: "POST", body: JSON.stringify({}) });
+    showToast(`Update queued for ${res.queued ?? 0} Android TV${res.queued === 1 ? "" : "s"}`, "success");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 

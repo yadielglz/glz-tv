@@ -1,7 +1,9 @@
 package com.glztv.app
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -424,6 +426,58 @@ object GithubUpdateManager {
             "Downloaded APK is ${packageInfo.packageName}, expected $expectedPackageName"
         }
         return apk
+    }
+
+    /** Set before a self-update is committed; BootReceiver reopens the app once the new version is in. */
+    const val PREF_RELAUNCH_AFTER_UPDATE = "relaunch_after_update"
+    const val PREF_LAST_UPDATE_ERROR = "last_update_error"
+    private const val PREFS_NAME = "glz_tv"
+
+    /**
+     * Installs [apk] over the running app through PackageInstaller.
+     *
+     * On Android 12+ (API 31) a self-update with USER_ACTION_NOT_REQUIRED, the
+     * UPDATE_PACKAGES_WITHOUT_USER_ACTION permission and "install unknown apps" allowed goes through
+     * with no confirmation screen. Android then stops the app, swaps in the new version and
+     * BootReceiver reopens it. On older Android, or if the system still wants confirmation,
+     * UpdateInstallReceiver shows the normal install prompt instead.
+     */
+    fun installUpdate(context: Context, apk: File) {
+        val app = context.applicationContext
+        val installer = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(app.packageName)
+            setSize(apk.length())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
+        val sessionId = installer.createSession(params)
+        try {
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                val callback = Intent(app, UpdateInstallReceiver::class.java)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val pending = PendingIntent.getBroadcast(app, sessionId, callback, flags)
+                app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putBoolean(PREF_RELAUNCH_AFTER_UPDATE, true)
+                    .remove(PREF_LAST_UPDATE_ERROR)
+                    .commit()
+                session.commit(pending.intentSender)
+            }
+        } catch (error: Throwable) {
+            runCatching { installer.abandonSession(sessionId) }
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(PREF_RELAUNCH_AFTER_UPDATE, false)
+                .apply()
+            throw error
+        }
     }
 
     fun launchInstaller(context: Context, apk: File) {
