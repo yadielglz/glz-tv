@@ -3,6 +3,7 @@ package com.glztv.app
 import android.content.SharedPreferences
 import android.os.Build
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -359,6 +360,64 @@ object GlzHubManager {
             commands = inlineCommands ?: commands(prefs, client),
             forceRefreshTriggered = forceRefreshTriggered
         )
+    }
+
+    data class TickerFeeds(
+        val incidents: List<com.glztv.app.model.TrafficIncident>,
+        val headlines: List<com.glztv.app.model.NewsHeadline>
+    )
+
+    /**
+     * Traffic (TomTom, via GLZ Hub so the API key stays on the server) and news headlines for the
+     * ticker. Returns null when the TV isn't paired or the Hub can't be reached.
+     */
+    fun tickerFeeds(
+        prefs: SharedPreferences,
+        client: OkHttpClient,
+        latitude: Double,
+        longitude: Double,
+        location: String
+    ): TickerFeeds? {
+        val token = prefs.getString(DEVICE_TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
+        val url = "$HUB_URL/api/v1/devices/ticker".toHttpUrl().newBuilder()
+            .addQueryParameter("lat", latitude.toString())
+            .addQueryParameter("lon", longitude.toString())
+            .addQueryParameter("loc", location.take(80))
+            .build()
+        return client.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").get().build())
+            .execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val json = JSONObject(response.body?.string().orEmpty())
+                val incidents = json.optJSONArray("incidents")
+                val headlines = json.optJSONArray("headlines")
+                TickerFeeds(
+                    incidents = buildList {
+                        for (i in 0 until (incidents?.length() ?: 0)) {
+                            val item = incidents?.optJSONObject(i) ?: continue
+                            val summary = item.optString("summary")
+                            if (summary.isBlank()) continue
+                            add(com.glztv.app.model.TrafficIncident(
+                                road = item.optString("road", "LOCAL ROADS"),
+                                summary = summary,
+                                severity = item.optString("severity", "MODERATE")
+                            ))
+                        }
+                    },
+                    headlines = buildList {
+                        for (i in 0 until (headlines?.length() ?: 0)) {
+                            val item = headlines?.optJSONObject(i) ?: continue
+                            val title = item.optString("title")
+                            if (title.isBlank()) continue
+                            add(com.glztv.app.model.NewsHeadline(
+                                title = title,
+                                source = item.optString("source"),
+                                scope = item.optString("scope", "national"),
+                                lang = item.optString("lang", "en")
+                            ))
+                        }
+                    }
+                )
+            }
     }
 
     fun commands(prefs: SharedPreferences, client: OkHttpClient): List<HubCommand> {

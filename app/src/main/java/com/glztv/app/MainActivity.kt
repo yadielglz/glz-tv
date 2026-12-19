@@ -159,7 +159,6 @@ import com.glztv.app.data.EpgRepository
 import com.glztv.app.data.PlaylistRepository
 import com.glztv.app.data.PreferencesRepository
 import com.glztv.app.data.WeatherRepository
-import com.glztv.app.data.TrafficRepository
 import com.glztv.app.data.OpenSubtitlesRepository
 import com.glztv.app.data.SportsGame
 import com.glztv.app.data.SportsScoreboardRepository
@@ -443,7 +442,6 @@ internal fun TvScreen(
     val playlistRepository = remember { PlaylistRepository(context, sourcePreferences, client) }
     val epgRepository = remember { EpgRepository(context, sourcePreferences, client) }
     val weatherRepository = remember { WeatherRepository(client) }
-    val trafficRepository = remember { TrafficRepository(client) }
     val scoreboardRepository = remember { SportsScoreboardRepository(client) }
     val openSubtitlesRepository = remember { OpenSubtitlesRepository(client, prefs) }
     val scope = rememberCoroutineScope()
@@ -471,6 +469,7 @@ internal fun TvScreen(
     var loading by remember { mutableStateOf(false) }
     var weather by remember { mutableStateOf<WeatherInfo?>(null) }
     var trafficIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
+    var newsHeadlines by remember { mutableStateOf<List<com.glztv.app.model.NewsHeadline>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var networkInfo by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -836,7 +835,8 @@ internal fun TvScreen(
                 showTime = prefs.getBoolean("ticker_show_time", true),
                 showLocation = prefs.getBoolean("ticker_show_location", true),
                 showWeather = prefs.getBoolean("ticker_show_weather", true),
-                showTraffic = prefs.getBoolean("ticker_show_traffic", true)
+                showTraffic = prefs.getBoolean("ticker_show_traffic", true),
+                showNews = prefs.getBoolean("ticker_show_news", true)
             )
         )
     }
@@ -848,6 +848,7 @@ internal fun TvScreen(
             .putBoolean("ticker_show_location", next.showLocation)
             .putBoolean("ticker_show_weather", next.showWeather)
             .putBoolean("ticker_show_traffic", next.showTraffic)
+            .putBoolean("ticker_show_news", next.showNews)
             .apply()
     }
     var holidayThemeEnabled by remember {
@@ -1336,17 +1337,22 @@ internal fun TvScreen(
             delay(30 * 60 * 1000L)
         }
     }
+    // Ticker traffic (TomTom) and news come from GLZ Hub, which keeps the API key and caches results
+    // so every TV in one place shares a single lookup. Unpaired TVs show no traffic or news.
     LaunchedEffect(weather?.latitude, weather?.longitude, weather?.location) {
         val w = weather ?: return@LaunchedEffect
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    trafficRepository.loadNearby(w.latitude, w.longitude, w.location)
+                    GlzHubManager.tickerFeeds(prefs, client, w.latitude, w.longitude, w.location)
                 }
-            }.onSuccess { incidents ->
-                trafficIncidents = incidents
+            }.onSuccess { feeds ->
+                if (feeds != null) {
+                    trafficIncidents = feeds.incidents
+                    if (feeds.headlines.isNotEmpty()) newsHeadlines = feeds.headlines
+                }
             }
-            delay(10 * 60 * 1000L)
+            delay(5 * 60 * 1000L)
         }
     }
     LaunchedEffect(networkPermissionRevision, networkOverrideRevision) {
@@ -1972,6 +1978,7 @@ internal fun TvScreen(
                                 games = sportsGames,
                                 weather = weather,
                                 trafficIncidents = trafficIncidents,
+                                headlines = newsHeadlines,
                                 options = tickerOptions
                             )
                         }
@@ -2031,6 +2038,7 @@ internal fun TvScreen(
                     sportsGames = sportsGames,
                     weather = weather,
                     trafficIncidents = trafficIncidents,
+                    headlines = newsHeadlines,
                     sportsTickerEnabled = sportsTickerEnabled,
                     tickerOptions = tickerOptions,
                     onToggleSportsTicker = { toggleSportsTicker() },
@@ -2306,6 +2314,7 @@ internal fun TvScreen(
                     sportsTickerEnabled = sportsTickerEnabled,
                     tickerOptions = tickerOptions,
                     trafficIncidents = trafficIncidents,
+                    headlines = newsHeadlines,
                     onOpenSpeedTest = {
                         speedTestTargetUrl = null
                         showSpeedTestDialog = true
@@ -3887,6 +3896,7 @@ private fun ImmersivePlayerScreen(
     sportsGames: List<SportsGame> = emptyList(),
     weather: WeatherInfo? = null,
     trafficIncidents: List<TrafficIncident> = emptyList(),
+    headlines: List<com.glztv.app.model.NewsHeadline> = emptyList(),
     sportsTickerEnabled: Boolean = false,
     tickerOptions: TickerDisplayOptions = TickerDisplayOptions(),
     onToggleSportsTicker: () -> Unit = {},
@@ -5348,6 +5358,7 @@ private fun ImmersivePlayerScreen(
                 games = sportsGames,
                 weather = weather,
                 trafficIncidents = trafficIncidents,
+                headlines = headlines,
                 options = tickerOptions
             )
         }
@@ -6914,6 +6925,12 @@ private fun SettingsDialog(
                                 valueText = onOff(tickerOptions.showTraffic, appLanguageValue),
                                 onPrev = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) },
                                 onNext = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Noticias" else "Show News Headlines",
+                                valueText = onOff(tickerOptions.showNews, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showNews = !tickerOptions.showNews)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showNews = !tickerOptions.showNews)) }
                             )
                             val locationLockedByHub = !hubManagedWeatherLocation.isNullOrBlank()
                             ProtectedSourceField(

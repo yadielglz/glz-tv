@@ -56,6 +56,7 @@ import coil3.compose.AsyncImage
 import com.glztv.app.R
 import com.glztv.app.data.SportsGame
 import com.glztv.app.model.ForecastDay
+import com.glztv.app.model.NewsHeadline
 import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
@@ -73,6 +74,21 @@ private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 /** Games shown per league section (Live / Today / Upcoming) in one pass through the ticker. */
 private const val MAX_GAMES_PER_SECTION = 6
 
+/** News headlines per pass; later passes continue with the next ones. */
+private const val HEADLINES_PER_PASS = 3
+
+/** Alternates local and national headlines so each pass mixes both. */
+private fun mixHeadlines(headlines: List<NewsHeadline>): List<NewsHeadline> {
+    val local = headlines.filter { it.scope == "local" }
+    val national = headlines.filter { it.scope != "local" }
+    return buildList {
+        for (i in 0 until maxOf(local.size, national.size)) {
+            local.getOrNull(i)?.let(::add)
+            national.getOrNull(i)?.let(::add)
+        }
+    }
+}
+
 /** Up to [max] items, starting further along on each [cycle] so every item gets its turn. */
 private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
     if (size <= max) return this
@@ -88,6 +104,7 @@ private sealed interface TickerSlideContent {
     data class WeatherCurrent(val weather: WeatherInfo) : TickerSlideContent
     data class WeatherForecast(val days: List<ForecastDay>) : TickerSlideContent
     data class Traffic(val incident: TrafficIncident) : TickerSlideContent
+    data class News(val headline: NewsHeadline) : TickerSlideContent
 }
 
 private data class TickerSlide(
@@ -126,6 +143,7 @@ private fun categoryAccentColor(category: String): Color = when (category.upperc
     "GLZ TV" -> DtvChrome.ElectricBlue
     "WEATHER" -> Color(0xFF38BDF8)
     "TRAFFIC" -> Color(0xFFF59E0B)
+    "NEWS" -> Color(0xFFE11D48)
     "NCAAF" -> Color(0xFF1F7A4C)
     "NCAAB" -> Color(0xFFD97706)
     "NHL" -> Color(0xFF2E86DE)
@@ -184,7 +202,8 @@ data class TickerDisplayOptions(
     val showTime: Boolean = true,
     val showLocation: Boolean = true,
     val showWeather: Boolean = true,
-    val showTraffic: Boolean = true
+    val showTraffic: Boolean = true,
+    val showNews: Boolean = true
 )
 
 /**
@@ -199,7 +218,8 @@ fun DtvSportsTickerBar(
     weather: WeatherInfo? = null,
     trafficIncidents: List<TrafficIncident> = emptyList(),
     options: TickerDisplayOptions = TickerDisplayOptions(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headlines: List<NewsHeadline> = emptyList()
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -216,7 +236,7 @@ fun DtvSportsTickerBar(
     // That keeps a full loop short enough that Weather and Traffic (at the end) always come around.
     var cycle by remember { mutableIntStateOf(0) }
 
-    val slides = remember(games, weather, trafficIncidents, options, nowMillis / 60_000L, cycle) {
+    val slides = remember(games, weather, trafficIncidents, headlines, options, nowMillis / 60_000L, cycle) {
         val upcomingHorizon = nowMillis + 16L * 3600_000L
         val eligible = if (options.showSports) {
             games.filter { game ->
@@ -438,6 +458,36 @@ fun DtvSportsTickerBar(
                             itemCount = trafficIncidents.size,
                             durationMs = 6_600L,
                             content = TickerSlideContent.Traffic(incident)
+                        )
+                    )
+                }
+            }
+
+            // 11. News headlines (3 per pass, local and national; Spanish for Puerto Rico)
+            val passHeadlines = if (options.showNews) mixHeadlines(headlines).rotatingWindow(cycle, HEADLINES_PER_PASS) else emptyList()
+            if (passHeadlines.isNotEmpty()) {
+                val spanish = passHeadlines.all { it.lang == "es" }
+                add(
+                    TickerSlide(
+                        category = "NEWS",
+                        itemIndex = 0,
+                        itemCount = 0,
+                        durationMs = 2_000L,
+                        content = TickerSlideContent.CategoryIntro(
+                            title = if (spanish) "NOTICIAS" else "NEWS",
+                            subtitle = if (spanish) "LOCALES Y NACIONALES" else "LOCAL & NATIONAL HEADLINES",
+                            accent = Color(0xFFE11D48)
+                        )
+                    )
+                )
+                passHeadlines.forEachIndexed { idx, headline ->
+                    add(
+                        TickerSlide(
+                            category = "NEWS",
+                            itemIndex = idx,
+                            itemCount = passHeadlines.size,
+                            durationMs = 7_000L,
+                            content = TickerSlideContent.News(headline)
                         )
                     )
                 }
@@ -771,6 +821,12 @@ fun DtvSportsTickerBar(
                             ) {
                                 TickerTrafficItem(incident = content.incident, modifier = Modifier.weight(1f))
                             }
+                            is TickerSlideContent.News -> TickerItemRow(
+                                itemIndex = slide.itemIndex,
+                                itemCount = slide.itemCount
+                            ) {
+                                TickerNewsItem(headline = content.headline, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -1051,6 +1107,60 @@ private fun TickerTrafficItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun TickerNewsItem(
+    headline: NewsHeadline,
+    modifier: Modifier = Modifier
+) {
+    val scope = when {
+        headline.scope == "local" -> "LOCAL"
+        headline.lang == "es" -> "NACIONAL"
+        else -> "NATIONAL"
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = scope,
+            color = LEAD_SCORE_YELLOW,
+            fontSize = 13.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
+            maxLines = 1
+        )
+        Box(
+            Modifier
+                .width(1.dp)
+                .height(12.dp)
+                .background(Color.White.copy(alpha = 0.22f))
+        )
+        Text(
+            text = headline.title,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (headline.source.isNotBlank()) {
+            Text(
+                text = headline.source,
+                color = DtvChrome.MutedText,
+                fontSize = 11.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }
 

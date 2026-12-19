@@ -358,3 +358,21 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
   assert.equal(seen.size, games.length);
 });
+
+test("news: 3 headlines per pass, alternating local and national, rotating through the rest", async () => {
+  const { pickTickerHeadlines } = await import("../public/tv/tv.js");
+  const local = Array.from({ length: 5 }, (_, i) => ({ title: `Local ${i}`, source: "WESH", scope: "local", lang: "en" }));
+  const national = Array.from({ length: 5 }, (_, i) => ({ title: `National ${i}`, source: "AP", scope: "national", lang: "en" }));
+  const first = pickTickerHeadlines([...local, ...national], 0);
+  assert.deepEqual(first.map((h) => h.title), ["Local 0", "National 0", "Local 1"]);
+  const second = pickTickerHeadlines([...local, ...national], 1);
+  assert.deepEqual(second.map((h) => h.title), ["National 1", "Local 2", "National 2"]);
+
+  const slides = buildTickerSlides({ headlines: [...local, ...national], options: { showSports: false, showWeather: false, showTraffic: false } });
+  assert.deepEqual(slides.map((s) => s.type), ["brand", "category_intro", "news", "news", "news"]);
+  assert.equal(slides[1].title, "NEWS");
+  const off = buildTickerSlides({ headlines: local, options: { showNews: false } });
+  assert.ok(!off.some((s) => s.type === "news"));
+  const es = buildTickerSlides({ headlines: [{ title: "Titular de prueba largo", source: "El Nuevo Día", scope: "local", lang: "es" }], options: {} });
+  assert.equal(es.find((s) => s.category === "NEWS").title, "NOTICIAS");
+});
