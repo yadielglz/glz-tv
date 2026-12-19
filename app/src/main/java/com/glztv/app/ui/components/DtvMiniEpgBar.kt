@@ -40,8 +40,10 @@ private val MiniEpgGradient = Brush.verticalGradient(
 )
 
 /**
- * Mini EPG opened with DOWN while watching: three stacked channels (previous, selected, next),
- * each with what's on now and the next 2 hours. UP/DOWN browse, OK tunes, BACK closes.
+ * Mini EPG opened with DOWN while watching: a channel surfer that shows three stacked channels
+ * (previous, selected, next), each with what's on now and the next 2 hours. UP/DOWN surf, staying
+ * on a channel tunes to it when the countdown runs out (like the Channel Surfer), OK tunes right
+ * away, BACK closes.
  */
 @Composable
 fun DtvMiniEpgBar(
@@ -51,9 +53,12 @@ fun DtvMiniEpgBar(
     tunedChannel: Channel,
     guide: EpgGuide,
     nowMillis: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 1 → 0 over the dwell time; the selected channel is tuned when it reaches 0. */
+    countdownProgress: Float = 1f
 ) {
     val windowEnd = nowMillis + MINI_EPG_WINDOW_MS
+    val switching = !(selected.id == tunedChannel.id && selected.streamUrl == tunedChannel.streamUrl)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -62,12 +67,22 @@ fun DtvMiniEpgBar(
             .background(MiniEpgGradient)
             .border(1.dp, DtvChrome.Divider, RoundedCornerShape(4.dp))
     ) {
+        // Top accent doubles as the surf countdown when the selected channel isn't the one playing.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(DtvChrome.ElectricBlue)
-        )
+                .background(if (switching) Color.White.copy(alpha = 0.12f) else DtvChrome.ElectricBlue)
+        ) {
+            if (switching) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(countdownProgress.coerceIn(0f, 1f))
+                        .height(2.dp)
+                        .background(DtvChrome.ElectricBlue)
+                )
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -92,7 +107,7 @@ fun DtvMiniEpgBar(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "▲▼ BROWSE · OK WATCH · BACK CLOSE",
+                text = if (switching) "▲▼ SURF · OK WATCH NOW · BACK CLOSE" else "▲▼ SURF · BACK CLOSE",
                 color = DtvChrome.MutedText,
                 fontSize = 11.sp,
                 fontFamily = BarlowCondensedFontFamily,

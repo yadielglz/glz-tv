@@ -3972,7 +3972,7 @@ private fun ImmersivePlayerScreen(
     }
     var surfChannel by remember { mutableStateOf<Channel?>(null) }
     var surfIndex by remember { mutableStateOf<Int?>(null) }
-    // Mini EPG (DOWN): previous / selected / next channel with the next 2 hours. Index into channels.
+    // Mini EPG (DOWN): a channel surfer showing previous / selected / next with the next 2 hours.
     var miniEpgIndex by remember { mutableStateOf<Int?>(null) }
     var miniEpgRevision by remember { mutableStateOf(0) }
     var surfRevision by remember { mutableStateOf(0) }
@@ -4051,11 +4051,19 @@ private fun ImmersivePlayerScreen(
             digitBuffer = ""
         }
     }
-    // The Mini EPG closes on its own after 10s without a key press (it never tunes by itself).
+    // Mini EPG surfs like the Channel Surfer: dwelling 9.0s on a channel tunes to it automatically.
     LaunchedEffect(miniEpgIndex, miniEpgRevision) {
-        if (miniEpgIndex == null) return@LaunchedEffect
-        delay(10_000L)
+        val idx = miniEpgIndex ?: return@LaunchedEffect
+        val target = channels.getOrNull(idx) ?: return@LaunchedEffect
+        surfCountdown.snapTo(1f)
+        surfCountdown.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 9_000, easing = androidx.compose.animation.core.LinearEasing)
+        )
         miniEpgIndex = null
+        if (!isSameChannel(target, channel)) {
+            onTune(target)
+        }
     }
     // Channel Surfer auto-tune: dwelling 9.0s on a surfed channel tunes to it automatically
     LaunchedEffect(surfIndex, surfRevision) {
@@ -4213,8 +4221,12 @@ private fun ImmersivePlayerScreen(
                 val miniIdx = miniEpgIndex
                 if (miniIdx != null && drawer == PlayerDrawer.None && !showOsd) {
                     when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_UP -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
-                        KeyEvent.KEYCODE_DPAD_DOWN -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_CHANNEL_UP,
+                        KeyEvent.KEYCODE_BUTTON_R1 -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_CHANNEL_DOWN,
+                        KeyEvent.KEYCODE_BUTTON_L1 -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER,
                         KeyEvent.KEYCODE_NUMPAD_ENTER,
@@ -4504,7 +4516,8 @@ private fun ImmersivePlayerScreen(
                     next = if (size > 2) channels[(idx + 1) % size] else null,
                     tunedChannel = channel,
                     guide = guide,
-                    nowMillis = now
+                    nowMillis = now,
+                    countdownProgress = surfCountdown.value
                 )
             }
         }
