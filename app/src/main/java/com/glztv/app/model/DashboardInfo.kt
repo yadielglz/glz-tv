@@ -21,6 +21,13 @@ data class WeatherInfo(
 data class TrafficIncident(
     val road: String,
     val summary: String,
+    /** Local name for the route from GLZ Hub, e.g. SR-423 → "John Young Pkwy"; blank when unknown. */
+    val roadName: String = "",
+    /** "travel" = a highway travel time (route, minutes, delayMinutes); blank = an incident. */
+    val kind: String = "",
+    val route: String = "",
+    val minutes: Int = 0,
+    val delayMinutes: Int = 0,
     val severity: String = "MODERATE" // "MAJOR", "MODERATE", "MINOR", "CLEAR"
 )
 

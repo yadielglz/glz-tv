@@ -135,6 +135,15 @@ test("road shields: Interstate, US, Florida (toll), Georgia, Texas/Virginia/Puer
   assert.equal(roadDisplayName("SR528"), "STATE ROAD 528");
   assert.equal(roadDisplayName("CR557"), "COUNTY ROAD 557");
   assert.equal(roadDisplayName("Osceola Pkwy"), null);
+  // Travel times get their own sub-category, ahead of incidents
+  const tt = buildTickerSlides({
+    weather: { location: "Haines City, FL", temp: 70, code: 0 },
+    trafficIncidents: [
+      { road: "I-4", summary: "Crash", severity: "MAJOR" },
+      { road: "I-4", kind: "travel", route: "US-27 → Disney", minutes: 25, delayMinutes: 5, summary: "US-27 → Disney · 25 min (+5)", severity: "MODERATE" }
+    ]
+  }).filter((x) => x.category === "TRAFFIC").map((x) => x.sub);
+  assert.deepEqual(tt, ["TRAVEL TIMES", "NEAR HAINES CITY"]);
   assert.equal(locationStateCode("Champions Gate, FL"), "FL");
   assert.equal(locationStateCode("San Juan, Puerto Rico"), "PR");
   assert.equal(lineupHasPuertoRico([{ group: "Local PR", title: "WAPA" }]), true);

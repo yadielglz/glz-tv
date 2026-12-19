@@ -96,6 +96,8 @@ private const val PR_HEADLINES_PER_PASS = 3
 
 /** Long content pauses, then scrolls left at this speed until it has fully passed under the category tag. */
 private const val MARQUEE_START_DELAY_MS = 1_400L
+/** Traffic waits longer before scrolling, so there's time to read the road first. */
+private const val TRAFFIC_MARQUEE_START_DELAY_MS = 2_500L
 private const val MARQUEE_AFTER_EXIT_MS = 250L
 private val MARQUEE_VELOCITY = 45.dp
 private val CONTENT_EDGE_PADDING = 16.dp
@@ -485,8 +487,14 @@ private fun buildTickerSlides(
         val sub = if (options.showLocation) {
             weather?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS"
         } else "LOCAL ROADS"
-        trafficIncidents.forEachIndexed { i, incident ->
-            add(TickerSlide("TRAFFIC", sub, categoryAccentColor("TRAFFIC"), i + 1, trafficIncidents.size, 6_500L,
+        // Highway travel times first ([TRAFFIC | TRAVEL TIMES]), then incidents ([TRAFFIC | NEAR …])
+        val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
+        travel.forEachIndexed { i, item ->
+            add(TickerSlide("TRAFFIC", "TRAVEL TIMES", categoryAccentColor("TRAFFIC"), i + 1, travel.size, 6_000L,
+                TickerSlideContent.Traffic(item, roadSignFor(item.road, context.stateCode))))
+        }
+        incidents.forEachIndexed { i, incident ->
+            add(TickerSlide("TRAFFIC", sub, categoryAccentColor("TRAFFIC"), i + 1, incidents.size, 6_000L,
                 TickerSlideContent.Traffic(incident, roadSignFor(incident.road, context.stateCode))))
         }
     }
@@ -564,7 +572,7 @@ fun DtvSportsTickerBar(
     val velocityPx = with(density) { MARQUEE_VELOCITY.toPx() }
     val scrollPx = scrollBySlide[safeIndex + cycle * 10_000] ?: 0
     val slideDurationMs = if (scrollPx > 0) {
-        maxOf(currentSlide.durationMs, MARQUEE_START_DELAY_MS + (scrollPx / velocityPx * 1000f).toLong() + MARQUEE_AFTER_EXIT_MS)
+        maxOf(currentSlide.durationMs, marqueeStartDelay(currentSlide) + (scrollPx / velocityPx * 1000f).toLong() + MARQUEE_AFTER_EXIT_MS)
     } else currentSlide.durationMs
 
     val progress = remember { Animatable(0f) }
@@ -581,7 +589,6 @@ fun DtvSportsTickerBar(
         }
     }
 
-    val hasLive = remember(games) { games.any { it.isLive } }
     val holidayEnabled = LocalHolidayThemeEnabled.current
 
     Box(
@@ -611,7 +618,6 @@ fun DtvSportsTickerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    if (hasLive) PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
                     Image(
                         painter = painterResource(id = R.drawable.glztv_logo_horizontal),
                         contentDescription = "GLZ TV",
@@ -726,6 +732,7 @@ fun DtvSportsTickerBar(
                             velocityPx = velocityPx,
                             startPadding = if (traffic != null) 0.dp else CONTENT_EDGE_PADDING,
                             alignStart = traffic != null,
+                            startDelayMs = marqueeStartDelay(slide),
                             onScrollDistance = { scrollBySlide[key] = it },
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
@@ -752,6 +759,9 @@ fun DtvSportsTickerBar(
     }
 }
 
+private fun marqueeStartDelay(slide: TickerSlide): Long =
+    if (slide.content is TickerSlideContent.Traffic) TRAFFIC_MARQUEE_START_DELAY_MS else MARQUEE_START_DELAY_MS
+
 /**
  * Centers content that fits. Content that doesn't pauses, then scrolls left until it has fully
  * left the area (under the category tag); [onScrollDistance] reports that distance (0 when it fits)
@@ -763,6 +773,7 @@ private fun TickerMarqueeArea(
     velocityPx: Float,
     startPadding: Dp,
     alignStart: Boolean,
+    startDelayMs: Long,
     onScrollDistance: (Int) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
@@ -779,7 +790,7 @@ private fun TickerMarqueeArea(
             offset.snapTo(0f)
             if (!overflows) return@LaunchedEffect
             val distance = contentPx + startPx
-            delay(MARQUEE_START_DELAY_MS)
+            delay(startDelayMs)
             offset.animateTo(-distance, tween((distance / velocityPx * 1000f).toInt(), easing = LinearEasing))
         }
         Row(
@@ -806,7 +817,7 @@ private fun TickerSlideBody(slide: TickerSlide, showLocation: Boolean) {
         is TickerSlideContent.News -> TickerNewsItem(content.headline)
         is TickerSlideContent.WeatherCurrent -> TickerWeatherCurrentItem(weather = content.weather, showLocation = showLocation)
         is TickerSlideContent.WeatherForecast -> TickerWeatherForecastItem(days = content.days)
-        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
+        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, LocalTickerContext.current.stateCode)
         is TickerSlideContent.Game -> {
             TickerSectionPill(content.section)
             TickerGameItem(game = content.game)
@@ -822,7 +833,7 @@ private fun TickerLeagueIntro(intro: TickerSlideContent.LeagueIntro) {
         fontWeight = FontWeight.Black, letterSpacing = 1.4.sp, maxLines = 1)
     Text("SCORES & SCHEDULE", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily,
         fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1)
-    if (intro.liveCount > 0) TickerSectionPill("LIVE")
+    if (intro.liveCount > 0) TickerSectionPill("${intro.liveCount} LIVE")
 }
 
 @Composable
@@ -851,6 +862,12 @@ private fun TickerIntro() {
 
 @Composable
 private fun TickerSectionPill(section: String) {
+    // LIVE is plain red text, no pill or dot.
+    if (section == "LIVE" || section.endsWith(" LIVE")) {
+        Text(section, color = Color(0xFFFF3B30), fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, maxLines = 1)
+        return
+    }
     val (bg, fg) = when (section) {
         "LIVE" -> Color(0xFFE11D2A) to Color.White
         "FINAL" -> Color.White.copy(alpha = 0.14f) to Color.White
@@ -864,7 +881,6 @@ private fun TickerSectionPill(section: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (section == "LIVE") PulsingLiveDot(color = Color.White, size = 5.dp)
         Text(section, color = fg, fontSize = 11.sp, fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
     }
@@ -905,6 +921,8 @@ internal fun roadDisplayName(road: String): String? {
     return null
 }
 
+private val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0
+
 /** Fixed left part of a traffic item: [shield │ road name]. It doesn't scroll. */
 @Composable
 private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
@@ -914,7 +932,9 @@ private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (shield != null) RoadShieldBadge(shield)
-        val name = roadDisplayName(incident.road) ?: if (shield == null) incident.road else null
+        // Travel times show the shield alone; the route (A → B) is in the line next to it.
+        val name = if (incident.isTravelTime && shield != null) null
+            else incident.roadName.ifBlank { null } ?: roadDisplayName(incident.road) ?: if (shield == null) incident.road else null
         if (!name.isNullOrBlank()) {
             Text(name, color = LEAD_SCORE_YELLOW, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, softWrap = false)
@@ -923,38 +943,66 @@ private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
     }
 }
 
+/** "US-27 → Disney  25 min  +5 min delay", time colored green / amber / red by the delay. */
+@Composable
+private fun TickerTravelTime(item: TrafficIncident) {
+    val color = when {
+        item.delayMinutes >= 10 -> Color(0xFFFF3B30)
+        item.delayMinutes >= 4 -> Color(0xFFFFB020)
+        else -> Color(0xFF34D399)
+    }
+    Text(item.route.ifBlank { item.summary }, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+    Text("${item.minutes} MIN", color = color, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black, letterSpacing = 0.8.sp, maxLines = 1)
+    Text(if (item.delayMinutes > 0) "+${item.delayMinutes} min delay" else "No delay", color = DtvChrome.MutedText,
+        fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
 /** Scrolling part of a traffic item: severity + what's happening, where, and the delay. */
 @Composable
-private fun TickerTrafficData(incident: TrafficIncident) {
-    val (label, bg, fg) = when (incident.severity) {
-        "MAJOR" -> Triple("MAJOR", Color(0xFFE11D2A), Color.White)
-        "CLEAR" -> Triple("CLEAR", Color(0xFF16A34A), Color.White)
-        "MINOR" -> Triple("MINOR", Color(0x40F59E0B), Color(0xFFFCD34D))
-        else -> Triple("DELAY", Color(0xFFF59E0B), Color(0xFF111111))
+private fun TickerTrafficData(incident: TrafficIncident, stateCode: String) {
+    if (incident.isTravelTime) {
+        TickerTravelTime(incident)
+        return
     }
-    Text(
-        text = label,
-        color = fg,
-        fontSize = 11.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.Black,
-        letterSpacing = 1.sp,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    )
-    Text(
-        text = incident.summary,
-        color = Color.White,
-        fontSize = 15.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp,
-        maxLines = 1,
-        softWrap = false
-    )
+    // "MAJOR: Traffic stopped on [I-4] W at [US-27] exit (+12 min) (~13 mph)"
+    val (label, color) = when (incident.severity) {
+        "MAJOR" -> "MAJOR" to Color(0xFFFF3B30)
+        "CLEAR" -> "CLEAR" to Color(0xFF34D399)
+        "MINOR" -> "MINOR" to Color(0xFFFCD34D)
+        else -> "DELAY" to Color(0xFFFFB020)
+    }
+    Text("$label:", color = color, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (part in splitRouteMentions(incident.summary)) {
+            val shield = if (part.isRoute) parseRoadShield(part.text, stateCode) else null
+            if (shield != null) {
+                RoadShieldBadge(shield)
+            } else if (part.text.isNotBlank()) {
+                Text(part.text.trim(), color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+private data class SummaryPart(val text: String, val isRoute: Boolean)
+
+private val ROUTE_MENTION = Regex("\\b(?:I|US|SR|CR)-\\d{1,4}\\b")
+
+/** Splits "Traffic stopped on I-4 W at US-27 exit" into text and route numbers (drawn as shields). */
+private fun splitRouteMentions(text: String): List<SummaryPart> {
+    val parts = mutableListOf<SummaryPart>()
+    var last = 0
+    for (m in ROUTE_MENTION.findAll(text)) {
+        if (m.range.first > last) parts += SummaryPart(text.substring(last, m.range.first), false)
+        parts += SummaryPart(m.value, true)
+        last = m.range.last + 1
+    }
+    if (last < text.length) parts += SummaryPart(text.substring(last), false)
+    return parts
 }
 
 @Composable
@@ -1122,9 +1170,6 @@ private fun TickerGameItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (game.isLive) {
-            PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
-        }
         if (game.awayTeam.logoUrl.isNotBlank()) {
             AsyncImage(
                 model = game.awayTeam.logoUrl,

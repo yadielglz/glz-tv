@@ -7,7 +7,7 @@ const transpile = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.S
 const uri = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");
 const syncUri = uri(transpile(readFileSync(new URL("../src/subscriber-sync.ts", import.meta.url), "utf8")));
 const webTv = await import(uri(transpile(readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8")).replace('"./subscriber-sync"', JSON.stringify(syncUri))));
-const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox } = webTv;
+const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox, fetchTravelTimes, corridorsNear, parseRouteSummary } = webTv;
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -25,11 +25,36 @@ test("TomTom incidents become ticker items, most serious first", () => {
   const items = parseTomTomIncidents(tomtomSample);
   assert.equal(items[0].severity, "MAJOR");
   assert.equal(items[0].road, "I-4");
-  assert.match(items[0].summary, /^Accident · Osceola Pkwy to US-192 \(\+14 min\)$/);
+  assert.equal(items[0].summary, "Crash on I-4 from Osceola Pkwy to US-192 (+14 min)");
   assert.equal(items[1].severity, "MAJOR", "road closures count as major");
   assert.equal(items[1].road, "MAIN ST");
   assert.equal(items.find((i) => i.road === "SR-417").severity, "MODERATE", "Orbis-style string values work too");
   assert.equal(parseTomTomIncidents({}).length, 0);
+});
+
+test("traffic details are short and Central Florida routes get local names", () => {
+  const sample = { incidents: [
+    { properties: { iconCategory: 6, magnitudeOfDelay: 2, events: [{ description: "Stationary traffic" }], from: "Orange Blossom Trail", to: "Sand Lake Road", roadNumbers: ["SR-423"], delay: 420 } },
+    { properties: { iconCategory: 6, magnitudeOfDelay: 2, events: [{ description: "Queuing traffic" }], from: "Exit 74", to: "Exit 75", roadNumbers: ["US-441"], delay: 200 } }
+  ] };
+  const fl = parseTomTomIncidents(sample, 6, true);
+  const jyp = fl.find((i) => i.road === "SR-423");
+  assert.equal(jyp.roadName, "John Young Pkwy");
+  assert.equal(jyp.summary, "Traffic stopped on SR-423 from OBT to Sand Lake Rd (+7 min)");
+  assert.equal(fl.find((i) => i.road === "US-441").roadName, "OBT");
+  // Outside Florida the same numbers mean other roads, so no names
+  assert.equal(parseTomTomIncidents(sample, 6, false)[0].roadName, undefined);
+});
+
+test("incident details read like a traffic report: road, direction, where, delay, average speed", () => {
+  const items = parseTomTomIncidents({ incidents: [{
+    geometry: { type: "LineString", coordinates: [[-81.62, 28.23], [-81.65, 28.229], [-81.70, 28.228]] }, // heading west
+    properties: { iconCategory: 6, magnitudeOfDelay: 3, events: [{ description: "Stationary traffic" }], from: "US 27 Exit", to: "US 27 Exit", roadNumbers: ["I-4"], delay: 720, length: 4800 }
+  }] }, 6, true);
+  assert.equal(items[0].severity, "MAJOR");
+  assert.match(items[0].summary, /^Traffic stopped on I-4 W at US-27 exit \(\+12 min\) \(~\d+ mph\)$/);
+  const mph = Number(/~(\d+) mph/.exec(items[0].summary)[1]);
+  assert.ok(mph > 5 && mph < 20, `about 13 mph through a 3-mile, 12-minute jam (got ${mph})`);
 });
 
 test("bounding box stays under TomTom's 10,000 km² limit", () => {
@@ -98,4 +123,29 @@ test("news: local + national (English) and Puerto Rico (Spanish) come from locat
   assert.ok(fallback.some((h) => h.scope === "local"));
   assert.equal(isPuertoRicoLocation("Bayamón, PR"), true);
   assert.equal(isPuertoRicoLocation("Orlando, FL", 28.5, -81.4), false);
+});
+
+test("highway travel times: nearby corridors, direction by time of day, delay from free flow", async () => {
+  // Haines City sees the Polk / Orlando corridors; far away sees none
+  assert.ok(corridorsNear(28.114, -81.624).length >= 3);
+  assert.equal(corridorsNear(25.76, -80.19).length, 0, "Miami gets no Central Florida corridors");
+
+  assert.deepEqual(parseRouteSummary({ routes: [{ summary: { travelTimeInSeconds: 2280, noTrafficTravelTimeInSeconds: 1560 } }] }), { minutes: 38, delayMinutes: 12 });
+  assert.equal(parseRouteSummary({}), null);
+
+  const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return Response.json({ routes: [{ summary: { travelTimeInSeconds: 1500, noTrafficTravelTimeInSeconds: 1200 } }] }); };
+  const morning = Date.parse("2026-12-18T13:00:00Z"); // 8 AM Eastern
+  const items = await fetchTravelTimes({ TOMTOM_API_KEY: "k" }, 28.114, -81.624, morning);
+  assert.ok(items.length >= 3);
+  assert.ok(urls.every((u) => u.startsWith("https://api.tomtom.com/routing/1/calculateRoute/") && u.includes("computeTravelTimeFor=all")));
+  const i4 = items.find((i) => i.route === "US-27 → Disney");
+  assert.equal(i4.kind, "travel");
+  assert.equal(i4.road, "I-4");
+  assert.equal(i4.minutes, 25);
+  assert.equal(i4.delayMinutes, 5);
+  assert.equal(i4.severity, "MODERATE");
+  assert.equal(i4.summary, "US-27 → Disney · 25 min (+5)");
+
+  assert.deepEqual(await fetchTravelTimes({}, 28.114, -81.624), [], "no key, no requests");
 });

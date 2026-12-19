@@ -70,6 +70,7 @@ import {
   webTrafficFeed,
   webNewsFeed,
   fetchTickerTraffic,
+  fetchTravelTimes,
   fetchTickerNews,
   type WebTvDeps
 } from "./web-tv";
@@ -1500,11 +1501,13 @@ async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> 
   const lat = Number(url.searchParams.get("lat") || 0);
   const lon = Number(url.searchParams.get("lon") || 0);
   const loc = String(url.searchParams.get("loc") || "").trim().slice(0, 80);
-  const [traffic, headlines] = await Promise.all([
+  const [traffic, travel, headlines] = await Promise.all([
     fetchTickerTraffic(env, lat, lon, loc).catch(() => ({ incidents: [], source: "error" })),
+    fetchTravelTimes(env, lat, lon).catch(() => []),
     fetchTickerNews(loc, lat, lon).catch(() => [])
   ]);
-  return json({ incidents: traffic.incidents, trafficSource: traffic.source, headlines } as unknown as JsonValue, 200, {
+  // Highway travel times first, then incidents
+  return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines } as unknown as JsonValue, 200, {
     "cache-control": "private, max-age=180"
   });
 }

@@ -135,6 +135,7 @@ const LEAGUE_FULL_TITLES = {
 /** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
 const TICKER_MARQUEE_DELAY_MS = 1400;
 const TICKER_MARQUEE_PX_PER_SEC = 45;
+const TICKER_TRAFFIC_MARQUEE_DELAY_MS = 2500;
 
 /** Games per league section (Live / Today / Upcoming) in one pass; the next pass continues with the rest. */
 export const TICKER_GAMES_PER_SECTION = 6;
@@ -286,9 +287,17 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
     const stateCode = weather?.stateCode || locationStateCode(weather?.location || "");
     const sub = opts.showLocation && weather?.location ? `NEAR ${weather.location.split(",")[0].toUpperCase()}` : "LOCAL ROADS";
-    trafficIncidents.forEach((incident, i) => slides.push({
-      type: "traffic", category: "TRAFFIC", sub, durationMs: 6500, incident,
-      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
+    // Highway travel times first ([TRAFFIC | TRAVEL TIMES]), then incidents ([TRAFFIC | NEAR …])
+    const isTravel = (x) => x?.kind === "travel" && Number(x.minutes) > 0;
+    const travel = trafficIncidents.filter(isTravel);
+    const incidents = trafficIncidents.filter((x) => !isTravel(x));
+    travel.forEach((incident, i) => slides.push({
+      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident,
+      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: travel.length
+    }));
+    incidents.forEach((incident, i) => slides.push({
+      type: "traffic", category: "TRAFFIC", sub, durationMs: 6000, incident, stateCode,
+      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: incidents.length
     }));
   }
 
@@ -3366,6 +3375,20 @@ if (typeof document !== "undefined") {
     });
   }
 
+  /** Text with route numbers (I-4, US-27, SR-482, CR-557) drawn as shields in line. */
+  function inlineShieldsHtml(text, stateCode = "") {
+    const re = /\b(?:I|US|SR|CR)-\d{1,4}\b/g;
+    let out = "";
+    let last = 0;
+    for (const m of String(text || "").matchAll(re)) {
+      out += escapeHtml(text.slice(last, m.index));
+      const shield = parseRoadShield(m[0], stateCode);
+      out += shield ? shieldHtml(shield) : escapeHtml(m[0]);
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(String(text || "").slice(last));
+  }
+
   function shieldHtml(shield) {
     if (!shield) return "";
     if (shield.kind === "green") return `<span class="tk-green-sign">${escapeHtml(shield.label)}</span>`;
@@ -3386,9 +3409,9 @@ if (typeof document !== "undefined") {
   function tickerBodyHtml(slide) {
     switch (slide.type) {
       case "league_intro":
-        return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>${slide.liveCount} LIVE</span>` : ""}`;
+        return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-live-text">${slide.liveCount} LIVE</span>` : ""}`;
       case "brand":
-        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span></span>`;
+        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-live-text">LIVE</span></span>`;
       case "news": {
         const h = slide.headline;
         return `<span class="tk-text">${escapeHtml(h.title)}</span>${h.source ? `<span class="tk-muted">${escapeHtml(h.source)}</span>` : ""}`;
@@ -3407,14 +3430,19 @@ if (typeof document !== "undefined") {
         ).join("");
       case "traffic": {
         const inc = slide.incident;
+        if (slide.travel) {
+          const level = inc.delayMinutes >= 10 ? "major" : inc.delayMinutes >= 4 ? "moderate" : "clear";
+          return `<span class="tk-text">${escapeHtml(inc.route || inc.summary)}</span><span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span><span class="tk-muted">${inc.delayMinutes > 0 ? `+${Number(inc.delayMinutes)} min delay` : "No delay"}</span>`;
+        }
         const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : inc.severity === "MINOR" ? "minor" : "moderate";
         const sevLabel = { major: "MAJOR", moderate: "DELAY", minor: "MINOR", clear: "CLEAR" }[sev];
-        return `<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
+        // "MAJOR: Traffic stopped on [I-4] W at [US-27] exit (+12 min) (~13 mph)"
+        return `<span class="tk-sev-text tk-sev-text-${sev}">${sevLabel}:</span><span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.summary, slide.stateCode)}</span>`;
       }
       case "game": {
         const g = slide.game;
         if (g.isRace) {
-          return `<span class="tk-pill ${g.isLive ? "tk-live" : "tk-neutral"}">${g.isLive ? "LIVE" : escapeHtml(slide.section)}</span><span class="tk-text">${escapeHtml(g.name || "Formula 1")}</span><span class="tk-muted">${escapeHtml(g.statusText)}</span>`;
+          return (g.isLive ? `<span class="tk-live-text">LIVE</span>` : `<span class="tk-pill tk-neutral">${escapeHtml(slide.section)}</span>`) + `<span class="tk-text">${escapeHtml(g.name || "Formula 1")}</span><span class="tk-muted">${escapeHtml(g.statusText)}</span>`;
         }
         const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
         const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
@@ -3426,7 +3454,7 @@ if (typeof document !== "undefined") {
         state.tickerScores = { ...(state.tickerScores || {}), [key]: scoreNow };
         const directCh = findDirectChannelForGame(g, state.channels);
         const pill = g.isLive
-          ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span>`
+          ? `<span class="tk-live-text">LIVE</span>`
           : g.isFinal ? `<span class="tk-pill tk-neutral">FINAL</span>`
           : `<span class="tk-pill tk-upcoming">${escapeHtml(slide.section)}</span>`;
         const team = (t, lead) => `${t.logo ? `<img class="tk-logo" src="${escapeHtml(t.logo)}" alt="">` : ""}<span class="tk-team${lead ? " lead" : ""}">${escapeHtml(t.abbr || t.name)}</span>`;
@@ -3485,7 +3513,6 @@ if (typeof document !== "undefined") {
     }
     const root = container.querySelector(".tk");
     root.style.setProperty("--tk-accent", accent);
-    root.classList.toggle("tk-has-live", state.games.some((g) => g.isLive));
     root.querySelector(".tk-brand-info").innerHTML =
       [timeText && `<span class="tk-clock">${escapeHtml(timeText)}</span>`, wx && `<span class="tk-wx">${escapeHtml(wx)}</span>`].filter(Boolean).join("");
 
@@ -3510,7 +3537,8 @@ if (typeof document !== "undefined") {
     // Traffic: [shield │ road name] stays put; only the details next to it scroll.
     let fixed = "";
     if (slide.type === "traffic") {
-      const name = roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
+      // Travel times show the shield alone; the route (A → B) is in the line next to it.
+      const name = slide.travel && slide.shield ? "" : slide.incident.roadName || roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
       fixed = `<div class="tk-fixed">${shieldHtml(slide.shield)}${name ? `<span class="tk-road">${escapeHtml(name)}</span>` : ""}<span class="tk-fixed-sep"></span></div>`;
       item.classList.add("tk-has-fixed");
     }
@@ -3532,8 +3560,10 @@ if (typeof document !== "undefined") {
       const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
       item.classList.add("tk-marquee");
       track.style.setProperty("--tk-shift", `-${distance}px`);
-      track.style.animation = `tk-marquee ${scrollMs}ms linear ${TICKER_MARQUEE_DELAY_MS}ms forwards`;
-      duration = Math.max(duration, TICKER_MARQUEE_DELAY_MS + scrollMs + 250);
+      // Traffic waits longer before scrolling, so there's time to read the road first.
+      const startDelay = slide.type === "traffic" ? TICKER_TRAFFIC_MARQUEE_DELAY_MS : TICKER_MARQUEE_DELAY_MS;
+      track.style.animation = `tk-marquee ${scrollMs}ms linear ${startDelay}ms forwards`;
+      duration = Math.max(duration, startDelay + scrollMs + 250);
     }
     const bar = root.querySelector(".tk-progress span");
     bar.style.animation = "none";
