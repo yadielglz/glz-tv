@@ -462,6 +462,10 @@ internal fun TvScreen(
     var movieRestartOverride by remember { mutableStateOf(false) }
     var managedMovies by remember { mutableStateOf(Movie.fromPreferences(prefs)) }
     var multiViewSecondary by remember { mutableStateOf<Channel?>(null) }
+    // Multi-view opens a second live stream; tell GLZ Hub so it can share the provider's stream limit.
+    LaunchedEffect(multiViewSecondary != null) {
+        GlzHubManager.reportLiveStreamCount(prefs, if (multiViewSecondary != null) 2 else 1)
+    }
     var playerActive by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Add an M3U playlist to start watching.") }
     var loading by remember { mutableStateOf(false) }

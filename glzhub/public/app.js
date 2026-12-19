@@ -534,9 +534,37 @@ async function refreshDeviceActivity() {
     const result = await api("/api/v1/admin/devices");
     state.devices = result.devices;
     renderDevices();
+    refreshStreamUsage().catch(() => { });
   } finally {
     deviceActivityRefresh = false;
   }
+}
+
+// Live streams in use on the provider account (TVs + web viewers) vs. the provider limit.
+async function refreshStreamUsage() {
+  const card = $("#streamUsageCount");
+  if (!card || !state.session) return;
+  const usage = await api("/api/v1/admin/streams");
+  renderStreamUsage(usage);
+}
+
+function renderStreamUsage(usage) {
+  const count = $("#streamUsageCount");
+  const badge = $("#streamUsageBadge");
+  const detail = $("#streamUsageDetail");
+  if (!count || !usage) return;
+  const limit = Number(usage.providerLimit || 5);
+  const inUse = Number(usage.inUse || 0);
+  count.textContent = `${inUse} / ${limit}`;
+  count.style.color = inUse >= limit ? "var(--danger, #ef4444)" : inUse >= Number(usage.safeLimit || limit - 1) ? "var(--amber, #f59e0b)" : "";
+  if (badge) badge.textContent = `WEB ${Number(usage.webStreams || 0)} / ${Number(usage.webAllowance || 0)}`;
+  if (!detail) return;
+  const rows = [
+    ...(usage.devices || []).map((d) => `<li><strong>${escapeHtml(d.name || "TV")}</strong> · TV · ${Number(d.streams)} stream${Number(d.streams) === 1 ? "" : "s"}${d.activity ? ` · ${escapeHtml(d.activity)}` : ""}</li>`),
+    ...(usage.web || []).map((w) => `<li><strong>${escapeHtml(w.viewer || "Web viewer")}</strong> · Web · ${Number(w.streams)} stream${Number(w.streams) === 1 ? "" : "s"}${w.activity ? ` · ${escapeHtml(w.activity)}` : ""}${w.warnUntil ? " · <span class=\"text-amber\">stopping</span>" : ""}</li>`)
+  ];
+  detail.innerHTML = rows.length ? `<ul>${rows.join("")}</ul>` : "";
+  detail.classList.toggle("hidden", rows.length === 0);
 }
 
 let devicePollTimer = null;
@@ -573,6 +601,7 @@ async function loadDevices() {
     api("/api/v1/admin/devices"), api("/api/v1/admin/apps"), api("/api/v1/admin/sites"), api("/api/v1/admin/box-groups")
   ]);
   state.devices = deviceResult.devices;
+  refreshStreamUsage().catch(() => { });
   state.apps = appResult.apps;
   state.sites = siteResult.sites;
   state.groups = groupResult.groups || [];
@@ -1415,8 +1444,8 @@ function updateNavBadges() {
   const fleetText = $("#fleetHealthText");
   if (fleetText) {
     fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · v1.50.5.11`
-      : "Fleet Ready · v1.50.5.11";
+      ? `${onlineCount} of ${total} Online · v1.51.6.10`
+      : "Fleet Ready · v1.51.6.10";
   }
 }
 

@@ -45,6 +45,8 @@ import {
   type AutoEpgGuideRecord,
   type AutoEpgPlaylistRecord
 } from "./roku-guide";
+import { canProbeStream } from "./stream-capacity";
+import { ownerStreamUsage, streamUsageReport, webStreamLease } from "./stream-leases";
 import {
   readSubscriberSyncState,
   upsertSubscriberSyncState
@@ -1441,6 +1443,12 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
     patch.activity_label = optionalString(activity?.label, "activity label", 160);
     patch.activity_package = optionalString(activity?.packageName, "activity package", 180);
     patch.activity_updated_at = new Date().toISOString();
+    // Multi-view builds report how many live streams are open (0-9); older apps leave it unset.
+    if (activity && activity.streams !== undefined && activity.streams !== null) {
+      const streams = Number(activity.streams);
+      if (!Number.isInteger(streams) || streams < 0 || streams > 9) throw new Error("Invalid activity streams");
+      patch.active_stream_count = streams;
+    }
   }
   const [, pendingRows] = await Promise.all([
     supabaseJson(env, `/rest/v1/devices?id=eq.${device.id}`, {
@@ -4938,6 +4946,8 @@ async function checkSingleStreamHealth(streamUrl: string, timeoutMs = 3500): Pro
       clearTimeout(timeout2);
     }
     clearTimeout(timeout);
+    // Close the connection right away: a live provider stream keeps sending (and counting) until it is closed.
+    await res?.body?.cancel().catch(() => undefined);
 
     if (!res) return { ok: false, statusText: "Offline (Timeout)" };
     if (res.ok || res.status === 206 || res.status === 302 || res.status === 301) {
@@ -7039,6 +7049,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/sync-state" && request.method === "GET") return webGetSyncState(request, env, webTvDeps);
   if (path === "/api/v1/web/sync-state" && (request.method === "PUT" || request.method === "PATCH")) return webPutSyncState(request, env, webTvDeps);
   if (path === "/api/v1/web/heartbeat" && request.method === "POST") return webHeartbeat(request, env, webTvDeps);
+  if (path === "/api/v1/web/stream-lease" && (request.method === "POST" || request.method === "DELETE")) return webStreamLease(request, env, webTvDeps);
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
     return webStreamProxy(request, env, webTvDeps);
@@ -7076,6 +7087,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/enrollment/claim" && request.method === "POST") return claimEnrollment(request, env);
   if (path === "/api/v1/admin/enrollments" && request.method === "GET") return listNearbyEnrollments(request, env);
   if (path === "/api/v1/admin/devices" && request.method === "GET") return listDevices(request, env);
+  if (path === "/api/v1/admin/streams" && request.method === "GET") {
+    const user = await adminUser(request, env);
+    return json(await streamUsageReport(supabaseJson, env, user.id) as unknown as JsonValue);
+  }
   if (path === "/api/v1/admin/devices/sync-all" && request.method === "POST") return syncAllDevices(request, env);
   if (path === "/api/v1/admin/box-groups" && request.method === "GET") return listBoxGroups(request, env);
   if (path === "/api/v1/admin/box-groups" && request.method === "POST") return createBoxGroup(request, env);
@@ -7353,9 +7368,28 @@ export async function performAutoIngestAndHealthCheck(
     afterRows = rows;
     if (Array.isArray(rows) && rows.length > 0) {
       const nowIso = new Date().toISOString();
-      for (let i = 0; i < rows.length; i += 5) {
-        const chunk = rows.slice(i, i + 5);
-        await Promise.all(chunk.map(async (row) => {
+      // Event streams come from the same provider account as live TV, so every probe briefly uses one of
+      // its connections. Probe one at a time, and skip probing while live TV is close to the limit.
+      const usageByOwner = new Map<string, { deviceStreams: number; webStreams: number; at: number }>();
+      let skipped = 0;
+      for (const row of rows) {
+        // Event channels have no owner column today, so "" means usage across all owners.
+        const ownerKey = String(row.owner_id || "");
+        const cached = usageByOwner.get(ownerKey);
+        if (!cached || Date.now() - cached.at > 30_000) {
+          const usage = await ownerStreamUsage(supabaseJson, env, ownerKey).catch(() => null);
+          usageByOwner.set(ownerKey, {
+            deviceStreams: usage?.deviceStreams ?? 0,
+            webStreams: usage?.webStreams ?? 0,
+            at: Date.now()
+          });
+        }
+        const usage = usageByOwner.get(ownerKey);
+        if (usage && !canProbeStream(usage.deviceStreams, usage.webStreams)) {
+          skipped++;
+          continue;
+        }
+        await (async () => {
           const id = String(row.id);
           const previousOnline = row.is_online;
           const health = await checkEventRowHealth(row, 3500);
@@ -7373,8 +7407,9 @@ export async function performAutoIngestAndHealthCheck(
             method: "PATCH",
             body: JSON.stringify(patch)
           }).catch(() => undefined);
-        }));
+        })();
       }
+      if (skipped) console.log(JSON.stringify({ event: "event_health_probes_skipped_near_stream_limit", skipped }));
     }
   } catch (err) {
     console.error("Auto health check background error:", err);
