@@ -64,20 +64,22 @@ test("Google News RSS parsing strips the source and skips duplicates", () => {
   assert.deepEqual(parsed, [{ title: "Orange County approves new & bigger budget", source: "WESH" }]);
 });
 
-test("news: local + national in English; Spanish edition for Puerto Rico", async () => {
+test("news: local + national (English), Puerto Rico section in Spanish, no duplicates", async () => {
   const urls = [];
   globalThis.fetch = async (url) => {
-    urls.push(String(url));
-    return new Response(String(url).includes("search") ? rss([["Local story about the city council", "WESH"]]) : rss([["National story about the economy today", "AP"]]));
+    const u = String(url);
+    urls.push(u);
+    if (u.includes(encodeURIComponent('"Puerto Rico"'))) return new Response(rss([["LUMA anuncia mejoras al sistema eléctrico", "El Nuevo Día"], ["National story about the economy today", "AP"]]));
+    return new Response(u.includes("search") ? rss([["Local story about the city council", "WESH"]]) : rss([["National story about the economy today", "AP"]]));
   };
   const en = await fetchTickerNews("Orlando, FL", 28.5, -81.4);
-  assert.deepEqual(en.map((h) => [h.scope, h.lang]), [["local", "en"], ["national", "en"]]);
-  assert.ok(urls.every((u) => u.includes("hl=en-US")));
+  assert.deepEqual(en.map((h) => [h.scope, h.lang]), [["local", "en"], ["national", "en"], ["pr", "es"]]);
+  assert.ok(urls.filter((u) => !u.includes(encodeURIComponent('"Puerto Rico"'))).every((u) => u.includes("hl=en-US")));
+  assert.ok(urls.filter((u) => u.includes(encodeURIComponent('"Puerto Rico"'))).every((u) => u.includes("hl=es-419")));
 
   urls.length = 0;
   const es = await fetchTickerNews("San Juan", 18.46, -66.1);
   assert.ok(es.every((h) => h.lang === "es"));
-  assert.ok(urls.every((u) => u.includes("hl=es-419")));
   assert.equal(isPuertoRicoLocation("Bayamón, PR"), true);
   assert.equal(isPuertoRicoLocation("Orlando, FL", 28.5, -81.4), false);
 });

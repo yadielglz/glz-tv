@@ -9,13 +9,18 @@ const REMINDERS_KEY = "glztv_web_reminders";
 const DEFAULT_LOCATION = "San Juan";
 
 const LEAGUE_ENDPOINTS = [
+  { key: "NFL", label: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" },
   { key: "NCAAF", label: "NCAAF", url: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard" },
+  { key: "NBA", label: "NBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" },
   { key: "NCAAB", label: "NCAAB", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard" },
   { key: "NHL", label: "NHL", url: "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard" },
-  { key: "NBA", label: "NBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard" },
-  { key: "NFL", label: "NFL", url: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard" },
   { key: "MLB", label: "MLB", url: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard" },
-  { key: "F1", label: "F1", url: "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard" }
+  { key: "WNBA", label: "WNBA", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard" },
+  { key: "F1", label: "F1", url: "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard" },
+  { key: "MLS", label: "MLS", url: "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard" },
+  { key: "EPL", label: "Premier League", url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard" },
+  { key: "UCL", label: "Champions League", url: "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard" },
+  { key: "LIGA MX", label: "Liga MX", url: "https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard" }
 ];
 
 const LEAGUE_ACCENTS = {
@@ -23,13 +28,18 @@ const LEAGUE_ACCENTS = {
   WEATHER: "#38bdf8",
   TRAFFIC: "#f59e0b",
   NEWS: "#e11d48",
+  NFL: "#16a34a",
   NCAAF: "#1f7a4c",
+  NBA: "#e06d22",
   NCAAB: "#d97706",
   NHL: "#2e86de",
-  NBA: "#e06d22",
-  NFL: "#16a34a",
   MLB: "#c82838",
-  F1: "#e10600"
+  WNBA: "#f97316",
+  F1: "#e10600",
+  MLS: "#5b6cff",
+  EPL: "#7c3aed",
+  UCL: "#1d4ed8",
+  "LIGA MX": "#0f9d58"
 };
 
 // ── Exported Pure Helpers (tested in glzhub/tests/web-tv.test.mjs) ───────────
@@ -117,8 +127,11 @@ const LEAGUE_FULL_TITLES = {
   F1: "FORMULA 1"
 };
 
-/** Games per league shown in one pass; the next pass continues with the rest, so Weather and Traffic come around often. */
-export const TICKER_GAMES_PER_LEAGUE = 6;
+/** Games per league section (Live / Today / Upcoming) in one pass; the next pass continues with the rest. */
+export const TICKER_GAMES_PER_SECTION = 6;
+export const TICKER_GAMES_PER_LEAGUE = TICKER_GAMES_PER_SECTION;
+/** Headlines per pass for each news section. */
+export const TICKER_NEWS_COUNTS = { local: 4, national: 4, pr: 3 };
 
 function rotatingWindow(list, cycle, max) {
   if (list.length <= max) return list;
@@ -126,22 +139,86 @@ function rotatingWindow(list, cycle, max) {
   return Array.from({ length: max }, (_, i) => list[(start + i) % list.length]);
 }
 
-/** Headlines per ticker pass; later passes continue with the next ones. */
-export const TICKER_HEADLINES_PER_PASS = 3;
-
-/** Alternates local and national headlines, then takes this pass's share. */
-export function pickTickerHeadlines(headlines = [], cycle = 0, max = TICKER_HEADLINES_PER_PASS) {
-  const local = headlines.filter((h) => h.scope === "local");
-  const national = headlines.filter((h) => h.scope !== "local");
-  const mixed = [];
-  for (let i = 0; i < Math.max(local.length, national.length); i++) {
-    if (local[i]) mixed.push(local[i]);
-    if (national[i]) mixed.push(national[i]);
-  }
-  return rotatingWindow(mixed, cycle, max);
+/** True when the lineup has Puerto Rico channels (shows the Puerto Rico news section). */
+export function lineupHasPuertoRico(channels = []) {
+  return channels.some((ch) => /(\bPR\b|puerto\s*rico)/i.test(`${ch.group || ""} ${ch.title || ""} ${ch.name || ""}`));
 }
 
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], options = {}, cycle = 0 } = {}) {
+const US_STATE_CODES = {
+  alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO", connecticut: "CT",
+  delaware: "DE", florida: "FL", georgia: "GA", hawaii: "HI", idaho: "ID", illinois: "IL", indiana: "IN", iowa: "IA",
+  kansas: "KS", kentucky: "KY", louisiana: "LA", maine: "ME", maryland: "MD", massachusetts: "MA", michigan: "MI",
+  minnesota: "MN", mississippi: "MS", missouri: "MO", montana: "MT", nebraska: "NE", nevada: "NV", "new hampshire": "NH",
+  "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "north carolina": "NC", "north dakota": "ND", ohio: "OH",
+  oklahoma: "OK", oregon: "OR", pennsylvania: "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+  tennessee: "TN", texas: "TX", utah: "UT", vermont: "VT", virginia: "VA", washington: "WA", "west virginia": "WV",
+  wisconsin: "WI", wyoming: "WY", "puerto rico": "PR", "district of columbia": "DC"
+};
+
+export function stateCodeFromName(name = "") {
+  return US_STATE_CODES[String(name || "").trim().toLowerCase()] || "";
+}
+
+/** Two-letter state/territory from a location like "Champions Gate, FL" (PR for Puerto Rico). */
+export function locationStateCode(location = "") {
+  if (/puerto\s*rico/i.test(location)) return "PR";
+  const m = /,\s*([A-Z]{2})\b/.exec(String(location).toUpperCase());
+  return m ? m[1] : "";
+}
+
+// Florida state roads that are signed as toll roads (Florida toll shield).
+const FL_TOLL_ROUTES = new Set(["91", "112", "408", "414", "417", "429", "451", "453", "528", "538", "568", "570", "589", "618", "821", "836", "874", "878", "924"]);
+
+/**
+ * Road shield for a traffic road label (TomTom roadNumbers, e.g. "I-4", "US-192", "SR-528").
+ * Artwork: OpenStreetMap Americana (CC0), see /assets/shields/LICENSE.md. Padding boxes follow
+ * Americana's shield definitions so the number sits inside the sign.
+ */
+export function parseRoadShield(road = "", stateCode = "") {
+  const text = String(road).toUpperCase().replace(/\s+/g, " ").trim();
+  let m = /^I[-\s]?(\d{1,3})\b/.exec(text);
+  if (m) {
+    const three = m[1].length >= 3;
+    return { kind: "interstate", num: m[1], src: `/assets/shields/shield_us_interstate_${three ? 3 : 2}.svg`, w: three ? 25 : 20, h: 20, pad: [4, 4, 6, 5], color: "#fff" };
+  }
+  m = /^US[-\s]?(\d{1,3})\b/.exec(text);
+  if (m) {
+    const three = m[1].length >= 3;
+    return { kind: "us", num: m[1], src: `/assets/shields/shield_badge_${three ? 3 : 2}.svg`, w: three ? 25 : 20, h: 20, pad: [3, 3, 4, 5], color: "#000" };
+  }
+  m = /^(SR|FL|GA|TX|SH|VA|PR|STATE ROAD|STATE ROUTE|HWY|CR)[-\s]?(\d{1,4})\b/.exec(text);
+  if (!m) return null;
+  const prefix = m[1];
+  const num = m[2];
+  const state = ["FL", "GA", "TX", "VA", "PR"].includes(prefix) ? prefix : prefix === "SH" ? "TX" : (stateCode || "");
+  const three = num.length >= 3;
+  if (prefix === "CR") return { kind: "box", num, w: three ? 25 : 20, h: 20, pad: [2, 2, 2, 2], color: "#000", shape: "rect" };
+  if (state === "FL") {
+    if (FL_TOLL_ROUTES.has(num)) return { kind: "fl-toll", num, src: "/assets/shields/shield_us_fl_toll.svg", w: 20, h: 22, pad: [2, 5, 7.5, 4.5], color: "#000" };
+    return { kind: "fl", num, src: `/assets/shields/shield_us_fl_${three ? 3 : 2}.svg`, w: three ? 25 : 20, h: 20, pad: [2, 4.5, 6, 4], color: "#000" };
+  }
+  if (state === "GA") return { kind: "ga", num, src: `/assets/shields/shield_us_ga_${three ? 3 : 2}.svg`, w: three ? 26 : 20, h: 20, pad: [3, 4, 5, 4], color: "#000" };
+  if (state === "VA") return { kind: "box", num, w: three ? 25 : 20, h: 20, pad: [2, 2, 2, 5], color: "#000", shape: "escutcheon" };
+  return { kind: "box", num, w: three ? 25 : 20, h: 20, pad: [2, 2, 2, 2], color: "#000", shape: "rounded" };
+}
+
+function gameSection(g, nowMs) {
+  if (g.isLive) return "LIVE";
+  if (g.isFinal) return "FINAL";
+  const start = Number(g.startMs || 0);
+  if (!start) return "TODAY";
+  const d = new Date(start);
+  const n = new Date(nowMs);
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate() ? "TODAY" : "UPCOMING";
+}
+
+/**
+ * One loop of the ticker, in broadcast order:
+ * Intro → News (Local 4, National 4, Puerto Rico 3) → Weather (current 6s, 5-day 7s) → Traffic →
+ * Sports (NFL, NCAAF, NBA, NCAAB, NHL, then MLB, WNBA, F1, soccer; Live / Today / Upcoming each).
+ * Long sections rotate by `cycle`, so each loop shows the next items.
+ */
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
     showSports: options.showSports !== false,
     showWeather: options.showWeather !== false,
@@ -149,62 +226,49 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     showNews: options.showNews !== false,
     showLocation: options.showLocation !== false
   };
-  const slides = [
-    { type: "brand", category: "GLZ TV", durationMs: 5500 }
-  ];
+  const slides = [{ type: "brand", category: "GLZ TV", sub: "LIVE", durationMs: 4000 }];
+
+  if (opts.showNews && Array.isArray(headlines)) {
+    const sections = [
+      ["local", "LOCAL"],
+      ["national", "NATIONAL"],
+      ...(includePuertoRico ? [["pr", "PUERTO RICO"]] : [])
+    ];
+    for (const [scope, sub] of sections) {
+      const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
+      items.forEach((headline, i) => slides.push({
+        type: "news", category: "NEWS", sub, durationMs: 7000, headline, pos: i + 1, count: items.length
+      }));
+    }
+  }
+
+  if (opts.showWeather && weather) {
+    slides.push({ type: "weather_current", category: "WEATHER", sub: "CURRENT CONDITIONS", durationMs: 6000, weather, showLocation: opts.showLocation });
+    if (Array.isArray(weather.forecast) && weather.forecast.length) {
+      slides.push({ type: "weather_forecast", category: "WEATHER", sub: "5-DAY OUTLOOK", durationMs: 7000, days: weather.forecast.slice(0, 5) });
+    }
+  }
+
+  if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
+    const stateCode = weather?.stateCode || locationStateCode(weather?.location || "");
+    const sub = opts.showLocation && weather?.location ? `NEAR ${weather.location.split(",")[0].toUpperCase()}` : "LOCAL ROADS";
+    trafficIncidents.forEach((incident, i) => slides.push({
+      type: "traffic", category: "TRAFFIC", sub, durationMs: 6500, incident,
+      shield: parseRoadShield(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
+    }));
+  }
+
   if (opts.showSports) {
     for (const league of LEAGUE_ENDPOINTS) {
       const leagueGames = games.filter((g) => g.league === league.key);
       if (!leagueGames.length) continue;
-      slides.push({
-        type: "category_intro",
-        category: league.key,
-        title: LEAGUE_FULL_TITLES[league.key] || league.key,
-        subtitle: "SCORES & SCHEDULE",
-        durationMs: 2200
-      });
-      for (const g of rotatingWindow(leagueGames, cycle, TICKER_GAMES_PER_LEAGUE)) {
-        slides.push({ type: "game", category: league.key, durationMs: 4500, game: g });
+      for (const section of ["LIVE", "FINAL", "TODAY", "UPCOMING"]) {
+        const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
+        items.forEach((game, i) => slides.push({
+          type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
+          durationMs: 4500, game, pos: i + 1, count: items.length
+        }));
       }
-    }
-  }
-  if (opts.showWeather && weather) {
-    slides.push({
-      type: "category_intro",
-      category: "WEATHER",
-      title: "WEATHER",
-      subtitle: Array.isArray(weather.forecast) && weather.forecast.length ? "CURRENT & 5-DAY FORECAST" : "CURRENT CONDITIONS",
-      durationMs: 2000
-    });
-    slides.push({ type: "weather_current", category: "WEATHER", durationMs: 6500, weather, showLocation: opts.showLocation });
-    if (Array.isArray(weather.forecast) && weather.forecast.length) {
-      slides.push({ type: "weather_forecast", category: "WEATHER", durationMs: 8000, days: weather.forecast.slice(0, 5) });
-    }
-  }
-  if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
-    slides.push({
-      type: "category_intro",
-      category: "TRAFFIC",
-      title: "TRAFFIC",
-      subtitle: opts.showLocation && weather?.location ? `NEAR ${weather.location.toUpperCase()}` : "LOCAL ROADS",
-      durationMs: 2000
-    });
-    for (const incident of trafficIncidents) {
-      slides.push({ type: "traffic", category: "TRAFFIC", durationMs: 6500, incident, showLocation: opts.showLocation });
-    }
-  }
-  const picked = opts.showNews && Array.isArray(headlines) ? pickTickerHeadlines(headlines, cycle) : [];
-  if (picked.length) {
-    const spanish = picked.every((h) => h.lang === "es");
-    slides.push({
-      type: "category_intro",
-      category: "NEWS",
-      title: spanish ? "NOTICIAS" : "NEWS",
-      subtitle: spanish ? "LOCALES Y NACIONALES" : "LOCAL & NATIONAL HEADLINES",
-      durationMs: 2000
-    });
-    for (const headline of picked) {
-      slides.push({ type: "news", category: "NEWS", durationMs: 7000, headline });
     }
   }
   return slides;
@@ -1445,6 +1509,8 @@ if (typeof document !== "undefined") {
             broadcast,
             isLive: stateStr === "in",
             isFinal: stateStr === "post",
+            startMs: Date.parse(ev.date || comp?.date || "") || 0,
+            isRace: lg.key === "F1",
             statusText: statusType.shortDetail || statusType.description || "",
             away: {
               abbr: away?.team?.abbreviation || "AWY",
@@ -1467,7 +1533,7 @@ if (typeof document !== "undefined") {
     state.games = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
     renderHomeScores();
     if (state.activeTab === "sports") renderSports();
-    restartTicker();
+    ensureTickerRunning();
   }
 
   async function loadWeatherAndTraffic() {
@@ -1498,6 +1564,8 @@ if (typeof document !== "undefined") {
 
       state.weather = {
         location: place.name || loc,
+        // State/territory for road shields: from the configured location ("Orlando, FL") or the geocoder.
+        stateCode: locationStateCode(loc) || stateCodeFromName(place.admin1) || (place.country_code === "PR" ? "PR" : ""),
         lat,
         lon,
         temp: Math.round(cur.temperature_2m ?? 0),
@@ -1517,7 +1585,7 @@ if (typeof document !== "undefined") {
       ]);
       state.trafficIncidents = tData?.incidents || [];
       if (nData?.headlines) state.headlines = nData.headlines;
-      restartTicker();
+      ensureTickerRunning();
     } catch {}
   }
 
@@ -2907,7 +2975,7 @@ if (typeof document !== "undefined") {
 
     updateOsdMeta();
     showOsd();
-    renderTickerInto($("playerTickerBar"));
+    ensureTickerRunning();
   }
 
   function closePlayer({ targetTab = null, forceStop = false } = {}) {
@@ -3246,145 +3314,194 @@ if (typeof document !== "undefined") {
   }
 
   // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
-  function renderTickerInto(container) {
-    if (!container) return;
-    if (!state.prefs.tickerEnabled) { container.classList.add("hidden"); return; }
-    container.classList.remove("hidden");
-    const slides = buildTickerSlides({
+  function currentTickerSlides() {
+    return buildTickerSlides({
       games: state.games,
       weather: state.weather,
       trafficIncidents: state.trafficIncidents,
       headlines: state.headlines,
       options: state.prefs,
-      cycle: state.tickerCycle || 0
+      cycle: state.tickerCycle || 0,
+      includePuertoRico: lineupHasPuertoRico(state.channels)
     });
-    const idx = state.tickerIndex % slides.length;
-    const slide = slides[idx];
-    const hasLive = state.games.some((g) => g.isLive);
+  }
 
-    const locText = state.prefs.showLocation && state.weather?.location ? state.weather.location.toUpperCase() : "";
-    const weatherText = state.prefs.showWeather && state.weather ? `${weatherGlyph(state.weather.code)} ${state.weather.temp}°` : "";
-    const timeText = state.prefs.showTime ? new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-    const infoParts = [
-      locText ? `<span class="ticker-info-loc">${escapeHtml(locText)}</span>` : "",
-      weatherText ? `<span>${escapeHtml(weatherText)}</span>` : "",
-      timeText ? `<span class="ticker-info-clock">${escapeHtml(timeText)}</span>` : ""
-    ].filter(Boolean);
+  function shieldHtml(shield) {
+    if (!shield) return "";
+    const scale = 1.4;
+    const [l, r, t, b] = shield.pad;
+    const box = `left:${(l / shield.w) * 100}%;right:${(r / shield.w) * 100}%;top:${(t / shield.h) * 100}%;bottom:${(b / shield.h) * 100}%;color:${shield.color}`;
+    const art = shield.src
+      ? `<img src="${shield.src}" alt="" draggable="false">`
+      : `<span class="tk-shield-shape ${escapeHtml(shield.shape || "rounded")}"></span>`;
+    const digits = String(shield.num).length;
+    // Fit the number to the sign's text box (narrow signs with 3+ digits get smaller type).
+    const boxW = (shield.w - l - r) * scale;
+    const boxH = (shield.h - t - b) * scale;
+    const fontPx = Math.min(boxH * 1.05, (boxW / Math.max(1, digits)) * 1.75).toFixed(1);
+    return `<span class="tk-shield tk-shield-${escapeHtml(shield.kind)}" style="width:${shield.w * scale}px;height:${shield.h * scale}px" title="${escapeHtml(shield.num)}">${art}<span class="tk-shield-num" style="${box};font-size:${fontPx}px">${escapeHtml(shield.num)}</span></span>`;
+  }
 
-    const accent = LEAGUE_ACCENTS[slide.category] || "#00a8e8";
-    let sectionBadgeHtml = "";
-    let bodyHtml = "";
-    let clickAction = null;
-
-    if (slide.type === "category_intro") {
-      bodyHtml = `
-        <div class="ticker-bumper">
-          <span class="ticker-bumper-bar" style="background:${accent}"></span>
-          <span class="ticker-bumper-title">${escapeHtml(slide.title || slide.category)}</span>
-          <span class="ticker-muted">·</span>
-          <span class="ticker-bumper-sub">${escapeHtml(slide.subtitle || "")}</span>
-        </div>
-      `;
-    } else if (slide.type === "game") {
-      const g = slide.game;
-      const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
-      const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
-      const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
-      const directCh = findDirectChannelForGame(g, state.channels);
-
-      if (g.isLive) {
-        sectionBadgeHtml = `<div class="ticker-section-badge live"><span class="live-dot" style="background:#fff;width:5px;height:5px;"></span>LIVE NOW</div>`;
-      } else if (g.isFinal) {
-        sectionBadgeHtml = `<div class="ticker-section-badge final">FINAL</div>`;
-      } else {
-        sectionBadgeHtml = `<div class="ticker-section-badge upcoming">UPCOMING</div>`;
+  function tickerBodyHtml(slide) {
+    switch (slide.type) {
+      case "brand":
+        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-intro-text">LIVE · CONNECTED TO GLZ HUB</span></span>`;
+      case "news": {
+        const h = slide.headline;
+        return `<span class="tk-text">${escapeHtml(h.title)}</span>${h.source ? `<span class="tk-muted">${escapeHtml(h.source)}</span>` : ""}`;
       }
+      case "weather_current": {
+        const w = slide.weather;
+        const label = slide.showLocation ? w.location.split(",")[0].toUpperCase() : "LOCAL";
+        return `<span class="tk-strong">${escapeHtml(label)}</span>
+          <span class="tk-wx-big">${weatherGlyph(w.code)} ${w.temp}°</span>
+          <span class="tk-text">${escapeHtml(weatherCondition(w.code))}</span>
+          <span class="tk-chip">Feels ${w.feelsLike}°</span><span class="tk-chip">Humidity ${w.humidity}%</span><span class="tk-chip">Wind ${w.windMph} mph</span>`;
+      }
+      case "weather_forecast":
+        return slide.days.map((d) =>
+          `<span class="tk-day"><span class="tk-day-name">${escapeHtml(d.day)}</span><span class="tk-day-glyph">${weatherGlyph(d.code)}</span><span class="tk-strong">${d.high}°</span><span class="tk-muted">${d.low}°</span></span>`
+        ).join("");
+      case "traffic": {
+        const inc = slide.incident;
+        const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : inc.severity === "MINOR" ? "minor" : "moderate";
+        const sevLabel = { major: "MAJOR", moderate: "DELAY", minor: "MINOR", clear: "CLEAR" }[sev];
+        const roadText = slide.shield ? "" : `<span class="tk-road">${escapeHtml(inc.road)}</span>`;
+        return `${shieldHtml(slide.shield)}${roadText}<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
+      }
+      case "game": {
+        const g = slide.game;
+        if (g.isRace) {
+          return `<span class="tk-pill ${g.isLive ? "tk-live" : "tk-neutral"}">${g.isLive ? "LIVE" : escapeHtml(slide.section)}</span><span class="tk-text">${escapeHtml(g.name || "Formula 1")}</span><span class="tk-muted">${escapeHtml(g.statusText)}</span>`;
+        }
+        const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
+        const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
+        const hLead = hasScores && Number(g.home.score) > Number(g.away.score);
+        const key = `${g.league}:${g.id}`;
+        const prev = state.tickerScores?.[key];
+        const scoreNow = `${g.away.score}-${g.home.score}`;
+        const flash = hasScores && prev && prev !== scoreNow;
+        state.tickerScores = { ...(state.tickerScores || {}), [key]: scoreNow };
+        const directCh = findDirectChannelForGame(g, state.channels);
+        const pill = g.isLive
+          ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span>`
+          : g.isFinal ? `<span class="tk-pill tk-neutral">FINAL</span>`
+          : `<span class="tk-pill tk-upcoming">${escapeHtml(slide.section)}</span>`;
+        const team = (t, lead) => `${t.logo ? `<img class="tk-logo" src="${escapeHtml(t.logo)}" alt="">` : ""}<span class="tk-team${lead ? " lead" : ""}">${escapeHtml(t.abbr || t.name)}</span>`;
+        const score = hasScores
+          ? `<span class="tk-score${flash ? " tk-flash" : ""}"><span class="${aLead ? "lead" : ""}">${escapeHtml(g.away.score)}</span><span class="tk-muted">–</span><span class="${hLead ? "lead" : ""}">${escapeHtml(g.home.score)}</span></span>`
+          : `<span class="tk-muted">@</span>`;
+        const where = directCh ? `<span class="tk-chip tk-chip-ch">▶ CH ${escapeHtml(directCh.channelNum)}</span>` : (g.broadcast ? `<span class="tk-muted">${escapeHtml(g.broadcast)}</span>` : "");
+        return `${pill}${team(g.away, aLead)}${score}${team(g.home, hLead)}<span class="tk-status">${escapeHtml(g.statusText)}</span>${where}`;
+      }
+      default:
+        return "";
+    }
+  }
 
-      bodyHtml = `
-        ${g.away.logo ? `<img class="ticker-team-logo" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
-        <span>${escapeHtml(g.away.name || g.away.abbr)}</span>
-        ${hasScores ? `<span class="${aLead ? "ticker-lead" : ""}">${escapeHtml(g.away.score)}</span><span class="ticker-muted">—</span><span class="${hLead ? "ticker-lead" : ""}">${escapeHtml(g.home.score)}</span>` : `<span class="ticker-muted">@</span>`}
-        <span>${escapeHtml(g.home.name || g.home.abbr)}</span>
-        ${g.home.logo ? `<img class="ticker-team-logo" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
-        <span class="ticker-muted">· ${escapeHtml(g.statusText)}</span>
-        ${directCh ? `<span class="ticker-info-loc">· ▶ CH ${escapeHtml(directCh.channelNum)}</span>` : (g.broadcast ? `<span class="ticker-muted">· ${escapeHtml(g.broadcast)}</span>` : "")}
-      `;
-      clickAction = () => {
+  function tickerClickAction(slide) {
+    if (slide.type === "game") {
+      const g = slide.game;
+      const directCh = findDirectChannelForGame(g, state.channels);
+      return () => {
         if (directCh) openPlayer(directCh);
         else { state.sportsLeague = g.league; if (state.playerOpen) closePlayer(); switchTab("sports"); }
       };
-    } else if (slide.type === "weather_current") {
-      const w = slide.weather;
-      const label = slide.showLocation ? w.location.toUpperCase() : "LOCAL";
-      bodyHtml = `
-        <span class="ticker-info-loc">${escapeHtml(label)}</span>
-        <span>${weatherGlyph(w.code)} ${w.temp}° ${escapeHtml(weatherCondition(w.code))}</span>
-        <span class="ticker-muted">· Feels ${w.feelsLike}° · Humidity ${w.humidity}% · Wind ${w.windMph} mph</span>
-      `;
-      clickAction = () => { if (state.playerOpen) closePlayer(); switchTab("weather"); };
-    } else if (slide.type === "weather_forecast") {
-      bodyHtml = `<span class="ticker-info-loc">5-DAY</span>` + slide.days.map((d) =>
-        `<span>${escapeHtml(d.day)} ${weatherGlyph(d.code)} ${d.high}°<span class="ticker-muted">/${d.low}°</span></span>`
-      ).join(`<span class="ticker-muted">·</span>`);
-      clickAction = () => { if (state.playerOpen) closePlayer(); switchTab("weather"); };
-    } else if (slide.type === "traffic") {
-      const inc = slide.incident;
-      const sevClass = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : "moderate";
-      const roadLabel = slide.showLocation ? inc.road : "LOCAL TRAFFIC";
-      bodyHtml = `
-        <span class="ticker-sev-dot ${sevClass}"></span>
-        <span class="ticker-lead">${escapeHtml(roadLabel)}</span>
-        <span class="ticker-muted">·</span>
-        <span>${escapeHtml(inc.summary)}</span>
-      `;
-    } else if (slide.type === "news") {
-      const h = slide.headline;
-      const scope = h.lang === "es" ? (h.scope === "local" ? "LOCAL" : "NACIONAL") : (h.scope === "local" ? "LOCAL" : "NATIONAL");
-      bodyHtml = `
-        <span class="ticker-lead">${escapeHtml(scope)}</span>
-        <span class="ticker-muted">·</span>
-        <span>${escapeHtml(h.title)}</span>
-        ${h.source ? `<span class="ticker-muted">· ${escapeHtml(h.source)}</span>` : ""}
-      `;
-    } else {
-      bodyHtml = `<div class="ticker-brand-pulse"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span>LIVE BROADCAST · CONNECTED TO GLZ HUB</span></div>`;
+    }
+    if (slide.type === "weather_current" || slide.type === "weather_forecast") {
+      return () => { if (state.playerOpen) closePlayer(); switchTab("weather"); };
+    }
+    return null;
+  }
+
+  /** Renders the current slide into a ticker bar; returns how long it should stay up (ms). */
+  function renderTickerInto(container, slides) {
+    if (!container) return 0;
+    if (!state.prefs.tickerEnabled) { container.classList.add("hidden"); return 0; }
+    container.classList.remove("hidden");
+    if (!slides.length) return 0;
+    const idx = state.tickerIndex % slides.length;
+    const slide = slides[idx];
+    const accent = slide.type === "game" ? (LEAGUE_ACCENTS[slide.league] || "#00a8e8") : (LEAGUE_ACCENTS[slide.category] || "#00a8e8");
+    const timeText = state.prefs.showTime !== false ? new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    const wx = state.prefs.showWeather !== false && state.weather ? `${weatherGlyph(state.weather.code)} ${state.weather.temp}°` : "";
+    const tagKey = `${slide.category}|${slide.sub || ""}`;
+    const tagChanged = container.dataset.tag !== tagKey;
+    const catChanged = container.dataset.cat !== slide.category;
+    container.dataset.tag = tagKey;
+    container.dataset.cat = slide.category;
+    const counter = slide.count > 1 ? `<span class="tk-counter">${slide.pos}/${slide.count}</span>` : "";
+
+    if (!container.querySelector(".tk")) {
+      container.innerHTML = `
+        <div class="tk">
+          <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
+          <div class="tk-tag"><span class="tk-cat"></span><span class="tk-sub"></span></div>
+          <div class="tk-body"></div>
+          <div class="tk-meta"></div>
+          <div class="tk-progress"><span></span></div>
+        </div>`;
+    }
+    const root = container.querySelector(".tk");
+    root.style.setProperty("--tk-accent", accent);
+    root.classList.toggle("tk-has-live", state.games.some((g) => g.isLive));
+    root.querySelector(".tk-brand-info").innerHTML =
+      [timeText && `<span class="tk-clock">${escapeHtml(timeText)}</span>`, wx && `<span class="tk-wx">${escapeHtml(wx)}</span>`].filter(Boolean).join("");
+
+    const tag = root.querySelector(".tk-tag");
+    tag.querySelector(".tk-cat").textContent = slide.category;
+    tag.querySelector(".tk-sub").textContent = slide.sub || "";
+    if (tagChanged) {
+      tag.classList.remove("tk-wipe", "tk-sub-swap");
+      void tag.offsetWidth;
+      tag.classList.add(catChanged ? "tk-wipe" : "tk-sub-swap");
     }
 
-    const isBumper = slide.type === "brand" || slide.type === "category_intro";
-    const catTotal = isBumper ? 0 : slides.filter((s) => s.category === slide.category && s.type !== "category_intro").length;
-    const catPos = isBumper ? 0 : slides.slice(0, idx + 1).filter((s) => s.category === slide.category && s.type !== "category_intro").length;
-    const counterHtml = catTotal > 1 ? `<span class="ticker-counter">${catPos}/${catTotal}</span>` : "";
-
-    container.innerHTML = `
-      <div class="ticker-brand">
-        ${hasLive ? `<span class="live-dot"></span>` : ""}
-        <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV">
-      </div>
-      ${infoParts.length ? `<div class="ticker-info">${infoParts.join(`<span class="ticker-info-sep"></span>`)}</div>` : ""}
-      <div class="ticker-cat" style="border-left-color:${accent}">${escapeHtml(slide.category)}</div>
-      ${sectionBadgeHtml}
-      <div class="ticker-content"><div class="ticker-slide-inner">${bodyHtml}${counterHtml}</div></div>
-    `;
-
-    if (clickAction) {
-      container.querySelector(".ticker-slide-inner")?.addEventListener("click", clickAction);
+    const body = root.querySelector(".tk-body");
+    const oldItem = body.querySelector(".tk-item:not(.tk-leave)");
+    if (oldItem) {
+      oldItem.classList.add("tk-leave");
+      setTimeout(() => oldItem.remove(), 420);
     }
+    const item = document.createElement("div");
+    item.className = `tk-item ${catChanged ? "tk-enter-section" : "tk-enter"}`;
+    item.innerHTML = `<div class="tk-track">${tickerBodyHtml(slide)}</div>`;
+    body.appendChild(item);
+    root.querySelector(".tk-meta").innerHTML = counter;
+
+    const click = tickerClickAction(slide);
+    if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
+
+    // Long content: start centered-left, pause, scroll to the end, pause; the slide stays up long enough.
+    let duration = slide.durationMs || 5000;
+    const track = item.querySelector(".tk-track");
+    const overflow = track.scrollWidth - body.clientWidth + 24;
+    if (overflow > 0) {
+      const scrollMs = Math.round((overflow / 70) * 1000);
+      item.classList.add("tk-marquee");
+      track.style.setProperty("--tk-shift", `-${overflow}px`);
+      track.style.animation = `tk-marquee ${scrollMs}ms linear 1400ms forwards`;
+      duration = Math.max(duration, 1400 + scrollMs + 1600);
+    }
+    const bar = root.querySelector(".tk-progress span");
+    bar.style.animation = "none";
+    void bar.offsetWidth;
+    bar.style.animation = `tk-progress ${duration}ms linear forwards`;
+    return duration;
+  }
+
+  /** New data (scores, weather, news) doesn't interrupt the slide on screen; it shows from the next slide. */
+  function ensureTickerRunning() {
+    const running = Boolean(state.tickerTimer) && ["mainTickerBar", "playerTickerBar"].every((id) => $(id)?.querySelector(".tk") || $(id)?.classList.contains("hidden"));
+    if (!running) restartTicker();
   }
 
   function restartTicker() {
     clearTimeout(state.tickerTimer);
-    renderTickerInto($("mainTickerBar"));
-    renderTickerInto($("playerTickerBar"));
-    if (!state.prefs.tickerEnabled) return;
-    const slides = buildTickerSlides({
-      games: state.games,
-      weather: state.weather,
-      trafficIncidents: state.trafficIncidents,
-      headlines: state.headlines,
-      options: state.prefs,
-      cycle: state.tickerCycle || 0
-    });
-    const current = slides[state.tickerIndex % slides.length];
+    const slides = state.prefs.tickerEnabled ? currentTickerSlides() : [];
+    const durations = [renderTickerInto($("mainTickerBar"), slides), renderTickerInto($("playerTickerBar"), slides)];
+    if (!state.prefs.tickerEnabled || !slides.length) return;
+    const wait = Math.max(...durations, 2000);
     state.tickerTimer = setTimeout(() => {
       const next = (state.tickerIndex % Math.max(1, slides.length)) + 1;
       if (next >= slides.length) {
@@ -3394,7 +3511,7 @@ if (typeof document !== "undefined") {
         state.tickerIndex = next;
       }
       restartTicker();
-    }, current?.durationMs || 5000);
+    }, wait);
   }
 
   // ── Holiday Theme Snowfall ─────────────────────────────────────────────────
