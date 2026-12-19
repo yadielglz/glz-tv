@@ -25,11 +25,25 @@ test("TomTom incidents become ticker items, most serious first", () => {
   const items = parseTomTomIncidents(tomtomSample);
   assert.equal(items[0].severity, "MAJOR");
   assert.equal(items[0].road, "I-4");
-  assert.match(items[0].summary, /^Accident · Osceola Pkwy to US-192 \(\+14 min\)$/);
+  assert.equal(items[0].summary, "Crash · Osceola Pkwy → US-192 · +14 min");
   assert.equal(items[1].severity, "MAJOR", "road closures count as major");
   assert.equal(items[1].road, "MAIN ST");
   assert.equal(items.find((i) => i.road === "SR-417").severity, "MODERATE", "Orbis-style string values work too");
   assert.equal(parseTomTomIncidents({}).length, 0);
+});
+
+test("traffic details are short and Central Florida routes get local names", () => {
+  const sample = { incidents: [
+    { properties: { iconCategory: 6, magnitudeOfDelay: 2, events: [{ description: "Stationary traffic" }], from: "Orange Blossom Trail", to: "Sand Lake Road", roadNumbers: ["SR-423"], delay: 420 } },
+    { properties: { iconCategory: 6, magnitudeOfDelay: 2, events: [{ description: "Queuing traffic" }], from: "Exit 74", to: "Exit 75", roadNumbers: ["US-441"], delay: 200 } }
+  ] };
+  const fl = parseTomTomIncidents(sample, 6, true);
+  const jyp = fl.find((i) => i.road === "SR-423");
+  assert.equal(jyp.roadName, "John Young Pkwy");
+  assert.equal(jyp.summary, "Stopped traffic · OBT → Sand Lake Rd · +7 min");
+  assert.equal(fl.find((i) => i.road === "US-441").roadName, "OBT");
+  // Outside Florida the same numbers mean other roads, so no names
+  assert.equal(parseTomTomIncidents(sample, 6, false)[0].roadName, undefined);
 });
 
 test("bounding box stays under TomTom's 10,000 km² limit", () => {

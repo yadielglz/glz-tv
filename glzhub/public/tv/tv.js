@@ -135,6 +135,7 @@ const LEAGUE_FULL_TITLES = {
 /** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
 const TICKER_MARQUEE_DELAY_MS = 1400;
 const TICKER_MARQUEE_PX_PER_SEC = 45;
+const TICKER_TRAFFIC_MARQUEE_DELAY_MS = 2500;
 
 /** Games per league section (Live / Today / Upcoming) in one pass; the next pass continues with the rest. */
 export const TICKER_GAMES_PER_SECTION = 6;
@@ -287,7 +288,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     const stateCode = weather?.stateCode || locationStateCode(weather?.location || "");
     const sub = opts.showLocation && weather?.location ? `NEAR ${weather.location.split(",")[0].toUpperCase()}` : "LOCAL ROADS";
     trafficIncidents.forEach((incident, i) => slides.push({
-      type: "traffic", category: "TRAFFIC", sub, durationMs: 6500, incident,
+      type: "traffic", category: "TRAFFIC", sub, durationMs: 6000, incident,
       shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
     }));
   }
@@ -3386,9 +3387,9 @@ if (typeof document !== "undefined") {
   function tickerBodyHtml(slide) {
     switch (slide.type) {
       case "league_intro":
-        return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>${slide.liveCount} LIVE</span>` : ""}`;
+        return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-live-text">${slide.liveCount} LIVE</span>` : ""}`;
       case "brand":
-        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span></span>`;
+        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-live-text">LIVE</span></span>`;
       case "news": {
         const h = slide.headline;
         return `<span class="tk-text">${escapeHtml(h.title)}</span>${h.source ? `<span class="tk-muted">${escapeHtml(h.source)}</span>` : ""}`;
@@ -3414,7 +3415,7 @@ if (typeof document !== "undefined") {
       case "game": {
         const g = slide.game;
         if (g.isRace) {
-          return `<span class="tk-pill ${g.isLive ? "tk-live" : "tk-neutral"}">${g.isLive ? "LIVE" : escapeHtml(slide.section)}</span><span class="tk-text">${escapeHtml(g.name || "Formula 1")}</span><span class="tk-muted">${escapeHtml(g.statusText)}</span>`;
+          return (g.isLive ? `<span class="tk-live-text">LIVE</span>` : `<span class="tk-pill tk-neutral">${escapeHtml(slide.section)}</span>`) + `<span class="tk-text">${escapeHtml(g.name || "Formula 1")}</span><span class="tk-muted">${escapeHtml(g.statusText)}</span>`;
         }
         const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
         const aLead = hasScores && Number(g.away.score) > Number(g.home.score);
@@ -3426,7 +3427,7 @@ if (typeof document !== "undefined") {
         state.tickerScores = { ...(state.tickerScores || {}), [key]: scoreNow };
         const directCh = findDirectChannelForGame(g, state.channels);
         const pill = g.isLive
-          ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span>`
+          ? `<span class="tk-live-text">LIVE</span>`
           : g.isFinal ? `<span class="tk-pill tk-neutral">FINAL</span>`
           : `<span class="tk-pill tk-upcoming">${escapeHtml(slide.section)}</span>`;
         const team = (t, lead) => `${t.logo ? `<img class="tk-logo" src="${escapeHtml(t.logo)}" alt="">` : ""}<span class="tk-team${lead ? " lead" : ""}">${escapeHtml(t.abbr || t.name)}</span>`;
@@ -3485,7 +3486,6 @@ if (typeof document !== "undefined") {
     }
     const root = container.querySelector(".tk");
     root.style.setProperty("--tk-accent", accent);
-    root.classList.toggle("tk-has-live", state.games.some((g) => g.isLive));
     root.querySelector(".tk-brand-info").innerHTML =
       [timeText && `<span class="tk-clock">${escapeHtml(timeText)}</span>`, wx && `<span class="tk-wx">${escapeHtml(wx)}</span>`].filter(Boolean).join("");
 
@@ -3510,7 +3510,7 @@ if (typeof document !== "undefined") {
     // Traffic: [shield │ road name] stays put; only the details next to it scroll.
     let fixed = "";
     if (slide.type === "traffic") {
-      const name = roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
+      const name = slide.incident.roadName || roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
       fixed = `<div class="tk-fixed">${shieldHtml(slide.shield)}${name ? `<span class="tk-road">${escapeHtml(name)}</span>` : ""}<span class="tk-fixed-sep"></span></div>`;
       item.classList.add("tk-has-fixed");
     }
@@ -3532,8 +3532,10 @@ if (typeof document !== "undefined") {
       const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
       item.classList.add("tk-marquee");
       track.style.setProperty("--tk-shift", `-${distance}px`);
-      track.style.animation = `tk-marquee ${scrollMs}ms linear ${TICKER_MARQUEE_DELAY_MS}ms forwards`;
-      duration = Math.max(duration, TICKER_MARQUEE_DELAY_MS + scrollMs + 250);
+      // Traffic waits longer before scrolling, so there's time to read the road first.
+      const startDelay = slide.type === "traffic" ? TICKER_TRAFFIC_MARQUEE_DELAY_MS : TICKER_MARQUEE_DELAY_MS;
+      track.style.animation = `tk-marquee ${scrollMs}ms linear ${startDelay}ms forwards`;
+      duration = Math.max(duration, startDelay + scrollMs + 250);
     }
     const bar = root.querySelector(".tk-progress span");
     bar.style.animation = "none";

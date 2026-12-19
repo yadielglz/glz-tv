@@ -399,6 +399,7 @@ object GlzHubManager {
                             add(com.glztv.app.model.TrafficIncident(
                                 road = item.optString("road", "LOCAL ROADS"),
                                 summary = summary,
+                                roadName = item.optString("roadName", ""),
                                 severity = item.optString("severity", "MODERATE")
                             ))
                         }

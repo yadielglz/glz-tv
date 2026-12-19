@@ -797,6 +797,8 @@ export async function webStreamProxy(
 // ── Ticker feeds: TomTom traffic + Google News headlines (shared by Web TV and TV apps) ─────────────
 export interface TickerTrafficIncident {
   road: string;
+  /** Local name for the route, e.g. SR-423 → "John Young Pkwy". Empty when we don't know one. */
+  roadName?: string;
   summary: string;
   severity: "MAJOR" | "MODERATE" | "MINOR" | "CLEAR";
 }
@@ -821,13 +823,90 @@ const TOMTOM_ICON_LABEL: Record<string, string> = {
 };
 const TOMTOM_MAGNITUDE: Record<string, number> = { "0": 0, unknown: 0, "1": 1, minor: 1, "2": 2, moderate: 2, "3": 3, major: 3, "4": 4, undefined: 4 };
 
+/**
+ * Local names for Central Florida routes (Orlando / Kissimmee / Polk), shown next to the shield.
+ * Keyed by route number as TomTom gives it, e.g. "SR-423". Short forms where locals use them (OBT).
+ */
+const FL_ROAD_NAMES: Record<string, string> = {
+  "SR-423": "John Young Pkwy",
+  "SR-482": "Sand Lake Rd",
+  "SR-435": "Kirkman Rd",
+  "SR-436": "Semoran Blvd",
+  "SR-50": "Colonial Dr",
+  "SR-408": "East-West Expy",
+  "SR-417": "Central Florida GreeneWay",
+  "SR-429": "Western Beltway",
+  "SR-528": "Beachline Expy",
+  "SR-414": "Maitland Blvd",
+  "SR-426": "Aloma Ave",
+  "SR-527": "Orange Ave",
+  "SR-535": "Vineland Rd",
+  "SR-551": "Goldenrod Rd",
+  "SR-552": "Curry Ford Rd",
+  "SR-570": "Polk Pkwy",
+  "SR-540": "Cypress Gardens Blvd",
+  "SR-91": "Florida's Turnpike",
+  "SR-500": "OBT",
+  "US-441": "OBT",
+  "US-192": "Irlo Bronson Hwy"
+};
+
+/** Rough Florida box: route names above apply only to incidents there. */
+export function isFloridaPoint(lat: number, lon: number): boolean {
+  return lat >= 24.3 && lat <= 31.1 && lon >= -87.7 && lon <= -79.8;
+}
+
+/** "SR 423", "FL-423", "State Road 423" → "SR-423"; "US 441" → "US-441"; "I 4" → "I-4". */
+export function normalizeRouteNumber(raw: string): string {
+  const t = String(raw || "").toUpperCase().replace(/\s+/g, " ").trim();
+  let m = /^(?:SR|FL|STATE ROAD|STATE ROUTE)[-\s]?(\d{1,4})\b/.exec(t);
+  if (m) return `SR-${m[1]}`;
+  if ((m = /^US[-\s]?(\d{1,3})\b/.exec(t))) return `US-${m[1]}`;
+  if ((m = /^I[-\s]?(\d{1,3})\b/.exec(t))) return `I-${m[1]}`;
+  if ((m = /^CR[-\s]?(\d{1,4})\b/.exec(t))) return `CR-${m[1]}`;
+  return t;
+}
+
+/** Shortens street text for the ticker: "Orange Blossom Trail" → "OBT", "Parkway" → "Pkwy", "Interstate 4" → "I-4". */
+export function shortenRoadText(text: string): string {
+  let t = String(text || "").replace(/\s+/g, " ").trim();
+  const swaps: Array<[RegExp, string]> = [
+    [/\bOrange Blossom (Trail|Trl)\b/gi, "OBT"],
+    [/\bInterstate[-\s]?(\d+)\b/gi, "I-$1"],
+    [/\bState (Road|Route)[-\s]?(\d+)\b/gi, "SR-$2"],
+    [/\bParkway\b/gi, "Pkwy"], [/\bBoulevard\b/gi, "Blvd"], [/\bExpressway\b/gi, "Expy"],
+    [/\bHighway\b/gi, "Hwy"], [/\bAvenue\b/gi, "Ave"], [/\bStreet\b/gi, "St"], [/\bRoad\b/gi, "Rd"],
+    [/\bDrive\b/gi, "Dr"], [/\bTrail\b/gi, "Trl"], [/\bLane\b/gi, "Ln"], [/\bCourt\b/gi, "Ct"],
+    [/\bCircle\b/gi, "Cir"], [/\bNorth\b/g, "N"], [/\bSouth\b/g, "S"], [/\bEast\b(?!-)/g, "E"], [/\bWest\b(?!ern)/g, "W"]
+  ];
+  for (const [re, to] of swaps) t = t.replace(re, to);
+  return t;
+}
+
+/** TomTom's event wording → short ticker wording. */
+const TRAFFIC_EVENT_SHORT: Array<[RegExp, string]> = [
+  [/^stationary traffic/i, "Stopped traffic"],
+  [/^queuing traffic/i, "Slow traffic"],
+  [/^slow traffic/i, "Slow traffic"],
+  [/^heavy traffic/i, "Heavy traffic"],
+  [/^(accident|crash)/i, "Crash"],
+  [/^closed|road closed/i, "Road closed"],
+  [/lane closed|lanes? closed|lane restriction/i, "Lane closed"],
+  [/road ?works|roadwork|construction|maintenance/i, "Roadwork"],
+  [/broken.?down|disabled vehicle/i, "Disabled vehicle"]
+];
+function shortTrafficEvent(description: string): string {
+  for (const [re, to] of TRAFFIC_EVENT_SHORT) if (re.test(description)) return to;
+  return description.split(/[.;]/)[0].trim().slice(0, 40);
+}
+
 /** Bounding box ~49 x 49 km around a point (TomTom allows up to 10,000 km²). */
 export function trafficBoundingBox(lat: number, lon: number): string {
   return [lon - 0.24, lat - 0.22, lon + 0.24, lat + 0.22].map((n) => n.toFixed(4)).join(",");
 }
 
 /** Turns a TomTom Traffic Incidents response (v5 incidentDetails or Orbis v2) into ticker items. */
-export function parseTomTomIncidents(payload: unknown, max = 6): TickerTrafficIncident[] {
+export function parseTomTomIncidents(payload: unknown, max = 6, florida = false): TickerTrafficIncident[] {
   const list = Array.isArray((payload as { incidents?: unknown })?.incidents) ? (payload as { incidents: unknown[] }).incidents : [];
   const rows = list.map((raw) => {
     const p = ((raw as Record<string, unknown>)?.properties || {}) as Record<string, unknown>;
@@ -835,23 +914,25 @@ export function parseTomTomIncidents(payload: unknown, max = 6): TickerTrafficIn
     const magnitude = TOMTOM_MAGNITUDE[String(p.magnitudeOfDelay ?? "0")] ?? 0;
     const delaySec = Number(p.delay ?? p.delayInSeconds ?? 0) || 0;
     const events = Array.isArray(p.events) ? p.events as Record<string, unknown>[] : [];
-    const description = String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "Incident").trim();
+    const description = shortTrafficEvent(String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "Incident").trim());
     const roads = Array.isArray(p.roadNumbers) ? (p.roadNumbers as unknown[]).map(String).filter(Boolean) : [];
-    const from = typeof p.from === "string" ? p.from.trim() : "";
-    const to = typeof p.to === "string" ? p.to.trim() : "";
-    const where = from && to && from !== to ? `${from} to ${to}` : from || to;
-    const delayText = delaySec >= 60 ? ` (+${Math.round(delaySec / 60)} min)` : "";
-    const summary = `${description}${where ? ` · ${where}` : ""}${delayText}`.slice(0, 120);
+    const from = typeof p.from === "string" ? shortenRoadText(p.from) : "";
+    const to = typeof p.to === "string" ? shortenRoadText(p.to) : "";
+    const where = from && to && from !== to ? `${from} → ${to}` : from || to;
+    const delayText = delaySec >= 60 ? ` · +${Math.round(delaySec / 60)} min` : "";
+    const summary = `${description}${where ? ` · ${where}` : ""}${delayText}`.slice(0, 110);
+    const route = roads[0] ? normalizeRouteNumber(roads[0]) : "";
+    const roadName = florida && route ? FL_ROAD_NAMES[route] || "" : "";
     const severe = magnitude >= 3 || icon === "accident" || icon === "roadClosed" || icon === "flooding";
     const severity: TickerTrafficIncident["severity"] = severe ? "MAJOR" : magnitude === 2 ? "MODERATE" : "MINOR";
-    return { road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), summary, severity, rank: (severe ? 10 : magnitude) * 10_000 + delaySec };
+    return { road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), roadName, summary, severity, rank: (severe ? 10 : magnitude) * 10_000 + delaySec };
   });
   // Skip trivial slowdowns; keep the most serious first.
   return rows
     .filter((r) => r.severity !== "MINOR" || rows.length <= max)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, max)
-    .map(({ road, summary, severity }) => ({ road, summary, severity }));
+    .map(({ road, roadName, summary, severity }) => ({ road, ...(roadName ? { roadName } : {}), summary, severity }));
 }
 
 /** Google News RSS -> headlines. Titles come as "Headline - Source"; <source> wins when present. */
@@ -910,7 +991,7 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
   if (!key || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
     return { incidents: [], source: key ? "no-location" : "no-key" };
   }
-  return cachedJson(`traffic:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
+  return cachedJson(`traffic:v2:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
     const fields = "{incidents{type,properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay}}}";
     const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}` +
       `&bbox=${trafficBoundingBox(lat, lon)}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present`;
@@ -919,7 +1000,7 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
       console.error(JSON.stringify({ event: "tomtom_traffic_failed", status: res?.status ?? 0 }));
       return { incidents: [], source: "tomtom-error" };
     }
-    const incidents = parseTomTomIncidents(await res.json().catch(() => ({})));
+    const incidents = parseTomTomIncidents(await res.json().catch(() => ({})), 6, isFloridaPoint(lat, lon));
     if (!incidents.length) {
       incidents.push({ road: (loc || "LOCAL ROADS").toUpperCase().slice(0, 40), summary: "Roads clear · No active incidents reported", severity: "CLEAR" });
     }
