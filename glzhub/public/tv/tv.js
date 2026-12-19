@@ -124,8 +124,17 @@ const LEAGUE_FULL_TITLES = {
   NBA: "NBA BASKETBALL",
   NFL: "NFL FOOTBALL",
   MLB: "MLB BASEBALL",
-  F1: "FORMULA 1"
+  F1: "FORMULA 1",
+  WNBA: "WNBA BASKETBALL",
+  MLS: "MLS SOCCER",
+  EPL: "PREMIER LEAGUE",
+  UCL: "UEFA CHAMPIONS LEAGUE",
+  "LIGA MX": "LIGA MX"
 };
+
+/** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
+const TICKER_MARQUEE_DELAY_MS = 1400;
+const TICKER_MARQUEE_PX_PER_SEC = 45;
 
 /** Games per league section (Live / Today / Upcoming) in one pass; the next pass continues with the rest. */
 export const TICKER_GAMES_PER_SECTION = 6;
@@ -169,6 +178,30 @@ export function locationStateCode(location = "") {
 // Florida state roads that are signed as toll roads (Florida toll shield).
 const FL_TOLL_ROUTES = new Set(["91", "112", "408", "414", "417", "429", "451", "453", "528", "538", "568", "570", "589", "618", "821", "836", "874", "878", "924"]);
 
+/** Green guide sign (white text) for county roads and named roads without a route shield. */
+export function greenRoadSign(label = "") {
+  return { kind: "green", label: String(label).trim().toUpperCase().slice(0, 22) };
+}
+
+/** Spelled-out road name next to its shield: I-4 → INTERSTATE 4, SR-528 → STATE ROAD 528. Null for named roads. */
+export function roadDisplayName(road = "") {
+  const text = String(road).toUpperCase().replace(/\s+/g, " ").trim();
+  let m = /^I[-\s]?(\d{1,3})\b/.exec(text);
+  if (m) return `INTERSTATE ${m[1]}`;
+  if ((m = /^US[-\s]?(\d{1,3})\b/.exec(text))) return `US HIGHWAY ${m[1]}`;
+  if ((m = /^CR[-\s]?(\d{1,4})\b/.exec(text))) return `COUNTY ROAD ${m[1]}`;
+  if ((m = /^PR[-\s]?(\d{1,4})\b/.exec(text))) return `CARRETERA ${m[1]}`;
+  if ((m = /^(SR|FL|GA|TX|SH|VA|STATE ROAD|STATE ROUTE|HWY)[-\s]?(\d{1,4})\b/.exec(text))) return `STATE ROAD ${m[2]}`;
+  return null;
+}
+
+/** Shield or green sign for a traffic road label; null only when there's no label. */
+export function roadSignFor(road = "", stateCode = "") {
+  const clean = String(road || "").trim();
+  if (!clean || /^local roads$/i.test(clean)) return null;
+  return parseRoadShield(clean, stateCode) || greenRoadSign(clean);
+}
+
 /**
  * Road shield for a traffic road label (TomTom roadNumbers, e.g. "I-4", "US-192", "SR-528").
  * Artwork: OpenStreetMap Americana (CC0), see /assets/shields/LICENSE.md. Padding boxes follow
@@ -192,7 +225,7 @@ export function parseRoadShield(road = "", stateCode = "") {
   const num = m[2];
   const state = ["FL", "GA", "TX", "VA", "PR"].includes(prefix) ? prefix : prefix === "SH" ? "TX" : (stateCode || "");
   const three = num.length >= 3;
-  if (prefix === "CR") return { kind: "box", num, w: three ? 25 : 20, h: 20, pad: [2, 2, 2, 2], color: "#000", shape: "rect" };
+  if (prefix === "CR") return greenRoadSign(`CR ${num}`);
   if (state === "FL") {
     if (FL_TOLL_ROUTES.has(num)) return { kind: "fl-toll", num, src: "/assets/shields/shield_us_fl_toll.svg", w: 20, h: 22, pad: [2, 5, 7.5, 4.5], color: "#000" };
     return { kind: "fl", num, src: `/assets/shields/shield_us_fl_${three ? 3 : 2}.svg`, w: three ? 25 : 20, h: 20, pad: [2, 4.5, 6, 4], color: "#000" };
@@ -226,7 +259,8 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     showNews: options.showNews !== false,
     showLocation: options.showLocation !== false
   };
-  const slides = [{ type: "brand", category: "GLZ TV", sub: "LIVE", durationMs: 4000 }];
+  // Intro has no category tag: the content is just "GLZ TV  LIVE".
+  const slides = [{ type: "brand", category: "", sub: "", durationMs: 4000 }];
 
   if (opts.showNews && Array.isArray(headlines)) {
     const sections = [
@@ -254,7 +288,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     const sub = opts.showLocation && weather?.location ? `NEAR ${weather.location.split(",")[0].toUpperCase()}` : "LOCAL ROADS";
     trafficIncidents.forEach((incident, i) => slides.push({
       type: "traffic", category: "TRAFFIC", sub, durationMs: 6500, incident,
-      shield: parseRoadShield(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
+      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
     }));
   }
 
@@ -262,6 +296,12 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     for (const league of LEAGUE_ENDPOINTS) {
       const leagueGames = games.filter((g) => g.league === league.key);
       if (!leagueGames.length) continue;
+      // League intro card: [SPORTS | NBA] + "NBA BASKETBALL · SCORES & SCHEDULE"
+      slides.push({
+        type: "league_intro", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key,
+        title: LEAGUE_FULL_TITLES[league.key] || league.label.toUpperCase(), liveCount: leagueGames.filter((g) => g.isLive).length,
+        durationMs: 2200
+      });
       for (const section of ["LIVE", "FINAL", "TODAY", "UPCOMING"]) {
         const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
         items.forEach((game, i) => slides.push({
@@ -3328,6 +3368,7 @@ if (typeof document !== "undefined") {
 
   function shieldHtml(shield) {
     if (!shield) return "";
+    if (shield.kind === "green") return `<span class="tk-green-sign">${escapeHtml(shield.label)}</span>`;
     const scale = 1.4;
     const [l, r, t, b] = shield.pad;
     const box = `left:${(l / shield.w) * 100}%;right:${(r / shield.w) * 100}%;top:${(t / shield.h) * 100}%;bottom:${(b / shield.h) * 100}%;color:${shield.color}`;
@@ -3344,8 +3385,10 @@ if (typeof document !== "undefined") {
 
   function tickerBodyHtml(slide) {
     switch (slide.type) {
+      case "league_intro":
+        return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>${slide.liveCount} LIVE</span>` : ""}`;
       case "brand":
-        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-intro-text">LIVE · CONNECTED TO GLZ HUB</span></span>`;
+        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span></span>`;
       case "news": {
         const h = slide.headline;
         return `<span class="tk-text">${escapeHtml(h.title)}</span>${h.source ? `<span class="tk-muted">${escapeHtml(h.source)}</span>` : ""}`;
@@ -3366,8 +3409,7 @@ if (typeof document !== "undefined") {
         const inc = slide.incident;
         const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : inc.severity === "MINOR" ? "minor" : "moderate";
         const sevLabel = { major: "MAJOR", moderate: "DELAY", minor: "MINOR", clear: "CLEAR" }[sev];
-        const roadText = slide.shield ? "" : `<span class="tk-road">${escapeHtml(inc.road)}</span>`;
-        return `${shieldHtml(slide.shield)}${roadText}<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
+        return `<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
       }
       case "game": {
         const g = slide.game;
@@ -3422,7 +3464,7 @@ if (typeof document !== "undefined") {
     if (!slides.length) return 0;
     const idx = state.tickerIndex % slides.length;
     const slide = slides[idx];
-    const accent = slide.type === "game" ? (LEAGUE_ACCENTS[slide.league] || "#00a8e8") : (LEAGUE_ACCENTS[slide.category] || "#00a8e8");
+    const accent = slide.league ? (LEAGUE_ACCENTS[slide.league] || "#00a8e8") : (LEAGUE_ACCENTS[slide.category] || "#00a8e8");
     const timeText = state.prefs.showTime !== false ? new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
     const wx = state.prefs.showWeather !== false && state.weather ? `${weatherGlyph(state.weather.code)} ${state.weather.temp}°` : "";
     const tagKey = `${slide.category}|${slide.sub || ""}`;
@@ -3435,11 +3477,10 @@ if (typeof document !== "undefined") {
     if (!container.querySelector(".tk")) {
       container.innerHTML = `
         <div class="tk">
-          <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
-          <div class="tk-tag"><span class="tk-cat"></span><span class="tk-sub"></span></div>
+          <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span><div class="tk-progress"><span></span></div></div>
+          <div class="tk-tag"><span class="tk-cat"></span><span class="tk-sub-wrap"><span class="tk-sub"></span></span></div>
           <div class="tk-body"></div>
           <div class="tk-meta"></div>
-          <div class="tk-progress"><span></span></div>
         </div>`;
     }
     const root = container.querySelector(".tk");
@@ -3449,6 +3490,7 @@ if (typeof document !== "undefined") {
       [timeText && `<span class="tk-clock">${escapeHtml(timeText)}</span>`, wx && `<span class="tk-wx">${escapeHtml(wx)}</span>`].filter(Boolean).join("");
 
     const tag = root.querySelector(".tk-tag");
+    tag.classList.toggle("tk-tag-hidden", !slide.category);
     tag.querySelector(".tk-cat").textContent = slide.category;
     tag.querySelector(".tk-sub").textContent = slide.sub || "";
     if (tagChanged) {
@@ -3465,23 +3507,33 @@ if (typeof document !== "undefined") {
     }
     const item = document.createElement("div");
     item.className = `tk-item ${catChanged ? "tk-enter-section" : "tk-enter"}`;
-    item.innerHTML = `<div class="tk-track">${tickerBodyHtml(slide)}</div>`;
+    // Traffic: [shield │ road name] stays put; only the details next to it scroll.
+    let fixed = "";
+    if (slide.type === "traffic") {
+      const name = roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
+      fixed = `<div class="tk-fixed">${shieldHtml(slide.shield)}${name ? `<span class="tk-road">${escapeHtml(name)}</span>` : ""}<span class="tk-fixed-sep"></span></div>`;
+      item.classList.add("tk-has-fixed");
+    }
+    item.innerHTML = `${fixed}<div class="tk-scroll"><div class="tk-track">${tickerBodyHtml(slide)}</div></div>`;
     body.appendChild(item);
     root.querySelector(".tk-meta").innerHTML = counter;
 
     const click = tickerClickAction(slide);
     if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
 
-    // Long content: start centered-left, pause, scroll to the end, pause; the slide stays up long enough.
+    // Long content: pause, then scroll left until the whole line has passed under the category tag;
+    // the next item comes in only after that.
     let duration = slide.durationMs || 5000;
     const track = item.querySelector(".tk-track");
-    const overflow = track.scrollWidth - body.clientWidth + 24;
-    if (overflow > 0) {
-      const scrollMs = Math.round((overflow / 70) * 1000);
+    const scroller = item.querySelector(".tk-scroll");
+    // The scroll area clips at its own left edge (right after the tag, or after the road block).
+    if (track.scrollWidth > scroller.clientWidth) {
+      const distance = track.scrollWidth;
+      const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
       item.classList.add("tk-marquee");
-      track.style.setProperty("--tk-shift", `-${overflow}px`);
-      track.style.animation = `tk-marquee ${scrollMs}ms linear 1400ms forwards`;
-      duration = Math.max(duration, 1400 + scrollMs + 1600);
+      track.style.setProperty("--tk-shift", `-${distance}px`);
+      track.style.animation = `tk-marquee ${scrollMs}ms linear ${TICKER_MARQUEE_DELAY_MS}ms forwards`;
+      duration = Math.max(duration, TICKER_MARQUEE_DELAY_MS + scrollMs + 250);
     }
     const bar = root.querySelector(".tk-progress span");
     bar.style.animation = "none";

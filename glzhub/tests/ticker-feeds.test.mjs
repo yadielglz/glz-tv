@@ -64,22 +64,38 @@ test("Google News RSS parsing strips the source and skips duplicates", () => {
   assert.deepEqual(parsed, [{ title: "Orange County approves new & bigger budget", source: "WESH" }]);
 });
 
-test("news: local + national (English), Puerto Rico section in Spanish, no duplicates", async () => {
+test("news: local + national (English) and Puerto Rico (Spanish) come from location feeds, no duplicates", async () => {
   const urls = [];
   globalThis.fetch = async (url) => {
     const u = String(url);
     urls.push(u);
-    if (u.includes(encodeURIComponent('"Puerto Rico"'))) return new Response(rss([["LUMA anuncia mejoras al sistema eléctrico", "El Nuevo Día"], ["National story about the economy today", "AP"]]));
-    return new Response(u.includes("search") ? rss([["Local story about the city council", "WESH"]]) : rss([["National story about the economy today", "AP"]]));
+    const many = (prefix, src) => rss(Array.from({ length: 4 }, (_, i) => [`${prefix} headline number ${i}`, src]));
+    if (u.includes("/section/geo/Puerto%20Rico")) return new Response(many("Noticia de Puerto Rico", "El Nuevo Día"));
+    if (u.includes("/section/geo/")) return new Response(many("Orlando local", "WESH"));
+    if (u.includes("/rss?")) return new Response(many("National", "AP"));
+    return new Response(rss([]));
   };
   const en = await fetchTickerNews("Orlando, FL", 28.5, -81.4);
-  assert.deepEqual(en.map((h) => [h.scope, h.lang]), [["local", "en"], ["national", "en"], ["pr", "es"]]);
-  assert.ok(urls.filter((u) => !u.includes(encodeURIComponent('"Puerto Rico"'))).every((u) => u.includes("hl=en-US")));
-  assert.ok(urls.filter((u) => u.includes(encodeURIComponent('"Puerto Rico"'))).every((u) => u.includes("hl=es-419")));
+  const count = (scope) => en.filter((h) => h.scope === scope).length;
+  assert.equal(count("local"), 4);
+  assert.equal(count("national"), 4);
+  assert.equal(count("pr"), 4);
+  assert.ok(en.filter((h) => h.scope === "pr").every((h) => h.lang === "es"));
+  assert.ok(!urls.some((u) => u.includes("/rss/search")), "search is only a fallback");
+  assert.ok(urls.some((u) => u.includes("/section/geo/Orlando%2C%20FL") && u.includes("hl=en-US")));
+  assert.ok(urls.some((u) => u.includes("/section/geo/Puerto%20Rico") && u.includes("hl=es-419")));
 
+  // When the location feed is thin, search fills in.
   urls.length = 0;
-  const es = await fetchTickerNews("San Juan", 18.46, -66.1);
-  assert.ok(es.every((h) => h.lang === "es"));
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes("/rss/search")) return new Response(rss([["Local story about the city council", "WESH"], ["Another local story for today", "WFTV"], ["Third local story of the day", "News 6"]]));
+    if (u.includes("/rss?")) return new Response(rss([["National story about the economy today", "AP"]]));
+    return new Response(rss([]));
+  };
+  const fallback = await fetchTickerNews("Kissimmee, FL", 28.3, -81.4);
+  assert.ok(fallback.some((h) => h.scope === "local"));
   assert.equal(isPuertoRicoLocation("Bayamón, PR"), true);
   assert.equal(isPuertoRicoLocation("Orlando, FL", 28.5, -81.4), false);
 });

@@ -6,6 +6,8 @@ import {
   filterGuideChannels,
   buildTickerSlides,
   parseRoadShield,
+  roadSignFor,
+  roadDisplayName,
   locationStateCode,
   lineupHasPuertoRico,
   findDirectChannelForGame,
@@ -87,7 +89,7 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
 
   const slides = buildTickerSlides({ games, weather, trafficIncidents, headlines, includePuertoRico: true });
   const tags = slides.map((s) => `${s.category}|${s.sub}`);
-  assert.equal(tags[0], "GLZ TV|LIVE");
+  assert.equal(tags[0], "|");
   assert.equal(tags.filter((t) => t === "NEWS|LOCAL").length, 4);
   assert.equal(tags.filter((t) => t === "NEWS|NATIONAL").length, 4);
   assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 3);
@@ -97,6 +99,9 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.ok(firstIdx("WEATHER|5-DAY") < firstIdx("TRAFFIC|"));
   assert.ok(firstIdx("TRAFFIC|") < firstIdx("SPORTS|"));
   assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NFL", "NBA", "NHL"]);
+  // Each league opens with an intro card under the same SPORTS tag
+  const sportsTypes = slides.filter((s) => s.category === "SPORTS").map((s) => `${s.type}:${s.sub}`);
+  assert.deepEqual(sportsTypes, ["league_intro:NFL", "game:NFL", "league_intro:NBA", "game:NBA", "league_intro:NHL", "game:NHL"]);
   assert.equal(slides.find((s) => s.type === "weather_current").durationMs, 6000);
   assert.equal(slides.find((s) => s.type === "weather_forecast").durationMs, 7000);
   assert.equal(slides.find((s) => s.type === "traffic").shield.kind, "fl-toll");
@@ -121,6 +126,15 @@ test("road shields: Interstate, US, Florida (toll), Georgia, Texas/Virginia/Puer
   assert.equal(parseRoadShield("SR-7", "VA").shape, "escutcheon");
   assert.equal(parseRoadShield("PR-22").shape, "rounded");
   assert.equal(parseRoadShield("Main St"), null);
+  assert.deepEqual(roadSignFor("CR557", "FL"), { kind: "green", label: "CR 557" });
+  assert.deepEqual(roadSignFor("Osceola Pkwy", "FL"), { kind: "green", label: "OSCEOLA PKWY" });
+  assert.equal(roadSignFor("I-4", "FL").kind, "interstate");
+  assert.equal(roadSignFor("", "FL"), null);
+  assert.equal(roadDisplayName("I-4"), "INTERSTATE 4");
+  assert.equal(roadDisplayName("US-192"), "US HIGHWAY 192");
+  assert.equal(roadDisplayName("SR528"), "STATE ROAD 528");
+  assert.equal(roadDisplayName("CR557"), "COUNTY ROAD 557");
+  assert.equal(roadDisplayName("Osceola Pkwy"), null);
   assert.equal(locationStateCode("Champions Gate, FL"), "FL");
   assert.equal(locationStateCode("San Juan, Puerto Rico"), "PR");
   assert.equal(lineupHasPuertoRico([{ group: "Local PR", title: "WAPA" }]), true);

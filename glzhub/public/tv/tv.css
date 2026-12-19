@@ -1454,8 +1454,10 @@ img {
 }
 
 /* ── Ticker v2: [logo │ clock · weather] [CATEGORY │ SUB] content ────────────── */
+@property --tk-accent { syntax: "<color>"; inherits: true; initial-value: #00a8e8; }
 .tk {
   --tk-accent: #00a8e8;
+  transition: --tk-accent 0.45s ease;
   position: relative;
   display: flex;
   align-items: stretch;
@@ -1465,6 +1467,7 @@ img {
   color: #fff;
 }
 .tk-brand {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1482,6 +1485,7 @@ img {
 
 .tk-tag {
   position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1510,9 +1514,39 @@ img {
   border-left: 1px solid rgba(255, 255, 255, 0.45);
   opacity: 0.92;
 }
+.tk-sub-wrap { display: inline-flex; overflow: hidden; }
 .tk-sub:empty { display: none; }
 .tk-tag.tk-wipe { animation: tk-wipe 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.tk-tag.tk-sub-swap .tk-sub { animation: tk-sub-swap 0.35s ease-out; }
+/* Same category, new sub-category (LOCAL → NATIONAL, NBA → NHL): the label slides up into place */
+.tk-tag.tk-sub-swap .tk-sub { animation: tk-sub-swap 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tk-tag.tk-sub-swap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  left: -40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: tk-sweep 0.6s ease-out;
+  pointer-events: none;
+}
+.tk-league-bar { width: 4px; height: 18px; border-radius: 1px; background: var(--tk-accent); }
+.tk-league-title { font-weight: 800; font-size: 19px; letter-spacing: 0.08em; }
+.tk-league-sub { letter-spacing: 0.08em; font-size: 14px; }
+.tk-green-sign {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #006b3f;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  box-shadow: inset 0 0 0 2px #006b3f, inset 0 0 0 3px #fff;
+  white-space: nowrap;
+}
 
 .tk-body { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .tk-item {
@@ -1523,7 +1557,13 @@ img {
   justify-content: center;
   padding: 0 18px;
 }
-.tk-item.tk-marquee { justify-content: flex-start; }
+.tk-item { gap: 0; }
+.tk-scroll { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.tk-item.tk-marquee .tk-scroll, .tk-item.tk-has-fixed .tk-scroll { justify-content: flex-start; }
+.tk-item.tk-has-fixed { padding-right: 18px; }
+.tk-fixed { flex: none; display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; white-space: nowrap; font-size: 17px; }
+.tk-fixed-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.18); margin-left: 4px; }
+.tk-tag.tk-tag-hidden { display: none; }
 .tk-track { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
 .tk-item.tk-enter { animation: tk-flip-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .tk-item.tk-enter-section { animation: tk-slide-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -1532,6 +1572,7 @@ img {
 
 .tk-meta { display: flex; align-items: center; padding: 0 12px; flex-shrink: 0; }
 .tk-counter { font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, 0.5); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+/* Time-left line under the logo / clock / weather block */
 .tk-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 .tk-progress span { display: block; height: 100%; width: 0; background: var(--tk-accent); box-shadow: 0 0 8px var(--tk-accent); }
 
@@ -1599,7 +1640,8 @@ img {
 }
 
 @keyframes tk-wipe { from { clip-path: polygon(0 0, 0 0, 0 100%, 0 100%); } to { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); } }
-@keyframes tk-sub-swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 0.92; transform: none; } }
+@keyframes tk-sub-swap { from { opacity: 0; transform: translateY(100%); } to { opacity: 0.92; transform: none; } }
+@keyframes tk-sweep { from { left: -40%; } to { left: 110%; } }
 @keyframes tk-flip-in { from { opacity: 0; transform: translateY(70%) rotateX(-45deg); } to { opacity: 1; transform: none; } }
 @keyframes tk-flip-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-70%) rotateX(45deg); } }
 @keyframes tk-slide-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
@@ -1622,6 +1664,7 @@ img {
 
 @media (max-width: 720px) {
   .tk-brand-info .tk-wx, .tk-brand-sep { display: none; }
+  .tk-league-sub { display: none; }
   .tk-brand-logo { height: 14px; }
   .tk-cat { font-size: 13px; }
   .tk-sub { font-size: 11px; }

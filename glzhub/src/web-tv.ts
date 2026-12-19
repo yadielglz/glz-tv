@@ -942,12 +942,26 @@ export async function fetchTickerNews(loc: string, lat?: number, lon?: number): 
     const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" } }).catch(() => null);
     return res && res.ok ? parseGoogleNewsRss(await res.text(), 10) : [];
   };
-  return cachedJson(`news:v2:${lang}:${city.toLowerCase()}`, 900, async () => {
-    const localQuery = spanish ? `"${city}" Puerto Rico when:1d` : `"${city}" when:1d`;
+  // Local and Puerto Rico use Google News' location ("geo") feeds, the same kind of feed as the national
+  // one; the search feed often comes back empty for server requests, so it's only a fallback.
+  const geo = (place: string, ed: string) => `https://news.google.com/rss/headlines/section/geo/${encodeURIComponent(place)}?${ed}`;
+  const search = (q: string, ed: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${ed}`;
+  const firstWithResults = async (...urls: string[]) => {
+    let best: { title: string; source: string }[] = [];
+    for (const url of urls) {
+      const items = await get(url);
+      if (items.length >= 3) return items;
+      if (items.length > best.length) best = items;
+    }
+    return best;
+  };
+  const build = async () => {
     const [local, national, pr] = await Promise.all([
-      city ? get(`https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&${edition}`) : Promise.resolve([]),
+      city
+        ? firstWithResults(geo(spanish ? `${city}, Puerto Rico` : loc || city, edition), geo(city, edition), search(spanish ? `"${city}" Puerto Rico when:1d` : `"${city}" when:1d`, edition))
+        : Promise.resolve([]),
       get(`https://news.google.com/rss?${edition}`),
-      get(`https://news.google.com/rss/search?q=${encodeURIComponent('"Puerto Rico" when:1d')}&${spanishEdition}`)
+      firstWithResults(geo("Puerto Rico", spanishEdition), search('"Puerto Rico" when:1d', spanishEdition))
     ]);
     const seen = new Set<string>();
     const take = (list: { title: string; source: string }[], scope: TickerHeadline["scope"], l: TickerHeadline["lang"]) =>
@@ -959,8 +973,21 @@ export async function fetchTickerNews(loc: string, lat?: number, lon?: number): 
       }).map((n) => ({ ...n, scope, lang: l }));
     // National first so a story on both lists stays national; local and PR get what's left.
     const nationalItems = take(national, "national", lang);
-    return [...take(local, "local", lang), ...nationalItems, ...take(pr, "pr", "es")];
-  });
+    const items = [...take(local, "local", lang), ...nationalItems, ...take(pr, "pr", "es")];
+    console.log(JSON.stringify({
+      event: "ticker_news_built", city, local: items.filter((i) => i.scope === "local").length,
+      national: nationalItems.length, pr: items.filter((i) => i.scope === "pr").length
+    }));
+    return items;
+  };
+  const cacheKey = `news:v3:${lang}:${city.toLowerCase()}`;
+  const cached = await cachedJson(cacheKey, 900, build);
+  // Don't keep a result that's missing local news for 15 minutes; try again on the next request.
+  if (city && !cached.some((h) => h.scope === "local")) {
+    const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+    await cache?.delete(new Request(`https://ticker-cache.glz/${encodeURIComponent(cacheKey)}`)).catch(() => undefined);
+  }
+  return cached;
 }
 
 function tickerParams(request: Request) {
