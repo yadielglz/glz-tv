@@ -147,6 +147,7 @@ fun GoogleTvHomeScreen(
     sportsTickerEnabled: Boolean = false,
     tickerOptions: com.glztv.app.ui.components.TickerDisplayOptions = com.glztv.app.ui.components.TickerDisplayOptions(),
     trafficIncidents: List<com.glztv.app.model.TrafficIncident> = emptyList(),
+    headlines: List<com.glztv.app.model.NewsHeadline> = emptyList(),
     onOpenSpeedTest: () -> Unit = {},
     homeFocusRequester: FocusRequester? = null,
     livePipPillFocusRequester: FocusRequester? = null,
@@ -919,6 +920,7 @@ fun GoogleTvHomeScreen(
                 games = sportsGames,
                 weather = weather,
                 trafficIncidents = trafficIncidents,
+                headlines = headlines,
                 options = tickerOptions
             )
         }

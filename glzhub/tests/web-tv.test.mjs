@@ -195,7 +195,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.51.6.20"), "index.html should bust CSS/JS caches for 1.51.6.20");
+  assert.ok(tvHtml.includes("?v=1.51.6.30"), "index.html should bust CSS/JS caches for 1.51.6.30");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -335,3 +335,44 @@ test("Continuous live playback, Color-Coded EPG, and Movies Hero/Series markup &
 
 
 
+
+test("busy nights: each ticker pass caps games per league so Weather and Traffic still come around", () => {
+  const mk = (league, n) => Array.from({ length: n }, (_, i) => ({
+    league, away: { abbr: `A${i}`, score: "1" }, home: { abbr: `H${i}`, score: "2" }, isLive: true, statusText: "LIVE", id: `${league}-${i}`
+  }));
+  const games = [...mk("NCAAF", 20), ...mk("NBA", 12), ...mk("NHL", 9)];
+  const weather = { location: "Orlando", temp: 63, code: 3, forecast: [{ day: "SAT", code: 1, high: 70, low: 55 }] };
+  const trafficIncidents = [{ road: "I-4", summary: "Crash", severity: "MAJOR" }];
+  const pass = (cycle) => buildTickerSlides({ games, weather, trafficIncidents, options: {}, cycle });
+
+  const first = pass(0);
+  const gameSlides = first.filter((s) => s.type === "game");
+  assert.ok(gameSlides.length <= 18, "at most 6 games per league per pass");
+  assert.ok(first.some((s) => s.category === "WEATHER"), "weather is in every pass");
+  assert.ok(first.some((s) => s.type === "traffic"), "traffic is in every pass");
+  const loopMs = first.reduce((sum, s) => sum + s.durationMs, 0);
+  assert.ok(loopMs < 120_000, `a full pass stays under 2 minutes (was ${loopMs}ms)`);
+
+  // Later passes continue with the other games, so every game still gets shown.
+  const seen = new Set();
+  for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
+  assert.equal(seen.size, games.length);
+});
+
+test("news: 3 headlines per pass, alternating local and national, rotating through the rest", async () => {
+  const { pickTickerHeadlines } = await import("../public/tv/tv.js");
+  const local = Array.from({ length: 5 }, (_, i) => ({ title: `Local ${i}`, source: "WESH", scope: "local", lang: "en" }));
+  const national = Array.from({ length: 5 }, (_, i) => ({ title: `National ${i}`, source: "AP", scope: "national", lang: "en" }));
+  const first = pickTickerHeadlines([...local, ...national], 0);
+  assert.deepEqual(first.map((h) => h.title), ["Local 0", "National 0", "Local 1"]);
+  const second = pickTickerHeadlines([...local, ...national], 1);
+  assert.deepEqual(second.map((h) => h.title), ["National 1", "Local 2", "National 2"]);
+
+  const slides = buildTickerSlides({ headlines: [...local, ...national], options: { showSports: false, showWeather: false, showTraffic: false } });
+  assert.deepEqual(slides.map((s) => s.type), ["brand", "category_intro", "news", "news", "news"]);
+  assert.equal(slides[1].title, "NEWS");
+  const off = buildTickerSlides({ headlines: local, options: { showNews: false } });
+  assert.ok(!off.some((s) => s.type === "news"));
+  const es = buildTickerSlides({ headlines: [{ title: "Titular de prueba largo", source: "El Nuevo Día", scope: "local", lang: "es" }], options: {} });
+  assert.equal(es.find((s) => s.category === "NEWS").title, "NOTICIAS");
+});

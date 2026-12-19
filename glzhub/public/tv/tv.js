@@ -22,6 +22,7 @@ const LEAGUE_ACCENTS = {
   "GLZ TV": "#00a8e8",
   WEATHER: "#38bdf8",
   TRAFFIC: "#f59e0b",
+  NEWS: "#e11d48",
   NCAAF: "#1f7a4c",
   NCAAB: "#d97706",
   NHL: "#2e86de",
@@ -116,11 +117,36 @@ const LEAGUE_FULL_TITLES = {
   F1: "FORMULA 1"
 };
 
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], options = {} } = {}) {
+/** Games per league shown in one pass; the next pass continues with the rest, so Weather and Traffic come around often. */
+export const TICKER_GAMES_PER_LEAGUE = 6;
+
+function rotatingWindow(list, cycle, max) {
+  if (list.length <= max) return list;
+  const start = (cycle * max) % list.length;
+  return Array.from({ length: max }, (_, i) => list[(start + i) % list.length]);
+}
+
+/** Headlines per ticker pass; later passes continue with the next ones. */
+export const TICKER_HEADLINES_PER_PASS = 3;
+
+/** Alternates local and national headlines, then takes this pass's share. */
+export function pickTickerHeadlines(headlines = [], cycle = 0, max = TICKER_HEADLINES_PER_PASS) {
+  const local = headlines.filter((h) => h.scope === "local");
+  const national = headlines.filter((h) => h.scope !== "local");
+  const mixed = [];
+  for (let i = 0; i < Math.max(local.length, national.length); i++) {
+    if (local[i]) mixed.push(local[i]);
+    if (national[i]) mixed.push(national[i]);
+  }
+  return rotatingWindow(mixed, cycle, max);
+}
+
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], options = {}, cycle = 0 } = {}) {
   const opts = {
     showSports: options.showSports !== false,
     showWeather: options.showWeather !== false,
     showTraffic: options.showTraffic !== false,
+    showNews: options.showNews !== false,
     showLocation: options.showLocation !== false
   };
   const slides = [
@@ -137,7 +163,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         subtitle: "SCORES & SCHEDULE",
         durationMs: 2200
       });
-      for (const g of leagueGames) {
+      for (const g of rotatingWindow(leagueGames, cycle, TICKER_GAMES_PER_LEAGUE)) {
         slides.push({ type: "game", category: league.key, durationMs: 4500, game: g });
       }
     }
@@ -165,6 +191,20 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     });
     for (const incident of trafficIncidents) {
       slides.push({ type: "traffic", category: "TRAFFIC", durationMs: 6500, incident, showLocation: opts.showLocation });
+    }
+  }
+  const picked = opts.showNews && Array.isArray(headlines) ? pickTickerHeadlines(headlines, cycle) : [];
+  if (picked.length) {
+    const spanish = picked.every((h) => h.lang === "es");
+    slides.push({
+      type: "category_intro",
+      category: "NEWS",
+      title: spanish ? "NOTICIAS" : "NEWS",
+      subtitle: spanish ? "LOCALES Y NACIONALES" : "LOCAL & NATIONAL HEADLINES",
+      durationMs: 2000
+    });
+    for (const headline of picked) {
+      slides.push({ type: "news", category: "NEWS", durationMs: 7000, headline });
     }
   }
   return slides;
@@ -469,6 +509,7 @@ if (typeof document !== "undefined") {
     games: [],
     weather: null,
     trafficIncidents: [],
+    headlines: [],
     hubWeatherLocation: "",
     guestName: "",
     guideCategory: "ALL",
@@ -484,6 +525,7 @@ if (typeof document !== "undefined") {
       showLocation: true,
       showWeather: true,
       showTraffic: true,
+      showNews: true,
       localLocation: DEFAULT_LOCATION
     },
     pipChannel: null,
@@ -1341,6 +1383,7 @@ if (typeof document !== "undefined") {
         state.prefs.showLocation = vs.showLocation !== false;
         state.prefs.showWeather = vs.showWeather !== false;
         state.prefs.showTraffic = vs.showTraffic !== false;
+        state.prefs.showNews = vs.showNews !== false;
         if (hubVersion > 0) state.prefs._hubSettingsVersion = hubVersion;
         saveLocalPrefs();
       } else if (rawPrefs.tickerEnabled === undefined && typeof data.defaultTickerEnabled === "boolean") {
@@ -1467,12 +1510,13 @@ if (typeof document !== "undefined") {
 
       updateWeatherUI();
       // Load server-side multi-source live traffic (zero browser CORS!)
-      try {
-        const tData = await webApi(`/api/v1/web/traffic?lat=${lat}&lon=${lon}&loc=${encodeURIComponent(state.weather.location)}`);
-        state.trafficIncidents = tData.incidents || [];
-      } catch {
-        state.trafficIncidents = [];
-      }
+      const feedQuery = `lat=${lat}&lon=${lon}&loc=${encodeURIComponent(state.weather.location)}`;
+      const [tData, nData] = await Promise.all([
+        webApi(`/api/v1/web/traffic?${feedQuery}`).catch(() => null),
+        webApi(`/api/v1/web/news?${feedQuery}`).catch(() => null)
+      ]);
+      state.trafficIncidents = tData?.incidents || [];
+      if (nData?.headlines) state.headlines = nData.headlines;
       restartTicker();
     } catch {}
   }
@@ -3210,7 +3254,9 @@ if (typeof document !== "undefined") {
       games: state.games,
       weather: state.weather,
       trafficIncidents: state.trafficIncidents,
-      options: state.prefs
+      headlines: state.headlines,
+      options: state.prefs,
+      cycle: state.tickerCycle || 0
     });
     const idx = state.tickerIndex % slides.length;
     const slide = slides[idx];
@@ -3291,6 +3337,15 @@ if (typeof document !== "undefined") {
         <span class="ticker-muted">·</span>
         <span>${escapeHtml(inc.summary)}</span>
       `;
+    } else if (slide.type === "news") {
+      const h = slide.headline;
+      const scope = h.lang === "es" ? (h.scope === "local" ? "LOCAL" : "NACIONAL") : (h.scope === "local" ? "LOCAL" : "NATIONAL");
+      bodyHtml = `
+        <span class="ticker-lead">${escapeHtml(scope)}</span>
+        <span class="ticker-muted">·</span>
+        <span>${escapeHtml(h.title)}</span>
+        ${h.source ? `<span class="ticker-muted">· ${escapeHtml(h.source)}</span>` : ""}
+      `;
     } else {
       bodyHtml = `<div class="ticker-brand-pulse"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span>LIVE BROADCAST · CONNECTED TO GLZ HUB</span></div>`;
     }
@@ -3325,11 +3380,19 @@ if (typeof document !== "undefined") {
       games: state.games,
       weather: state.weather,
       trafficIncidents: state.trafficIncidents,
-      options: state.prefs
+      headlines: state.headlines,
+      options: state.prefs,
+      cycle: state.tickerCycle || 0
     });
     const current = slides[state.tickerIndex % slides.length];
     state.tickerTimer = setTimeout(() => {
-      state.tickerIndex = (state.tickerIndex + 1) % Math.max(1, slides.length);
+      const next = (state.tickerIndex % Math.max(1, slides.length)) + 1;
+      if (next >= slides.length) {
+        state.tickerIndex = 0;
+        state.tickerCycle = (state.tickerCycle || 0) + 1;
+      } else {
+        state.tickerIndex = next;
+      }
       restartTicker();
     }, current?.durationMs || 5000);
   }
@@ -3388,6 +3451,7 @@ if (typeof document !== "undefined") {
     setToggle("setShowLocationBtn", state.prefs.showLocation, true);
     setToggle("setShowWeatherBtn", state.prefs.showWeather, true);
     setToggle("setShowTrafficBtn", state.prefs.showTraffic, true);
+    setToggle("setShowNewsBtn", state.prefs.showNews !== false, true);
     setToggle("previewNyeBtn", state.nyePreview, false);
     $("tickerSubSettings").classList.toggle("hidden", !state.prefs.tickerEnabled);
 
@@ -3723,6 +3787,7 @@ if (typeof document !== "undefined") {
     $("setShowLocationBtn").addEventListener("click", () => togglePref("showLocation"));
     $("setShowWeatherBtn").addEventListener("click", () => togglePref("showWeather"));
     $("setShowTrafficBtn").addEventListener("click", () => togglePref("showTraffic"));
+    $("setShowNewsBtn")?.addEventListener("click", () => togglePref("showNews"));
     $("previewNyeBtn").addEventListener("click", () => { state.nyePreview = !state.nyePreview; syncSettingsModal(); updateClockAndNye(); });
     $("runSpeedTestBtn").addEventListener("click", runConnectionSpeedTest);
     $("saveSettingsBtn").addEventListener("click", () => {

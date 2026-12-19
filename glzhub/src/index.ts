@@ -68,10 +68,15 @@ import {
   webPutSyncState,
   webStreamProxy,
   webTrafficFeed,
+  webNewsFeed,
+  fetchTickerTraffic,
+  fetchTickerNews,
   type WebTvDeps
 } from "./web-tv";
 
 interface Env {
+  /** TomTom Traffic API key (wrangler secret put TOMTOM_API_KEY). Without it the ticker shows no traffic. */
+  TOMTOM_API_KEY?: string;
   ASSETS: Fetcher;
   EPG_BUCKET: R2Bucket;
   SUPABASE_URL: string;
@@ -1486,6 +1491,22 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
   ]);
   const pendingCommandsCount = Array.isArray(pendingRows) ? pendingRows.length : 0;
   return json({ ok: true, configVersion: device.config_version, pendingCommandsCount });
+}
+
+/** GET /api/v1/devices/ticker?lat=&lon=&loc= — traffic (TomTom) and news headlines for the TV ticker. */
+async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> {
+  await deviceForToken(request, env);
+  const url = new URL(request.url);
+  const lat = Number(url.searchParams.get("lat") || 0);
+  const lon = Number(url.searchParams.get("lon") || 0);
+  const loc = String(url.searchParams.get("loc") || "").trim().slice(0, 80);
+  const [traffic, headlines] = await Promise.all([
+    fetchTickerTraffic(env, lat, lon, loc).catch(() => ({ incidents: [], source: "error" })),
+    fetchTickerNews(loc, lat, lon).catch(() => [])
+  ]);
+  return json({ incidents: traffic.incidents, trafficSource: traffic.source, headlines } as unknown as JsonValue, 200, {
+    "cache-control": "private, max-age=180"
+  });
 }
 
 async function listRadioStations(request: Request, env: Env): Promise<Response> {
@@ -7074,6 +7095,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/heartbeat" && request.method === "POST") return webHeartbeat(request, env, webTvDeps);
   if (path === "/api/v1/web/stream-lease" && (request.method === "POST" || request.method === "DELETE")) return webStreamLease(request, env, webTvDeps);
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
+  if (path === "/api/v1/web/news" && request.method === "GET") return webNewsFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
     return webStreamProxy(request, env, webTvDeps);
   }
@@ -7176,6 +7198,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const result = path.match(/^\/api\/v1\/devices\/commands\/([0-9a-f-]+)\/result$/i);
   if (result && request.method === "POST") return commandResult(request, env, result[1]);
   if (path === "/api/v1/devices/heartbeat" && request.method === "POST") return heartbeat(request, env);
+  if (path === "/api/v1/devices/ticker" && request.method === "GET") return deviceTickerFeeds(request, env);
   // Radio Stations & Playlists API endpoints
   if (path === "/api/v1/admin/radio-stations" && request.method === "GET") return listRadioStations(request, env);
   if (path === "/api/v1/admin/radio-stations" && request.method === "POST") return createRadioStation(request, env);

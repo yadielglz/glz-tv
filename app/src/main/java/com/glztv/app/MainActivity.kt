@@ -159,7 +159,6 @@ import com.glztv.app.data.EpgRepository
 import com.glztv.app.data.PlaylistRepository
 import com.glztv.app.data.PreferencesRepository
 import com.glztv.app.data.WeatherRepository
-import com.glztv.app.data.TrafficRepository
 import com.glztv.app.data.OpenSubtitlesRepository
 import com.glztv.app.data.SportsGame
 import com.glztv.app.data.SportsScoreboardRepository
@@ -443,7 +442,6 @@ internal fun TvScreen(
     val playlistRepository = remember { PlaylistRepository(context, sourcePreferences, client) }
     val epgRepository = remember { EpgRepository(context, sourcePreferences, client) }
     val weatherRepository = remember { WeatherRepository(client) }
-    val trafficRepository = remember { TrafficRepository(client) }
     val scoreboardRepository = remember { SportsScoreboardRepository(client) }
     val openSubtitlesRepository = remember { OpenSubtitlesRepository(client, prefs) }
     val scope = rememberCoroutineScope()
@@ -471,6 +469,7 @@ internal fun TvScreen(
     var loading by remember { mutableStateOf(false) }
     var weather by remember { mutableStateOf<WeatherInfo?>(null) }
     var trafficIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
+    var newsHeadlines by remember { mutableStateOf<List<com.glztv.app.model.NewsHeadline>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var networkInfo by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -836,7 +835,8 @@ internal fun TvScreen(
                 showTime = prefs.getBoolean("ticker_show_time", true),
                 showLocation = prefs.getBoolean("ticker_show_location", true),
                 showWeather = prefs.getBoolean("ticker_show_weather", true),
-                showTraffic = prefs.getBoolean("ticker_show_traffic", true)
+                showTraffic = prefs.getBoolean("ticker_show_traffic", true),
+                showNews = prefs.getBoolean("ticker_show_news", true)
             )
         )
     }
@@ -848,6 +848,7 @@ internal fun TvScreen(
             .putBoolean("ticker_show_location", next.showLocation)
             .putBoolean("ticker_show_weather", next.showWeather)
             .putBoolean("ticker_show_traffic", next.showTraffic)
+            .putBoolean("ticker_show_news", next.showNews)
             .apply()
     }
     var holidayThemeEnabled by remember {
@@ -1336,17 +1337,22 @@ internal fun TvScreen(
             delay(30 * 60 * 1000L)
         }
     }
+    // Ticker traffic (TomTom) and news come from GLZ Hub, which keeps the API key and caches results
+    // so every TV in one place shares a single lookup. Unpaired TVs show no traffic or news.
     LaunchedEffect(weather?.latitude, weather?.longitude, weather?.location) {
         val w = weather ?: return@LaunchedEffect
         while (true) {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    trafficRepository.loadNearby(w.latitude, w.longitude, w.location)
+                    GlzHubManager.tickerFeeds(prefs, client, w.latitude, w.longitude, w.location)
                 }
-            }.onSuccess { incidents ->
-                trafficIncidents = incidents
+            }.onSuccess { feeds ->
+                if (feeds != null) {
+                    trafficIncidents = feeds.incidents
+                    if (feeds.headlines.isNotEmpty()) newsHeadlines = feeds.headlines
+                }
             }
-            delay(10 * 60 * 1000L)
+            delay(5 * 60 * 1000L)
         }
     }
     LaunchedEffect(networkPermissionRevision, networkOverrideRevision) {
@@ -1972,6 +1978,7 @@ internal fun TvScreen(
                                 games = sportsGames,
                                 weather = weather,
                                 trafficIncidents = trafficIncidents,
+                                headlines = newsHeadlines,
                                 options = tickerOptions
                             )
                         }
@@ -2031,6 +2038,7 @@ internal fun TvScreen(
                     sportsGames = sportsGames,
                     weather = weather,
                     trafficIncidents = trafficIncidents,
+                    headlines = newsHeadlines,
                     sportsTickerEnabled = sportsTickerEnabled,
                     tickerOptions = tickerOptions,
                     onToggleSportsTicker = { toggleSportsTicker() },
@@ -2306,6 +2314,7 @@ internal fun TvScreen(
                     sportsTickerEnabled = sportsTickerEnabled,
                     tickerOptions = tickerOptions,
                     trafficIncidents = trafficIncidents,
+                    headlines = newsHeadlines,
                     onOpenSpeedTest = {
                         speedTestTargetUrl = null
                         showSpeedTestDialog = true
@@ -3887,6 +3896,7 @@ private fun ImmersivePlayerScreen(
     sportsGames: List<SportsGame> = emptyList(),
     weather: WeatherInfo? = null,
     trafficIncidents: List<TrafficIncident> = emptyList(),
+    headlines: List<com.glztv.app.model.NewsHeadline> = emptyList(),
     sportsTickerEnabled: Boolean = false,
     tickerOptions: TickerDisplayOptions = TickerDisplayOptions(),
     onToggleSportsTicker: () -> Unit = {},
@@ -3962,6 +3972,9 @@ private fun ImmersivePlayerScreen(
     }
     var surfChannel by remember { mutableStateOf<Channel?>(null) }
     var surfIndex by remember { mutableStateOf<Int?>(null) }
+    // Mini EPG (DOWN): a channel surfer showing previous / selected / next with the next 2 hours.
+    var miniEpgIndex by remember { mutableStateOf<Int?>(null) }
+    var miniEpgRevision by remember { mutableStateOf(0) }
     var surfRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
     var streamUnavailableBanner by remember(channel.id, isStreamUnavailable) {
@@ -4026,6 +4039,7 @@ private fun ImmersivePlayerScreen(
         showOsd = false
         surfChannel = null
         surfIndex = null
+        miniEpgIndex = null
         digitBuffer = ""
         streamUnavailableBanner = false
     }
@@ -4033,7 +4047,22 @@ private fun ImmersivePlayerScreen(
         if (showOsd || drawer != PlayerDrawer.None) {
             surfChannel = null
             surfIndex = null
+            miniEpgIndex = null
             digitBuffer = ""
+        }
+    }
+    // Mini EPG surfs like the Channel Surfer: dwelling 9.0s on a channel tunes to it automatically.
+    LaunchedEffect(miniEpgIndex, miniEpgRevision) {
+        val idx = miniEpgIndex ?: return@LaunchedEffect
+        val target = channels.getOrNull(idx) ?: return@LaunchedEffect
+        surfCountdown.snapTo(1f)
+        surfCountdown.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 9_000, easing = androidx.compose.animation.core.LinearEasing)
+        )
+        miniEpgIndex = null
+        if (!isSameChannel(target, channel)) {
+            onTune(target)
         }
     }
     // Channel Surfer auto-tune: dwelling 9.0s on a surfed channel tunes to it automatically
@@ -4077,6 +4106,24 @@ private fun ImmersivePlayerScreen(
         surfRevision++
     }
 
+    fun openMiniEpg() {
+        if (channels.isEmpty()) return
+        surfChannel = null
+        surfIndex = null
+        digitBuffer = ""
+        now = System.currentTimeMillis()
+        miniEpgIndex = currentChannelIndex()
+        miniEpgRevision++
+    }
+
+    fun stepMiniEpg(direction: Int) {
+        val current = miniEpgIndex ?: return
+        if (channels.isEmpty()) return
+        miniEpgIndex = ((current + direction) % channels.size + channels.size) % channels.size
+        now = System.currentTimeMillis()
+        miniEpgRevision++
+    }
+
     fun digitFromKeyCode(keyCode: Int): Int? = when (keyCode) {
         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
         in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
@@ -4086,6 +4133,8 @@ private fun ImmersivePlayerScreen(
     BackHandler {
         if (digitBuffer.isNotEmpty()) {
             digitBuffer = ""
+        } else if (miniEpgIndex != null) {
+            miniEpgIndex = null
         } else if (surfChannel != null) {
             surfChannel = null
             surfIndex = null
@@ -4147,6 +4196,9 @@ private fun ImmersivePlayerScreen(
                     if (digitBuffer.isNotEmpty()) {
                         digitBuffer = ""
                         return@onPreviewKeyEvent true
+                    } else if (miniEpgIndex != null) {
+                        miniEpgIndex = null
+                        return@onPreviewKeyEvent true
                     } else if (surfChannel != null) {
                         surfChannel = null
                         surfIndex = null
@@ -4162,6 +4214,34 @@ private fun ImmersivePlayerScreen(
                     } else if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                         onExit()
                         return@onPreviewKeyEvent true
+                    }
+                }
+
+                // Mini EPG open: UP/DOWN browse, OK tunes; anything else closes it and works as usual.
+                val miniIdx = miniEpgIndex
+                if (miniIdx != null && drawer == PlayerDrawer.None && !showOsd) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_CHANNEL_UP,
+                        KeyEvent.KEYCODE_BUTTON_R1 -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_CHANNEL_DOWN,
+                        KeyEvent.KEYCODE_BUTTON_L1 -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BUTTON_A -> {
+                            val target = channels.getOrNull(miniIdx)
+                            miniEpgIndex = null
+                            if (target != null && !isSameChannel(target, channel)) onTune(target)
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            miniEpgIndex = null
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> miniEpgIndex = null
                     }
                 }
 
@@ -4278,7 +4358,7 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, DOWN / CH- / L1 steps -1
+                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, CH- / L1 steps -1
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_CHANNEL_UP,
                     KeyEvent.KEYCODE_BUTTON_R1 -> {
@@ -4287,7 +4367,13 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    // DOWN opens the Mini EPG (previous / current / next with the next 2 hours)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
+                            openMiniEpg()
+                            true
+                        } else drawer == PlayerDrawer.None
+                    }
                     KeyEvent.KEYCODE_CHANNEL_DOWN,
                     KeyEvent.KEYCODE_BUTTON_L1 -> {
                         if (drawer == PlayerDrawer.None) {
@@ -4406,6 +4492,31 @@ private fun ImmersivePlayerScreen(
                     guide = guide,
                     nowMillis = now,
                     isCurrentChannel = isSameChannel(previewCh, channel),
+                    countdownProgress = surfCountdown.value
+                )
+            }
+        }
+
+        // Mini EPG (DOWN): previous / selected / next channel, now + next 2 hours
+        AnimatedVisibility(
+            visible = drawer == PlayerDrawer.None && !showOsd && miniEpgIndex != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp, start = 28.dp, end = 28.dp),
+            enter = fadeIn(animationSpec = tween(150)) + slideInVertically(animationSpec = tween(150)) { it / 2 },
+            exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it / 2 }
+        ) {
+            val idx = miniEpgIndex
+            if (idx != null && channels.isNotEmpty()) {
+                val size = channels.size
+                val selectedCh = channels[idx.coerceIn(0, size - 1)]
+                com.glztv.app.ui.components.DtvMiniEpgBar(
+                    previous = if (size > 1) channels[(idx - 1 + size) % size] else null,
+                    selected = selectedCh,
+                    next = if (size > 2) channels[(idx + 1) % size] else null,
+                    tunedChannel = channel,
+                    guide = guide,
+                    nowMillis = now,
                     countdownProgress = surfCountdown.value
                 )
             }
@@ -5339,7 +5450,8 @@ private fun ImmersivePlayerScreen(
         AnimatedVisibility(
             visible = sportsTickerEnabled &&
                 drawer == PlayerDrawer.None &&
-                surfChannel == null,
+                surfChannel == null &&
+                miniEpgIndex == null,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
             exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
@@ -5348,6 +5460,7 @@ private fun ImmersivePlayerScreen(
                 games = sportsGames,
                 weather = weather,
                 trafficIncidents = trafficIncidents,
+                headlines = headlines,
                 options = tickerOptions
             )
         }
@@ -6914,6 +7027,12 @@ private fun SettingsDialog(
                                 valueText = onOff(tickerOptions.showTraffic, appLanguageValue),
                                 onPrev = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) },
                                 onNext = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) }
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Noticias" else "Show News Headlines",
+                                valueText = onOff(tickerOptions.showNews, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showNews = !tickerOptions.showNews)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showNews = !tickerOptions.showNews)) }
                             )
                             val locationLockedByHub = !hubManagedWeatherLocation.isNullOrBlank()
                             ProtectedSourceField(

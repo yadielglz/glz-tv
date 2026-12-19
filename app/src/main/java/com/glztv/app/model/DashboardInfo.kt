@@ -21,7 +21,15 @@ data class WeatherInfo(
 data class TrafficIncident(
     val road: String,
     val summary: String,
-    val severity: String = "MODERATE" // "MAJOR", "MODERATE", "CLEAR"
+    val severity: String = "MODERATE" // "MAJOR", "MODERATE", "MINOR", "CLEAR"
+)
+
+/** A ticker news headline from GLZ Hub (local or national; Spanish for Puerto Rico). */
+data class NewsHeadline(
+    val title: String,
+    val source: String = "",
+    val scope: String = "national", // "local" or "national"
+    val lang: String = "en"
 )
 
 data class ForecastDay(

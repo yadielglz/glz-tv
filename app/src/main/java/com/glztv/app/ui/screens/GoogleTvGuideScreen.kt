@@ -178,12 +178,9 @@ fun GoogleTvGuideScreen(
     var focusedProgramme by remember { mutableStateOf<Programme?>(null) }
     val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
 
+    // Focus lands on the channel that's playing (not the first row) when coming back from the player.
     val topChannelFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        delay(140L)
-        runCatching { topChannelFocusRequester.requestFocus() }
-    }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -224,6 +221,19 @@ fun GoogleTvGuideScreen(
             "RECENT" -> cleanChannels.take(15)
             else -> cleanChannels.filter { it.group.equals(selectedCategory, ignoreCase = true) }
         }
+    }
+
+    val tunedRowIndex = remember(filteredChannels, activeTunedChannel?.id, activeTunedChannel?.streamUrl) {
+        val tuned = activeTunedChannel ?: return@remember 0
+        filteredChannels.indexOfFirst { it.id == tuned.id && it.streamUrl == tuned.streamUrl }
+            .takeIf { it >= 0 }
+            ?: filteredChannels.indexOfFirst { it.id == tuned.id }.coerceAtLeast(0)
+    }
+    LaunchedEffect(Unit) {
+        // Scroll so the tuned channel sits a couple of rows from the top, then focus its current show.
+        if (tunedRowIndex > 0) runCatching { listState.scrollToItem((tunedRowIndex - 2).coerceAtLeast(0)) }
+        delay(140L)
+        runCatching { topChannelFocusRequester.requestFocus() }
     }
 
     LaunchedEffect(filteredChannels) {
@@ -535,7 +545,6 @@ fun GoogleTvGuideScreen(
                 .weight(1f)
                 .padding(horizontal = horizontalPad)
         ) {
-            val listState = rememberLazyListState()
             val availableTimelineWidth = (maxWidth - channelColumnWidth).coerceAtLeast(240.dp)
             val slotWidth = availableTimelineWidth / visibleSlots
 
@@ -657,7 +666,7 @@ fun GoogleTvGuideScreen(
                                     timelineWidth = availableTimelineWidth,
                                     translucent = liveBackdropActive,
                                     reminderIds = reminderIds,
-                                    firstCellFocusRequester = if (index == 0) topChannelFocusRequester else null,
+                                    firstCellFocusRequester = if (index == tunedRowIndex) topChannelFocusRequester else null,
                                     onFocusCell = { prog ->
                                         focusedChannel = ch
                                         focusedProgramme = prog

@@ -794,113 +794,181 @@ export async function webStreamProxy(
   return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
 }
 
-// ── Server-Side Multi-Source Live Traffic (Waze + Google News RSS) ───────────
-export async function webTrafficFeed(
-  request: Request,
-  env: any,
-  deps: WebTvDeps
-): Promise<Response> {
-  await resolveWebSession(request, env, deps, true);
-  const url = new URL(request.url);
-  const lat = Number(url.searchParams.get("lat") || 0);
-  const lon = Number(url.searchParams.get("lon") || 0);
-  const loc = String(url.searchParams.get("loc") || "").trim();
+// ── Ticker feeds: TomTom traffic + Google News headlines (shared by Web TV and TV apps) ─────────────
+export interface TickerTrafficIncident {
+  road: string;
+  summary: string;
+  severity: "MAJOR" | "MODERATE" | "MINOR" | "CLEAR";
+}
 
-  const incidents: { road: string; summary: string; severity: string }[] = [];
-  let wazeConfirmedLive = false;
+export interface TickerHeadline {
+  title: string;
+  source: string;
+  scope: "local" | "national";
+  lang: "en" | "es";
+}
 
-  if (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)) {
-    const top = lat + 0.22;
-    const bottom = lat - 0.22;
-    const left = lon - 0.24;
-    const right = lon + 0.24;
-    const q = `top=${top}&bottom=${bottom}&left=${left}&right=${right}&ma=200&mj=100&mu=20`;
-    const urls = lon < -30
-      ? [`https://www.waze.com/rtserver/web/TGeoRSS?${q}`, `https://www.waze.com/row-rtserver/web/TGeoRSS?${q}`]
-      : [`https://www.waze.com/row-rtserver/web/TGeoRSS?${q}`, `https://www.waze.com/rtserver/web/TGeoRSS?${q}`];
+const TOMTOM_ICON: Record<string, string> = {
+  "0": "unknown", "1": "accident", "2": "fog", "3": "dangerousConditions", "4": "rain", "5": "ice",
+  "6": "jam", "7": "laneClosed", "8": "roadClosed", "9": "roadWorks", "10": "wind", "11": "flooding",
+  "14": "brokenDownVehicle"
+};
+const TOMTOM_ICON_LABEL: Record<string, string> = {
+  accident: "Crash", fog: "Fog", dangerousConditions: "Hazard", rain: "Rain", ice: "Ice", jam: "Heavy traffic",
+  laneClosed: "Lane closed", roadClosed: "Road closed", roadWorks: "Roadwork", wind: "High wind",
+  flooding: "Flooding", brokenDownVehicle: "Disabled vehicle", unknown: "Incident"
+};
+const TOMTOM_MAGNITUDE: Record<string, number> = { "0": 0, unknown: 0, "1": 1, minor: 1, "2": 2, moderate: 2, "3": 3, major: 3, "4": 4, undefined: 4 };
 
-    for (const wUrl of urls) {
-      try {
-        const res = await fetch(wUrl, {
-          headers: {
-            "user-agent": "Mozilla/5.0 (Linux; Android 13; TV) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
-            referer: "https://www.waze.com/live-map/",
-            accept: "application/json"
-          }
-        });
-        if (!res.ok) continue;
-        const data = (await res.json()) as Record<string, unknown>;
-        if (!data || (!Array.isArray(data.alerts) && !Array.isArray(data.jams))) continue;
-        wazeConfirmedLive = true;
-        const seen = new Set<string>();
-        const alerts = (data.alerts as Record<string, unknown>[]) || [];
-        for (const a of alerts) {
-          const type = String(a.type || "").toUpperCase();
-          if (!["ACCIDENT", "ROAD_CLOSED", "HAZARD", "JAM"].includes(type)) continue;
-          const street = String(a.street || a.city || "").trim();
-          if (!street || seen.has(street.toUpperCase())) continue;
-          seen.add(street.toUpperCase());
-          const label = type === "ACCIDENT" ? "Accident reported" : type === "ROAD_CLOSED" ? "Road closure" : type === "JAM" ? "Heavy traffic" : "Road hazard";
-          incidents.push({ road: street, summary: label, severity: type === "ACCIDENT" || type === "ROAD_CLOSED" ? "MAJOR" : "MODERATE" });
-          if (incidents.length >= 3) break;
-        }
-        if (incidents.length < 3) {
-          const jams = ((data.jams as Record<string, unknown>[]) || [])
-            .filter((j) => Number(j.delay || 0) >= 60 || Number(j.level || 0) >= 2)
-            .sort((a, b) => Number(b.level || 0) - Number(a.level || 0) || Number(b.delay || 0) - Number(a.delay || 0));
-          for (const j of jams) {
-            const street = String(j.street || j.endNode || "").trim();
-            if (!street || seen.has(street.toUpperCase())) continue;
-            seen.add(street.toUpperCase());
-            const mins = Math.max(1, Math.round(Number(j.delay || 0) / 60));
-            const level = Number(j.level || 0);
-            incidents.push({
-              road: street,
-              summary: `${level >= 4 ? "Heavy congestion" : "Slow traffic"} (+${mins} min)`,
-              severity: level >= 4 ? "MAJOR" : "MODERATE"
-            });
-            if (incidents.length >= 3) break;
-          }
-        }
-        break;
-      } catch {}
+/** Bounding box ~49 x 49 km around a point (TomTom allows up to 10,000 km²). */
+export function trafficBoundingBox(lat: number, lon: number): string {
+  return [lon - 0.24, lat - 0.22, lon + 0.24, lat + 0.22].map((n) => n.toFixed(4)).join(",");
+}
+
+/** Turns a TomTom Traffic Incidents response (v5 incidentDetails or Orbis v2) into ticker items. */
+export function parseTomTomIncidents(payload: unknown, max = 6): TickerTrafficIncident[] {
+  const list = Array.isArray((payload as { incidents?: unknown })?.incidents) ? (payload as { incidents: unknown[] }).incidents : [];
+  const rows = list.map((raw) => {
+    const p = ((raw as Record<string, unknown>)?.properties || {}) as Record<string, unknown>;
+    const icon = TOMTOM_ICON[String(p.iconCategory)] || String(p.iconCategory || "unknown");
+    const magnitude = TOMTOM_MAGNITUDE[String(p.magnitudeOfDelay ?? "0")] ?? 0;
+    const delaySec = Number(p.delay ?? p.delayInSeconds ?? 0) || 0;
+    const events = Array.isArray(p.events) ? p.events as Record<string, unknown>[] : [];
+    const description = String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "Incident").trim();
+    const roads = Array.isArray(p.roadNumbers) ? (p.roadNumbers as unknown[]).map(String).filter(Boolean) : [];
+    const from = typeof p.from === "string" ? p.from.trim() : "";
+    const to = typeof p.to === "string" ? p.to.trim() : "";
+    const where = from && to && from !== to ? `${from} to ${to}` : from || to;
+    const delayText = delaySec >= 60 ? ` (+${Math.round(delaySec / 60)} min)` : "";
+    const summary = `${description}${where ? ` · ${where}` : ""}${delayText}`.slice(0, 120);
+    const severe = magnitude >= 3 || icon === "accident" || icon === "roadClosed" || icon === "flooding";
+    const severity: TickerTrafficIncident["severity"] = severe ? "MAJOR" : magnitude === 2 ? "MODERATE" : "MINOR";
+    return { road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), summary, severity, rank: (severe ? 10 : magnitude) * 10_000 + delaySec };
+  });
+  // Skip trivial slowdowns; keep the most serious first.
+  return rows
+    .filter((r) => r.severity !== "MINOR" || rows.length <= max)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, max)
+    .map(({ road, summary, severity }) => ({ road, summary, severity }));
+}
+
+/** Google News RSS -> headlines. Titles come as "Headline - Source"; <source> wins when present. */
+export function parseGoogleNewsRss(xml: string, max = 10): { title: string; source: string }[] {
+  const decode = (t: string) => t
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+  const out: { title: string; source: string }[] = [];
+  const seen = new Set<string>();
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = itemRe.exec(xml)) !== null && out.length < max) {
+    const rawTitle = decode(/<title>([\s\S]*?)<\/title>/i.exec(m[1])?.[1] || "");
+    const tagSource = decode(/<source[^>]*>([\s\S]*?)<\/source>/i.exec(m[1])?.[1] || "");
+    const dash = rawTitle.lastIndexOf(" - ");
+    const source = tagSource || (dash > 0 ? rawTitle.slice(dash + 3) : "");
+    const title = (source && rawTitle.endsWith(` - ${source}`) ? rawTitle.slice(0, -(source.length + 3)) : rawTitle).trim();
+    if (title.length < 12) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title: title.slice(0, 140), source: source.slice(0, 40) });
+  }
+  return out;
+}
+
+/** Puerto Rico gets Spanish headlines. */
+export function isPuertoRicoLocation(loc: string, lat?: number, lon?: number): boolean {
+  if (Number.isFinite(lat) && Number.isFinite(lon) && lat! >= 17.8 && lat! <= 18.6 && lon! >= -67.4 && lon! <= -65.2) return true;
+  return /(\bPR\b|puerto rico)/i.test(loc);
+}
+
+async function cachedJson<T>(cacheKey: string, ttlSeconds: number, produce: () => Promise<T>): Promise<T> {
+  const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  const req = new Request(`https://ticker-cache.glz/${encodeURIComponent(cacheKey)}`);
+  if (cache) {
+    const hit = await cache.match(req).catch(() => undefined);
+    if (hit) return await hit.json() as T;
+  }
+  const value = await produce();
+  if (cache) {
+    await cache.put(req, new Response(JSON.stringify(value), {
+      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttlSeconds}` }
+    })).catch(() => undefined);
+  }
+  return value;
+}
+
+/**
+ * Live traffic near a point from the TomTom Traffic Incidents API (free tier: 2,500 requests/day).
+ * Cached 5 minutes per ~1 km grid cell, so every TV and web viewer in one place shares one request.
+ */
+export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc: string): Promise<{ incidents: TickerTrafficIncident[]; source: string }> {
+  const key = String(env?.TOMTOM_API_KEY || "").trim();
+  if (!key || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
+    return { incidents: [], source: key ? "no-location" : "no-key" };
+  }
+  return cachedJson(`traffic:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
+    const fields = "{incidents{type,properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay}}}";
+    const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}` +
+      `&bbox=${trafficBoundingBox(lat, lon)}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present`;
+    const res = await fetch(url, { headers: { accept: "application/json" } }).catch(() => null);
+    if (!res || !res.ok) {
+      console.error(JSON.stringify({ event: "tomtom_traffic_failed", status: res?.status ?? 0 }));
+      return { incidents: [], source: "tomtom-error" };
     }
-  }
+    const incidents = parseTomTomIncidents(await res.json().catch(() => ({})));
+    if (!incidents.length) {
+      incidents.push({ road: (loc || "LOCAL ROADS").toUpperCase().slice(0, 40), summary: "Roads clear · No active incidents reported", severity: "CLEAR" });
+    }
+    return { incidents, source: "tomtom" };
+  });
+}
 
-  if (!incidents.length && loc) {
-    try {
-      const city = loc.split(",")[0].trim();
-      const q = `"${city}" (traffic OR accident OR crash OR highway OR "road closed") when:12h`;
-      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
-      const res = await fetch(rssUrl, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" } });
-      if (res.ok) {
-        const xml = await res.text();
-        const itemRe = /<item>([\s\S]*?)<\/item>/gi;
-        const titleRe = /<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i;
-        let m: RegExpExecArray | null;
-        while ((m = itemRe.exec(xml)) !== null && incidents.length < 3) {
-          const raw = (titleRe.exec(m[1])?.[1] || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-          const headline = raw.split(" - ").slice(0, -1).join(" - ").trim() || raw.trim();
-          const lower = headline.toLowerCase();
-          if (headline.length < 12) continue;
-          if (!/(traffic|accident|crash|highway|freeway|road closed|delay|congestion|tráfico|accidente|expreso)/.test(lower)) continue;
-          incidents.push({
-            road: city.toUpperCase(),
-            summary: headline.slice(0, 110),
-            severity: /(accident|crash|closed|fatal|accidente|choque)/.test(lower) ? "MAJOR" : "MODERATE"
-          });
-        }
-      }
-    } catch {}
-  }
+/** Local + national headlines (Spanish for Puerto Rico), cached 15 minutes per place. */
+export async function fetchTickerNews(loc: string, lat?: number, lon?: number): Promise<TickerHeadline[]> {
+  const spanish = isPuertoRicoLocation(loc, lat, lon);
+  const lang: TickerHeadline["lang"] = spanish ? "es" : "en";
+  const edition = spanish ? "hl=es-419&gl=US&ceid=US:es-419" : "hl=en-US&gl=US&ceid=US:en";
+  const city = loc.split(",")[0].trim();
+  const get = async (url: string) => {
+    const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" } }).catch(() => null);
+    return res && res.ok ? parseGoogleNewsRss(await res.text(), 10) : [];
+  };
+  return cachedJson(`news:${lang}:${city.toLowerCase()}`, 900, async () => {
+    const localQuery = spanish ? `"${city}" Puerto Rico when:1d` : `"${city}" when:1d`;
+    const [local, national] = await Promise.all([
+      city ? get(`https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&${edition}`) : Promise.resolve([]),
+      get(`https://news.google.com/rss?${edition}`)
+    ]);
+    const nationalTitles = new Set(national.map((n) => n.title.toLowerCase()));
+    return [
+      ...local.filter((n) => !nationalTitles.has(n.title.toLowerCase())).map((n) => ({ ...n, scope: "local" as const, lang })),
+      ...national.map((n) => ({ ...n, scope: "national" as const, lang }))
+    ];
+  });
+}
 
-  if (!incidents.length && wazeConfirmedLive) {
-    incidents.push({
-      road: (loc || "LOCAL ROADS").toUpperCase(),
-      summary: "Roads clear · No active incidents reported",
-      severity: "CLEAR"
-    });
-  }
+function tickerParams(request: Request) {
+  const url = new URL(request.url);
+  return {
+    lat: Number(url.searchParams.get("lat") || 0),
+    lon: Number(url.searchParams.get("lon") || 0),
+    loc: String(url.searchParams.get("loc") || "").trim().slice(0, 80)
+  };
+}
 
-  return deps.json({ incidents }, 200, { "cache-control": "private, max-age=180" });
+export async function webTrafficFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
+  await resolveWebSession(request, env, deps, true);
+  const { lat, lon, loc } = tickerParams(request);
+  const { incidents, source } = await fetchTickerTraffic(env, lat, lon, loc);
+  return deps.json({ incidents, source }, 200, { "cache-control": "private, max-age=180" });
+}
+
+export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
+  await resolveWebSession(request, env, deps, true);
+  const { lat, lon, loc } = tickerParams(request);
+  const headlines = await fetchTickerNews(loc, lat, lon).catch(() => []);
+  return deps.json({ headlines }, 200, { "cache-control": "private, max-age=600" });
 }
