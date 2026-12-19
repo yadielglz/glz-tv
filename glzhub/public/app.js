@@ -8263,7 +8263,40 @@ $("#useGlzAmbientVideoBtn")?.addEventListener("click", () => {
 // ── Web Viewers (tv.glztech.com managed logins) ──────────────────────────────
 state.webViewers = [];
 
+// Web viewer presence, from the web player's heartbeat (every 30s while in use; paused when idle).
+const WEB_PRESENCE_ONLINE_MS = 90_000;
+const WEB_PRESENCE_IDLE_MS = 30 * 60_000;
+const WEB_PRESENCE_POLL_MS = 10_000;
+let webViewersPollTimer = null;
+
+function webViewerPresence(viewer) {
+  const seen = viewer.last_seen_at ? new Date(viewer.last_seen_at).getTime() : 0;
+  if (!seen) return { key: "never", label: "Never signed in", color: "#64748b", order: 3 };
+  const age = Date.now() - seen;
+  if (age < WEB_PRESENCE_ONLINE_MS) return { key: "online", label: "Online", color: "#22c55e", order: 0 };
+  if (age < WEB_PRESENCE_IDLE_MS) return { key: "idle", label: "Idle", color: "#f59e0b", order: 1 };
+  return { key: "inactive", label: "Inactive", color: "#64748b", order: 2 };
+}
+
+function startWebViewersPolling() {
+  if (webViewersPollTimer) return;
+  webViewersPollTimer = setInterval(async () => {
+    const view = $("#webViewersView");
+    if (!state.session || !view || view.classList.contains("hidden")) {
+      clearInterval(webViewersPollTimer);
+      webViewersPollTimer = null;
+      return;
+    }
+    try {
+      const wvRes = await api("/api/v1/admin/web-viewers");
+      state.webViewers = wvRes.viewers || [];
+      if (!document.querySelector("dialog[open]")) renderWebViewers();
+    } catch { /* keep the last list */ }
+  }, WEB_PRESENCE_POLL_MS);
+}
+
 async function loadWebViewers() {
+  startWebViewersPolling();
   try {
     const [wvRes, plRes] = await Promise.all([
       api("/api/v1/admin/web-viewers"),
@@ -8411,7 +8444,20 @@ function renderWebViewers() {
     list.innerHTML = '<p class="operator-empty">No web viewers match your search.</p>';
     return;
   }
+  const counts = { online: 0, idle: 0, inactive: 0, never: 0 };
+  for (const v of viewers) counts[webViewerPresence(v).key]++;
+  const sorted = [...viewers].sort((a, b) => {
+    const pa = webViewerPresence(a), pb = webViewerPresence(b);
+    if (pa.order !== pb.order) return pa.order - pb.order;
+    return new Date(b.last_seen_at || 0).getTime() - new Date(a.last_seen_at || 0).getTime();
+  });
   list.innerHTML = `
+    <div class="web-presence-summary" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin:0 0 10px 2px;">
+      <span><span class="presence-dot online"></span> <strong>${counts.online}</strong> online</span>
+      <span><span class="presence-dot idle"></span> <strong>${counts.idle}</strong> idle</span>
+      <span><span class="presence-dot inactive"></span> <strong>${counts.inactive + counts.never}</strong> inactive</span>
+      <span style="opacity:0.6;">Live · updates every ${WEB_PRESENCE_POLL_MS / 1000}s</span>
+    </div>
     <div class="panel" style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
         <thead>
@@ -8425,10 +8471,17 @@ function renderWebViewers() {
           </tr>
         </thead>
         <tbody>
-          ${viewers.map((v) => {
+          ${sorted.map((v) => {
             const magicUrl = `https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`;
-            const statusColor = v.status === "active" ? "#22c55e" : v.status === "paused" ? "#f59e0b" : "#ef4444";
-            const seen = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "Never";
+            const statusColor = v.status === "paused" ? "#f59e0b" : "#ef4444";
+            const presence = webViewerPresence(v);
+            const seenExact = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "";
+            const activity = v.current_activity || "";
+            const activityLine = presence.key === "online"
+              ? escapeHtml(activity || "Browsing")
+              : presence.key === "never"
+                ? "—"
+                : `Last seen ${escapeHtml(formatRelativeTime(v.last_seen_at))}${activity ? ` · ${escapeHtml(activity)}` : ""}`;
             return `
               <tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:10px;">
@@ -8442,8 +8495,11 @@ function renderWebViewers() {
                 </td>
                 <td style="padding:10px;">${v.max_streams} max</td>
                 <td style="padding:10px;">
-                  <span style="color:${statusColor};font-weight:700;text-transform:uppercase;font-size:11px;">● ${escapeHtml(v.status)}</span>
-                  <div style="font-size:11.5px;opacity:0.75;">${escapeHtml(v.current_activity || "Idle")} · ${escapeHtml(seen)}</div>
+                  <span class="presence-pill" style="color:${presence.color};font-weight:700;text-transform:uppercase;font-size:11px;">
+                    <span class="presence-dot ${presence.key}"></span> ${presence.label}
+                  </span>
+                  ${v.status !== "active" ? `<span style="color:${statusColor};font-weight:700;text-transform:uppercase;font-size:10.5px;margin-left:6px;">${escapeHtml(v.status)}</span>` : ""}
+                  <div style="font-size:11.5px;opacity:0.8;" title="${escapeHtml(seenExact)}">${activityLine}</div>
                 </td>
                 <td style="padding:10px;text-align:right;white-space:nowrap;">
                   <button type="button" class="secondary small-btn wv-copy-link" data-url="${escapeHtml(magicUrl)}" title="Copy 1-tap iOS/Web Magic Login Link">Copy Link</button>

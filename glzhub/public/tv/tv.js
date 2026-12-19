@@ -1028,6 +1028,59 @@ if (typeof document !== "undefined") {
     showCapacityNotice(message);
   }
 
+  // ── Presence (what GLZ Hub shows on the Web & iOS Viewers page) ─────────────
+  // Sends a heartbeat every 30s, and right away when the activity changes. While nothing is playing
+  // and the viewer hasn't touched the app for PRESENCE_IDLE_MS, heartbeats pause, so the Hub shows them
+  // as idle and then inactive. Any tap, key or scroll resumes them immediately.
+  const PRESENCE_CHECK_MS = 5_000;
+  const PRESENCE_HEARTBEAT_MS = 30_000;
+  const PRESENCE_IDLE_MS = 5 * 60_000;
+  const presence = { lastSentAt: 0, lastSentActivity: null, lastInteractionAt: Date.now(), paused: false };
+
+  function isPlayingSomething() {
+    const vA = $("playerVideoA");
+    return Boolean(
+      state.liveStreamActive ||
+      state.radioPlaying ||
+      (state.playerOpen && vA && !vA.paused) ||
+      liveStreamDemand() > 0
+    );
+  }
+
+  function sendPresenceHeartbeat() {
+    if (!state.sessionToken) return;
+    presence.lastSentAt = Date.now();
+    presence.lastSentActivity = state.currentActivity;
+    webApi("/api/v1/web/heartbeat", {
+      method: "POST",
+      body: JSON.stringify({ activity: state.currentActivity })
+    }).catch(() => {});
+  }
+
+  function presenceTick() {
+    if (!state.sessionToken) return;
+    const idle = !isPlayingSomething() && Date.now() - presence.lastInteractionAt > PRESENCE_IDLE_MS;
+    presence.paused = idle;
+    if (idle) return;
+    if (state.currentActivity !== presence.lastSentActivity || Date.now() - presence.lastSentAt >= PRESENCE_HEARTBEAT_MS) {
+      sendPresenceHeartbeat();
+    }
+  }
+
+  function notePresenceInteraction() {
+    presence.lastInteractionAt = Date.now();
+    if (presence.paused) {
+      presence.paused = false;
+      sendPresenceHeartbeat();
+    }
+  }
+  for (const evt of ["pointerdown", "keydown", "touchstart", "wheel"]) {
+    window.addEventListener(evt, notePresenceInteraction, { passive: true, capture: true });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") notePresenceInteraction();
+  });
+
   function showApp() {
     $("tvAuthOverlay").classList.add("hidden");
     $("tvApp").classList.remove("hidden");
@@ -4017,12 +4070,8 @@ if (typeof document !== "undefined") {
     restartTicker();
 
     clearInterval(state.heartbeatId);
-    state.heartbeatId = setInterval(() => {
-      webApi("/api/v1/web/heartbeat", {
-        method: "POST",
-        body: JSON.stringify({ activity: state.currentActivity })
-      }).catch(() => {});
-    }, 60_000);
+    state.heartbeatId = setInterval(presenceTick, PRESENCE_CHECK_MS);
+    sendPresenceHeartbeat();
     clearInterval(state.reminderCheckTimer);
     checkDueReminders();
     state.reminderCheckTimer = setInterval(checkDueReminders, 15_000);
