@@ -183,6 +183,18 @@ export function greenRoadSign(label = "") {
   return { kind: "green", label: String(label).trim().toUpperCase().slice(0, 22) };
 }
 
+/** Spelled-out road name next to its shield: I-4 → INTERSTATE 4, SR-528 → STATE ROAD 528. Null for named roads. */
+export function roadDisplayName(road = "") {
+  const text = String(road).toUpperCase().replace(/\s+/g, " ").trim();
+  let m = /^I[-\s]?(\d{1,3})\b/.exec(text);
+  if (m) return `INTERSTATE ${m[1]}`;
+  if ((m = /^US[-\s]?(\d{1,3})\b/.exec(text))) return `US HIGHWAY ${m[1]}`;
+  if ((m = /^CR[-\s]?(\d{1,4})\b/.exec(text))) return `COUNTY ROAD ${m[1]}`;
+  if ((m = /^PR[-\s]?(\d{1,4})\b/.exec(text))) return `CARRETERA ${m[1]}`;
+  if ((m = /^(SR|FL|GA|TX|SH|VA|STATE ROAD|STATE ROUTE|HWY)[-\s]?(\d{1,4})\b/.exec(text))) return `STATE ROAD ${m[2]}`;
+  return null;
+}
+
 /** Shield or green sign for a traffic road label; null only when there's no label. */
 export function roadSignFor(road = "", stateCode = "") {
   const clean = String(road || "").trim();
@@ -247,7 +259,8 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     showNews: options.showNews !== false,
     showLocation: options.showLocation !== false
   };
-  const slides = [{ type: "brand", category: "GLZ TV", sub: "LIVE", durationMs: 4000 }];
+  // Intro has no category tag: the content is just "GLZ TV  LIVE".
+  const slides = [{ type: "brand", category: "", sub: "", durationMs: 4000 }];
 
   if (opts.showNews && Array.isArray(headlines)) {
     const sections = [
@@ -3375,7 +3388,7 @@ if (typeof document !== "undefined") {
       case "league_intro":
         return `<span class="tk-league-bar"></span><span class="tk-league-title">${escapeHtml(slide.title)}</span><span class="tk-muted tk-league-sub">SCORES &amp; SCHEDULE</span>${slide.liveCount ? `<span class="tk-pill tk-live"><span class="tk-live-dot"></span>${slide.liveCount} LIVE</span>` : ""}`;
       case "brand":
-        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-intro-text">LIVE · CONNECTED TO GLZ HUB</span></span>`;
+        return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-pill tk-live"><span class="tk-live-dot"></span>LIVE</span></span>`;
       case "news": {
         const h = slide.headline;
         return `<span class="tk-text">${escapeHtml(h.title)}</span>${h.source ? `<span class="tk-muted">${escapeHtml(h.source)}</span>` : ""}`;
@@ -3396,8 +3409,7 @@ if (typeof document !== "undefined") {
         const inc = slide.incident;
         const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : inc.severity === "MINOR" ? "minor" : "moderate";
         const sevLabel = { major: "MAJOR", moderate: "DELAY", minor: "MINOR", clear: "CLEAR" }[sev];
-        const roadText = slide.shield ? "" : `<span class="tk-road">${escapeHtml(inc.road)}</span>`;
-        return `${shieldHtml(slide.shield)}${roadText}<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
+        return `<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
       }
       case "game": {
         const g = slide.game;
@@ -3478,6 +3490,7 @@ if (typeof document !== "undefined") {
       [timeText && `<span class="tk-clock">${escapeHtml(timeText)}</span>`, wx && `<span class="tk-wx">${escapeHtml(wx)}</span>`].filter(Boolean).join("");
 
     const tag = root.querySelector(".tk-tag");
+    tag.classList.toggle("tk-tag-hidden", !slide.category);
     tag.querySelector(".tk-cat").textContent = slide.category;
     tag.querySelector(".tk-sub").textContent = slide.sub || "";
     if (tagChanged) {
@@ -3494,7 +3507,14 @@ if (typeof document !== "undefined") {
     }
     const item = document.createElement("div");
     item.className = `tk-item ${catChanged ? "tk-enter-section" : "tk-enter"}`;
-    item.innerHTML = `<div class="tk-track">${tickerBodyHtml(slide)}</div>`;
+    // Traffic: [shield │ road name] stays put; only the details next to it scroll.
+    let fixed = "";
+    if (slide.type === "traffic") {
+      const name = roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
+      fixed = `<div class="tk-fixed">${shieldHtml(slide.shield)}${name ? `<span class="tk-road">${escapeHtml(name)}</span>` : ""}<span class="tk-fixed-sep"></span></div>`;
+      item.classList.add("tk-has-fixed");
+    }
+    item.innerHTML = `${fixed}<div class="tk-scroll"><div class="tk-track">${tickerBodyHtml(slide)}</div></div>`;
     body.appendChild(item);
     root.querySelector(".tk-meta").innerHTML = counter;
 
@@ -3505,9 +3525,10 @@ if (typeof document !== "undefined") {
     // the next item comes in only after that.
     let duration = slide.durationMs || 5000;
     const track = item.querySelector(".tk-track");
-    const edge = 18;
-    if (track.scrollWidth + edge * 2 > body.clientWidth) {
-      const distance = track.scrollWidth + edge;
+    const scroller = item.querySelector(".tk-scroll");
+    // The scroll area clips at its own left edge (right after the tag, or after the road block).
+    if (track.scrollWidth > scroller.clientWidth) {
+      const distance = track.scrollWidth;
       const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
       item.classList.add("tk-marquee");
       track.style.setProperty("--tk-shift", `-${distance}px`);

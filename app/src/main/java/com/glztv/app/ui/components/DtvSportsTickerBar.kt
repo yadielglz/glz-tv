@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -454,7 +456,8 @@ private fun buildTickerSlides(
     cycle: Int,
     nowMillis: Long
 ): List<TickerSlide> = buildList {
-    add(TickerSlide("GLZ TV", "LIVE", categoryAccentColor("GLZ TV"), 0, 0, 4_000L, TickerSlideContent.Intro))
+    // Intro has no category tag: the content is just "GLZ TV  LIVE".
+    add(TickerSlide("", "", categoryAccentColor("GLZ TV"), 0, 0, 4_000L, TickerSlideContent.Intro))
 
     if (options.showNews) {
         val sections = buildList {
@@ -653,6 +656,10 @@ fun DtvSportsTickerBar(
                 },
                 label = "ticker_tag"
             ) { category ->
+                if (category.isEmpty()) {
+                    Spacer(Modifier.width(0.dp))
+                    return@AnimatedContent
+                }
                 val accent = tagAccent
                 Row(
                     modifier = Modifier
@@ -707,32 +714,16 @@ fun DtvSportsTickerBar(
                     label = "ticker_content"
                 ) { (index, slideCycle, slide) ->
                     val key = index + slideCycle * 10_000
-                    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-                        val containerPx = constraints.maxWidth
-                        val edgePx = with(density) { CONTENT_EDGE_PADDING.toPx() }
-                        var contentPx by remember(key) { mutableIntStateOf(0) }
-                        val overflows = contentPx > 0 && contentPx + edgePx * 2 > containerPx
-                        val offset = remember(key) { Animatable(0f) }
-                        LaunchedEffect(key, overflows, contentPx) {
-                            offset.snapTo(0f)
-                            if (!overflows) return@LaunchedEffect
-                            // Pause, then scroll left until the whole line has passed under the category tag.
-                            val distance = contentPx + edgePx
-                            delay(MARQUEE_START_DELAY_MS)
-                            offset.animateTo(-distance, tween((distance / velocityPx * 1000f).toInt(), easing = LinearEasing))
-                        }
-                        Row(
-                            modifier = Modifier
-                                .align(if (overflows) Alignment.CenterStart else Alignment.Center)
-                                .padding(horizontal = CONTENT_EDGE_PADDING)
-                                .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                                .onSizeChanged { size ->
-                                    contentPx = size.width
-                                    scrollBySlide[key] = if (size.width + edgePx * 2 > containerPx) (size.width + edgePx).toInt() else 0
-                                }
-                                .graphicsLayer { translationX = offset.value },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    val traffic = slide.content as? TickerSlideContent.Traffic
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        if (traffic != null) TickerTrafficRoad(traffic.incident, traffic.shield)
+                        TickerMarqueeArea(
+                            key = key,
+                            velocityPx = velocityPx,
+                            startPadding = if (traffic != null) 0.dp else CONTENT_EDGE_PADDING,
+                            alignStart = traffic != null,
+                            onScrollDistance = { scrollBySlide[key] = it },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
                             TickerSlideBody(slide = slide, showLocation = options.showLocation)
                         }
@@ -757,6 +748,53 @@ fun DtvSportsTickerBar(
     }
 }
 
+/**
+ * Centers content that fits. Content that doesn't pauses, then scrolls left until it has fully
+ * left the area (under the category tag); [onScrollDistance] reports that distance (0 when it fits)
+ * so the slide stays up for the whole scroll.
+ */
+@Composable
+private fun TickerMarqueeArea(
+    key: Int,
+    velocityPx: Float,
+    startPadding: Dp,
+    alignStart: Boolean,
+    onScrollDistance: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val containerPx = constraints.maxWidth
+        val startPx = with(density) { startPadding.toPx() }
+        val endPx = with(density) { CONTENT_EDGE_PADDING.toPx() }
+        var contentPx by remember(key) { mutableIntStateOf(0) }
+        val overflows = contentPx > 0 && contentPx + startPx + endPx > containerPx
+        val offset = remember(key) { Animatable(0f) }
+        LaunchedEffect(key, overflows, contentPx) {
+            offset.snapTo(0f)
+            if (!overflows) return@LaunchedEffect
+            val distance = contentPx + startPx
+            delay(MARQUEE_START_DELAY_MS)
+            offset.animateTo(-distance, tween((distance / velocityPx * 1000f).toInt(), easing = LinearEasing))
+        }
+        Row(
+            modifier = Modifier
+                .align(if (overflows || alignStart) Alignment.CenterStart else Alignment.Center)
+                .padding(start = startPadding, end = CONTENT_EDGE_PADDING)
+                .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                .onSizeChanged { size ->
+                    contentPx = size.width
+                    onScrollDistance(if (size.width + startPx + endPx > containerPx) (size.width + startPx).toInt() else 0)
+                }
+                .graphicsLayer { translationX = offset.value },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+    }
+}
+
 @Composable
 private fun TickerSlideBody(slide: TickerSlide, showLocation: Boolean) {
     when (val content = slide.content) {
@@ -764,7 +802,7 @@ private fun TickerSlideBody(slide: TickerSlide, showLocation: Boolean) {
         is TickerSlideContent.News -> TickerNewsItem(content.headline)
         is TickerSlideContent.WeatherCurrent -> TickerWeatherCurrentItem(weather = content.weather, showLocation = showLocation)
         is TickerSlideContent.WeatherForecast -> TickerWeatherForecastItem(days = content.days)
-        is TickerSlideContent.Traffic -> TickerTrafficItem(content.incident, content.shield)
+        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
         is TickerSlideContent.Game -> {
             TickerSectionPill(content.section)
             TickerGameItem(game = content.game)
@@ -787,35 +825,23 @@ private fun TickerLeagueIntro(intro: TickerSlideContent.LeagueIntro) {
 private fun TickerIntro() {
     val transition = rememberInfiniteTransition(label = "ticker_intro")
     val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.05f,
+        initialValue = 0.96f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(tween(1_100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "intro_pulse"
     )
-    val shimmer by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Reverse),
-        label = "intro_shimmer"
-    )
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(
+        modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Image(
             painter = painterResource(id = R.drawable.glztv_logo_horizontal),
             contentDescription = "GLZ TV",
             contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .height(20.dp)
-                .graphicsLayer { scaleX = pulse; scaleY = pulse }
+            modifier = Modifier.height(20.dp)
         )
-        Text(
-            text = "LIVE · CONNECTED TO GLZ HUB",
-            color = Color.White.copy(alpha = shimmer),
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 2.4.sp,
-            maxLines = 1
-        )
+        TickerSectionPill("LIVE")
     }
 }
 
@@ -864,14 +890,38 @@ private fun TickerNewsItem(headline: NewsHeadline) {
     }
 }
 
+/** Spelled-out road name next to its shield: I-4 → INTERSTATE 4, SR-528 → STATE ROAD 528. Null for named roads. */
+internal fun roadDisplayName(road: String): String? {
+    val text = road.uppercase(Locale.US).replace(Regex("\\s+"), " ").trim()
+    Regex("^I[-\\s]?(\\d{1,3})\\b").find(text)?.let { return "INTERSTATE ${it.groupValues[1]}" }
+    Regex("^US[-\\s]?(\\d{1,3})\\b").find(text)?.let { return "US HIGHWAY ${it.groupValues[1]}" }
+    Regex("^CR[-\\s]?(\\d{1,4})\\b").find(text)?.let { return "COUNTY ROAD ${it.groupValues[1]}" }
+    Regex("^PR[-\\s]?(\\d{1,4})\\b").find(text)?.let { return "CARRETERA ${it.groupValues[1]}" }
+    Regex("^(SR|FL|GA|TX|SH|VA|STATE ROAD|STATE ROUTE|HWY)[-\\s]?(\\d{1,4})\\b").find(text)?.let { return "STATE ROAD ${it.groupValues[2]}" }
+    return null
+}
+
+/** Fixed left part of a traffic item: [shield │ road name]. It doesn't scroll. */
 @Composable
-private fun TickerTrafficItem(incident: TrafficIncident, shield: RoadShield?) {
-    if (shield != null) {
-        RoadShieldBadge(shield)
-    } else {
-        Text(incident.road, color = LEAD_SCORE_YELLOW, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1)
+private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
+    Row(
+        modifier = Modifier.fillMaxHeight().padding(start = CONTENT_EDGE_PADDING, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (shield != null) RoadShieldBadge(shield)
+        val name = roadDisplayName(incident.road) ?: if (shield == null) incident.road else null
+        if (!name.isNullOrBlank()) {
+            Text(name, color = LEAD_SCORE_YELLOW, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, softWrap = false)
+        }
+        Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.18f)))
     }
+}
+
+/** Scrolling part of a traffic item: severity + what's happening, where, and the delay. */
+@Composable
+private fun TickerTrafficData(incident: TrafficIncident) {
     val (label, bg, fg) = when (incident.severity) {
         "MAJOR" -> Triple("MAJOR", Color(0xFFE11D2A), Color.White)
         "CLEAR" -> Triple("CLEAR", Color(0xFF16A34A), Color.White)

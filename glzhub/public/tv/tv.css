@@ -1557,7 +1557,13 @@ img {
   justify-content: center;
   padding: 0 18px;
 }
-.tk-item.tk-marquee { justify-content: flex-start; }
+.tk-item { gap: 0; }
+.tk-scroll { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.tk-item.tk-marquee .tk-scroll, .tk-item.tk-has-fixed .tk-scroll { justify-content: flex-start; }
+.tk-item.tk-has-fixed { padding-right: 18px; }
+.tk-fixed { flex: none; display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; white-space: nowrap; font-size: 17px; }
+.tk-fixed-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.18); margin-left: 4px; }
+.tk-tag.tk-tag-hidden { display: none; }
 .tk-track { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
 .tk-item.tk-enter { animation: tk-flip-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .tk-item.tk-enter-section { animation: tk-slide-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
