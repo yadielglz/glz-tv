@@ -229,14 +229,17 @@ img {
 }
 
 /* ── DirecTV HD Top Bar ────────────────────────────────────────────────────── */
+/* In an iOS/iPadOS home-screen app (black-translucent status bar + viewport-fit=cover) the page draws
+   under the status bar, and iOS blurs that strip. Grow the bar by the top inset so the tabs sit below it.
+   The inset is 0 in browsers and on Android, so nothing changes there. */
 .topbar {
-  height: var(--topbar-h);
+  height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 22px;
+  padding: env(safe-area-inset-top, 0px) max(22px, env(safe-area-inset-right, 0px)) 0 max(22px, env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, #0f1726 0%, #0a101b 100%);
   border-bottom: 1px solid var(--border-subtle);
   z-index: 30;
@@ -1710,8 +1713,7 @@ img {
 
 @media (max-width: 720px) {
   .topbar {
-    padding: env(safe-area-inset-top, 0px) 12px 0;
-    height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
     gap: 8px;
   }
   .topbar-status,
@@ -3311,7 +3313,7 @@ body.dpad-mode :focus,
     --epg-slot-w: 165px;
   }
   .topbar {
-    padding: 0 14px;
+    padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
     gap: 10px;
   }
   .topbar-left {
