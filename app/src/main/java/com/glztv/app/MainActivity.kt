@@ -3972,6 +3972,9 @@ private fun ImmersivePlayerScreen(
     }
     var surfChannel by remember { mutableStateOf<Channel?>(null) }
     var surfIndex by remember { mutableStateOf<Int?>(null) }
+    // Mini EPG (DOWN): previous / selected / next channel with the next 2 hours. Index into channels.
+    var miniEpgIndex by remember { mutableStateOf<Int?>(null) }
+    var miniEpgRevision by remember { mutableStateOf(0) }
     var surfRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
     var streamUnavailableBanner by remember(channel.id, isStreamUnavailable) {
@@ -4036,6 +4039,7 @@ private fun ImmersivePlayerScreen(
         showOsd = false
         surfChannel = null
         surfIndex = null
+        miniEpgIndex = null
         digitBuffer = ""
         streamUnavailableBanner = false
     }
@@ -4043,8 +4047,15 @@ private fun ImmersivePlayerScreen(
         if (showOsd || drawer != PlayerDrawer.None) {
             surfChannel = null
             surfIndex = null
+            miniEpgIndex = null
             digitBuffer = ""
         }
+    }
+    // The Mini EPG closes on its own after 10s without a key press (it never tunes by itself).
+    LaunchedEffect(miniEpgIndex, miniEpgRevision) {
+        if (miniEpgIndex == null) return@LaunchedEffect
+        delay(10_000L)
+        miniEpgIndex = null
     }
     // Channel Surfer auto-tune: dwelling 9.0s on a surfed channel tunes to it automatically
     LaunchedEffect(surfIndex, surfRevision) {
@@ -4087,6 +4098,24 @@ private fun ImmersivePlayerScreen(
         surfRevision++
     }
 
+    fun openMiniEpg() {
+        if (channels.isEmpty()) return
+        surfChannel = null
+        surfIndex = null
+        digitBuffer = ""
+        now = System.currentTimeMillis()
+        miniEpgIndex = currentChannelIndex()
+        miniEpgRevision++
+    }
+
+    fun stepMiniEpg(direction: Int) {
+        val current = miniEpgIndex ?: return
+        if (channels.isEmpty()) return
+        miniEpgIndex = ((current + direction) % channels.size + channels.size) % channels.size
+        now = System.currentTimeMillis()
+        miniEpgRevision++
+    }
+
     fun digitFromKeyCode(keyCode: Int): Int? = when (keyCode) {
         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
         in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
@@ -4096,6 +4125,8 @@ private fun ImmersivePlayerScreen(
     BackHandler {
         if (digitBuffer.isNotEmpty()) {
             digitBuffer = ""
+        } else if (miniEpgIndex != null) {
+            miniEpgIndex = null
         } else if (surfChannel != null) {
             surfChannel = null
             surfIndex = null
@@ -4157,6 +4188,9 @@ private fun ImmersivePlayerScreen(
                     if (digitBuffer.isNotEmpty()) {
                         digitBuffer = ""
                         return@onPreviewKeyEvent true
+                    } else if (miniEpgIndex != null) {
+                        miniEpgIndex = null
+                        return@onPreviewKeyEvent true
                     } else if (surfChannel != null) {
                         surfChannel = null
                         surfIndex = null
@@ -4172,6 +4206,30 @@ private fun ImmersivePlayerScreen(
                     } else if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
                         onExit()
                         return@onPreviewKeyEvent true
+                    }
+                }
+
+                // Mini EPG open: UP/DOWN browse, OK tunes; anything else closes it and works as usual.
+                val miniIdx = miniEpgIndex
+                if (miniIdx != null && drawer == PlayerDrawer.None && !showOsd) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BUTTON_A -> {
+                            val target = channels.getOrNull(miniIdx)
+                            miniEpgIndex = null
+                            if (target != null && !isSameChannel(target, channel)) onTune(target)
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            miniEpgIndex = null
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> miniEpgIndex = null
                     }
                 }
 
@@ -4288,7 +4346,7 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, DOWN / CH- / L1 steps -1
+                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, CH- / L1 steps -1
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_CHANNEL_UP,
                     KeyEvent.KEYCODE_BUTTON_R1 -> {
@@ -4297,7 +4355,13 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    // DOWN opens the Mini EPG (previous / current / next with the next 2 hours)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
+                            openMiniEpg()
+                            true
+                        } else drawer == PlayerDrawer.None
+                    }
                     KeyEvent.KEYCODE_CHANNEL_DOWN,
                     KeyEvent.KEYCODE_BUTTON_L1 -> {
                         if (drawer == PlayerDrawer.None) {
@@ -4417,6 +4481,30 @@ private fun ImmersivePlayerScreen(
                     nowMillis = now,
                     isCurrentChannel = isSameChannel(previewCh, channel),
                     countdownProgress = surfCountdown.value
+                )
+            }
+        }
+
+        // Mini EPG (DOWN): previous / selected / next channel, now + next 2 hours
+        AnimatedVisibility(
+            visible = drawer == PlayerDrawer.None && !showOsd && miniEpgIndex != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp, start = 28.dp, end = 28.dp),
+            enter = fadeIn(animationSpec = tween(150)) + slideInVertically(animationSpec = tween(150)) { it / 2 },
+            exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it / 2 }
+        ) {
+            val idx = miniEpgIndex
+            if (idx != null && channels.isNotEmpty()) {
+                val size = channels.size
+                val selectedCh = channels[idx.coerceIn(0, size - 1)]
+                com.glztv.app.ui.components.DtvMiniEpgBar(
+                    previous = if (size > 1) channels[(idx - 1 + size) % size] else null,
+                    selected = selectedCh,
+                    next = if (size > 2) channels[(idx + 1) % size] else null,
+                    tunedChannel = channel,
+                    guide = guide,
+                    nowMillis = now
                 )
             }
         }
@@ -5349,7 +5437,8 @@ private fun ImmersivePlayerScreen(
         AnimatedVisibility(
             visible = sportsTickerEnabled &&
                 drawer == PlayerDrawer.None &&
-                surfChannel == null,
+                surfChannel == null &&
+                miniEpgIndex == null,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
             exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
