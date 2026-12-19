@@ -1450,8 +1450,8 @@ function updateNavBadges() {
   const fleetText = $("#fleetHealthText");
   if (fleetText) {
     fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · v1.51.6.10`
-      : "Fleet Ready · v1.51.6.10";
+      ? `${onlineCount} of ${total} Online · v1.51.6.20`
+      : "Fleet Ready · v1.51.6.20";
   }
 }
 
