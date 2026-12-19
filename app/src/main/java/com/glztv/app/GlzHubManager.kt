@@ -68,7 +68,9 @@ object GlzHubManager {
     ) : HubCommand
 
     data class CheckUpdateCommand(
-        override val id: String
+        override val id: String,
+        /** GLZ Hub "Update now": install right away (restart to update) instead of only checking. */
+        val install: Boolean = false
     ) : HubCommand
 
     fun installationId(prefs: SharedPreferences): String {
@@ -381,7 +383,7 @@ object GlzHubManager {
                 if (action == "force_refresh") {
                     add(ForceRefreshCommand(id))
                 } else if (action == "check_update") {
-                    add(CheckUpdateCommand(id))
+                    add(CheckUpdateCommand(id, install = item.optJSONObject("payload")?.optBoolean("install", false) == true))
                 } else if (action == "install_app") {
                     val payload = item.optJSONObject("payload") ?: continue
                     val packageName = payload.optString("packageName")

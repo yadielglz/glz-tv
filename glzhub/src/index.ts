@@ -775,7 +775,7 @@ async function forceRefreshDevice(request: Request, env: Env, deviceId: string):
   return json({ ok: true, device: enrichDeviceRecord(devices[0]), isOnline: Boolean(isOnline) });
 }
 
-async function checkUpdateDevice(request: Request, env: Env, deviceId: string): Promise<Response> {
+async function checkUpdateDevice(request: Request, env: Env, deviceId: string, install = false): Promise<Response> {
   const user = await adminUser(request, env);
   const currentRows = await supabaseJson(
     env,
@@ -794,7 +794,8 @@ async function checkUpdateDevice(request: Request, env: Env, deviceId: string): 
     method: "POST", headers: { prefer: "return=representation" },
     body: JSON.stringify({
       owner_id: user.id, device_id: deviceId, action: "check_update",
-      payload: { timestamp: nowIso }
+      // install: the TV downloads and installs right away (Android 12+: no prompt, the app restarts).
+      payload: { timestamp: nowIso, install }
     })
   }).catch(async () => {
     // Fallback if migration 028 check constraint hasn't been applied yet
@@ -1347,6 +1348,28 @@ async function deleteApp(request: Request, env: Env, appId: string): Promise<Res
   ) as Record<string, unknown>[];
   if (!apps[0]) return json({ error: "App not found." }, 404);
   return json({ ok: true });
+}
+
+/** "Update all TVs": queue an install-now update for every online Android device of this owner. */
+async function updateAllDevices(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const since = encodeURIComponent(new Date(Date.now() - 10 * 60_000).toISOString());
+  const devices = await supabaseJson(
+    env,
+    `/rest/v1/devices?owner_id=eq.${user.id}&last_seen_at=gt.${since}&select=id,platform`
+  ) as Record<string, unknown>[];
+  const android = (devices || []).filter((d) => /android/i.test(String(d.platform || "")));
+  if (!android.length) return json({ ok: true, queued: 0 });
+  const nowIso = new Date().toISOString();
+  await supabaseJson(env, "/rest/v1/device_commands", {
+    method: "POST",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify(android.map((d) => ({
+      owner_id: user.id, device_id: d.id, action: "check_update",
+      payload: { timestamp: nowIso, install: true }
+    })))
+  });
+  return json({ ok: true, queued: android.length });
 }
 
 async function queueInstall(request: Request, env: Env, deviceId: string): Promise<Response> {
@@ -7110,6 +7133,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (forceRefresh && request.method === "POST") return forceRefreshDevice(request, env, forceRefresh[1]);
   const checkUpdate = path.match(/^\/api\/v1\/admin\/devices\/([0-9a-f-]+)\/check-update$/i);
   if (checkUpdate && request.method === "POST") return checkUpdateDevice(request, env, checkUpdate[1]);
+  const updateNow = path.match(/^\/api\/v1\/admin\/devices\/([0-9a-f-]+)\/update-now$/i);
+  if (updateNow && request.method === "POST") return checkUpdateDevice(request, env, updateNow[1], true);
+  if (path === "/api/v1/admin/devices/update-all" && request.method === "POST") return updateAllDevices(request, env);
   const adminGroup = path.match(/^\/api\/v1\/admin\/box-groups\/([0-9a-f-]+)$/i);
   if (adminGroup && request.method === "PATCH") return updateBoxGroup(request, env, adminGroup[1]);
   if (adminGroup && request.method === "DELETE") return deleteBoxGroup(request, env, adminGroup[1]);

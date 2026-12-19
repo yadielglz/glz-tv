@@ -497,6 +497,11 @@ internal fun TvScreen(
         )
     }
     var availableUpdate by remember { mutableStateOf<GithubUpdateManager.UpdateInfo?>(null) }
+    // "Restart to update": the APK is downloaded in the background; installing it restarts the app.
+    var readyUpdateApk by remember { mutableStateOf<java.io.File?>(null) }
+    var readyUpdateVersion by remember { mutableStateOf<String?>(null) }
+    val updateReady = readyUpdateApk != null && readyUpdateVersion != null &&
+        readyUpdateVersion == availableUpdate?.version
     var updateDownloadStatus by remember { mutableStateOf<String?>(null) }
     var updateDownloading by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -1023,6 +1028,34 @@ internal fun TvScreen(
         )
     }
 
+    /**
+     * Downloads the available update in the background so the top bar can offer "Restart to update".
+     * With [installNow] it also installs it (Android 12+: no prompt) and the app restarts on the new version.
+     */
+    suspend fun prepareAppUpdate(installNow: Boolean): String {
+        val update = availableUpdate ?: return "Version ${BuildConfig.VERSION_NAME} is current"
+        if (!GithubUpdateManager.canInstall(context)) {
+            showUpdateModal = true
+            return "Version ${update.version} available · allow installs from GLZ TV on this TV"
+        }
+        val cached = readyUpdateApk?.takeIf { it.exists() && readyUpdateVersion == update.version }
+        val apk = cached ?: run {
+            if (!installNow && prefs.getBoolean(WIFI_ONLY_UPDATES, true) && isMeteredConnection(context)) {
+                return "Version ${update.version} available · waiting for Wi-Fi to download"
+            }
+            runCatching {
+                withContext(Dispatchers.IO) { GithubUpdateManager.download(context, client, update) }
+            }.getOrElse { return "Update download failed: ${it.message}" }
+        }
+        readyUpdateApk = apk
+        readyUpdateVersion = update.version
+        if (!installNow) return "Version ${update.version} downloaded · Restart to update"
+        return runCatching {
+            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
+            "Installing ${update.version} · GLZ TV will restart"
+        }.getOrElse { "Update install failed: ${it.message}" }
+    }
+
     suspend fun syncEverythingNow(onProgress: (Int, String) -> Unit): String {
         fun report(percent: Int, message: String, syncStatus: String = "syncing") {
             status = message
@@ -1044,8 +1077,9 @@ internal fun TvScreen(
                 command = command,
                 onCheckUpdate = {
                     val msg = checkForAppUpdate()
-                    if (availableUpdate != null) showUpdateModal = true
-                    msg
+                    if (availableUpdate == null) msg
+                    else if (command is GlzHubManager.CheckUpdateCommand && command.install) prepareAppUpdate(installNow = true)
+                    else { showUpdateModal = true; prepareAppUpdate(installNow = false) }
                 }
             ) {
                 if (!alreadyRefreshedSources) {
@@ -1127,8 +1161,9 @@ internal fun TvScreen(
                     command = command,
                     onCheckUpdate = {
                         val msg = checkForAppUpdate()
-                        if (availableUpdate != null) showUpdateModal = true
-                        msg
+                        if (availableUpdate == null) msg
+                        else if (command is GlzHubManager.CheckUpdateCommand && command.install) prepareAppUpdate(installNow = true)
+                        else { showUpdateModal = true; prepareAppUpdate(installNow = false) }
                     }
                 ) {
                     loadSources(forceRefresh = true)
@@ -1221,8 +1256,9 @@ internal fun TvScreen(
                         command = command,
                         onCheckUpdate = {
                             val msg = checkForAppUpdate()
-                            if (availableUpdate != null) showUpdateModal = true
-                            msg
+                            if (availableUpdate == null) msg
+                            else if (command is GlzHubManager.CheckUpdateCommand && command.install) prepareAppUpdate(installNow = true)
+                            else { showUpdateModal = true; prepareAppUpdate(installNow = false) }
                         }
                     ) {
                         loadSources(forceRefresh = true)
@@ -1276,6 +1312,7 @@ internal fun TvScreen(
         delay(6_000L)
         while (true) {
             checkForAppUpdate()
+            if (availableUpdate != null) prepareAppUpdate(installNow = isForceUpdate)
             delay(6 * 60 * 60 * 1000L)
         }
     }
@@ -1609,6 +1646,7 @@ internal fun TvScreen(
                 weather = weather,
                 loading = loading,
                 hasUpdate = availableUpdate != null,
+                updateReady = updateReady,
                 captionsEnabled = captionsEnabled,
                 sleepTimerRemainingMinutes = sleepTimerRemainingMin,
                 activeChannel = selected,
@@ -1797,6 +1835,7 @@ internal fun TvScreen(
                         showScreensaver = true
                     },
                     hasUpdate = availableUpdate != null,
+                    updateReady = updateReady,
                     onOpenUpdate = { showUpdateModal = true },
                     minimal = false
                 )
@@ -1826,6 +1865,7 @@ internal fun TvScreen(
                     .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
                     ?: guestExperience.propertyName.ifBlank { "Viewer" },
                 hasUpdate = availableUpdate != null,
+                updateReady = updateReady,
                 showMoviesTab = managedMovies.isNotEmpty(),
                 sportsBarKioskEnabled = sportsBarKioskEnabled,
                 onSelectTab = { tab ->
@@ -2625,17 +2665,19 @@ internal fun TvScreen(
                     GithubUpdateManager.requestInstallPermission(context)
                 } else {
                     updateDownloading = true
-                    updateDownloadStatus = "Downloading update…"
+                    updateDownloadStatus = if (updateReady) "Restarting to update…" else "Downloading update…"
                     scope.launch {
                         runCatching {
-                            withContext(Dispatchers.IO) {
-                                GithubUpdateManager.download(context, client, update)
-                            }
-                        }.onSuccess { apk ->
-                            updateDownloadStatus = "Opening system installer…"
-                            GithubUpdateManager.launchInstaller(context, apk)
+                            val apk = readyUpdateApk?.takeIf { updateReady && it.exists() }
+                                ?: withContext(Dispatchers.IO) { GithubUpdateManager.download(context, client, update) }
+                            readyUpdateApk = apk
+                            readyUpdateVersion = update.version
+                            updateDownloadStatus = "Installing · GLZ TV will restart…"
+                            // Android 12+: no confirmation, the app restarts on the new version.
+                            // Older Android shows the system install prompt.
+                            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
                         }.onFailure {
-                            updateDownloadStatus = "Download failed: ${it.message}"
+                            updateDownloadStatus = "Update failed: ${it.message}"
                         }
                         updateDownloading = false
                     }
@@ -2645,7 +2687,8 @@ internal fun TvScreen(
                 if (!isForceUpdate) {
                     showUpdateModal = false
                 }
-            }
+            },
+            primaryLabel = if (updateReady) "Restart to update" else "Update Now"
         )
         }
     }
@@ -7352,3 +7395,9 @@ private fun fetchText(client: OkHttpClient, url: String, headers: Map<String, St
         }
     }
 }
+
+/** True on cellular or other metered connections (respects the "Wi-Fi only updates" setting). */
+private fun isMeteredConnection(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    cm.isActiveNetworkMetered
+}.getOrDefault(false)
