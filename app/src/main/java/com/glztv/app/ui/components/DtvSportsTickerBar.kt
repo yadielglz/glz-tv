@@ -628,19 +628,23 @@ fun DtvSportsTickerBar(
                             fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(Color.White.copy(alpha = 0.06f))
-                ) {
+                // matchParentSize: the line takes the brand block's width instead of stretching the block
+                // across the whole bar (fillMaxWidth here pushed the tag and content off screen).
+                Box(Modifier.matchParentSize()) {
                     Box(
                         Modifier
-                            .fillMaxWidth(progress.value)
-                            .fillMaxHeight()
-                            .background(currentSlide.accent)
-                    )
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(Color.White.copy(alpha = 0.06f))
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(progress.value)
+                                .fillMaxHeight()
+                                .background(currentSlide.accent)
+                        )
+                    }
                 }
             }
 
