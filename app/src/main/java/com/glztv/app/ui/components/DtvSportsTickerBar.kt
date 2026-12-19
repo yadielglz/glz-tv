@@ -70,6 +70,16 @@ import kotlin.math.sin
 
 private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
+/** Games shown per league section (Live / Today / Upcoming) in one pass through the ticker. */
+private const val MAX_GAMES_PER_SECTION = 6
+
+/** Up to [max] items, starting further along on each [cycle] so every item gets its turn. */
+private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
+    if (size <= max) return this
+    val start = ((cycle.toLong() * max) % size).toInt()
+    return List(max) { this[(start + it) % size] }
+}
+
 private sealed interface TickerSlideContent {
     data object BrandPulse : TickerSlideContent
     data class CategoryIntro(val title: String, val subtitle: String, val accent: Color) : TickerSlideContent
@@ -201,7 +211,12 @@ fun DtvSportsTickerBar(
     val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
-    val slides = remember(games, weather, trafficIncidents, options, nowMillis / 60_000L) {
+    // Which pass through the ticker this is. Busy nights have dozens of games per league, so each
+    // pass shows at most MAX_GAMES_PER_SECTION per section and the next pass continues with the rest.
+    // That keeps a full loop short enough that Weather and Traffic (at the end) always come around.
+    var cycle by remember { mutableIntStateOf(0) }
+
+    val slides = remember(games, weather, trafficIncidents, options, nowMillis / 60_000L, cycle) {
         val upcomingHorizon = nowMillis + 16L * 3600_000L
         val eligible = if (options.showSports) {
             games.filter { game ->
@@ -232,18 +247,18 @@ fun DtvSportsTickerBar(
                 if (leagueGames.isEmpty()) continue
                 val accent = categoryAccentColor(league)
 
-                val liveGames = leagueGames.filter { it.isLive }
+                val liveGames = leagueGames.filter { it.isLive }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
                 val todayGames = leagueGames.filter { game ->
                     !game.isLive && (
                         game.endedWithinHours(6, nowMillis) ||
                             (game.isUpcoming && isSameLocalDay(game.startTimeMillis, nowMillis))
                         )
-                }
+                }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
                 val upcomingGames = leagueGames.filter { game ->
                     game.isUpcoming &&
                         !isSameLocalDay(game.startTimeMillis, nowMillis) &&
                         game.startTimeMillis in nowMillis..upcomingHorizon
-                }
+                }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
 
                 // Category intro bumper before scores
                 add(
@@ -430,14 +445,23 @@ fun DtvSportsTickerBar(
         }
     }
 
-    var slideIndex by remember(slides.size) { mutableIntStateOf(0) }
+    // Not keyed on slides.size: scores refresh every minute and games go live or final, which changes
+    // the slide count. Resetting to 0 on every change kept the ticker stuck replaying the first leagues,
+    // so Weather and Traffic at the end were never reached.
+    var slideIndex by remember { mutableIntStateOf(0) }
     val safeIndex = slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
     val currentSlide = slides.getOrNull(safeIndex)
     LaunchedEffect(slides.size, safeIndex) {
         if (slides.size <= 1) return@LaunchedEffect
         val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 4_500L
         delay(waitMs)
-        slideIndex = (safeIndex + 1) % slides.size
+        val next = safeIndex + 1
+        if (next >= slides.size) {
+            slideIndex = 0
+            cycle++
+        } else {
+            slideIndex = next
+        }
     }
 
     val hasLive = remember(games) { games.any { it.isLive } }

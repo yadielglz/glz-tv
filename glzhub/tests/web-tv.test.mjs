@@ -335,3 +335,26 @@ test("Continuous live playback, Color-Coded EPG, and Movies Hero/Series markup &
 
 
 
+
+test("busy nights: each ticker pass caps games per league so Weather and Traffic still come around", () => {
+  const mk = (league, n) => Array.from({ length: n }, (_, i) => ({
+    league, away: { abbr: `A${i}`, score: "1" }, home: { abbr: `H${i}`, score: "2" }, isLive: true, statusText: "LIVE", id: `${league}-${i}`
+  }));
+  const games = [...mk("NCAAF", 20), ...mk("NBA", 12), ...mk("NHL", 9)];
+  const weather = { location: "Orlando", temp: 63, code: 3, forecast: [{ day: "SAT", code: 1, high: 70, low: 55 }] };
+  const trafficIncidents = [{ road: "I-4", summary: "Crash", severity: "MAJOR" }];
+  const pass = (cycle) => buildTickerSlides({ games, weather, trafficIncidents, options: {}, cycle });
+
+  const first = pass(0);
+  const gameSlides = first.filter((s) => s.type === "game");
+  assert.ok(gameSlides.length <= 18, "at most 6 games per league per pass");
+  assert.ok(first.some((s) => s.category === "WEATHER"), "weather is in every pass");
+  assert.ok(first.some((s) => s.type === "traffic"), "traffic is in every pass");
+  const loopMs = first.reduce((sum, s) => sum + s.durationMs, 0);
+  assert.ok(loopMs < 120_000, `a full pass stays under 2 minutes (was ${loopMs}ms)`);
+
+  // Later passes continue with the other games, so every game still gets shown.
+  const seen = new Set();
+  for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
+  assert.equal(seen.size, games.length);
+});

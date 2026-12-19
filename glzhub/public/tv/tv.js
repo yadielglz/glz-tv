@@ -116,7 +116,16 @@ const LEAGUE_FULL_TITLES = {
   F1: "FORMULA 1"
 };
 
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], options = {} } = {}) {
+/** Games per league shown in one pass; the next pass continues with the rest, so Weather and Traffic come around often. */
+export const TICKER_GAMES_PER_LEAGUE = 6;
+
+function rotatingWindow(list, cycle, max) {
+  if (list.length <= max) return list;
+  const start = (cycle * max) % list.length;
+  return Array.from({ length: max }, (_, i) => list[(start + i) % list.length]);
+}
+
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], options = {}, cycle = 0 } = {}) {
   const opts = {
     showSports: options.showSports !== false,
     showWeather: options.showWeather !== false,
@@ -137,7 +146,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         subtitle: "SCORES & SCHEDULE",
         durationMs: 2200
       });
-      for (const g of leagueGames) {
+      for (const g of rotatingWindow(leagueGames, cycle, TICKER_GAMES_PER_LEAGUE)) {
         slides.push({ type: "game", category: league.key, durationMs: 4500, game: g });
       }
     }
@@ -3210,7 +3219,8 @@ if (typeof document !== "undefined") {
       games: state.games,
       weather: state.weather,
       trafficIncidents: state.trafficIncidents,
-      options: state.prefs
+      options: state.prefs,
+      cycle: state.tickerCycle || 0
     });
     const idx = state.tickerIndex % slides.length;
     const slide = slides[idx];
@@ -3325,11 +3335,18 @@ if (typeof document !== "undefined") {
       games: state.games,
       weather: state.weather,
       trafficIncidents: state.trafficIncidents,
-      options: state.prefs
+      options: state.prefs,
+      cycle: state.tickerCycle || 0
     });
     const current = slides[state.tickerIndex % slides.length];
     state.tickerTimer = setTimeout(() => {
-      state.tickerIndex = (state.tickerIndex + 1) % Math.max(1, slides.length);
+      const next = (state.tickerIndex % Math.max(1, slides.length)) + 1;
+      if (next >= slides.length) {
+        state.tickerIndex = 0;
+        state.tickerCycle = (state.tickerCycle || 0) + 1;
+      } else {
+        state.tickerIndex = next;
+      }
       restartTicker();
     }, current?.durationMs || 5000);
   }
