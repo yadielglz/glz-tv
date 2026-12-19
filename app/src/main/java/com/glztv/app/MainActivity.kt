@@ -4090,22 +4090,6 @@ private fun ImmersivePlayerScreen(
         }
     }
 
-    fun stepSurfChannel(direction: Int) {
-        if (channels.isEmpty()) return
-        val existingIdx = surfIndex?.takeIf { it in channels.indices }
-        val nextIndex = if (existingIdx == null) {
-            // Start on the current channel on first UP/DOWN press so user sees where they are before stepping
-            currentChannelIndex()
-        } else {
-            ((existingIdx + direction) % channels.size + channels.size) % channels.size
-        }
-        digitBuffer = ""
-        now = System.currentTimeMillis()
-        surfIndex = nextIndex
-        surfChannel = channels[nextIndex]
-        surfRevision++
-    }
-
     fun openMiniEpg() {
         if (channels.isEmpty()) return
         surfChannel = null
@@ -4221,12 +4205,14 @@ private fun ImmersivePlayerScreen(
                 val miniIdx = miniEpgIndex
                 if (miniIdx != null && drawer == PlayerDrawer.None && !showOsd) {
                     when (keyCode) {
+                        // D-pad follows the on-screen stack (previous above, next below);
+                        // CH+/CH- keep their usual meaning (higher / lower channel).
                         KeyEvent.KEYCODE_DPAD_UP,
-                        KeyEvent.KEYCODE_CHANNEL_UP,
-                        KeyEvent.KEYCODE_BUTTON_R1 -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
-                        KeyEvent.KEYCODE_DPAD_DOWN,
                         KeyEvent.KEYCODE_CHANNEL_DOWN,
-                        KeyEvent.KEYCODE_BUTTON_L1 -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_BUTTON_L1 -> { stepMiniEpg(-1); return@onPreviewKeyEvent true }
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_CHANNEL_UP,
+                        KeyEvent.KEYCODE_BUTTON_R1 -> { stepMiniEpg(1); return@onPreviewKeyEvent true }
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER,
                         KeyEvent.KEYCODE_NUMPAD_ENTER,
@@ -4286,14 +4272,16 @@ private fun ImmersivePlayerScreen(
                         KeyEvent.KEYCODE_BUTTON_R1 -> {
                             showOsd = false
                             playerFocus.requestFocus()
-                            stepSurfChannel(1)
+                            openMiniEpg()
+                            stepMiniEpg(1)
                             return@onPreviewKeyEvent true
                         }
                         KeyEvent.KEYCODE_CHANNEL_DOWN,
                         KeyEvent.KEYCODE_BUTTON_L1 -> {
                             showOsd = false
                             playerFocus.requestFocus()
-                            stepSurfChannel(-1)
+                            openMiniEpg()
+                            stepMiniEpg(-1)
                             return@onPreviewKeyEvent true
                         }
                         // Allow D-Pad navigation and click into OSD action buttons:
@@ -4358,26 +4346,28 @@ private fun ImmersivePlayerScreen(
                             true
                         } else false
                     }
-                    // DirecTV Bottom Channel Surfer: UP / CH+ / R1 steps +1, CH- / L1 steps -1
+                    // UP / DOWN open the Mini EPG on the current channel (it replaces the old surfer bar).
                     KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_CHANNEL_UP,
-                    KeyEvent.KEYCODE_BUTTON_R1 -> {
-                        if (drawer == PlayerDrawer.None) {
-                            stepSurfChannel(1)
-                            true
-                        } else false
-                    }
-                    // DOWN opens the Mini EPG (previous / current / next with the next 2 hours)
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             openMiniEpg()
                             true
                         } else drawer == PlayerDrawer.None
                     }
+                    // CH+ / CH- open it already one channel up / down.
+                    KeyEvent.KEYCODE_CHANNEL_UP,
+                    KeyEvent.KEYCODE_BUTTON_R1 -> {
+                        if (drawer == PlayerDrawer.None) {
+                            openMiniEpg()
+                            stepMiniEpg(1)
+                            true
+                        } else false
+                    }
                     KeyEvent.KEYCODE_CHANNEL_DOWN,
                     KeyEvent.KEYCODE_BUTTON_L1 -> {
                         if (drawer == PlayerDrawer.None) {
-                            stepSurfChannel(-1)
+                            openMiniEpg()
+                            stepMiniEpg(-1)
                             true
                         } else false
                     }
