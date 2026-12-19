@@ -1,6 +1,8 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,18 +10,22 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,20 +43,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -66,28 +77,21 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.sin
 
 private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
-/** Games shown per league section (Live / Today / Upcoming) in one pass through the ticker. */
+/** Games per league section (Live / Final / Today / Upcoming) in one pass; the next pass continues with the rest. */
 private const val MAX_GAMES_PER_SECTION = 6
+private const val LOCAL_HEADLINES_PER_PASS = 4
+private const val NATIONAL_HEADLINES_PER_PASS = 4
+private const val PR_HEADLINES_PER_PASS = 3
 
-/** News headlines per pass; later passes continue with the next ones. */
-private const val HEADLINES_PER_PASS = 3
+/** Long content pauses, scrolls at this speed, then pauses again before the next item. */
+private const val MARQUEE_START_DELAY_MS = 1_400
+private const val MARQUEE_END_HOLD_MS = 1_600L
+private val MARQUEE_VELOCITY = 70.dp
 
-/** Alternates local and national headlines so each pass mixes both. */
-private fun mixHeadlines(headlines: List<NewsHeadline>): List<NewsHeadline> {
-    val local = headlines.filter { it.scope == "local" }
-    val national = headlines.filter { it.scope != "local" }
-    return buildList {
-        for (i in 0 until maxOf(local.size, national.size)) {
-            local.getOrNull(i)?.let(::add)
-            national.getOrNull(i)?.let(::add)
-        }
-    }
-}
+private val TICKER_HEIGHT = 40.dp
 
 /** Up to [max] items, starting further along on each [cycle] so every item gets its turn. */
 private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
@@ -96,47 +100,184 @@ private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
     return List(max) { this[(start + it) % size] }
 }
 
+/**
+ * Where the ticker is: the state/territory for road shields and whether the lineup has Puerto Rico
+ * channels (shows the Puerto Rico news section). Provided once near the top of the app.
+ */
+data class TickerContext(
+    val stateCode: String = "",
+    val includePuertoRico: Boolean = false
+)
+
+val LocalTickerContext = staticCompositionLocalOf { TickerContext() }
+
+/** Two-letter state from a location like "Champions Gate, FL" (PR for Puerto Rico). */
+fun tickerStateCode(location: String): String {
+    if (Regex("puerto\\s*rico", RegexOption.IGNORE_CASE).containsMatchIn(location)) return "PR"
+    return Regex(",\\s*([A-Za-z]{2})\\b").find(location)?.groupValues?.get(1)?.uppercase(Locale.US).orEmpty()
+}
+
+/** True when a channel list has Puerto Rico channels. */
+fun lineupHasPuertoRico(groupsAndNames: Sequence<String>): Boolean {
+    val pr = Regex("(\\bPR\\b|puerto\\s*rico)", RegexOption.IGNORE_CASE)
+    return groupsAndNames.any { pr.containsMatchIn(it) }
+}
+
+// ── Road shields ──────────────────────────────────────────────────────────────────────────────
+// Artwork: OpenStreetMap Americana (CC0 1.0), https://github.com/osm-americana/openstreetmap-americana
+// res/drawable/shield_*.xml. Padding boxes (left, right, top, bottom in sign units) follow Americana's
+// shield definitions so the number sits inside the sign. Texas, Virginia and Puerto Rico are drawn shapes.
+
+enum class ShieldShape { Rounded, Escutcheon, Rect }
+
+data class RoadShield(
+    val kind: String,
+    val number: String,
+    val drawable: Int?,
+    val widthUnits: Float,
+    val heightUnits: Float,
+    val pad: FloatArray, // left, right, top, bottom
+    val textColor: Color,
+    val shape: ShieldShape = ShieldShape.Rounded
+)
+
+private val FL_TOLL_ROUTES = setOf(
+    "91", "112", "408", "414", "417", "429", "451", "453", "528", "538", "568", "570", "589", "618", "821", "836", "874", "878", "924"
+)
+
+fun parseRoadShield(road: String, stateCode: String): RoadShield? {
+    val text = road.uppercase(Locale.US).replace(Regex("\\s+"), " ").trim()
+    Regex("^I[-\\s]?(\\d{1,3})\\b").find(text)?.let { m ->
+        val n = m.groupValues[1]
+        val three = n.length >= 3
+        return RoadShield("interstate", n, if (three) R.drawable.shield_us_interstate_3 else R.drawable.shield_us_interstate_2,
+            if (three) 25f else 20f, 20f, floatArrayOf(4f, 4f, 6f, 5f), Color.White)
+    }
+    Regex("^US[-\\s]?(\\d{1,3})\\b").find(text)?.let { m ->
+        val n = m.groupValues[1]
+        val three = n.length >= 3
+        return RoadShield("us", n, if (three) R.drawable.shield_badge_3 else R.drawable.shield_badge_2,
+            if (three) 25f else 20f, 20f, floatArrayOf(3f, 3f, 4f, 5f), Color.Black)
+    }
+    val m = Regex("^(SR|FL|GA|TX|SH|VA|PR|STATE ROAD|STATE ROUTE|HWY|CR)[-\\s]?(\\d{1,4})\\b").find(text) ?: return null
+    val prefix = m.groupValues[1]
+    val n = m.groupValues[2]
+    val three = n.length >= 3
+    val state = when (prefix) {
+        "FL", "GA", "TX", "VA", "PR" -> prefix
+        "SH" -> "TX"
+        else -> stateCode
+    }
+    val w = if (three) 25f else 20f
+    return when {
+        prefix == "CR" -> RoadShield("county", n, null, w, 20f, floatArrayOf(2f, 2f, 2f, 2f), Color.Black, ShieldShape.Rect)
+        state == "FL" && n in FL_TOLL_ROUTES ->
+            RoadShield("fl-toll", n, R.drawable.shield_us_fl_toll, 20f, 22f, floatArrayOf(2f, 5f, 7.5f, 4.5f), Color.Black)
+        state == "FL" -> RoadShield("fl", n, if (three) R.drawable.shield_us_fl_3 else R.drawable.shield_us_fl_2,
+            w, 20f, floatArrayOf(2f, 4.5f, 6f, 4f), Color.Black)
+        state == "GA" -> RoadShield("ga", n, if (three) R.drawable.shield_us_ga_3 else R.drawable.shield_us_ga_2,
+            if (three) 26f else 20f, 20f, floatArrayOf(3f, 4f, 5f, 4f), Color.Black)
+        state == "VA" -> RoadShield("va", n, null, w, 20f, floatArrayOf(2f, 2f, 2f, 5f), Color.Black, ShieldShape.Escutcheon)
+        else -> RoadShield("state", n, null, w, 20f, floatArrayOf(2f, 2f, 2f, 2f), Color.Black, ShieldShape.Rounded)
+    }
+}
+
+private val EscutcheonShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    moveTo(0f, 0f)
+    lineTo(w, 0f)
+    lineTo(w, h * 0.45f)
+    cubicTo(w, h * 0.78f, w * 0.72f, h * 0.95f, w * 0.5f, h)
+    cubicTo(w * 0.28f, h * 0.95f, 0f, h * 0.78f, 0f, h * 0.45f)
+    close()
+}
+
+@Composable
+fun RoadShieldBadge(shield: RoadShield, heightDp: Dp = 26.dp) {
+    val unit = heightDp / shield.heightUnits
+    val width = unit * shield.widthUnits
+    val (l, r, t, b) = shield.pad.toList()
+    val boxW = unit * (shield.widthUnits - l - r)
+    val boxH = unit * (shield.heightUnits - t - b)
+    val density = LocalDensity.current
+    // Fit the number to the sign's text box (narrow signs with 3+ digits get smaller type).
+    val fontSp = with(density) {
+        minOf(boxH.toPx() * 1.05f, boxW.toPx() / shield.number.length.coerceAtLeast(1) * 1.75f).toSp()
+    }
+    Box(Modifier.width(width).height(heightDp)) {
+        if (shield.drawable != null) {
+            Image(
+                painter = painterResource(shield.drawable),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val shape = when (shield.shape) {
+                ShieldShape.Escutcheon -> EscutcheonShape
+                ShieldShape.Rect -> RoundedCornerShape(1.dp)
+                ShieldShape.Rounded -> RoundedCornerShape(4.dp)
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(if (shield.shape == ShieldShape.Rect) Color(0xFFF4C400) else Color.White)
+                    .border(1.5.dp, Color.Black, shape)
+            )
+        }
+        Box(
+            Modifier
+                .padding(start = unit * l, end = unit * r, top = unit * t, bottom = unit * b)
+                .fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = shield.number,
+                color = shield.textColor,
+                fontSize = fontSp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+// ── Slides ────────────────────────────────────────────────────────────────────────────────────
+
 private sealed interface TickerSlideContent {
-    data object BrandPulse : TickerSlideContent
-    data class CategoryIntro(val title: String, val subtitle: String, val accent: Color) : TickerSlideContent
-    data class SectionIntro(val badge: String, val subtitle: String, val accent: Color, val isLive: Boolean = false) : TickerSlideContent
-    data class Game(val game: SportsGame) : TickerSlideContent
+    data object Intro : TickerSlideContent
+    data class News(val headline: NewsHeadline) : TickerSlideContent
     data class WeatherCurrent(val weather: WeatherInfo) : TickerSlideContent
     data class WeatherForecast(val days: List<ForecastDay>) : TickerSlideContent
-    data class Traffic(val incident: TrafficIncident) : TickerSlideContent
-    data class News(val headline: NewsHeadline) : TickerSlideContent
+    data class Traffic(val incident: TrafficIncident, val shield: RoadShield?) : TickerSlideContent
+    data class Game(val game: SportsGame, val section: String) : TickerSlideContent
 }
 
 private data class TickerSlide(
     val category: String,
-    val itemIndex: Int,
-    val itemCount: Int,
+    val sub: String,
+    val accent: Color,
+    val pos: Int,
+    val count: Int,
     val durationMs: Long,
-    val content: TickerSlideContent,
-    val sectionBadge: String? = null
-) {
-    val isBumper: Boolean
-        get() = content is TickerSlideContent.BrandPulse ||
-            content is TickerSlideContent.CategoryIntro ||
-            content is TickerSlideContent.SectionIntro
-}
-
-/**
- * Exact user-defined broadcast order:
- * 1. GLZ TV Centered Logo Wave Intro (6.5s) -> 2. College Football -> 3. College Basketball ->
- * 4. NHL -> 5. NBA -> 6. NFL -> 7. MLB (if applicable) -> 8. Formula 1 (if applicable) ->
- * 9. Weather (Current, 3-Day, 6.6s) -> 10. Traffic (near location, 6.6s)
- */
-private val LEAGUE_DISPLAY_ORDER = listOf(
-    "NCAAF", "NCAAB", "NHL", "NBA", "NFL", "MLB", "F1"
+    val content: TickerSlideContent
 )
 
-private fun categoryFullTitle(category: String): String = when (category.uppercase(Locale.US)) {
-    "NCAAF" -> "COLLEGE FOOTBALL"
-    "NCAAB" -> "COLLEGE BASKETBALL"
+/** Sports in broadcast order; anything not listed follows in the order the feed returns it. */
+private val LEAGUE_DISPLAY_ORDER = listOf(
+    "NFL", "NCAAF", "NBA", "NCAAB", "NHL", "MLB", "WNBA", "F1", "MLS", "EPL", "UCL", "LIGA MX"
+)
+
+private fun leagueLabel(league: String): String = when (league.uppercase(Locale.US)) {
+    "EPL" -> "PREMIER LEAGUE"
+    "UCL" -> "CHAMPIONS LEAGUE"
     "F1" -> "FORMULA 1"
-    "GLZ TV" -> "GLZ TV"
-    else -> category.uppercase(Locale.US)
+    else -> league.uppercase(Locale.US)
 }
 
 private fun categoryAccentColor(category: String): Color = when (category.uppercase(Locale.US)) {
@@ -144,13 +285,18 @@ private fun categoryAccentColor(category: String): Color = when (category.upperc
     "WEATHER" -> Color(0xFF38BDF8)
     "TRAFFIC" -> Color(0xFFF59E0B)
     "NEWS" -> Color(0xFFE11D48)
+    "NFL" -> Color(0xFF16A34A)
     "NCAAF" -> Color(0xFF1F7A4C)
+    "NBA" -> Color(0xFFE06D22)
     "NCAAB" -> Color(0xFFD97706)
     "NHL" -> Color(0xFF2E86DE)
-    "NBA", "WNBA" -> Color(0xFFE06D22)
-    "NFL" -> Color(0xFF16A34A)
     "MLB" -> Color(0xFFC82838)
+    "WNBA" -> Color(0xFFF97316)
     "F1" -> Color(0xFFE10600)
+    "MLS" -> Color(0xFF5B6CFF)
+    "EPL" -> Color(0xFF7C3AED)
+    "UCL" -> Color(0xFF1D4ED8)
+    "LIGA MX" -> Color(0xFF0F9D58)
     else -> DtvChrome.ElectricBlue
 }
 
@@ -159,10 +305,10 @@ private fun compactWeatherGlyph(code: Int): String = when (code) {
     1, 2 -> "⛅"
     3 -> "☁"
     45, 48 -> "🌫"
-    in 51..67, in 80..82 -> "🌧"
-    in 71..77, in 85..86 -> "❄"
-    in 95..99 -> "⛈"
-    else -> "⛅"
+    51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧"
+    71, 73, 75, 77, 85, 86 -> "❄"
+    95, 96, 99 -> "⛈"
+    else -> "☁"
 }
 
 private fun weatherConditionLabel(code: Int): String = when (code) {
@@ -171,26 +317,26 @@ private fun weatherConditionLabel(code: Int): String = when (code) {
     2 -> "Partly Cloudy"
     3 -> "Overcast"
     45, 48 -> "Fog"
-    in 51..57 -> "Drizzle"
-    in 61..67 -> "Rain"
-    in 71..77, in 85..86 -> "Snow"
-    in 80..82 -> "Showers"
-    in 95..99 -> "Thunderstorms"
-    else -> "Fair"
+    51, 53, 55 -> "Drizzle"
+    61, 63, 65 -> "Rain"
+    71, 73, 75, 77 -> "Snow"
+    80, 81, 82 -> "Showers"
+    85, 86 -> "Snow Showers"
+    95, 96, 99 -> "Thunderstorms"
+    else -> "Cloudy"
 }
 
 private fun shortDayLabel(rawDate: String): String {
     val trimmed = rawDate.trim()
-    if (trimmed.length <= 4) return trimmed.uppercase(Locale.US)
+    if (trimmed.length <= 3) return trimmed.uppercase(Locale.US)
     return runCatching {
         val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(trimmed)
-        if (parsed != null) SimpleDateFormat("EEE", Locale.US).format(parsed).uppercase(Locale.US)
-        else trimmed.take(3).uppercase(Locale.US)
+        SimpleDateFormat("EEE", Locale.US).format(parsed!!).uppercase(Locale.US)
     }.getOrDefault(trimmed.take(3).uppercase(Locale.US))
 }
 
 private fun isSameLocalDay(timeMillis: Long, nowMillis: Long): Boolean {
-    if (timeMillis <= 0L) return true
+    if (timeMillis <= 0L) return false
     val calA = Calendar.getInstance().apply { timeInMillis = timeMillis }
     val calB = Calendar.getInstance().apply { timeInMillis = nowMillis }
     return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
@@ -206,12 +352,95 @@ data class TickerDisplayOptions(
     val showNews: Boolean = true
 )
 
+private fun gameSection(game: SportsGame, nowMillis: Long): String = when {
+    game.isLive -> "LIVE"
+    game.isFinal -> "FINAL"
+    game.startTimeMillis == 0L || isSameLocalDay(game.startTimeMillis, nowMillis) -> "TODAY"
+    else -> "UPCOMING"
+}
+
 /**
- * ESPN BottomLine-style 32dp broadcast ticker for fullscreen Live TV, Multi-View & Home:
- * - Centered pulsing GLZ TV logo with animated broadcast waves (6.5s intro)
- * - 4.5s per sports slide (with 16dp team logos + Yellow lead scores), 6.6s per Weather/Traffic slide
- * - Configurable Sports, Time, Location, Weather, and Traffic visibility via TickerDisplayOptions
+ * One loop, in broadcast order: Intro → News (Local 4, National 4, Puerto Rico 3) → Weather (current 6s,
+ * 5-day 7s) → Traffic (with road shields) → Sports (NFL, NCAAF, NBA, NCAAB, NHL, MLB, WNBA, F1, soccer).
+ * Long sections rotate by [cycle], so each loop shows the next items.
  */
+private fun buildTickerSlides(
+    games: List<SportsGame>,
+    weather: WeatherInfo?,
+    trafficIncidents: List<TrafficIncident>,
+    headlines: List<NewsHeadline>,
+    options: TickerDisplayOptions,
+    context: TickerContext,
+    cycle: Int,
+    nowMillis: Long
+): List<TickerSlide> = buildList {
+    add(TickerSlide("GLZ TV", "LIVE", categoryAccentColor("GLZ TV"), 0, 0, 4_000L, TickerSlideContent.Intro))
+
+    if (options.showNews) {
+        val sections = buildList {
+            add(Triple("local", "LOCAL", LOCAL_HEADLINES_PER_PASS))
+            add(Triple("national", "NATIONAL", NATIONAL_HEADLINES_PER_PASS))
+            if (context.includePuertoRico) add(Triple("pr", "PUERTO RICO", PR_HEADLINES_PER_PASS))
+        }
+        for ((scope, sub, perPass) in sections) {
+            val items = headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass)
+            items.forEachIndexed { i, h ->
+                add(TickerSlide("NEWS", sub, categoryAccentColor("NEWS"), i + 1, items.size, 7_000L, TickerSlideContent.News(h)))
+            }
+        }
+    }
+
+    if (options.showWeather && weather != null) {
+        add(TickerSlide("WEATHER", "CURRENT CONDITIONS", categoryAccentColor("WEATHER"), 0, 0, 6_000L, TickerSlideContent.WeatherCurrent(weather)))
+        val days = if (weather.forecast.size >= 6) weather.forecast.drop(1).take(5) else weather.forecast.take(5)
+        if (days.isNotEmpty()) {
+            add(TickerSlide("WEATHER", "5-DAY OUTLOOK", categoryAccentColor("WEATHER"), 0, 0, 7_000L, TickerSlideContent.WeatherForecast(days)))
+        }
+    }
+
+    if (options.showTraffic && trafficIncidents.isNotEmpty()) {
+        val sub = if (options.showLocation) {
+            weather?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS"
+        } else "LOCAL ROADS"
+        trafficIncidents.forEachIndexed { i, incident ->
+            add(TickerSlide("TRAFFIC", sub, categoryAccentColor("TRAFFIC"), i + 1, trafficIncidents.size, 6_500L,
+                TickerSlideContent.Traffic(incident, parseRoadShield(incident.road, context.stateCode))))
+        }
+    }
+
+    if (options.showSports) {
+        val upcomingHorizon = nowMillis + 16L * 3600_000L
+        val eligible = games.filter { g ->
+            g.isLive || g.endedWithinHours(6, nowMillis) ||
+                (g.isUpcoming && (g.startTimeMillis == 0L || g.startTimeMillis <= upcomingHorizon))
+        }
+        val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
+        val leagues = LEAGUE_DISPLAY_ORDER.filter { it in grouped } + grouped.keys.filter { it !in LEAGUE_DISPLAY_ORDER }
+        for (league in leagues) {
+            val leagueGames = grouped[league].orEmpty()
+            for (section in listOf("LIVE", "FINAL", "TODAY", "UPCOMING")) {
+                val items = leagueGames.filter { gameSection(it, nowMillis) == section }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
+                items.forEachIndexed { i, g ->
+                    add(TickerSlide("SPORTS", leagueLabel(league), categoryAccentColor(league), i + 1, items.size, 4_500L,
+                        TickerSlideContent.Game(g, section)))
+                }
+            }
+        }
+    }
+}
+
+// ── Ticker bar ────────────────────────────────────────────────────────────────────────────────
+
+/** Category tag with a slanted right edge. */
+private val TagShape = GenericShape { size, _ ->
+    val slant = size.height * 0.32f
+    moveTo(0f, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width - slant, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
 @Composable
 fun DtvSportsTickerBar(
     games: List<SportsGame>,
@@ -221,6 +450,7 @@ fun DtvSportsTickerBar(
     modifier: Modifier = Modifier,
     headlines: List<NewsHeadline> = emptyList()
 ) {
+    val context = LocalTickerContext.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -231,280 +461,30 @@ fun DtvSportsTickerBar(
     val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
-    // Which pass through the ticker this is. Busy nights have dozens of games per league, so each
-    // pass shows at most MAX_GAMES_PER_SECTION per section and the next pass continues with the rest.
-    // That keeps a full loop short enough that Weather and Traffic (at the end) always come around.
     var cycle by remember { mutableIntStateOf(0) }
-
-    val slides = remember(games, weather, trafficIncidents, headlines, options, nowMillis / 60_000L, cycle) {
-        val upcomingHorizon = nowMillis + 16L * 3600_000L
-        val eligible = if (options.showSports) {
-            games.filter { game ->
-                game.isLive ||
-                    game.endedWithinHours(6, nowMillis) ||
-                    (game.isUpcoming && (game.startTimeMillis == 0L || game.startTimeMillis <= upcomingHorizon))
-            }
-        } else {
-            emptyList()
-        }
-        val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
-
-        buildList {
-            // 1. Centered GLZ TV Logo Pulse + Animated Broadcast Waves Intro (6.5s)
-            add(
-                TickerSlide(
-                    category = "GLZ TV",
-                    itemIndex = 0,
-                    itemCount = 0,
-                    durationMs = 6_500L,
-                    content = TickerSlideContent.BrandPulse
-                )
-            )
-
-            // 2-8. Sports in exact broadcast order (skipping leagues with no games)
-            for (league in LEAGUE_DISPLAY_ORDER) {
-                val leagueGames = grouped[league].orEmpty()
-                if (leagueGames.isEmpty()) continue
-                val accent = categoryAccentColor(league)
-
-                val liveGames = leagueGames.filter { it.isLive }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
-                val todayGames = leagueGames.filter { game ->
-                    !game.isLive && (
-                        game.endedWithinHours(6, nowMillis) ||
-                            (game.isUpcoming && isSameLocalDay(game.startTimeMillis, nowMillis))
-                        )
-                }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
-                val upcomingGames = leagueGames.filter { game ->
-                    game.isUpcoming &&
-                        !isSameLocalDay(game.startTimeMillis, nowMillis) &&
-                        game.startTimeMillis in nowMillis..upcomingHorizon
-                }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION)
-
-                // Category intro bumper before scores
-                add(
-                    TickerSlide(
-                        category = league,
-                        itemIndex = 0,
-                        itemCount = 0,
-                        durationMs = 2_000L,
-                        content = TickerSlideContent.CategoryIntro(
-                            title = categoryFullTitle(league),
-                            subtitle = "SCORES & SCHEDULE",
-                            accent = accent
-                        )
-                    )
-                )
-
-                // Transition 1: Live Now
-                if (liveGames.isNotEmpty()) {
-                    add(
-                        TickerSlide(
-                            category = league,
-                            itemIndex = 0,
-                            itemCount = 0,
-                            durationMs = 1_900L,
-                            content = TickerSlideContent.SectionIntro(
-                                badge = "LIVE NOW",
-                                subtitle = "",
-                                accent = Color(0xFFFF3B30),
-                                isLive = true
-                            )
-                        )
-                    )
-                    liveGames.forEachIndexed { idx, game ->
-                        add(
-                            TickerSlide(
-                                category = league,
-                                itemIndex = idx,
-                                itemCount = liveGames.size,
-                                durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game),
-                                sectionBadge = "LIVE NOW"
-                            )
-                        )
-                    }
-                }
-
-                // Transition 2: Today (no other words)
-                if (todayGames.isNotEmpty()) {
-                    add(
-                        TickerSlide(
-                            category = league,
-                            itemIndex = 0,
-                            itemCount = 0,
-                            durationMs = 1_900L,
-                            content = TickerSlideContent.SectionIntro(
-                                badge = "TODAY",
-                                subtitle = "",
-                                accent = DtvChrome.ElectricBlue,
-                                isLive = false
-                            )
-                        )
-                    )
-                    todayGames.forEachIndexed { idx, game ->
-                        add(
-                            TickerSlide(
-                                category = league,
-                                itemIndex = idx,
-                                itemCount = todayGames.size,
-                                durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game),
-                                sectionBadge = "TODAY"
-                            )
-                        )
-                    }
-                }
-
-                // Transition 3: Upcoming (next 12-16 hrs)
-                if (upcomingGames.isNotEmpty()) {
-                    add(
-                        TickerSlide(
-                            category = league,
-                            itemIndex = 0,
-                            itemCount = 0,
-                            durationMs = 1_900L,
-                            content = TickerSlideContent.SectionIntro(
-                                badge = "UPCOMING",
-                                subtitle = "NEXT 16 HRS",
-                                accent = Color(0xFF64748B),
-                                isLive = false
-                            )
-                        )
-                    )
-                    upcomingGames.forEachIndexed { idx, game ->
-                        add(
-                            TickerSlide(
-                                category = league,
-                                itemIndex = idx,
-                                itemCount = upcomingGames.size,
-                                durationMs = 4_500L,
-                                content = TickerSlideContent.Game(game),
-                                sectionBadge = "UPCOMING"
-                            )
-                        )
-                    }
-                }
-            }
-
-            // 9. Weather (Current at 6.6s, 5-Day Forecast at 8.5s)
-            if (options.showWeather && weather != null) {
-                val forecastDays = if (weather.forecast.size >= 6) {
-                    weather.forecast.drop(1).take(5)
-                } else {
-                    weather.forecast.take(5)
-                }
-                val weatherSlideCount = if (forecastDays.isNotEmpty()) 2 else 1
-
-                add(
-                    TickerSlide(
-                        category = "WEATHER",
-                        itemIndex = 0,
-                        itemCount = 0,
-                        durationMs = 2_000L,
-                        content = TickerSlideContent.CategoryIntro(
-                            title = "WEATHER",
-                            subtitle = if (forecastDays.isNotEmpty()) "CURRENT & 5-DAY FORECAST" else "CURRENT CONDITIONS",
-                            accent = Color(0xFF38BDF8)
-                        )
-                    )
-                )
-                add(
-                    TickerSlide(
-                        category = "WEATHER",
-                        itemIndex = 0,
-                        itemCount = weatherSlideCount,
-                        durationMs = 6_600L,
-                        content = TickerSlideContent.WeatherCurrent(weather)
-                    )
-                )
-                if (forecastDays.isNotEmpty()) {
-                    add(
-                        TickerSlide(
-                            category = "WEATHER",
-                            itemIndex = 1,
-                            itemCount = weatherSlideCount,
-                            durationMs = 8_500L,
-                            content = TickerSlideContent.WeatherForecast(forecastDays)
-                        )
-                    )
-                }
-            }
-
-            // 10. Live Traffic (only shown when real incidents or a confirmed live clear status exist)
-            if (options.showTraffic && trafficIncidents.isNotEmpty()) {
-                val trafficSubtitle = if (options.showLocation) {
-                    weather?.location?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS"
-                } else {
-                    "LOCAL ROADS"
-                }
-                add(
-                    TickerSlide(
-                        category = "TRAFFIC",
-                        itemIndex = 0,
-                        itemCount = 0,
-                        durationMs = 2_000L,
-                        content = TickerSlideContent.CategoryIntro(
-                            title = "TRAFFIC",
-                            subtitle = trafficSubtitle,
-                            accent = Color(0xFFF59E0B)
-                        )
-                    )
-                )
-                trafficIncidents.forEachIndexed { idx, incident ->
-                    add(
-                        TickerSlide(
-                            category = "TRAFFIC",
-                            itemIndex = idx,
-                            itemCount = trafficIncidents.size,
-                            durationMs = 6_600L,
-                            content = TickerSlideContent.Traffic(incident)
-                        )
-                    )
-                }
-            }
-
-            // 11. News headlines (3 per pass, local and national; Spanish for Puerto Rico)
-            val passHeadlines = if (options.showNews) mixHeadlines(headlines).rotatingWindow(cycle, HEADLINES_PER_PASS) else emptyList()
-            if (passHeadlines.isNotEmpty()) {
-                val spanish = passHeadlines.all { it.lang == "es" }
-                add(
-                    TickerSlide(
-                        category = "NEWS",
-                        itemIndex = 0,
-                        itemCount = 0,
-                        durationMs = 2_000L,
-                        content = TickerSlideContent.CategoryIntro(
-                            title = if (spanish) "NOTICIAS" else "NEWS",
-                            subtitle = if (spanish) "LOCALES Y NACIONALES" else "LOCAL & NATIONAL HEADLINES",
-                            accent = Color(0xFFE11D48)
-                        )
-                    )
-                )
-                passHeadlines.forEachIndexed { idx, headline ->
-                    add(
-                        TickerSlide(
-                            category = "NEWS",
-                            itemIndex = idx,
-                            itemCount = passHeadlines.size,
-                            durationMs = 7_000L,
-                            content = TickerSlideContent.News(headline)
-                        )
-                    )
-                }
-            }
-        }
+    val slides = remember(games, weather, trafficIncidents, headlines, options, context, nowMillis / 60_000L, cycle) {
+        buildTickerSlides(games, weather, trafficIncidents, headlines, options, context, cycle, nowMillis)
     }
 
-    // Not keyed on slides.size: scores refresh every minute and games go live or final, which changes
-    // the slide count. Resetting to 0 on every change kept the ticker stuck replaying the first leagues,
-    // so Weather and Traffic at the end were never reached.
+    // Not keyed on slides.size: scores refresh every minute and the count changes; the ticker keeps its place.
     var slideIndex by remember { mutableIntStateOf(0) }
     val safeIndex = slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
-    val currentSlide = slides.getOrNull(safeIndex)
-    LaunchedEffect(slides.size, safeIndex) {
+    val currentSlide = slides.getOrNull(safeIndex) ?: return
+
+    // How far the current item overflows its space (measured after layout) → it stays up long enough to scroll.
+    val overflowBySlide = remember { mutableStateMapOf<Int, Int>() }
+    val density = LocalDensity.current
+    val velocityPx = with(density) { MARQUEE_VELOCITY.toPx() }
+    val overflowPx = overflowBySlide[safeIndex + cycle * 10_000] ?: 0
+    val slideDurationMs = if (overflowPx > 0) {
+        maxOf(currentSlide.durationMs, MARQUEE_START_DELAY_MS + (overflowPx / velocityPx * 1000f).toLong() + MARQUEE_END_HOLD_MS)
+    } else currentSlide.durationMs
+
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(safeIndex, cycle, slides.size, slideDurationMs) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = slideDurationMs.toInt(), easing = LinearEasing))
         if (slides.size <= 1) return@LaunchedEffect
-        val waitMs = slides.getOrNull(safeIndex)?.durationMs ?: 4_500L
-        delay(waitMs)
         val next = safeIndex + 1
         if (next >= slides.size) {
             slideIndex = 0
@@ -520,648 +500,292 @@ fun DtvSportsTickerBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xF2080B10), Color(0xF50D121B), Color(0xF2080B10))
-                )
-            )
+            .height(TICKER_HEIGHT)
+            .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
-        // Subtle top broadcast hairline (festive crimson-gold when Holiday Theme is active)
+        // Top hairline (festive gold when the Holiday Theme is on)
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
-                .height(if (holidayEnabled) 1.5.dp else 1.dp)
-                .align(Alignment.TopCenter)
-                .then(
-                    if (holidayEnabled) Modifier.background(HolidayThemePalette.TopAccentGradient)
-                    else Modifier.background(DtvChrome.ElectricBlue.copy(alpha = 0.55f))
-                )
+                .height(1.dp)
+                .background(if (holidayEnabled) Color(0xFFD4AF37) else Color.White.copy(alpha = 0.08f))
         )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 1. GLZ TV logo brand anchor
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            // 1. Brand: logo │ clock · weather
             Row(
                 modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF102847), Color(0xFF071426))
-                        )
-                    )
-                    .fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxHeight()
+                    .background(Brush.verticalGradient(listOf(Color(0xFF111A29), Color(0xFF0A111C))))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
-                    Modifier
-                        .width(3.dp)
-                        .fillMaxHeight()
-                        .background(DtvChrome.ElectricBlue)
+                if (hasLive) PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+                    contentDescription = "GLZ TV",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.height(17.dp)
                 )
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (hasLive) {
-                        PulsingLiveDot(color = Color(0xFFFF4D4D), size = 6.dp)
-                    }
-                    Image(
-                        painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                        contentDescription = "GLZ TV",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.height(17.dp)
-                    )
+                Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.16f)))
+                if (options.showTime) {
+                    Text(clockText, color = Color.White, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
                 }
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(DtvChrome.ElectricBlue.copy(alpha = 0.65f))
-                )
+                if (options.showWeather && weather != null) {
+                    Text("${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°", color = Color(0xFF8FD3FF),
+                        fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
 
-            // 2. Location, Weather & Live Clock block (collapses cleanly if all hidden)
-            val anchorLocation = if (options.showLocation) {
-                weather?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
-            } else null
-            val showAnchorWeather = options.showWeather && weather != null
-            val showAnchorTime = options.showTime
-            val showInfoBlock = anchorLocation != null || showAnchorWeather || showAnchorTime
-
-            if (showInfoBlock) {
+            // 2. Category │ Sub-category tag: wipes in on a new section, the sub-category flips on a change
+            AnimatedContent(
+                targetState = currentSlide.category to currentSlide.accent,
+                transitionSpec = {
+                    (expandHorizontally(tween(420, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) + fadeIn(tween(200))) togetherWith
+                        (shrinkHorizontally(tween(260), shrinkTowards = Alignment.Start) + fadeOut(tween(160)))
+                },
+                label = "ticker_tag"
+            ) { (category, accent) ->
                 Row(
                     modifier = Modifier
-                        .background(Color(0xFF141B26))
                         .fillMaxHeight()
-                        .padding(horizontal = 11.dp),
+                        .clip(TagShape)
+                        .background(Brush.verticalGradient(listOf(accent.copy(alpha = 1f), accent.copy(red = accent.red * 0.82f, green = accent.green * 0.82f, blue = accent.blue * 0.82f))))
+                        .padding(start = 12.dp, end = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (anchorLocation != null) {
-                        Text(
-                            text = anchorLocation,
-                            color = Color(0xFF38BDF8),
-                            fontSize = 11.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (showAnchorWeather || showAnchorTime) {
-                            Box(
-                                Modifier
-                                    .width(1.dp)
-                                    .height(12.dp)
-                                    .background(Color.White.copy(alpha = 0.22f))
-                            )
+                    Text(category, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
+                    val sub = if (currentSlide.category == category) currentSlide.sub else ""
+                    if (sub.isNotBlank()) {
+                        Box(Modifier.width(1.dp).height(14.dp).background(Color.White.copy(alpha = 0.5f)))
+                        AnimatedContent(
+                            targetState = sub,
+                            transitionSpec = {
+                                (slideInVertically(tween(260)) { it } + fadeIn(tween(220))) togetherWith
+                                    (slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)))
+                            },
+                            label = "ticker_sub"
+                        ) { s ->
+                            Text(s, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontFamily = BarlowCondensedFontFamily,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
                         }
-                    }
-                    if (showAnchorWeather && weather != null) {
-                        Text(
-                            text = "${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.3.sp,
-                            maxLines = 1
-                        )
-                        if (showAnchorTime) {
-                            Box(
-                                Modifier
-                                    .width(1.dp)
-                                    .height(12.dp)
-                                    .background(Color.White.copy(alpha = 0.22f))
-                            )
-                        }
-                    }
-                    if (showAnchorTime) {
-                        Text(
-                            text = clockText,
-                            color = DtvChrome.SecondaryText,
-                            fontSize = 12.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1
-                        )
                     }
                 }
-
-                // Crisp divider
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
             }
 
-            // 3. Active Category Pill (hidden during centered GLZ TV wave intro so intro spans cleanly)
-            if (currentSlide != null) {
-                if (currentSlide.content !is TickerSlideContent.BrandPulse) {
-                    AnimatedContent(
-                        targetState = currentSlide.category,
-                        transitionSpec = {
-                            (slideInVertically(tween(260)) { it } + fadeIn(tween(200))) togetherWith
-                                (slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)))
-                        },
-                        label = "ticker_category"
-                    ) { category ->
-                        val accent = categoryAccentColor(category)
-                        Row(
-                            modifier = Modifier
-                                .background(Color(0xFF1A2230))
-                                .fillMaxHeight(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(3.dp)
-                                    .fillMaxHeight()
-                                    .background(accent)
-                            )
-                            Text(
-                                text = category,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontFamily = BarlowCondensedFontFamily,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.9.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp)
-                            )
-                        }
-                    }
-
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(Color.White.copy(alpha = 0.14f))
-                    )
-                }
-
-                // 3b. Persistent LIVE NOW / TODAY / UPCOMING badge next to sport during game slides
+            // 3. Content: centered; long content pauses, scrolls to the end, then moves on
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
                 AnimatedContent(
-                    targetState = currentSlide.sectionBadge,
+                    targetState = Triple(safeIndex, cycle, currentSlide),
                     transitionSpec = {
-                        (slideInVertically(tween(240)) { it } + fadeIn(tween(180))) togetherWith
-                            (slideOutVertically(tween(180)) { -it } + fadeOut(tween(140)))
-                    },
-                    label = "ticker_section_badge"
-                ) { badge ->
-                    if (badge != null) {
-                        val isLiveBadge = badge == "LIVE NOW"
-                        val badgeBg = when (badge) {
-                            "LIVE NOW" -> Color(0xFFD92D20)
-                            "TODAY" -> Color(0xFF0057A3)
-                            else -> Color(0xFF334155)
+                        val sectionChange = targetState.third.category != initialState.third.category
+                        if (sectionChange) {
+                            (slideInHorizontally(tween(460, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(360))) togetherWith
+                                (slideOutHorizontally(tween(280)) { -it / 6 } + fadeOut(tween(220)))
+                        } else {
+                            (slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(300))) togetherWith
+                                (slideOutVertically(tween(300)) { -it } + fadeOut(tween(220)))
                         }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "ticker_content"
+                ) { (index, slideCycle, slide) ->
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        val containerPx = constraints.maxWidth
                         Row(
-                            modifier = Modifier.fillMaxHeight(),
+                            modifier = Modifier.basicMarquee(
+                                iterations = 1,
+                                initialDelayMillis = MARQUEE_START_DELAY_MS,
+                                velocity = MARQUEE_VELOCITY
+                            ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .background(badgeBg)
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 9.dp),
+                                modifier = Modifier.onSizeChanged { size ->
+                                    overflowBySlide[index + slideCycle * 10_000] = (size.width - containerPx).coerceAtLeast(0)
+                                },
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (isLiveBadge) {
-                                    PulsingLiveDot(color = Color.White, size = 5.dp)
-                                }
-                                Text(
-                                    text = badge,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
-                                    maxLines = 1
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .width(1.dp)
-                                    .fillMaxHeight()
-                                    .background(Color.White.copy(alpha = 0.14f))
-                            )
-                        }
-                    }
-                }
-
-                // 4. ESPN BottomLine Content Area + Bottom Countdown Hairline
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    AnimatedContent(
-                        targetState = currentSlide,
-                        transitionSpec = {
-                            if (targetState.content is TickerSlideContent.BrandPulse || initialState.content is TickerSlideContent.BrandPulse) {
-                                fadeIn(tween(380)) togetherWith fadeOut(tween(300))
-                            } else if (targetState.isBumper) {
-                                (slideInHorizontally(tween(320)) { -it / 3 } + fadeIn(tween(260))) togetherWith
-                                    (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
-                            } else {
-                                (slideInVertically(tween(300)) { it } + fadeIn(tween(240))) togetherWith
-                                    (slideOutVertically(tween(240)) { -it } + fadeOut(tween(180)))
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        label = "ticker_content"
-                    ) { slide ->
-                        when (val content = slide.content) {
-                            is TickerSlideContent.BrandPulse -> TickerBrandPulseBumper()
-                            is TickerSlideContent.CategoryIntro -> TickerCategoryBumper(
-                                title = content.title,
-                                subtitle = content.subtitle,
-                                accent = content.accent
-                            )
-                            is TickerSlideContent.SectionIntro -> TickerSectionBumper(
-                                badge = content.badge,
-                                subtitle = content.subtitle,
-                                accent = content.accent,
-                                isLive = content.isLive
-                            )
-                            is TickerSlideContent.Game -> TickerItemRow(
-                                itemIndex = slide.itemIndex,
-                                itemCount = slide.itemCount
-                            ) {
-                                TickerGameItem(game = content.game, modifier = Modifier.weight(1f))
-                            }
-                            is TickerSlideContent.WeatherCurrent -> TickerItemRow(
-                                itemIndex = slide.itemIndex,
-                                itemCount = slide.itemCount
-                            ) {
-                                TickerWeatherCurrentItem(
-                                    weather = content.weather,
-                                    showLocation = options.showLocation,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            is TickerSlideContent.WeatherForecast -> TickerItemRow(
-                                itemIndex = slide.itemIndex,
-                                itemCount = slide.itemCount
-                            ) {
-                                TickerWeatherForecastItem(days = content.days, modifier = Modifier.weight(1f))
-                            }
-                            is TickerSlideContent.Traffic -> TickerItemRow(
-                                itemIndex = slide.itemIndex,
-                                itemCount = slide.itemCount
-                            ) {
-                                TickerTrafficItem(incident = content.incident, modifier = Modifier.weight(1f))
-                            }
-                            is TickerSlideContent.News -> TickerItemRow(
-                                itemIndex = slide.itemIndex,
-                                itemCount = slide.itemCount
-                            ) {
-                                TickerNewsItem(headline = content.headline, modifier = Modifier.weight(1f))
+                                TickerSlideBody(slide = slide, showLocation = options.showLocation)
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun TickerItemRow(
-    itemIndex: Int,
-    itemCount: Int,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        content()
-        if (itemCount > 1) {
-            Text(
-                text = "${itemIndex + 1}/$itemCount",
-                color = DtvChrome.MutedText,
-                fontSize = 11.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+            // 4. Position within the section
+            if (currentSlide.count > 1) {
+                Text(
+                    text = "${currentSlide.pos}/${currentSlide.count}",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 12.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+        }
+
+        // Time left on the current item
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(Color.White.copy(alpha = 0.06f))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(progress.value)
+                    .fillMaxHeight()
+                    .background(currentSlide.accent)
             )
         }
     }
 }
 
-/**
- * Centered GLZ TV logo pulsing over smooth animated electric-blue broadcast sine waves (6.5s intro).
- */
 @Composable
-private fun TickerBrandPulseBumper() {
-    val transition = rememberInfiniteTransition(label = "glz_wave_intro")
-    val wavePhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2_400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    val pulseScale by transition.animateFloat(
-        initialValue = 0.93f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-    val pulseAlpha by transition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(0xFF071326),
-                        Color(0xFF0E2647),
-                        Color(0xFF071326)
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        // Animated layered broadcast sine waves flowing behind the centered logo
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val centerY = h / 2f
-            val step = 10f
-
-            fun drawWave(amplitude: Float, freq: Float, phaseShift: Float, strokePx: Float, color: Color) {
-                val path = Path()
-                var x = 0f
-                var first = true
-                while (x <= w) {
-                    val norm = (x / w) * freq * (2.0 * PI).toFloat()
-                    val y = centerY + sin((norm - wavePhase + phaseShift).toDouble()).toFloat() * amplitude
-                    if (first) {
-                        path.moveTo(x, y)
-                        first = false
-                    } else {
-                        path.lineTo(x, y)
-                    }
-                    x += step
-                }
-                drawPath(path = path, color = color, style = Stroke(width = strokePx))
-            }
-
-            drawWave(h * 0.30f, 2.2f, 0f, 2.4f, DtvChrome.ElectricBlue.copy(alpha = 0.45f))
-            drawWave(h * 0.22f, 3.1f, 1.8f, 1.8f, Color(0xFF38BDF8).copy(alpha = 0.38f))
-            drawWave(h * 0.16f, 4.0f, 3.4f, 1.2f, Color.White.copy(alpha = 0.20f))
+private fun TickerSlideBody(slide: TickerSlide, showLocation: Boolean) {
+    when (val content = slide.content) {
+        is TickerSlideContent.Intro -> TickerIntro()
+        is TickerSlideContent.News -> TickerNewsItem(content.headline)
+        is TickerSlideContent.WeatherCurrent -> TickerWeatherCurrentItem(weather = content.weather, showLocation = showLocation)
+        is TickerSlideContent.WeatherForecast -> TickerWeatherForecastItem(days = content.days)
+        is TickerSlideContent.Traffic -> TickerTrafficItem(content.incident, content.shield)
+        is TickerSlideContent.Game -> {
+            TickerSectionPill(content.section)
+            TickerGameItem(game = content.game)
         }
+    }
+}
 
-        // Centered pulsing GLZ TV logo
+@Composable
+private fun TickerIntro() {
+    val transition = rememberInfiniteTransition(label = "ticker_intro")
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1_100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "intro_pulse"
+    )
+    val shimmer by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Reverse),
+        label = "intro_shimmer"
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Image(
             painter = painterResource(id = R.drawable.glztv_logo_horizontal),
             contentDescription = "GLZ TV",
             contentScale = ContentScale.Fit,
             modifier = Modifier
-                .height(19.dp)
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                    alpha = pulseAlpha
-                }
+                .height(20.dp)
+                .graphicsLayer { scaleX = pulse; scaleY = pulse }
         )
-    }
-}
-
-@Composable
-private fun TickerCategoryBumper(
-    title: String,
-    subtitle: String,
-    accent: Color
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .background(
-                Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.36f), accent.copy(alpha = 0.12f), Color.Transparent)
-                )
-            )
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
         Text(
-            text = title,
-            color = Color.White,
-            fontSize = 14.sp,
+            text = "LIVE · CONNECTED TO GLZ HUB",
+            color = Color.White.copy(alpha = shimmer),
+            fontSize = 13.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.Black,
-            letterSpacing = 1.1.sp
-        )
-        if (subtitle.isNotBlank()) {
-            Text(
-                text = "▸",
-                color = accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = subtitle,
-                color = Color(0xFFE2E8F0),
-                fontSize = 12.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun TickerSectionBumper(
-    badge: String,
-    subtitle: String,
-    accent: Color,
-    isLive: Boolean
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .background(
-                Brush.horizontalGradient(
-                    listOf(accent.copy(alpha = 0.24f), Color.Transparent)
-                )
-            )
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(3.dp))
-                .background(accent)
-                .padding(horizontal = 9.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (isLive) {
-                PulsingLiveDot(color = Color.White, size = 5.dp)
-            }
-            Text(
-                text = badge,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.9.sp
-            )
-        }
-        if (subtitle.isNotBlank()) {
-            Text(
-                text = subtitle,
-                color = Color(0xFFE2E8F0),
-                fontSize = 12.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.7.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun TickerTrafficItem(
-    incident: TrafficIncident,
-    modifier: Modifier = Modifier
-) {
-    val dotColor = when (incident.severity) {
-        "MAJOR" -> Color(0xFFFF4D4D)
-        "CLEAR" -> Color(0xFF22C55E)
-        else -> Color(0xFFF59E0B)
-    }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = incident.road,
-            color = LEAD_SCORE_YELLOW,
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Box(
-            Modifier
-                .width(1.dp)
-                .height(12.dp)
-                .background(Color.White.copy(alpha = 0.22f))
-        )
-        Text(
-            text = incident.summary,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.3.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun TickerNewsItem(
-    headline: NewsHeadline,
-    modifier: Modifier = Modifier
-) {
-    val scope = when {
-        headline.scope == "local" -> "LOCAL"
-        headline.lang == "es" -> "NACIONAL"
-        else -> "NATIONAL"
-    }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = scope,
-            color = LEAD_SCORE_YELLOW,
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
+            letterSpacing = 2.4.sp,
             maxLines = 1
         )
-        Box(
-            Modifier
-                .width(1.dp)
-                .height(12.dp)
-                .background(Color.White.copy(alpha = 0.22f))
-        )
+    }
+}
+
+@Composable
+private fun TickerSectionPill(section: String) {
+    val (bg, fg) = when (section) {
+        "LIVE" -> Color(0xFFE11D2A) to Color.White
+        "FINAL" -> Color.White.copy(alpha = 0.14f) to Color.White
+        else -> Color(0xFF00A8E8).copy(alpha = 0.22f) to Color(0xFF8FD3FF)
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (section == "LIVE") PulsingLiveDot(color = Color.White, size = 5.dp)
+        Text(section, color = fg, fontSize = 11.sp, fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TickerNewsItem(headline: NewsHeadline) {
+    Text(
+        text = headline.title,
+        color = Color.White,
+        fontSize = 15.sp,
+        fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.3.sp,
+        maxLines = 1,
+        softWrap = false
+    )
+    if (headline.source.isNotBlank()) {
         Text(
-            text = headline.title,
-            color = Color.White,
-            fontSize = 13.sp,
+            text = headline.source,
+            color = DtvChrome.MutedText,
+            fontSize = 12.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.3.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            maxLines = 1
         )
-        if (headline.source.isNotBlank()) {
-            Text(
-                text = headline.source,
-                color = DtvChrome.MutedText,
-                fontSize = 11.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
     }
+}
+
+@Composable
+private fun TickerTrafficItem(incident: TrafficIncident, shield: RoadShield?) {
+    if (shield != null) {
+        RoadShieldBadge(shield)
+    } else {
+        Text(incident.road, color = LEAD_SCORE_YELLOW, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1)
+    }
+    val (label, bg, fg) = when (incident.severity) {
+        "MAJOR" -> Triple("MAJOR", Color(0xFFE11D2A), Color.White)
+        "CLEAR" -> Triple("CLEAR", Color(0xFF16A34A), Color.White)
+        "MINOR" -> Triple("MINOR", Color(0x40F59E0B), Color(0xFFFCD34D))
+        else -> Triple("DELAY", Color(0xFFF59E0B), Color(0xFF111111))
+    }
+    Text(
+        text = label,
+        color = fg,
+        fontSize = 11.sp,
+        fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black,
+        letterSpacing = 1.sp,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    )
+    Text(
+        text = incident.summary,
+        color = Color.White,
+        fontSize = 15.sp,
+        fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.3.sp,
+        maxLines = 1,
+        softWrap = false
+    )
 }
 
 @Composable

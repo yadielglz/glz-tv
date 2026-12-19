@@ -136,7 +136,12 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
             FeedSpec("NHL", "NHL", "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"),
             FeedSpec("NCAA", "NCAAF", "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard"),
             FeedSpec("NCAA", "NCAAB", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard"),
-            FeedSpec("F1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard")
+            FeedSpec("F1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"),
+            FeedSpec("WNBA", "WNBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard"),
+            FeedSpec("SOCCER", "MLS", "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard"),
+            FeedSpec("SOCCER", "EPL", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"),
+            FeedSpec("SOCCER", "UCL", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard"),
+            FeedSpec("SOCCER", "LIGA MX", "https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard")
         )
 
         private val MAJOR_BROADCAST_NETWORKS = setOf(

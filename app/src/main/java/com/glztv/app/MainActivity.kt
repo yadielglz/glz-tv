@@ -1607,9 +1607,19 @@ internal fun TvScreen(
         }
     }
 
+    // Ticker: state for road shields (from the configured location) and whether the lineup has PR channels.
+    val tickerContext = remember(weatherLocation, channels.size) {
+        com.glztv.app.ui.components.TickerContext(
+            stateCode = com.glztv.app.ui.components.tickerStateCode(weatherLocation),
+            includePuertoRico = com.glztv.app.ui.components.lineupHasPuertoRico(
+                channels.asSequence().map { "${it.group} ${it.name}" }
+            )
+        )
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled,
-        LocalLivePipNav provides livePipNav
+        LocalLivePipNav provides livePipNav,
+        com.glztv.app.ui.components.LocalTickerContext provides tickerContext
     ) {
     Box(
         Modifier

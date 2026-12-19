@@ -804,7 +804,8 @@ export interface TickerTrafficIncident {
 export interface TickerHeadline {
   title: string;
   source: string;
-  scope: "local" | "national";
+  /** "pr" = Puerto Rico headlines (Spanish), shown only to lineups with Puerto Rico channels. */
+  scope: "local" | "national" | "pr";
   lang: "en" | "es";
 }
 
@@ -926,27 +927,39 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
   });
 }
 
-/** Local + national headlines (Spanish for Puerto Rico), cached 15 minutes per place. */
+/**
+ * Ticker headlines, cached 15 minutes per place: local (by location; Spanish for Puerto Rico
+ * locations), US national, and Puerto Rico (Spanish). The apps show Local 4, National 4 and,
+ * when the lineup has Puerto Rico channels, Puerto Rico 3.
+ */
 export async function fetchTickerNews(loc: string, lat?: number, lon?: number): Promise<TickerHeadline[]> {
   const spanish = isPuertoRicoLocation(loc, lat, lon);
   const lang: TickerHeadline["lang"] = spanish ? "es" : "en";
   const edition = spanish ? "hl=es-419&gl=US&ceid=US:es-419" : "hl=en-US&gl=US&ceid=US:en";
+  const spanishEdition = "hl=es-419&gl=US&ceid=US:es-419";
   const city = loc.split(",")[0].trim();
   const get = async (url: string) => {
     const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" } }).catch(() => null);
     return res && res.ok ? parseGoogleNewsRss(await res.text(), 10) : [];
   };
-  return cachedJson(`news:${lang}:${city.toLowerCase()}`, 900, async () => {
+  return cachedJson(`news:v2:${lang}:${city.toLowerCase()}`, 900, async () => {
     const localQuery = spanish ? `"${city}" Puerto Rico when:1d` : `"${city}" when:1d`;
-    const [local, national] = await Promise.all([
+    const [local, national, pr] = await Promise.all([
       city ? get(`https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&${edition}`) : Promise.resolve([]),
-      get(`https://news.google.com/rss?${edition}`)
+      get(`https://news.google.com/rss?${edition}`),
+      get(`https://news.google.com/rss/search?q=${encodeURIComponent('"Puerto Rico" when:1d')}&${spanishEdition}`)
     ]);
-    const nationalTitles = new Set(national.map((n) => n.title.toLowerCase()));
-    return [
-      ...local.filter((n) => !nationalTitles.has(n.title.toLowerCase())).map((n) => ({ ...n, scope: "local" as const, lang })),
-      ...national.map((n) => ({ ...n, scope: "national" as const, lang }))
-    ];
+    const seen = new Set<string>();
+    const take = (list: { title: string; source: string }[], scope: TickerHeadline["scope"], l: TickerHeadline["lang"]) =>
+      list.filter((n) => {
+        const key = n.title.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map((n) => ({ ...n, scope, lang: l }));
+    // National first so a story on both lists stays national; local and PR get what's left.
+    const nationalItems = take(national, "national", lang);
+    return [...take(local, "local", lang), ...nationalItems, ...take(pr, "pr", "es")];
   });
 }
 

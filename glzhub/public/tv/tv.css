@@ -20,7 +20,7 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --topbar-h: 56px;
-  --ticker-h: 32px;
+  --ticker-h: 40px;
   --radius-sm: 2px;
   --radius-md: 4px;
 }
@@ -1445,11 +1445,188 @@ img {
   height: var(--ticker-h);
   flex-shrink: 0;
   display: flex;
-  align-items: center;
-  background: linear-gradient(90deg, #080b10 0%, #0d131d 50%, #080b10 100%);
-  border-top: 1px solid rgba(0, 168, 232, 0.55);
+  align-items: stretch;
+  background: linear-gradient(180deg, rgba(14, 21, 33, 0.97) 0%, rgba(6, 10, 17, 0.98) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
   z-index: 40;
   overflow: hidden;
+}
+
+/* ── Ticker v2: [logo │ clock · weather] [CATEGORY │ SUB] content ────────────── */
+.tk {
+  --tk-accent: #00a8e8;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-display);
+  color: #fff;
+}
+.tk-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 12px;
+  background: linear-gradient(180deg, #111a29, #0a111c);
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+}
+.tk-brand-logo { height: 18px; width: auto; display: block; }
+.tk-brand-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.16); }
+.tk-brand-info { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: 0.04em; white-space: nowrap; }
+.tk-clock { color: #fff; font-variant-numeric: tabular-nums; }
+.tk-wx { color: #8fd3ff; }
+.tk.tk-has-live .tk-brand-logo { filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.55)); }
+
+.tk-tag {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 0 14px;
+  background: var(--tk-accent);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  padding-right: 24px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background-color 0.35s ease;
+}
+.tk-tag::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(0, 0, 0, 0.12));
+  pointer-events: none;
+}
+.tk-cat { font-size: 16px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.tk-sub {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.45);
+  opacity: 0.92;
+}
+.tk-sub:empty { display: none; }
+.tk-tag.tk-wipe { animation: tk-wipe 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tk-tag.tk-sub-swap .tk-sub { animation: tk-sub-swap 0.35s ease-out; }
+
+.tk-body { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.tk-item {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+}
+.tk-item.tk-marquee { justify-content: flex-start; }
+.tk-track { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
+.tk-item.tk-enter { animation: tk-flip-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tk-item.tk-enter-section { animation: tk-slide-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tk-item.tk-leave { animation: tk-flip-out 0.36s ease-in both; }
+.tk-item.tk-clickable { cursor: pointer; }
+
+.tk-meta { display: flex; align-items: center; padding: 0 12px; flex-shrink: 0; }
+.tk-counter { font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, 0.5); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+.tk-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
+.tk-progress span { display: block; height: 100%; width: 0; background: var(--tk-accent); box-shadow: 0 0 8px var(--tk-accent); }
+
+.tk-text { color: #fff; }
+.tk-strong { font-weight: 800; color: #fff; letter-spacing: 0.04em; }
+.tk-muted { color: rgba(255, 255, 255, 0.55); font-weight: 600; }
+.tk-chip { font-size: 14px; padding: 2px 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.85); }
+.tk-chip-ch { background: rgba(0, 168, 232, 0.2); color: #7fd4ff; font-weight: 700; }
+.tk-wx-big { font-size: 19px; font-weight: 800; }
+.tk-day { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-right: 1px solid rgba(255, 255, 255, 0.1); }
+.tk-day:last-child { border-right: 0; }
+.tk-day-name { font-weight: 800; color: #8fd3ff; letter-spacing: 0.06em; }
+.tk-day-glyph { font-size: 18px; }
+
+.tk-intro { display: inline-flex; align-items: center; gap: 14px; }
+.tk-intro img { height: 22px; animation: tk-intro-pulse 2.2s ease-in-out infinite; }
+.tk-intro-text {
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  font-size: 14px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.35), #fff, rgba(255,255,255,0.35));
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tk-shimmer 2.4s linear infinite;
+}
+
+.tk-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; padding: 2px 8px; border-radius: 3px; }
+.tk-live { background: #e11d2a; color: #fff; animation: tk-live-glow 1.6s ease-in-out infinite; }
+.tk-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: tk-blink 1s steps(2, start) infinite; }
+.tk-neutral { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.tk-upcoming { background: rgba(0, 168, 232, 0.22); color: #8fd3ff; }
+.tk-sev-major { background: #e11d2a; color: #fff; }
+.tk-sev-moderate { background: #f59e0b; color: #111; }
+.tk-sev-minor { background: rgba(245, 158, 11, 0.25); color: #fcd34d; }
+.tk-sev-clear { background: #16a34a; color: #fff; }
+
+.tk-logo { width: 22px; height: 22px; object-fit: contain; }
+.tk-team { font-weight: 700; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.82); }
+.tk-team.lead { color: #fff; }
+.tk-score { display: inline-flex; gap: 6px; font-weight: 800; font-size: 19px; font-variant-numeric: tabular-nums; }
+.tk-score .lead { color: #ffd43b; }
+.tk-score.tk-flash { animation: tk-score-flash 1.2s ease-out 2; border-radius: 3px; }
+.tk-status { color: rgba(255, 255, 255, 0.7); font-weight: 600; }
+.tk-road { font-weight: 800; color: #ffd43b; letter-spacing: 0.04em; }
+
+/* Road shields: OpenStreetMap Americana artwork (CC0), number overlaid inside the sign */
+.tk-shield { position: relative; display: inline-block; flex-shrink: 0; }
+.tk-shield img, .tk-shield-shape { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tk-shield-shape { box-sizing: border-box; background: #fff; border: 1.5px solid #000; }
+.tk-shield-shape.rounded { border-radius: 4px; }
+.tk-shield-shape.rect { border-radius: 1px; background: #f4c400; }
+.tk-shield-shape.escutcheon { border-radius: 2px 2px 50% 50% / 2px 2px 45% 45%; }
+.tk-shield-num {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Barlow Condensed", system-ui, sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+@keyframes tk-wipe { from { clip-path: polygon(0 0, 0 0, 0 100%, 0 100%); } to { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); } }
+@keyframes tk-sub-swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 0.92; transform: none; } }
+@keyframes tk-flip-in { from { opacity: 0; transform: translateY(70%) rotateX(-45deg); } to { opacity: 1; transform: none; } }
+@keyframes tk-flip-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-70%) rotateX(45deg); } }
+@keyframes tk-slide-in { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes tk-marquee { from { transform: translateX(0); } to { transform: translateX(var(--tk-shift, 0)); } }
+@keyframes tk-progress { from { width: 0; } to { width: 100%; } }
+@keyframes tk-intro-pulse { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(0,168,232,0)); } 50% { transform: scale(1.04); filter: drop-shadow(0 0 10px rgba(0,168,232,0.7)); } }
+@keyframes tk-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes tk-live-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 42, 0.6); } 50% { box-shadow: 0 0 10px 2px rgba(225, 29, 42, 0.45); } }
+@keyframes tk-blink { to { visibility: hidden; } }
+@keyframes tk-score-flash { 0% { background: rgba(255, 212, 59, 0.55); } 100% { background: transparent; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-item, .tk-tag, .tk-intro img, .tk-intro-text, .tk-live, .tk-live-dot, .tk-score { animation: none !important; }
+}
+
+@media (max-width: 480px) {
+  .tk-brand-logo, .tk-sub { display: none; }
+  .tk-brand { padding: 0 10px; }
+}
+
+@media (max-width: 720px) {
+  .tk-brand-info .tk-wx, .tk-brand-sep { display: none; }
+  .tk-brand-logo { height: 14px; }
+  .tk-cat { font-size: 13px; }
+  .tk-sub { font-size: 11px; }
+  .tk-track { font-size: 14px; gap: 8px; }
+  .tk-tag { padding-left: 10px; padding-right: 18px; }
 }
 
 .ticker-brand {

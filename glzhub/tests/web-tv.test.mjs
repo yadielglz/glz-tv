@@ -5,6 +5,9 @@ import {
   resolveEffectiveLocation,
   filterGuideChannels,
   buildTickerSlides,
+  parseRoadShield,
+  locationStateCode,
+  lineupHasPuertoRico,
   findDirectChannelForGame,
   buildStreamPlaybackUrl,
   projectProgramsToTimeline,
@@ -71,35 +74,57 @@ test("buildStreamPlaybackUrl auto-proxies http:// streams and preserves direct h
   assert.ok(httpsForced.startsWith("/api/v1/web/stream?token=tok_abc&u="));
 });
 
-test("buildTickerSlides respects showSports, showWeather, showTraffic, and showLocation toggles", () => {
+test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, then sports in league order", () => {
+  const mk = (scope, n, lang = "en") => Array.from({ length: n }, (_, i) => ({ title: `${scope} story ${i}`, source: "S", scope, lang }));
+  const headlines = [...mk("local", 6), ...mk("national", 6), ...mk("pr", 5, "es")];
   const games = [
-    { league: "NBA", away: { abbr: "BOS", score: "102" }, home: { abbr: "MIA", score: "98" }, isLive: true, statusText: "Q4 2:10" }
+    { id: "a", league: "NHL", away: { abbr: "NSH", score: "0" }, home: { abbr: "NYR", score: "0" }, isLive: true, statusText: "1st" },
+    { id: "b", league: "NBA", away: { abbr: "LAL", score: "" }, home: { abbr: "ORL", score: "" }, statusText: "10:00 PM" },
+    { id: "c", league: "NFL", away: { abbr: "DAL", score: "21" }, home: { abbr: "PHI", score: "24" }, isFinal: true, statusText: "Final" }
   ];
-  const weather = { location: "San Juan", temp: 84, feelsLike: 89, humidity: 70, windMph: 10, code: 1, forecast: [{ day: "THU", code: 1, high: 86, low: 76 }] };
-  const trafficIncidents = [{ road: "PR-22", summary: "Heavy congestion (+6 min)", severity: "MAJOR" }];
+  const weather = { location: "Orlando", stateCode: "FL", temp: 63, feelsLike: 61, humidity: 70, windMph: 8, code: 3, forecast: [{ day: "SAT", code: 1, high: 72, low: 56 }] };
+  const trafficIncidents = [{ road: "SR-528", summary: "Lane closed", severity: "MODERATE" }];
 
-  const allOn = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: true, showWeather: true, showTraffic: true, showLocation: true } });
-  // brand + NBA intro + NBA game + Weather intro + current + forecast + Traffic intro + traffic = 8
-  assert.equal(allOn.length, 8);
-  assert.equal(allOn[0].type, "brand");
-  assert.equal(allOn[1].type, "category_intro");
-  assert.equal(allOn[1].category, "NBA");
-  assert.equal(allOn[2].type, "game");
-  assert.equal(allOn[3].type, "category_intro");
-  assert.equal(allOn[3].category, "WEATHER");
-  assert.equal(allOn[6].type, "category_intro");
-  assert.equal(allOn[6].category, "TRAFFIC");
-  assert.equal(allOn[7].type, "traffic");
+  const slides = buildTickerSlides({ games, weather, trafficIncidents, headlines, includePuertoRico: true });
+  const tags = slides.map((s) => `${s.category}|${s.sub}`);
+  assert.equal(tags[0], "GLZ TV|LIVE");
+  assert.equal(tags.filter((t) => t === "NEWS|LOCAL").length, 4);
+  assert.equal(tags.filter((t) => t === "NEWS|NATIONAL").length, 4);
+  assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 3);
+  const firstIdx = (prefix) => tags.findIndex((t) => t.startsWith(prefix));
+  assert.ok(firstIdx("NEWS|LOCAL") < firstIdx("NEWS|NATIONAL"));
+  assert.ok(firstIdx("NEWS|PUERTO RICO") < firstIdx("WEATHER|CURRENT"));
+  assert.ok(firstIdx("WEATHER|5-DAY") < firstIdx("TRAFFIC|"));
+  assert.ok(firstIdx("TRAFFIC|") < firstIdx("SPORTS|"));
+  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NFL", "NBA", "NHL"]);
+  assert.equal(slides.find((s) => s.type === "weather_current").durationMs, 6000);
+  assert.equal(slides.find((s) => s.type === "weather_forecast").durationMs, 7000);
+  assert.equal(slides.find((s) => s.type === "traffic").shield.kind, "fl-toll");
 
-  const noSportsOrTraffic = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: true, showTraffic: false, showLocation: false } });
-  // brand + Weather intro + current + forecast = 4
-  assert.equal(noSportsOrTraffic.length, 4);
-  assert.equal(noSportsOrTraffic[2].type, "weather_current");
-  assert.equal(noSportsOrTraffic[2].showLocation, false);
+  const noPr = buildTickerSlides({ headlines, includePuertoRico: false, options: { showSports: false, showWeather: false, showTraffic: false } });
+  assert.ok(!noPr.some((s) => s.sub === "PUERTO RICO"), "PR news only when the lineup has PR channels");
+  const next = buildTickerSlides({ headlines, cycle: 1, options: { showSports: false, showWeather: false, showTraffic: false } });
+  assert.notEqual(next.find((s) => s.sub === "LOCAL").headline.title, slides.find((s) => s.sub === "LOCAL").headline.title, "next loop shows the next articles");
 
-  const allOff = buildTickerSlides({ games, weather, trafficIncidents, options: { showSports: false, showWeather: false, showTraffic: false } });
-  assert.equal(allOff.length, 1);
-  assert.equal(allOff[0].type, "brand");
+  const allOff = buildTickerSlides({ games, weather, trafficIncidents, headlines, options: { showSports: false, showWeather: false, showTraffic: false, showNews: false } });
+  assert.deepEqual(allOff.map((s) => s.type), ["brand"]);
+});
+
+test("road shields: Interstate, US, Florida (toll), Georgia, Texas/Virginia/Puerto Rico drawn shapes", () => {
+  assert.equal(parseRoadShield("I-4").kind, "interstate");
+  assert.match(parseRoadShield("I-275").src, /interstate_3/);
+  assert.equal(parseRoadShield("US-192").kind, "us");
+  assert.equal(parseRoadShield("SR-528", "FL").kind, "fl-toll");
+  assert.equal(parseRoadShield("SR-50", "FL").kind, "fl");
+  assert.match(parseRoadShield("SR-436", "FL").src, /fl_3/);
+  assert.equal(parseRoadShield("GA-400").kind, "ga");
+  assert.equal(parseRoadShield("SR-7", "VA").shape, "escutcheon");
+  assert.equal(parseRoadShield("PR-22").shape, "rounded");
+  assert.equal(parseRoadShield("Main St"), null);
+  assert.equal(locationStateCode("Champions Gate, FL"), "FL");
+  assert.equal(locationStateCode("San Juan, Puerto Rico"), "PR");
+  assert.equal(lineupHasPuertoRico([{ group: "Local PR", title: "WAPA" }]), true);
+  assert.equal(lineupHasPuertoRico([{ group: "Local MCO", title: "WESH" }]), false);
 });
 
 test("tv.glztech.com domain routing, PWA manifest, migration, and GLZ Hub Web Viewers UI are wired", () => {
@@ -357,22 +382,4 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   const seen = new Set();
   for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
   assert.equal(seen.size, games.length);
-});
-
-test("news: 3 headlines per pass, alternating local and national, rotating through the rest", async () => {
-  const { pickTickerHeadlines } = await import("../public/tv/tv.js");
-  const local = Array.from({ length: 5 }, (_, i) => ({ title: `Local ${i}`, source: "WESH", scope: "local", lang: "en" }));
-  const national = Array.from({ length: 5 }, (_, i) => ({ title: `National ${i}`, source: "AP", scope: "national", lang: "en" }));
-  const first = pickTickerHeadlines([...local, ...national], 0);
-  assert.deepEqual(first.map((h) => h.title), ["Local 0", "National 0", "Local 1"]);
-  const second = pickTickerHeadlines([...local, ...national], 1);
-  assert.deepEqual(second.map((h) => h.title), ["National 1", "Local 2", "National 2"]);
-
-  const slides = buildTickerSlides({ headlines: [...local, ...national], options: { showSports: false, showWeather: false, showTraffic: false } });
-  assert.deepEqual(slides.map((s) => s.type), ["brand", "category_intro", "news", "news", "news"]);
-  assert.equal(slides[1].title, "NEWS");
-  const off = buildTickerSlides({ headlines: local, options: { showNews: false } });
-  assert.ok(!off.some((s) => s.type === "news"));
-  const es = buildTickerSlides({ headlines: [{ title: "Titular de prueba largo", source: "El Nuevo Día", scope: "local", lang: "es" }], options: {} });
-  assert.equal(es.find((s) => s.category === "NEWS").title, "NOTICIAS");
 });
