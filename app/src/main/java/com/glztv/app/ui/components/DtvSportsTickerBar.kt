@@ -487,8 +487,14 @@ private fun buildTickerSlides(
         val sub = if (options.showLocation) {
             weather?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }?.let { "NEAR ${it.uppercase(Locale.US)}" } ?: "LOCAL ROADS"
         } else "LOCAL ROADS"
-        trafficIncidents.forEachIndexed { i, incident ->
-            add(TickerSlide("TRAFFIC", sub, categoryAccentColor("TRAFFIC"), i + 1, trafficIncidents.size, 6_000L,
+        // Highway travel times first ([TRAFFIC | TRAVEL TIMES]), then incidents ([TRAFFIC | NEAR …])
+        val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
+        travel.forEachIndexed { i, item ->
+            add(TickerSlide("TRAFFIC", "TRAVEL TIMES", categoryAccentColor("TRAFFIC"), i + 1, travel.size, 6_000L,
+                TickerSlideContent.Traffic(item, roadSignFor(item.road, context.stateCode))))
+        }
+        incidents.forEachIndexed { i, incident ->
+            add(TickerSlide("TRAFFIC", sub, categoryAccentColor("TRAFFIC"), i + 1, incidents.size, 6_000L,
                 TickerSlideContent.Traffic(incident, roadSignFor(incident.road, context.stateCode))))
         }
     }
@@ -811,7 +817,7 @@ private fun TickerSlideBody(slide: TickerSlide, showLocation: Boolean) {
         is TickerSlideContent.News -> TickerNewsItem(content.headline)
         is TickerSlideContent.WeatherCurrent -> TickerWeatherCurrentItem(weather = content.weather, showLocation = showLocation)
         is TickerSlideContent.WeatherForecast -> TickerWeatherForecastItem(days = content.days)
-        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
+        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, LocalTickerContext.current.stateCode)
         is TickerSlideContent.Game -> {
             TickerSectionPill(content.section)
             TickerGameItem(game = content.game)
@@ -915,6 +921,8 @@ internal fun roadDisplayName(road: String): String? {
     return null
 }
 
+private val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0
+
 /** Fixed left part of a traffic item: [shield │ road name]. It doesn't scroll. */
 @Composable
 private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
@@ -924,7 +932,9 @@ private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (shield != null) RoadShieldBadge(shield)
-        val name = incident.roadName.ifBlank { null } ?: roadDisplayName(incident.road) ?: if (shield == null) incident.road else null
+        // Travel times show the shield alone; the route (A → B) is in the line next to it.
+        val name = if (incident.isTravelTime && shield != null) null
+            else incident.roadName.ifBlank { null } ?: roadDisplayName(incident.road) ?: if (shield == null) incident.road else null
         if (!name.isNullOrBlank()) {
             Text(name, color = LEAD_SCORE_YELLOW, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1, softWrap = false)
@@ -933,38 +943,66 @@ private fun TickerTrafficRoad(incident: TrafficIncident, shield: RoadShield?) {
     }
 }
 
+/** "US-27 → Disney  25 min  +5 min delay", time colored green / amber / red by the delay. */
+@Composable
+private fun TickerTravelTime(item: TrafficIncident) {
+    val color = when {
+        item.delayMinutes >= 10 -> Color(0xFFFF3B30)
+        item.delayMinutes >= 4 -> Color(0xFFFFB020)
+        else -> Color(0xFF34D399)
+    }
+    Text(item.route.ifBlank { item.summary }, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+    Text("${item.minutes} MIN", color = color, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black, letterSpacing = 0.8.sp, maxLines = 1)
+    Text(if (item.delayMinutes > 0) "+${item.delayMinutes} min delay" else "No delay", color = DtvChrome.MutedText,
+        fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
 /** Scrolling part of a traffic item: severity + what's happening, where, and the delay. */
 @Composable
-private fun TickerTrafficData(incident: TrafficIncident) {
-    val (label, bg, fg) = when (incident.severity) {
-        "MAJOR" -> Triple("MAJOR", Color(0xFFE11D2A), Color.White)
-        "CLEAR" -> Triple("CLEAR", Color(0xFF16A34A), Color.White)
-        "MINOR" -> Triple("MINOR", Color(0x40F59E0B), Color(0xFFFCD34D))
-        else -> Triple("DELAY", Color(0xFFF59E0B), Color(0xFF111111))
+private fun TickerTrafficData(incident: TrafficIncident, stateCode: String) {
+    if (incident.isTravelTime) {
+        TickerTravelTime(incident)
+        return
     }
-    Text(
-        text = label,
-        color = fg,
-        fontSize = 11.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.Black,
-        letterSpacing = 1.sp,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    )
-    Text(
-        text = incident.summary,
-        color = Color.White,
-        fontSize = 15.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp,
-        maxLines = 1,
-        softWrap = false
-    )
+    // "MAJOR: Traffic stopped on [I-4] W at [US-27] exit (+12 min) (~13 mph)"
+    val (label, color) = when (incident.severity) {
+        "MAJOR" -> "MAJOR" to Color(0xFFFF3B30)
+        "CLEAR" -> "CLEAR" to Color(0xFF34D399)
+        "MINOR" -> "MINOR" to Color(0xFFFCD34D)
+        else -> "DELAY" to Color(0xFFFFB020)
+    }
+    Text("$label:", color = color, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (part in splitRouteMentions(incident.summary)) {
+            val shield = if (part.isRoute) parseRoadShield(part.text, stateCode) else null
+            if (shield != null) {
+                RoadShieldBadge(shield)
+            } else if (part.text.isNotBlank()) {
+                Text(part.text.trim(), color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+private data class SummaryPart(val text: String, val isRoute: Boolean)
+
+private val ROUTE_MENTION = Regex("\\b(?:I|US|SR|CR)-\\d{1,4}\\b")
+
+/** Splits "Traffic stopped on I-4 W at US-27 exit" into text and route numbers (drawn as shields). */
+private fun splitRouteMentions(text: String): List<SummaryPart> {
+    val parts = mutableListOf<SummaryPart>()
+    var last = 0
+    for (m in ROUTE_MENTION.findAll(text)) {
+        if (m.range.first > last) parts += SummaryPart(text.substring(last, m.range.first), false)
+        parts += SummaryPart(m.value, true)
+        last = m.range.last + 1
+    }
+    if (last < text.length) parts += SummaryPart(text.substring(last), false)
+    return parts
 }
 
 @Composable

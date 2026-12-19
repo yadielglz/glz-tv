@@ -801,6 +801,11 @@ export interface TickerTrafficIncident {
   roadName?: string;
   summary: string;
   severity: "MAJOR" | "MODERATE" | "MINOR" | "CLEAR";
+  /** "travel" = a highway travel time (route, minutes, delayMinutes); absent = an incident. */
+  kind?: "travel";
+  route?: string;
+  minutes?: number;
+  delayMinutes?: number;
 }
 
 export interface TickerHeadline {
@@ -874,6 +879,8 @@ export function shortenRoadText(text: string): string {
     [/\bOrange Blossom (Trail|Trl)\b/gi, "OBT"],
     [/\bInterstate[-\s]?(\d+)\b/gi, "I-$1"],
     [/\bState (Road|Route)[-\s]?(\d+)\b/gi, "SR-$2"],
+    [/\b(US|SR|CR|I)[\s-]?(\d{1,4})\b/g, "$1-$2"],
+    [/\bExit\b/g, "exit"],
     [/\bParkway\b/gi, "Pkwy"], [/\bBoulevard\b/gi, "Blvd"], [/\bExpressway\b/gi, "Expy"],
     [/\bHighway\b/gi, "Hwy"], [/\bAvenue\b/gi, "Ave"], [/\bStreet\b/gi, "St"], [/\bRoad\b/gi, "Rd"],
     [/\bDrive\b/gi, "Dr"], [/\bTrail\b/gi, "Trl"], [/\bLane\b/gi, "Ln"], [/\bCourt\b/gi, "Ct"],
@@ -883,9 +890,40 @@ export function shortenRoadText(text: string): string {
   return t;
 }
 
+/** Compass letter (N/E/S/W) for the way traffic moves, from the incident's line geometry. */
+export function compassDirection(geometry: unknown): string {
+  const coords = (geometry as { coordinates?: unknown })?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return "";
+  const first = coords[0] as number[];
+  const last = coords[coords.length - 1] as number[];
+  if (!Array.isArray(first) || !Array.isArray(last)) return "";
+  const [lon1, lat1] = first.map(Number);
+  const [lon2, lat2] = last.map(Number);
+  if (![lon1, lat1, lon2, lat2].every(Number.isFinite) || (lon1 === lon2 && lat1 === lat2)) return "";
+  const r = Math.PI / 180;
+  const y = Math.sin((lon2 - lon1) * r) * Math.cos(lat2 * r);
+  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lon2 - lon1) * r);
+  const bearing = (Math.atan2(y, x) / r + 360) % 360;
+  return ["N", "E", "S", "W"][Math.round(bearing / 90) % 4];
+}
+
+const FL_TOLL_ROADS = new Set(["SR-417", "SR-429", "SR-408", "SR-528", "SR-570", "SR-91", "SR-414", "SR-451", "SR-453"]);
+
+/**
+ * Rough average speed through a jam: its length over (free-flow time + delay). TomTom's incident feed
+ * has no live speed, so free flow is assumed by road type (65 mph interstates/tolls, 45 US/SR, 35 other).
+ */
+export function averageSpeedMph(lengthMeters: number, delaySec: number, route: string): number {
+  if (!(lengthMeters >= 300) || !(delaySec >= 60)) return 0;
+  const freeMph = /^I-/.test(route) || FL_TOLL_ROADS.has(route) ? 65 : /^(US|SR)-/.test(route) ? 45 : 35;
+  const miles = lengthMeters / 1609.34;
+  const hours = miles / freeMph + delaySec / 3600;
+  return Math.max(1, Math.round(miles / hours));
+}
+
 /** TomTom's event wording → short ticker wording. */
 const TRAFFIC_EVENT_SHORT: Array<[RegExp, string]> = [
-  [/^stationary traffic/i, "Stopped traffic"],
+  [/^stationary traffic/i, "Traffic stopped"],
   [/^queuing traffic/i, "Slow traffic"],
   [/^slow traffic/i, "Slow traffic"],
   [/^heavy traffic/i, "Heavy traffic"],
@@ -918,10 +956,18 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     const roads = Array.isArray(p.roadNumbers) ? (p.roadNumbers as unknown[]).map(String).filter(Boolean) : [];
     const from = typeof p.from === "string" ? shortenRoadText(p.from) : "";
     const to = typeof p.to === "string" ? shortenRoadText(p.to) : "";
-    const where = from && to && from !== to ? `${from} → ${to}` : from || to;
-    const delayText = delaySec >= 60 ? ` · +${Math.round(delaySec / 60)} min` : "";
-    const summary = `${description}${where ? ` · ${where}` : ""}${delayText}`.slice(0, 110);
     const route = roads[0] ? normalizeRouteNumber(roads[0]) : "";
+    // "Traffic stopped on I-4 W at US-27 exit (+12 min) (~18 mph)". Route numbers stay as I-4 / US-27 /
+    // SR-482 so the apps can draw them as shields.
+    const dir = compassDirection((raw as Record<string, unknown>)?.geometry);
+    const onRoad = route ? ` on ${route}${dir ? ` ${dir}` : ""}` : "";
+    const fromText = from && from.toUpperCase() !== route ? from : "";
+    const toText = to && to.toUpperCase() !== route && to !== fromText ? to : "";
+    const where = fromText && toText ? ` from ${fromText} to ${toText}` : fromText || toText ? ` at ${fromText || toText}` : "";
+    const delayText = delaySec >= 60 ? ` (+${Math.round(delaySec / 60)} min)` : "";
+    const mph = icon === "roadClosed" ? 0 : averageSpeedMph(Number(p.length) || 0, delaySec, route);
+    const speedText = mph > 0 ? ` (~${mph} mph)` : "";
+    const summary = `${description}${onRoad}${where}${delayText}${speedText}`.slice(0, 140);
     const roadName = florida && route ? FL_ROAD_NAMES[route] || "" : "";
     const severe = magnitude >= 3 || icon === "accident" || icon === "roadClosed" || icon === "flooding";
     const severity: TickerTrafficIncident["severity"] = severe ? "MAJOR" : magnitude === 2 ? "MODERATE" : "MINOR";
@@ -991,8 +1037,8 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
   if (!key || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
     return { incidents: [], source: key ? "no-location" : "no-key" };
   }
-  return cachedJson(`traffic:v2:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
-    const fields = "{incidents{type,properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay}}}";
+  return cachedJson(`traffic:v3:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
+    const fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay,length}}}";
     const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}` +
       `&bbox=${trafficBoundingBox(lat, lon)}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present`;
     const res = await fetch(url, { headers: { accept: "application/json" } }).catch(() => null);
@@ -1006,6 +1052,103 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
     }
     return { incidents, source: "tomtom" };
   });
+}
+
+// ── Highway travel times (TomTom Routing, live traffic) ─────────────────────────────────────────
+interface TravelPoint { name: string; lat: number; lon: number }
+export interface TravelCorridor { id: string; road: string; a: TravelPoint; b: TravelPoint }
+
+const P = {
+  lakeland: { name: "Lakeland", lat: 28.0752, lon: -81.9510 },        // I-4 at US-98 (exit 32)
+  us27: { name: "US-27", lat: 28.2263, lon: -81.6449 },               // I-4 at US-27 (exit 55)
+  disney: { name: "Disney", lat: 28.3590, lon: -81.5110 },            // I-4 at SR-536 (exit 67)
+  downtown: { name: "Downtown Orlando", lat: 28.5390, lon: -81.3820 }, // I-4 at SR-408 (exit 82)
+  hainesCity: { name: "Haines City", lat: 28.1140, lon: -81.6240 },   // US-27 at US-17/92
+  celebration: { name: "Celebration", lat: 28.3192, lon: -81.5410 },
+  airport: { name: "Orlando Airport", lat: 28.4312, lon: -81.3081 }
+};
+
+/**
+ * Central Florida highway segments. Each run asks TomTom for the fastest route between the two
+ * points with live traffic; the points sit on the highway so that's the road it uses.
+ * Toward Orlando before noon, away from it after (b → a).
+ */
+export const TRAVEL_CORRIDORS: TravelCorridor[] = [
+  { id: "i4-lakeland-us27", road: "I-4", a: P.lakeland, b: P.us27 },
+  { id: "i4-us27-disney", road: "I-4", a: P.us27, b: P.disney },
+  { id: "i4-disney-downtown", road: "I-4", a: P.disney, b: P.downtown },
+  { id: "us27-haines-i4", road: "US-27", a: P.hainesCity, b: P.us27 },
+  { id: "sr417-celebration-airport", road: "SR-417", a: P.celebration, b: P.airport }
+];
+
+function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = Math.PI / 180;
+  const dLat = (lat2 - lat1) * r;
+  const dLon = (lon2 - lon1) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+/** Corridors within ~80 km of the viewer, nearest first (at most `max`). */
+export function corridorsNear(lat: number, lon: number, max = 4): TravelCorridor[] {
+  return TRAVEL_CORRIDORS
+    .map((c) => ({ c, d: distanceKm(lat, lon, (c.a.lat + c.b.lat) / 2, (c.a.lon + c.b.lon) / 2) }))
+    .filter((x) => x.d <= 80)
+    .sort((x, y) => x.d - y.d)
+    .slice(0, max)
+    .map((x) => x.c);
+}
+
+/** Hour of day in Eastern time (the corridors are all in Florida). */
+function easternHour(nowMs: number): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date(nowMs)));
+}
+
+/** TomTom calculateRoute summary → minutes now, free-flow minutes and the delay. */
+export function parseRouteSummary(payload: unknown): { minutes: number; delayMinutes: number } | null {
+  const summary = (payload as { routes?: Array<{ summary?: Record<string, unknown> }> })?.routes?.[0]?.summary;
+  const now = Number(summary?.travelTimeInSeconds);
+  if (!summary || !Number.isFinite(now) || now <= 0) return null;
+  const free = Number(summary.noTrafficTravelTimeInSeconds);
+  const delaySec = Number.isFinite(free) && free > 0 ? Math.max(0, now - free) : Math.max(0, Number(summary.trafficDelayInSeconds) || 0);
+  return { minutes: Math.max(1, Math.round(now / 60)), delayMinutes: Math.round(delaySec / 60) };
+}
+
+export function travelTimeItem(corridor: TravelCorridor, inbound: boolean, t: { minutes: number; delayMinutes: number }): TickerTrafficIncident {
+  const [from, to] = inbound ? [corridor.a, corridor.b] : [corridor.b, corridor.a];
+  const route = `${from.name} → ${to.name}`;
+  const severity: TickerTrafficIncident["severity"] = t.delayMinutes >= 10 ? "MAJOR" : t.delayMinutes >= 4 ? "MODERATE" : "CLEAR";
+  return {
+    road: corridor.road, kind: "travel", route, minutes: t.minutes, delayMinutes: t.delayMinutes, severity,
+    // Older apps only read `summary`, so it carries the whole line.
+    summary: `${route} · ${t.minutes} min${t.delayMinutes > 0 ? ` (+${t.delayMinutes})` : ""}`
+  };
+}
+
+/**
+ * Live travel times on the main highways near the viewer. Each corridor and direction is cached
+ * 10 minutes for everyone, so 5 corridors cost ~720 TomTom requests a day at most.
+ */
+export async function fetchTravelTimes(env: any, lat: number, lon: number, nowMs = Date.now()): Promise<TickerTrafficIncident[]> {
+  const key = String(env?.TOMTOM_API_KEY || "").trim();
+  if (!key || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return [];
+  const inbound = easternHour(nowMs) < 12;
+  const corridors = corridorsNear(lat, lon);
+  const results = await Promise.all(corridors.map(async (c) => {
+    const [from, to] = inbound ? [c.a, c.b] : [c.b, c.a];
+    const t = await cachedJson(`travel:v1:${c.id}:${inbound ? "in" : "out"}`, 600, async () => {
+      const url = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json` +
+        `?key=${encodeURIComponent(key)}&traffic=true&computeTravelTimeFor=all&routeRepresentation=summaryOnly&travelMode=car`;
+      const res = await fetch(url, { headers: { accept: "application/json" } }).catch(() => null);
+      if (!res || !res.ok) {
+        console.error(JSON.stringify({ event: "tomtom_route_failed", corridor: c.id, status: res?.status ?? 0 }));
+        return null;
+      }
+      return parseRouteSummary(await res.json().catch(() => ({})));
+    }).catch(() => null);
+    return t ? travelTimeItem(c, inbound, t) : null;
+  }));
+  return results.filter((x): x is TickerTrafficIncident => Boolean(x));
 }
 
 /**
@@ -1083,8 +1226,11 @@ function tickerParams(request: Request) {
 export async function webTrafficFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
   await resolveWebSession(request, env, deps, true);
   const { lat, lon, loc } = tickerParams(request);
-  const { incidents, source } = await fetchTickerTraffic(env, lat, lon, loc);
-  return deps.json({ incidents, source }, 200, { "cache-control": "private, max-age=180" });
+  const [{ incidents, source }, travel] = await Promise.all([
+    fetchTickerTraffic(env, lat, lon, loc),
+    fetchTravelTimes(env, lat, lon).catch(() => [])
+  ]);
+  return deps.json({ incidents: [...travel, ...incidents], source }, 200, { "cache-control": "private, max-age=180" });
 }
 
 export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {

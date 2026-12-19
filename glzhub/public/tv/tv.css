@@ -1603,6 +1603,16 @@ img {
 .tk-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; padding: 2px 8px; border-radius: 3px; }
 .tk-live { background: #e11d2a; color: #fff; animation: tk-live-glow 1.6s ease-in-out infinite; }
 /* LIVE is plain red text, no pill or dot */
+.tk-inline-shields { display: inline-flex; align-items: center; gap: 5px; }
+.tk-sev-text { font-weight: 800; font-size: 15px; letter-spacing: 0.08em; }
+.tk-sev-text-major { color: #ff3b30; }
+.tk-sev-text-moderate { color: #ffb020; }
+.tk-sev-text-minor { color: #fcd34d; }
+.tk-sev-text-clear { color: #34d399; }
+.tk-travel { font-weight: 800; font-size: 19px; letter-spacing: 0.04em; }
+.tk-travel-clear { color: #34d399; }
+.tk-travel-moderate { color: #ffb020; }
+.tk-travel-major { color: #ff3b30; }
 .tk-live-text { color: #ff3b30; font-weight: 800; font-size: 14px; letter-spacing: 0.1em; }
 .tk-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: tk-blink 1s steps(2, start) infinite; }
 .tk-neutral { background: rgba(255, 255, 255, 0.14); color: #fff; }

@@ -287,9 +287,17 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   if (opts.showTraffic && Array.isArray(trafficIncidents) && trafficIncidents.length) {
     const stateCode = weather?.stateCode || locationStateCode(weather?.location || "");
     const sub = opts.showLocation && weather?.location ? `NEAR ${weather.location.split(",")[0].toUpperCase()}` : "LOCAL ROADS";
-    trafficIncidents.forEach((incident, i) => slides.push({
-      type: "traffic", category: "TRAFFIC", sub, durationMs: 6000, incident,
-      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: trafficIncidents.length
+    // Highway travel times first ([TRAFFIC | TRAVEL TIMES]), then incidents ([TRAFFIC | NEAR …])
+    const isTravel = (x) => x?.kind === "travel" && Number(x.minutes) > 0;
+    const travel = trafficIncidents.filter(isTravel);
+    const incidents = trafficIncidents.filter((x) => !isTravel(x));
+    travel.forEach((incident, i) => slides.push({
+      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident,
+      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: travel.length
+    }));
+    incidents.forEach((incident, i) => slides.push({
+      type: "traffic", category: "TRAFFIC", sub, durationMs: 6000, incident, stateCode,
+      shield: roadSignFor(incident.road, stateCode), pos: i + 1, count: incidents.length
     }));
   }
 
@@ -3367,6 +3375,20 @@ if (typeof document !== "undefined") {
     });
   }
 
+  /** Text with route numbers (I-4, US-27, SR-482, CR-557) drawn as shields in line. */
+  function inlineShieldsHtml(text, stateCode = "") {
+    const re = /\b(?:I|US|SR|CR)-\d{1,4}\b/g;
+    let out = "";
+    let last = 0;
+    for (const m of String(text || "").matchAll(re)) {
+      out += escapeHtml(text.slice(last, m.index));
+      const shield = parseRoadShield(m[0], stateCode);
+      out += shield ? shieldHtml(shield) : escapeHtml(m[0]);
+      last = m.index + m[0].length;
+    }
+    return out + escapeHtml(String(text || "").slice(last));
+  }
+
   function shieldHtml(shield) {
     if (!shield) return "";
     if (shield.kind === "green") return `<span class="tk-green-sign">${escapeHtml(shield.label)}</span>`;
@@ -3408,9 +3430,14 @@ if (typeof document !== "undefined") {
         ).join("");
       case "traffic": {
         const inc = slide.incident;
+        if (slide.travel) {
+          const level = inc.delayMinutes >= 10 ? "major" : inc.delayMinutes >= 4 ? "moderate" : "clear";
+          return `<span class="tk-text">${escapeHtml(inc.route || inc.summary)}</span><span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span><span class="tk-muted">${inc.delayMinutes > 0 ? `+${Number(inc.delayMinutes)} min delay` : "No delay"}</span>`;
+        }
         const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "CLEAR" ? "clear" : inc.severity === "MINOR" ? "minor" : "moderate";
         const sevLabel = { major: "MAJOR", moderate: "DELAY", minor: "MINOR", clear: "CLEAR" }[sev];
-        return `<span class="tk-pill tk-sev-${sev}">${sevLabel}</span><span class="tk-text">${escapeHtml(inc.summary)}</span>`;
+        // "MAJOR: Traffic stopped on [I-4] W at [US-27] exit (+12 min) (~13 mph)"
+        return `<span class="tk-sev-text tk-sev-text-${sev}">${sevLabel}:</span><span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.summary, slide.stateCode)}</span>`;
       }
       case "game": {
         const g = slide.game;
@@ -3510,7 +3537,8 @@ if (typeof document !== "undefined") {
     // Traffic: [shield │ road name] stays put; only the details next to it scroll.
     let fixed = "";
     if (slide.type === "traffic") {
-      const name = slide.incident.roadName || roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
+      // Travel times show the shield alone; the route (A → B) is in the line next to it.
+      const name = slide.travel && slide.shield ? "" : slide.incident.roadName || roadDisplayName(slide.incident.road) || (slide.shield ? "" : slide.incident.road);
       fixed = `<div class="tk-fixed">${shieldHtml(slide.shield)}${name ? `<span class="tk-road">${escapeHtml(name)}</span>` : ""}<span class="tk-fixed-sep"></span></div>`;
       item.classList.add("tk-has-fixed");
     }
