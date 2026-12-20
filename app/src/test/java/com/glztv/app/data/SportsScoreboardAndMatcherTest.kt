@@ -127,6 +127,8 @@ class SportsScoreboardAndMatcherTest {
 
         val enrichedFoxTitle = SportsChannelMatcher.resolveChannelShowTitle(foxOrlando, guide, listOf(michOsu, espnGame), now)
         assertEquals("Michigan 0 – #2 Ohio State 14 · 2nd · 8:31", enrichedFoxTitle)
+        assertEquals(michOsu, SportsChannelMatcher.findMatchingGameForChannel(foxOrlando, guide, listOf(michOsu, espnGame), now))
+        assertNull(SportsChannelMatcher.findMatchingGameForChannel(foxNews, guide, listOf(michOsu, espnGame), now))
     }
 
     @Test

@@ -51,6 +51,111 @@ export function resolveEffectiveLocation(hubLocation, localLocation, fallback = 
   return local || fallback;
 }
 
+// ── Location lookup (1.52.1.40): ZIP codes + Puerto Rico ────────────────────
+// "33844", "Haines City, FL 33844", "00901" (PR), "San Juan, PR", "Ponce, Puerto Rico", "Orlando, FL".
+const US_STATES = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
+  DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+  MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+  NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania",
+  RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
+  VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+};
+
+/** PR ZIPs are 006xx, 007xx and 009xx (008xx is the USVI). */
+export function isPuertoRicoZip(zip) {
+  return /^00[679]\d\d$/.test(String(zip || ""));
+}
+
+/** Splits a location into { zip, name, country, state } for the geocoders. */
+export function parseLocationQuery(raw) {
+  const text = String(raw || "").trim();
+  const zipMatch = text.match(/(?:^|\D)(\d{5})(?:-\d{4})?\s*$/) || text.match(/^(\d{5})(?:-\d{4})?$/);
+  const zip = zipMatch ? zipMatch[1] : "";
+  let rest = zip ? text.slice(0, text.lastIndexOf(zip)).replace(/[\s,]+$/, "").trim() : text;
+  let country = zip ? (isPuertoRicoZip(zip) ? "PR" : "US") : "";
+  let state = "";
+  const parts = rest.split(",").map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    const tail = parts[parts.length - 1];
+    const upper = tail.toUpperCase();
+    if (upper === "PR" || /^puerto\s*rico$/i.test(tail)) {
+      country = "PR";
+      parts.pop();
+    } else if (US_STATES[upper]) {
+      country = country || "US";
+      state = US_STATES[upper];
+      parts.pop();
+    } else if (Object.values(US_STATES).some((n) => n.toLowerCase() === tail.toLowerCase())) {
+      country = country || "US";
+      state = Object.values(US_STATES).find((n) => n.toLowerCase() === tail.toLowerCase());
+      parts.pop();
+    } else if (/^(usa?|united states)$/i.test(tail)) {
+      country = country || "US";
+      parts.pop();
+    }
+    rest = parts.join(", ");
+  } else if (/^puerto\s*rico$/i.test(rest)) {
+    country = "PR";
+    rest = "San Juan";
+  }
+  return { zip, name: rest, country, state };
+}
+
+/**
+ * Resolves a location to { name, latitude, longitude } or null.
+ * ZIP → Open-Meteo postal search (PR first for PR ZIPs, then US) → Zippopotam fallback.
+ * Name → Open-Meteo search filtered by country/state ("San Juan, PR" never lands in Argentina).
+ */
+export async function geocodeLocation(raw, fetchFn = fetch) {
+  const q = parseLocationQuery(raw);
+  const getJson = async (url) => {
+    try {
+      const res = await fetchFn(url);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch { return null; }
+  };
+  const meteo = (name, countryCode, count = 10) =>
+    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=${count}&language=en&format=json${countryCode ? `&countryCode=${countryCode}` : ""}`);
+  const pick = (results, state) => {
+    if (!Array.isArray(results) || !results.length) return null;
+    const hit = (state && results.find((r) => String(r.admin1 || "").toLowerCase() === state.toLowerCase())) || results[0];
+    return { name: hit.name, latitude: hit.latitude, longitude: hit.longitude, admin1: hit.admin1 || "", country_code: hit.country_code || "" };
+  };
+
+  if (q.zip) {
+    const countries = isPuertoRicoZip(q.zip) ? ["PR", "US"] : ["US"];
+    for (const cc of countries) {
+      const geo = await meteo(q.zip, cc, 5);
+      const place = pick(geo?.results, q.state);
+      if (place) return place;
+    }
+    for (const cc of countries.map((c) => c.toLowerCase())) {
+      const z = await getJson(`https://api.zippopotam.us/${cc}/${q.zip}`);
+      const p = z?.places?.[0];
+      if (p) {
+        const pr = cc === "pr" || p["state abbreviation"] === "PR";
+        return {
+          name: p["place name"], latitude: Number(p.latitude), longitude: Number(p.longitude),
+          admin1: pr ? "Puerto Rico" : (p.state || ""), country_code: pr ? "PR" : "US"
+        };
+      }
+    }
+    if (!q.name) return null;
+  }
+
+  if (q.name) {
+    const geo = await meteo(q.name, q.country);
+    const place = pick(geo?.results, q.state);
+    if (place) return place;
+    if (q.country) return pick((await meteo(q.name, ""))?.results, q.state);
+  }
+  return null;
+}
+
 export function canonicalChannelKey(ch) {
   if (!ch) return "";
   const raw = ch.tvg_id || ch.metadata?.tvg_id || ch.metadata?.tvgId || ch.title || ch.key || "";
@@ -1598,6 +1703,7 @@ if (typeof document !== "undefined") {
         state.prefs.showLocation = vs.showLocation !== false;
         state.prefs.showWeather = vs.showWeather !== false;
         state.prefs.showTraffic = vs.showTraffic !== false;
+        state.prefs.showFlights = vs.showFlights !== false;
         state.prefs.showNews = vs.showNews !== false;
         if (hubVersion > 0) state.prefs._hubSettingsVersion = hubVersion;
         saveLocalPrefs();
@@ -1690,9 +1796,7 @@ if (typeof document !== "undefined") {
   async function loadWeatherAndTraffic() {
     const loc = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
     try {
-      const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc)}&count=1&language=en&format=json`);
-      const geo = await geoRes.json();
-      const place = geo.results?.[0];
+      const place = await geocodeLocation(loc);
       if (!place) return;
       const lat = place.latitude;
       const lon = place.longitude;
@@ -1758,9 +1862,6 @@ if (typeof document !== "undefined") {
     const text = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     $("topClock").textContent = text;
     $("osdClock").textContent = text;
-    const osdDate = $("osdDate");
-    if (osdDate) osdDate.textContent = now.toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" }).replace(",", "");
-    if (state.playerOpen && !$("playerOsd").classList.contains("osd-hidden")) updateOsdProgress();
 
     // NYE Countdown Corner Bug (Dec 31 final 15 min OR Preview mode)
     const bug = $("nyeCornerBug");
@@ -1844,18 +1945,21 @@ if (typeof document !== "undefined") {
     $("pipPrevBtn").classList.add("hidden");
     $("pipNextBtn").classList.add("hidden");
     $("pipMuteBtn").classList.add("hidden");
-    $("pipFullBtn").textContent = "▶ Watch Live";
+    $("pipFullBtn").textContent = "Watch live";
+    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = "GLZ TV";
+    if ($("homeHeroTitle")) $("homeHeroTitle").textContent = state.guestName ? `Welcome, ${state.guestName}` : "Welcome to GLZ TV";
+    if ($("homeHeroMeta")) $("homeHeroMeta").textContent = `${state.channels.length} HD Channels Ready · Live Broadcast`;
   }
 
   function setPipChannel(ch, autoplay = true) {
     state.pipChannel = ch;
     const v = $("homePipVideo");
     if (v) v.loop = false;
-    $("pipLiveBadge").textContent = "LIVE TV PREVIEW";
+    $("pipLiveBadge").textContent = "LIVE";
     $("pipPrevBtn").classList.remove("hidden");
     $("pipNextBtn").classList.remove("hidden");
     $("pipMuteBtn").classList.remove("hidden");
-    $("pipFullBtn").textContent = "Fullscreen";
+    $("pipFullBtn").textContent = "Watch live";
     updatePipHeader();
     if (autoplay && !state.playerOpen && state.activeTab === "home" && ch?.media_url) {
       ensureLiveSlots(1).then((allowed) => {
@@ -1880,6 +1984,16 @@ if (typeof document !== "undefined") {
     $("pipChName").textContent = ch.title || "Live Channel";
     const prog = getCurrentProgram(ch);
     $("pipChProg").textContent = prog ? prog.title : (ch.group || "Live Broadcast");
+    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = ch.channelNum ? `ON NOW · CH ${ch.channelNum}` : "ON NOW";
+    if ($("homeHeroTitle")) $("homeHeroTitle").textContent = prog?.title || ch.title || "GLZ TV Live";
+    if ($("homeHeroMeta")) {
+      const timeRange = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "Live";
+      const match = state.games.find((g) => (g.isLive || g.isFinal) && findDirectChannelForGame(g, [ch]));
+      const scorePart = match && match.away?.score !== "" && match.home?.score !== ""
+        ? `${match.statusText}, ${match.away.abbr} ${match.away.score}–${match.home.score}`
+        : "";
+      $("homeHeroMeta").textContent = [ch.title, timeRange, scorePart].filter(Boolean).join(" · ");
+    }
     const logo = $("pipChLogo");
     if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
     else logo.classList.add("hidden");
@@ -1887,36 +2001,72 @@ if (typeof document !== "undefined") {
 
   function renderHomeScores() {
     const list = $("homeScoresList");
-    const prioritized = [
-      ...state.games.filter((g) => g.isLive),
-      ...state.games.filter((g) => g.isFinal),
-      ...state.games.filter((g) => !g.isLive && !g.isFinal)
-    ].slice(0, 3);
+    const leagueSel = $("homeLeagueFilter");
+    const nextRow = $("homeNextScoreRow");
+    const metaBadge = $("homeScoresMeta");
 
-    if (!prioritized.length) {
+    const leagueOrder = ["NFL", "NCAAF", "NBA", "NCAAB", "NHL", "MLB", "WNBA", "MLS", "EPL", "UCL", "LIGA MX"];
+    const present = Array.from(new Set(state.games.map((g) => g.league).filter(Boolean)));
+    const orderedLeagues = [...leagueOrder.filter((l) => present.includes(l)), ...present.filter((l) => !leagueOrder.includes(l))];
+    const selectedLeague = leagueSel?.value && (leagueSel.value === "ALL" || orderedLeagues.includes(leagueSel.value))
+      ? leagueSel.value
+      : "ALL";
+    if (leagueSel) {
+      const opts = ["ALL", ...orderedLeagues];
+      const existing = Array.from(leagueSel.options).map((o) => o.value).join(",");
+      if (existing !== opts.join(",")) {
+        leagueSel.innerHTML = `<option value="ALL">All leagues</option>` +
+          orderedLeagues.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+        leagueSel.value = selectedLeague;
+      }
+    }
+
+    const scoped = selectedLeague === "ALL" ? state.games : state.games.filter((g) => g.league === selectedLeague);
+    const liveGames = scoped.filter((g) => g.isLive);
+    const finalGames = scoped.filter((g) => g.isFinal);
+    const upcomingGames = scoped.filter((g) => !g.isLive && !g.isFinal);
+
+    if (metaBadge) {
+      if (liveGames.length > 0) {
+        metaBadge.textContent = `${liveGames.length} LIVE`;
+        metaBadge.classList.remove("hidden");
+      } else {
+        metaBadge.classList.add("hidden");
+      }
+    }
+
+    const activeOrFinal = [...liveGames, ...finalGames];
+    const primary = activeOrFinal.length ? activeOrFinal.slice(0, 3) : upcomingGames.slice(0, 3);
+    const nextGame = upcomingGames.find((u) => !primary.some((p) => p.id === u.id)) || null;
+
+    if (!primary.length) {
       list.innerHTML = `<div class="welcome-sub">No active games right now.</div>`;
+      if (nextRow) nextRow.classList.add("hidden");
       return;
     }
 
-    list.innerHTML = prioritized.map((g) => {
+    list.innerHTML = primary.map((g) => {
       const aNum = Number(g.away.score);
       const hNum = Number(g.home.score);
       const hasScores = g.away.score !== "" && g.home.score !== "" && (g.isLive || g.isFinal);
       const aLead = hasScores && aNum > hNum;
       const hLead = hasScores && hNum > aNum;
       const directCh = findDirectChannelForGame(g, state.channels);
+      const badgeTone = g.isLive ? "clock" : (g.isFinal ? "final" : "net");
+      const rightCh = directCh ? `CH ${escapeHtml(directCh.channelNum)} ▸` : (g.broadcast ? `${escapeHtml(g.broadcast)} ▸` : "");
       return `
-        <div class="mini-score-row" data-game-id="${escapeHtml(g.id)}" data-open-sports="${escapeHtml(g.league)}" data-direct-ch="${escapeHtml(directCh?.key || "")}">
-          <div class="mini-score-teams">
-            ${g.away.logo ? `<img class="team-logo-24" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
-            <span class="team-abbr">${escapeHtml(g.away.abbr)}</span>
-            <span class="score-val ${aLead ? "leading" : ""}">${hasScores ? escapeHtml(g.away.score) : ""}</span>
-            <span class="ticker-muted">@</span>
-            ${g.home.logo ? `<img class="team-logo-24" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
-            <span class="team-abbr">${escapeHtml(g.home.abbr)}</span>
-            <span class="score-val ${hLead ? "leading" : ""}">${hasScores ? escapeHtml(g.home.score) : ""}</span>
+        <div class="mini-score-row bb-score-row" data-game-id="${escapeHtml(g.id)}" data-open-sports="${escapeHtml(g.league)}" data-direct-ch="${escapeHtml(directCh?.key || "")}">
+          <div class="mini-score-teams bb-score-teams">
+            ${g.away.logo ? `<img class="team-logo-22" src="${escapeHtml(g.away.logo)}" alt="">` : ""}
+            <span class="team-abbr ${hLead ? "is-muted" : ""}">${escapeHtml(g.away.abbr)}</span>
+            ${hasScores ? `<span class="score-val ${aLead ? "leading" : (hLead ? "is-muted" : "")}">${escapeHtml(g.away.score)}</span><span class="ticker-muted">–</span><span class="score-val ${hLead ? "leading" : (aLead ? "is-muted" : "")}">${escapeHtml(g.home.score)}</span>` : `<span class="ticker-muted">at</span>`}
+            <span class="team-abbr ${aLead ? "is-muted" : ""}">${escapeHtml(g.home.abbr)}</span>
+            ${g.home.logo ? `<img class="team-logo-22" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
           </div>
-          <span class="score-status ${g.isLive ? "live" : ""}">${directCh ? `▶ CH ${escapeHtml(directCh.channelNum)}` : escapeHtml(g.statusText)}</span>
+          <div class="bb-score-right">
+            ${g.statusText ? `<span class="tk-badge tk-badge-${badgeTone}">${escapeHtml(g.statusText)}</span>` : ""}
+            ${rightCh ? `<span class="bb-score-ch">${rightCh}</span>` : ""}
+          </div>
         </div>
       `;
     }).join("");
@@ -1929,10 +2079,26 @@ if (typeof document !== "undefined") {
         else { state.sportsLeague = row.dataset.openSports || "ALL"; switchTab("sports"); }
       });
     });
+
+    if (nextRow) {
+      if (nextGame) {
+        const nextCh = findDirectChannelForGame(nextGame, state.channels);
+        const rightMeta = [nextGame.statusText, nextCh ? `CH ${nextCh.channelNum}` : (nextGame.broadcast || "")].filter(Boolean).join(" · ");
+        nextRow.classList.remove("hidden");
+        nextRow.innerHTML = `<span class="bb-next-label">Next: <strong>${escapeHtml(nextGame.away.abbr)} @ ${escapeHtml(nextGame.home.abbr)}</strong></span><span class="bb-next-meta">${escapeHtml(rightMeta)}</span>`;
+        nextRow.onclick = () => {
+          if (nextCh) openPlayer(nextCh);
+          else { state.sportsLeague = nextGame.league || "ALL"; switchTab("sports"); }
+        };
+      } else {
+        nextRow.classList.add("hidden");
+      }
+    }
   }
 
   function renderHome() {
     renderHomeScores();
+    updatePipHeader();
     const liveEvs = state.channels.filter((c) => c.isLiveEvent);
     $("homeEventsBlock").classList.toggle("hidden", !liveEvs.length);
     if (liveEvs.length) {
@@ -1943,26 +2109,54 @@ if (typeof document !== "undefined") {
     const favChannels = state.channels.filter((c) => isChannelFavorite(c));
     const recentChannels = state.recents.map((k) => state.channels.find((c) => c.key === k)).filter(Boolean);
     const seen = new Set();
+    const featuredRadio = state.radioStation || (Array.isArray(state.stations) && state.stations[0]) || null;
+    const radioOnAir = Boolean(state.radioStation && state.radioPlaying);
+    const tvLimit = featuredRadio ? 5 : 6;
     const quick = [...favChannels, ...recentChannels, ...state.channels].filter((c) => {
       if (seen.has(c.key)) return false;
       seen.add(c.key);
       return true;
-    }).slice(0, 12);
+    }).slice(0, tvLimit);
 
-    $("homeChannelsMeta").textContent = `${state.channels.length} TOTAL`;
-    $("homeChannelsGrid").innerHTML = quick.map(renderChannelTile).join("");
+    const radioTileHtml = featuredRadio ? `
+      <button type="button" class="channel-tile bb-channel-card" data-play-radio-home="1">
+        ${featuredRadio.logo_url ? `<img class="channel-logo-img" src="${escapeHtml(featuredRadio.logo_url)}" alt="">` : `<div class="bb-radio-mark">GLZ</div>`}
+        <div class="channel-tile-body">
+          <div class="channel-tile-name">900 ${escapeHtml(featuredRadio.name || "GLZ Radio")}</div>
+          <div class="channel-tile-group ${radioOnAir ? "is-on-air" : ""}">${escapeHtml(featuredRadio.genre || "Live Radio")}${radioOnAir ? " · On air" : ""}</div>
+        </div>
+      </button>
+    ` : "";
+
+    $("homeChannelsMeta").textContent = `All ${state.channels.length} in Guide ▸`;
+    $("homeChannelsGrid").innerHTML = quick.map(renderChannelTile).join("") + radioTileHtml;
     bindChannelTileClicks($("view-home"));
+    $("homeChannelsGrid").querySelector("[data-play-radio-home]")?.addEventListener("click", () => {
+      if (radioOnAir && state.radioStation?.id === featuredRadio?.id) switchTab("radio");
+      else if (featuredRadio && typeof playRadio === "function") playRadio(featuredRadio);
+      else switchTab("radio");
+    });
 
     const continueMovies = Object.entries(state.vodProgress || {})
       .filter(([, p]) => p && !p.completed && Number(p.positionSec || 0) >= 10)
       .sort((a, b) => Number(b[1].updatedAt || 0) - Number(a[1].updatedAt || 0))
-      .map(([movieId]) => state.movies.find((m) => String(m.id) === String(movieId)))
-      .filter(Boolean)
-      .slice(0, 6);
+      .map(([movieId, progress]) => ({ movie: state.movies.find((m) => String(m.id) === String(movieId)), progress }))
+      .filter((x) => x.movie)
+      .slice(0, 3);
     $("homeContinueBlock")?.classList.toggle("hidden", !continueMovies.length);
     if (continueMovies.length && $("homeContinueGrid")) {
-      $("homeContinueMeta").textContent = `${continueMovies.length} IN PROGRESS`;
-      $("homeContinueGrid").innerHTML = continueMovies.map(renderMovieCard).join("");
+      $("homeContinueMeta").textContent = `Movies ▸`;
+      $("homeContinueGrid").innerHTML = continueMovies.map(({ movie, progress }) => {
+        const dur = Number(progress?.durationSec || movie.duration_sec || 0);
+        const pos = Number(progress?.positionSec || 0);
+        const pct = dur > 0 ? Math.max(5, Math.min(100, Math.round((pos / dur) * 100))) : 25;
+        return `
+          <button type="button" class="bb-continue-card" data-movie-id="${escapeHtml(movie.id)}">
+            <span class="bb-continue-title">${escapeHtml(movie.title || "Untitled")}</span>
+            <span class="bb-continue-track"><span class="bb-continue-fill" style="width:${pct}%"></span></span>
+          </button>
+        `;
+      }).join("");
       bindMovieClicks($("homeContinueGrid"));
     }
 
@@ -1978,13 +2172,14 @@ if (typeof document !== "undefined") {
 
   function renderChannelTile(ch) {
     const active = state.pipChannel?.key === ch.key ? "active" : "";
+    const prog = getCurrentProgram(ch);
+    const titleLine = `${ch.channelNum || ""} ${ch.title || ""}`.trim();
     return `
-      <button type="button" class="channel-tile ${active}" data-tune-key="${escapeHtml(ch.key)}">
+      <button type="button" class="channel-tile bb-channel-card ${active}" data-tune-key="${escapeHtml(ch.key)}">
         ${channelLogoHtml(ch)}
         <div class="channel-tile-body">
-          <div class="channel-tile-num">CH ${escapeHtml(ch.channelNum)} ${isChannelFavorite(ch) ? "★" : ""}</div>
-          <div class="channel-tile-name">${escapeHtml(ch.title)}</div>
-          <div class="channel-tile-group">${escapeHtml(ch.group || "TV")}</div>
+          <div class="channel-tile-name">${escapeHtml(titleLine)}${isChannelFavorite(ch) ? " ★" : ""}</div>
+          <div class="channel-tile-group">${escapeHtml(prog?.title || ch.group || "Live")}</div>
         </div>
       </button>
     `;
@@ -3313,7 +3508,7 @@ if (typeof document !== "undefined") {
     $("paneB").classList.toggle("hidden", !state.multiView);
     $("paneBadgeA").classList.toggle("hidden", !state.multiView);
     $("osdSwapPaneBBtn").classList.toggle("hidden", !state.multiView);
-    setOsdCell("osdMultiViewBtn", state.multiView ? "Exit Multi-View" : "Multi-View", state.multiView ? "blue" : null);
+    $("osdMultiViewBtn").textContent = state.multiView ? "Exit Multi-View" : "Multi-View";
     updatePaneFocus();
   }
 
@@ -3329,88 +3524,37 @@ if (typeof document !== "undefined") {
     $("paneLabelB").textContent = state.paneBChannel ? `CH ${state.paneBChannel.channelNum} · ${state.paneBChannel.title}` : "Click to Pick Channel";
   }
 
-  // bluebird OSD: strip cells are [dot][label]; dot = null | "blue" | "gold".
-  function setOsdCell(id, label, dot = null) {
-    const el = $(id);
-    if (!el) return;
-    const lbl = el.querySelector(".bb-label");
-    if (lbl) lbl.textContent = label; else el.textContent = label;
-    const d = el.querySelector(".bb-dot");
-    if (d) {
-      d.classList.toggle("on", Boolean(dot));
-      d.classList.toggle("gold", dot === "gold");
-    }
-  }
-
-  function formatTimeLeft(ms) {
-    const mins = Math.max(0, Math.ceil(ms / 60000));
-    return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m left` : `${mins}m left`;
-  }
-
-  function updateOsdProgress() {
-    const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
-    const row = $("osdProgressRow");
-    if (!ch || !row) return;
-    let pct = null;
-    let left = "";
-    if (ch.isMovie) {
-      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
-      if (Number.isFinite(v.duration) && v.duration > 0) {
-        pct = (v.currentTime / v.duration) * 100;
-        left = formatTimeLeft((v.duration - v.currentTime) * 1000);
-      }
-    } else {
-      const prog = getCurrentProgram(ch);
-      if (prog) {
-        pct = prog.pct;
-        left = formatTimeLeft(prog.stop - Date.now());
-      }
-    }
-    row.classList.toggle("hidden", pct == null);
-    if (pct != null) {
-      $("osdProgressFill").style.width = `${Math.max(0, Math.min(100, pct))}%`;
-      $("osdTimeLeft").textContent = left;
-    }
-  }
-
   function updateOsdMeta() {
     const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
     if (!ch) return;
-    $("osdChNum").textContent = ch.isMovie ? "VOD" : String(ch.channelNum ?? "--");
+    $("osdChNum").textContent = ch.isMovie ? "VOD" : String(ch.channelNum || "LIVE");
     $("osdTitle").textContent = ch.title || "GLZ TV";
     const prog = ch.isMovie ? null : getCurrentProgram(ch);
-    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? (ch.title || "Movie") : "Live Broadcast");
-    $("osdTime").textContent = prog
-      ? `${formatSlotTime(prog.start)} - ${formatSlotTime(prog.stop)}`
-      : (ch.isMovie ? "On Demand" : "Live");
-    $("osdGroup").textContent = ch.group ? `, ${ch.group}` : "";
+    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? "Movie Stream" : "Live Broadcast");
+    if (prog && prog.start && prog.stop && prog.stop > prog.start) {
+      const nowMs = Date.now();
+      const pct = Math.max(0, Math.min(100, Math.round(((nowMs - prog.start) / (prog.stop - prog.start)) * 100)));
+      const minsLeft = Math.max(0, Math.floor((prog.stop - nowMs) / 60000));
+      const leftText = minsLeft >= 60 ? `${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m left` : `${minsLeft}m left`;
+      $("osdGroup").textContent = [ `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}`, ch.group ].filter(Boolean).join(", ");
+      if ($("osdProgFill")) $("osdProgFill").style.width = `${pct}%`;
+      if ($("osdTimeLeft")) $("osdTimeLeft").textContent = leftText;
+    } else {
+      $("osdGroup").textContent = ch.group || (ch.isMovie ? "On Demand" : "Live");
+      if ($("osdProgFill")) $("osdProgFill").style.width = "0%";
+      if ($("osdTimeLeft")) $("osdTimeLeft").textContent = "";
+    }
     $("osdLiveDot").classList.toggle("hidden", Boolean(ch.isMovie));
     const logo = $("osdLogo");
     if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
     else logo.classList.add("hidden");
-    updateOsdProgress();
 
     const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
-    setOsdCell("osdPlayPauseBtn", v.paused ? "Play" : "Pause", v.paused ? "blue" : null);
+    $("osdPlayPauseBtn").textContent = v.paused ? "Play" : "Pause";
     $("osdRestartBtn")?.classList.toggle("hidden", !ch.isMovie);
     $("osdMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
-    const fav = isChannelFavorite(ch);
-    setOsdCell("osdFavBtn", "Favorite", fav ? "gold" : null);
+    $("osdFavBtn").textContent = isChannelFavorite(ch) ? "★ Favorited" : "☆ Favorite";
     $("osdFavBtn").classList.toggle("hidden", Boolean(ch.isMovie));
-    updateOsdCcCell();
-  }
-
-  function updateOsdCcCell() {
-    const sel = $("osdCaptionSelect");
-    setOsdCell("osdCcBtn", "CC", sel && sel.value !== "off" ? "blue" : null);
-  }
-
-  function setOsdMoreOpen(open) {
-    const panel = $("osdMorePanel");
-    if (!panel) return;
-    panel.classList.toggle("hidden", !open);
-    $("osdMoreBtn")?.setAttribute("aria-expanded", open ? "true" : "false");
-    setOsdCell("osdMoreBtn", open ? "Close" : "More", open ? "blue" : null);
   }
 
   function syncCaptions(hls) {
@@ -3427,14 +3571,25 @@ if (typeof document !== "undefined") {
     sel.innerHTML = `<option value="off">Off</option>` + tracks.map((t) => `<option value="${escapeHtml(t.val)}">${escapeHtml(t.label)}</option>`).join("");
   }
 
+  // 1.52.1.40: the OSD strip shows 6 primary cells + More; More opens a second row above the banner.
+  function setOsdMoreOpen(open) {
+    const row = $("osdMoreRow");
+    if (!row) return;
+    row.classList.toggle("hidden", !open);
+    const btn = $("osdMoreBtn");
+    if (btn) {
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = open ? "Close" : "More";
+      btn.classList.toggle("active", open);
+    }
+  }
+
   function showOsd() {
     $("playerOsd").classList.remove("osd-hidden");
     clearTimeout(state.osdTimer);
     if (!state.drawerMode) {
       state.osdTimer = setTimeout(() => {
-        if (state.playerOpen && !state.drawerMode && $("osdMorePanel").classList.contains("hidden")) {
-          $("playerOsd").classList.add("osd-hidden");
-        }
+        if (state.playerOpen && !state.drawerMode && $("osdMoreRow").classList.contains("hidden")) $("playerOsd").classList.add("osd-hidden");
       }, 6000);
     }
   }
@@ -3631,7 +3786,7 @@ if (typeof document !== "undefined") {
     const next = presets[(presets.indexOf(state.sleepMinutes) + 1) % presets.length];
     state.sleepMinutes = next;
     clearTimeout(state.sleepTimerId);
-    setOsdCell("osdSleepBtn", next ? `Sleep ${next}m` : "Sleep", next ? "blue" : null);
+    $("osdSleepBtn").textContent = next ? `Sleep: ${next}m` : "Sleep: Off";
     if (next > 0) {
       showToast(`Sleep timer set for ${next} min`);
       state.sleepTimerId = setTimeout(() => {
@@ -4132,6 +4287,11 @@ if (typeof document !== "undefined") {
     };
     $("homePipCard").addEventListener("click", (e) => { if (!e.target.closest(".pip-btn")) launchQuickLive(); });
     $("pipFullBtn").addEventListener("click", launchQuickLive);
+    $("homeGuideBtn")?.addEventListener("click", () => switchTab("guide"));
+    $("homeMultiViewBtn")?.addEventListener("click", () => $("openMultiViewBtn")?.click());
+    $("homeAllChannelsLink")?.addEventListener("click", () => switchTab("guide"));
+    $("homeMoviesLink")?.addEventListener("click", () => switchTab("movies"));
+    $("homeLeagueFilter")?.addEventListener("change", () => renderHomeScores());
     $("navLiveTab")?.addEventListener("click", launchQuickLive);
     $("pipPrevBtn").addEventListener("click", () => surfChannel(-1));
     $("pipNextBtn").addEventListener("click", () => surfChannel(1));
@@ -4339,6 +4499,12 @@ if (typeof document !== "undefined") {
       const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
       v.muted = !v.muted; updateOsdMeta();
     });
+    $("osdMoreBtn").addEventListener("click", () => {
+      const open = $("osdMoreRow").classList.contains("hidden");
+      setOsdMoreOpen(open);
+      showOsd();
+      if (open) setTimeout(() => setTvFocus($("osdMoreRow").querySelector("button:not(.hidden)")), 20);
+    });
     $("osdFavBtn").addEventListener("click", () => { if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key); });
     $("osdSurfBtn")?.addEventListener("click", () => openOrStepSurfer(0));
     $("surferPrev")?.addEventListener("click", () => openOrStepSurfer(-1));
@@ -4364,24 +4530,7 @@ if (typeof document !== "undefined") {
       else if ($("playerOverlay").requestFullscreen) $("playerOverlay").requestFullscreen().catch(() => {});
       else if (typeof v.webkitEnterFullscreen === "function") v.webkitEnterFullscreen();
     });
-    $("osdMoreBtn").addEventListener("click", () => {
-      const open = $("osdMorePanel").classList.contains("hidden");
-      setOsdMoreOpen(open);
-      showOsd();
-      if (open) setTimeout(() => setTvFocus($("osdMorePanel").querySelector("button:not(.hidden)")), 20);
-    });
-    $("osdCcBtn").addEventListener("click", () => {
-      // Cycle Off → track 1 → track 2 … → Off (the full list is in More → Captions).
-      const sel = $("osdCaptionSelect");
-      if (!sel || sel.options.length < 2) { showToast("No captions on this stream"); return; }
-      sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
-      sel.dispatchEvent(new Event("change"));
-      const label = sel.options[sel.selectedIndex]?.textContent || "Off";
-      showToast(sel.value === "off" ? "Captions off" : `Captions: ${label}`);
-      showOsd();
-    });
     $("osdCaptionSelect").addEventListener("change", (e) => {
-      updateOsdCcCell();
       const val = e.target.value;
       if (state.hlsA) state.hlsA.subtitleTrack = val.startsWith("hls:") ? Number(val.slice(4)) : -1;
       Array.from($("playerVideoA").textTracks || []).forEach((t, i) => { t.mode = val === `native:${i}` ? "showing" : "disabled"; });
@@ -4639,7 +4788,7 @@ if (typeof document !== "undefined") {
         closeQuickDrawer();
       } else if (state.playerOpen && !$("channelSurferBanner").classList.contains("hidden")) {
         dismissSurfer();
-      } else if (state.playerOpen && !$("osdMorePanel").classList.contains("hidden")) {
+      } else if (state.playerOpen && !$("osdMoreRow").classList.contains("hidden")) {
         setOsdMoreOpen(false);
         showOsd();
         setTimeout(() => setTvFocus($("osdMoreBtn")), 20);

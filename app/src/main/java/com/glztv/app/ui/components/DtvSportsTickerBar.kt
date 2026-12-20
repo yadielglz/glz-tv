@@ -1099,12 +1099,12 @@ private fun RouteText(text: String, stateCode: String, color: Color = Color.Whit
 
 // ── bluebird badges ───────────────────────────────────────────────────────────────────────────
 
-/** How a [TickerBadge] is drawn: solid color, a tint of it, or an outline. */
-internal enum class TickerBadgeStyle { Filled, Tint, Outline }
+/** Shared badge style promoted into [com.glztv.app.ui.theme.DtvBadgeStyle]. */
+internal typealias TickerBadgeStyle = com.glztv.app.ui.theme.DtvBadgeStyle
 
 /**
- * One badge style for the whole ticker (LIVE, FINAL, game clock, network, traffic severity and delay,
- * flight status): 22 dp tall, 4 dp corners, Barlow Condensed 14 sp ExtraBold.
+ * Delegates to the shared [com.glztv.app.ui.theme.DtvBadge] so the ticker, OSD, Home, Guide,
+ * and Sports screens share identical badge geometry.
  */
 @Composable
 internal fun TickerBadge(
@@ -1114,39 +1114,13 @@ internal fun TickerBadge(
     textColor: Color? = null,
     dot: Boolean = false
 ) {
-    val shape = RoundedCornerShape(4.dp)
-    val surface = when (style) {
-        TickerBadgeStyle.Filled -> Modifier.clip(shape).background(color)
-        TickerBadgeStyle.Tint -> Modifier.clip(shape).background(color.copy(alpha = 0.16f))
-        TickerBadgeStyle.Outline -> Modifier.clip(shape).border(1.dp, color, shape)
-    }
-    val fg = textColor ?: when (style) {
-        TickerBadgeStyle.Filled -> if (color.luminance() > 0.45f) Color(0xFF1A1300) else Color.White
-        TickerBadgeStyle.Tint -> color
-        TickerBadgeStyle.Outline -> Color(0xFFC9D1DC)
-    }
-    Row(
-        modifier = Modifier.height(22.dp).then(surface).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        if (dot) Box(Modifier.size(7.dp).clip(CircleShape).background(fg))
-        Text(
-            text = text,
-            color = fg,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            softWrap = false,
-            style = TextStyle(
-                fontSize = 14.sp,
-                lineHeight = 14.sp,
-                letterSpacing = 0.6.sp,
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
-            )
-        )
-    }
+    com.glztv.app.ui.theme.DtvBadge(
+        text = text,
+        color = color,
+        style = style,
+        textColor = textColor,
+        dot = dot
+    )
 }
 
 private val AMBER = Color(0xFFFFB020)

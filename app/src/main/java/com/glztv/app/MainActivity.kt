@@ -200,7 +200,8 @@ import com.glztv.app.ui.theme.LivePipNavState
 import com.glztv.app.ui.theme.LocalLivePipNav
 import com.glztv.app.ui.components.GoogleTvMiniGuide
 import com.glztv.app.ui.components.GoogleTvChannelLogo
-import com.glztv.app.ui.components.DtvChannelSurfBar
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import com.glztv.app.ui.components.DtvChannelNumberHud
 import com.glztv.app.ui.mobile.GlzMobileRoot
 import android.content.pm.ActivityInfo
@@ -461,8 +462,6 @@ internal fun TvScreen(
     var movieRestartOverride by remember { mutableStateOf(false) }
     var managedMovies by remember { mutableStateOf(Movie.fromPreferences(prefs)) }
     var multiViewSecondary by remember { mutableStateOf<Channel?>(null) }
-    // Home "Multi-View": tune the hero channel, then open the second-channel picker.
-    var openMultiViewPickerOnTune by remember { mutableStateOf(false) }
     // Multi-view opens a second live stream; tell GLZ Hub so it can share the provider's stream limit.
     LaunchedEffect(multiViewSecondary != null) {
         GlzHubManager.reportLiveStreamCount(prefs, if (multiViewSecondary != null) 2 else 1)
@@ -840,7 +839,8 @@ internal fun TvScreen(
                 showLocation = prefs.getBoolean("ticker_show_location", true),
                 showWeather = prefs.getBoolean("ticker_show_weather", true),
                 showTraffic = prefs.getBoolean("ticker_show_traffic", true),
-                showNews = prefs.getBoolean("ticker_show_news", true)
+                showNews = prefs.getBoolean("ticker_show_news", true),
+                showFlights = prefs.getBoolean("ticker_show_flights", true)
             )
         )
     }
@@ -853,8 +853,11 @@ internal fun TvScreen(
             .putBoolean("ticker_show_weather", next.showWeather)
             .putBoolean("ticker_show_traffic", next.showTraffic)
             .putBoolean("ticker_show_news", next.showNews)
+            .putBoolean("ticker_show_flights", next.showFlights)
             .apply()
     }
+    var liveCaptionBottomPadding by remember { mutableStateOf(0.dp) }
+    var homeMultiViewTrigger by remember { mutableStateOf(0) }
     var holidayThemeEnabled by remember {
         mutableStateOf(prefs.getBoolean("holiday_theme_enabled", false))
     }
@@ -1783,6 +1786,7 @@ internal fun TvScreen(
                     keepScreenOn = isLiveFullscreen || isLiveGuideBackdrop,
                     cropVideo = isLivePip,
                     useTextureView = true,
+                    captionBottomPadding = if (isLiveFullscreen) liveCaptionBottomPadding else 0.dp,
                     controlState = livePlaybackControls,
                     preferredAudioLanguage = liveTrackPreferences.audioLanguage,
                     onAudioLanguageChanged = { liveTrackPreferences.audioLanguage = it },
@@ -2027,8 +2031,6 @@ internal fun TvScreen(
                     }
                 ) else if (activeChannel != null) ImmersivePlayerScreen(
                     channel = activeChannel,
-                    openMultiViewPicker = openMultiViewPickerOnTune,
-                    onMultiViewPickerOpened = { openMultiViewPickerOnTune = false },
                     channels = ordered,
                     guide = guide,
                     captionsEnabled = captionsEnabled,
@@ -2078,6 +2080,8 @@ internal fun TvScreen(
                     onToggleSportsTicker = { toggleSportsTicker() },
                     onStreamUnavailable = { streamHealth.markUnavailable(it) },
                     onStreamHealthy = { streamHealth.markHealthy(it) },
+                    openMultiViewTrigger = homeMultiViewTrigger,
+                    onCaptionBottomPaddingChanged = { liveCaptionBottomPadding = it },
                     onTune = tuneChannel,
                     onExit = {
                         // Keep liveStreamChannel running seamlessly underneath the translucent EPG overlay!
@@ -2264,13 +2268,16 @@ internal fun TvScreen(
                         tuneChannel(channel)
                     },
                     onToggleFavorite = ::handleToggleFavorite,
-                    onOpenMultiView = { channel ->
-                        stopRadio()
-                        openMultiViewPickerOnTune = true
-                        section = AppSection.Live
-                        tuneChannel(channel)
-                    },
                     onOpenGuide = { stopRadio(); playerActive = false; section = AppSection.Live },
+                    onOpenMultiView = {
+                        val primary = glzHubPreviewChannel ?: resumeChannel ?: ordered.firstOrNull()
+                        if (primary != null) {
+                            stopRadio()
+                            section = AppSection.Live
+                            tuneChannel(primary)
+                            homeMultiViewTrigger++
+                        }
+                    },
                     onOpenSports = { playerActive = false; section = AppSection.Sports },
                     onOpenMovies = { playerActive = false; section = AppSection.Movies },
                     onOpenRadio = { playerActive = false; section = AppSection.Radio },
@@ -3912,8 +3919,6 @@ private fun PipActionIconButton(
 @Composable
 private fun ImmersivePlayerScreen(
     channel: Channel,
-    openMultiViewPicker: Boolean = false,
-    onMultiViewPickerOpened: () -> Unit = {},
     channels: List<Channel>,
     guide: EpgGuide,
     captionsEnabled: Boolean,
@@ -3944,6 +3949,8 @@ private fun ImmersivePlayerScreen(
     onToggleSportsTicker: () -> Unit = {},
     onStreamUnavailable: ((Channel) -> Unit)? = null,
     onStreamHealthy: ((Channel) -> Unit)? = null,
+    openMultiViewTrigger: Int = 0,
+    onCaptionBottomPaddingChanged: (Dp) -> Unit = {},
     onTune: (Channel) -> Unit,
     onExit: () -> Unit
 ) {
@@ -3956,13 +3963,6 @@ private fun ImmersivePlayerScreen(
     var drawer by remember { mutableStateOf(PlayerDrawer.None) }
     var showOsd by remember { mutableStateOf(false) }
     var selectingMultiViewChannel by remember { mutableStateOf(false) }
-    LaunchedEffect(openMultiViewPicker) {
-        if (openMultiViewPicker) {
-            selectingMultiViewChannel = true
-            drawer = PlayerDrawer.Channels
-            onMultiViewPickerOpened()
-        }
-    }
     var showDiagnostics by remember { mutableStateOf(false) }
     var collapsedPpvPrefixes by remember(channels.size) {
         mutableStateOf(
@@ -4019,13 +4019,32 @@ private fun ImmersivePlayerScreen(
             runCatching { playerFocus.requestFocus() }
         }
     }
-    var surfChannel by remember { mutableStateOf<Channel?>(null) }
-    var surfIndex by remember { mutableStateOf<Int?>(null) }
-    // Mini EPG (DOWN): a channel surfer showing previous / selected / next with the next 2 hours.
+    // Mini EPG (UP/DOWN or CH+/CH-): a channel surfer showing previous / selected / next with the next 2 hours.
     var miniEpgIndex by remember { mutableStateOf<Int?>(null) }
     var miniEpgRevision by remember { mutableStateOf(0) }
-    var surfRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
+    val computedCaptionBottomPadding = when {
+        drawer != PlayerDrawer.None -> 0.dp
+        showOsd && sportsTickerEnabled -> 184.dp
+        showOsd -> 140.dp
+        miniEpgIndex != null -> 210.dp
+        sportsTickerEnabled -> 52.dp
+        else -> 0.dp
+    }
+    LaunchedEffect(computedCaptionBottomPadding) {
+        onCaptionBottomPaddingChanged(computedCaptionBottomPadding)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onCaptionBottomPaddingChanged(0.dp) }
+    }
+    LaunchedEffect(openMultiViewTrigger) {
+        if (openMultiViewTrigger > 0) {
+            showOsd = false
+            now = System.currentTimeMillis()
+            selectingMultiViewChannel = true
+            drawer = PlayerDrawer.Channels
+        }
+    }
     var streamUnavailableBanner by remember(channel.id, isStreamUnavailable) {
         mutableStateOf(isStreamUnavailable)
     }
@@ -4086,16 +4105,12 @@ private fun ImmersivePlayerScreen(
     LaunchedEffect(channel.id, channel.number, channel.streamUrl) {
         // The ready callback below turns this on at the exact point playback starts.
         showOsd = false
-        surfChannel = null
-        surfIndex = null
         miniEpgIndex = null
         digitBuffer = ""
         streamUnavailableBanner = false
     }
     LaunchedEffect(showOsd, drawer) {
         if (showOsd || drawer != PlayerDrawer.None) {
-            surfChannel = null
-            surfIndex = null
             miniEpgIndex = null
             digitBuffer = ""
         }
@@ -4114,20 +4129,6 @@ private fun ImmersivePlayerScreen(
             onTune(target)
         }
     }
-    // Channel Surfer auto-tune: dwelling 9.0s on a surfed channel tunes to it automatically
-    LaunchedEffect(surfIndex, surfRevision) {
-        val target = surfChannel ?: return@LaunchedEffect
-        surfCountdown.snapTo(1f)
-        surfCountdown.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 9_000, easing = androidx.compose.animation.core.LinearEasing)
-        )
-        surfChannel = null
-        surfIndex = null
-        if (!isSameChannel(target, channel)) {
-            onTune(target)
-        }
-    }
     // Direct 0-9 channel number entry auto-tune after 1.6s
     LaunchedEffect(digitBuffer, digitRevision) {
         if (digitBuffer.isEmpty()) return@LaunchedEffect
@@ -4141,8 +4142,6 @@ private fun ImmersivePlayerScreen(
 
     fun openMiniEpg() {
         if (channels.isEmpty()) return
-        surfChannel = null
-        surfIndex = null
         digitBuffer = ""
         now = System.currentTimeMillis()
         miniEpgIndex = currentChannelIndex()
@@ -4168,9 +4167,6 @@ private fun ImmersivePlayerScreen(
             digitBuffer = ""
         } else if (miniEpgIndex != null) {
             miniEpgIndex = null
-        } else if (surfChannel != null) {
-            surfChannel = null
-            surfIndex = null
         } else if (drawer != PlayerDrawer.None) {
             drawer = PlayerDrawer.None
         } else if (showOsd) {
@@ -4232,10 +4228,6 @@ private fun ImmersivePlayerScreen(
                     } else if (miniEpgIndex != null) {
                         miniEpgIndex = null
                         return@onPreviewKeyEvent true
-                    } else if (surfChannel != null) {
-                        surfChannel = null
-                        surfIndex = null
-                        return@onPreviewKeyEvent true
                     } else if (drawer != PlayerDrawer.None) {
                         drawer = PlayerDrawer.None
                         playerFocus.requestFocus()
@@ -4283,7 +4275,6 @@ private fun ImmersivePlayerScreen(
                 // Direct 0-9 channel number entry & instant Last Channel flip when no drawer is open
                 if (drawer == PlayerDrawer.None) {
                     if (keyCode == KeyEvent.KEYCODE_LAST_CHANNEL) {
-                        surfChannel = null
                         digitBuffer = ""
                         showOsd = false
                         onPreviousChannel()
@@ -4293,11 +4284,9 @@ private fun ImmersivePlayerScreen(
                     if (digit != null) {
                         if (digit == 0 && digitBuffer.isEmpty()) {
                             // Pressing 0 alone instantly flips to the previous channel
-                            surfChannel = null
                             showOsd = false
                             onPreviousChannel()
                         } else if (digitBuffer.length < 4) {
-                            surfChannel = null
                             showOsd = false
                             digitBuffer += digit.toString()
                             digitRevision++
@@ -4355,8 +4344,6 @@ private fun ImmersivePlayerScreen(
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
-                            surfChannel = null
-                            surfIndex = null
                             digitBuffer = ""
                             showOsd = false
                             drawer = PlayerDrawer.Channels
@@ -4366,8 +4353,6 @@ private fun ImmersivePlayerScreen(
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
-                            surfChannel = null
-                            surfIndex = null
                             digitBuffer = ""
                             showOsd = false
                             drawer = PlayerDrawer.Services
@@ -4382,11 +4367,6 @@ private fun ImmersivePlayerScreen(
                             if (digitBuffer.isNotEmpty()) {
                                 val target = matchedDigitChannel
                                 digitBuffer = ""
-                                if (target != null && !isSameChannel(target, channel)) onTune(target)
-                            } else if (surfChannel != null) {
-                                val target = surfChannel
-                                surfChannel = null
-                                surfIndex = null
                                 if (target != null && !isSameChannel(target, channel)) onTune(target)
                             } else {
                                 now = System.currentTimeMillis()
@@ -4426,7 +4406,6 @@ private fun ImmersivePlayerScreen(
                     KeyEvent.KEYCODE_BUTTON_Y -> {
                         if (drawer == PlayerDrawer.None && event.nativeKeyEvent.repeatCount == 0) {
                             now = System.currentTimeMillis()
-                            surfChannel = null
                             digitBuffer = ""
                             showOsd = false
                             drawer = PlayerDrawer.Services
@@ -4452,99 +4431,7 @@ private fun ImmersivePlayerScreen(
                 }
         )
 
-        // bluebird: the OSD is docked at the bottom, right on top of the 44 dp ticker
-        // (flush with the bottom edge when the ticker is off or hidden).
-        val playerTickerShowing = sportsTickerEnabled &&
-            drawer == PlayerDrawer.None &&
-            surfChannel == null &&
-            miniEpgIndex == null
-        AnimatedVisibility(
-            visible = drawer == PlayerDrawer.None && showOsd,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (playerTickerShowing) PLAYER_TICKER_HEIGHT else 0.dp),
-            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it / 2 },
-            exit = fadeOut(animationSpec = tween(350)) + slideOutVertically(animationSpec = tween(350)) { it / 2 }
-        ) {
-            GoogleTvPlayerOsd(
-                channel = channel,
-                currentProgramme = currentProgramme,
-                nextProgramme = nextProgramme,
-                guide = guide,
-                now = now,
-                isFavorite = channel.id in favorites,
-                captionsEnabled = captionsEnabled,
-                captionLanguage = captionLanguage,
-                diagnostics = playbackControls.diagnostics,
-                firstButtonFocusRequester = osdActionFocus,
-                onToggleFavorite = { onToggleFavorite?.invoke(channel.id) },
-                onToggleCaptions = {
-                    val newEnabled = !captionsEnabled
-                    onCaptionsChanged(newEnabled, captionLanguage)
-                },
-                onOpenAudioSelector = {
-                    showOsd = false
-                    drawer = PlayerDrawer.Services
-                },
-                onOpenApps = {
-                    showOsd = false
-                    drawer = PlayerDrawer.Apps
-                },
-                onOpenGuide = {
-                    showOsd = false
-                    onExit()
-                },
-                onOpenChannels = {
-                    showOsd = false
-                    selectingMultiViewChannel = false
-                    drawer = PlayerDrawer.Channels
-                },
-                onOpenMultiView = {
-                    showOsd = false
-                    now = System.currentTimeMillis()
-                    selectingMultiViewChannel = true
-                    drawer = PlayerDrawer.Channels
-                },
-                sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
-                onCycleSleepTimer = {
-                    osdRevision++
-                    onCycleSleepTimer()
-                },
-                nyeCountdown = nyeCountdown,
-                onInteraction = {
-                    osdRevision++
-                }
-            )
-        }
-
-        // Compact DirecTV Bottom Channel Surfer (UP/DOWN or CH+/CH-): only while the OSD is hidden
-        var lastSurfChannel by remember { mutableStateOf<Channel?>(null) }
-        if (surfChannel != null) lastSurfChannel = surfChannel
-        AnimatedVisibility(
-            visible = drawer == PlayerDrawer.None && !showOsd && surfChannel != null,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp, start = 28.dp, end = 28.dp),
-            enter = fadeIn(animationSpec = tween(150)) + slideInVertically(animationSpec = tween(150)) { it / 2 },
-            exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it / 2 }
-        ) {
-            val previewCh = surfChannel ?: lastSurfChannel
-            if (previewCh != null) {
-                val surfProg = remember(previewCh.id, guide, now) {
-                    guide.nowProgrammeForChannel(previewCh, now)
-                }
-                DtvChannelSurfBar(
-                    surfChannel = previewCh,
-                    currentProgramme = surfProg,
-                    guide = guide,
-                    nowMillis = now,
-                    isCurrentChannel = isSameChannel(previewCh, channel),
-                    countdownProgress = surfCountdown.value
-                )
-            }
-        }
-
-        // Mini EPG (DOWN): previous / selected / next channel, now + next 2 hours
+        // Mini EPG (UP/DOWN or CH+/CH-): previous / selected / next channel, now + next 2 hours
         AnimatedVisibility(
             visible = drawer == PlayerDrawer.None && !showOsd && miniEpgIndex != null,
             modifier = Modifier
@@ -4586,14 +4473,10 @@ private fun ImmersivePlayerScreen(
 
         // Smart Stream Unavailable Quick-Recovery Banner with 1-click Next Working Channel
         AnimatedVisibility(
-            visible = streamUnavailableBanner && drawer == PlayerDrawer.None,
+            visible = streamUnavailableBanner && drawer == PlayerDrawer.None && !showOsd && miniEpgIndex == null,
             modifier = Modifier
-                // OSD owns the bottom edge while it is up; move the notice to the top then.
-                .align(if (showOsd) Alignment.TopCenter else Alignment.BottomCenter)
-                .padding(
-                    top = if (showOsd) 24.dp else 0.dp,
-                    bottom = if (showOsd) 0.dp else if (sportsTickerEnabled) 46.dp else 24.dp
-                ),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (sportsTickerEnabled) 52.dp else 24.dp),
             enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
         ) {
@@ -5497,29 +5380,87 @@ private fun ImmersivePlayerScreen(
             }
         }
 
-        // Optional ESPN BottomLine-style Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
-        AnimatedVisibility(
-            visible = sportsTickerEnabled &&
-                drawer == PlayerDrawer.None &&
-                surfChannel == null &&
-                miniEpgIndex == null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
-            exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
+        // ── Bluebird Unified Bottom Broadcast Deck: [OSD Channel Banner + 8-Tab Strip] → [44 dp Ticker] ──
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
         ) {
-            DtvSportsTickerBar(
-                games = sportsGames,
-                weather = weather,
-                trafficIncidents = trafficIncidents,
-                headlines = headlines,
-                options = tickerOptions
-            )
+            AnimatedVisibility(
+                visible = drawer == PlayerDrawer.None && showOsd,
+                enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it / 2 },
+                exit = fadeOut(animationSpec = tween(260)) + slideOutVertically(animationSpec = tween(260)) { it / 2 }
+            ) {
+                GoogleTvPlayerOsd(
+                    channel = channel,
+                    currentProgramme = currentProgramme,
+                    nextProgramme = nextProgramme,
+                    guide = guide,
+                    now = now,
+                    isFavorite = channel.id in favorites,
+                    captionsEnabled = captionsEnabled,
+                    captionLanguage = captionLanguage,
+                    diagnostics = playbackControls.diagnostics,
+                    firstButtonFocusRequester = osdActionFocus,
+                    onToggleFavorite = { onToggleFavorite?.invoke(channel.id) },
+                    onToggleCaptions = {
+                        val newEnabled = !captionsEnabled
+                        onCaptionsChanged(newEnabled, captionLanguage)
+                    },
+                    onOpenAudioSelector = {
+                        showOsd = false
+                        drawer = PlayerDrawer.Services
+                    },
+                    onOpenApps = {
+                        showOsd = false
+                        drawer = PlayerDrawer.Apps
+                    },
+                    onOpenGuide = {
+                        showOsd = false
+                        onExit()
+                    },
+                    onOpenChannels = {
+                        showOsd = false
+                        selectingMultiViewChannel = false
+                        drawer = PlayerDrawer.Channels
+                    },
+                    onOpenMultiView = {
+                        showOsd = false
+                        now = System.currentTimeMillis()
+                        selectingMultiViewChannel = true
+                        drawer = PlayerDrawer.Channels
+                    },
+                    sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
+                    onCycleSleepTimer = {
+                        osdRevision++
+                        onCycleSleepTimer()
+                    },
+                    nyeCountdown = nyeCountdown,
+                    onInteraction = {
+                        osdRevision++
+                    }
+                )
+            }
+
+            // Optional ESPN BottomLine-style Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
+            AnimatedVisibility(
+                visible = sportsTickerEnabled &&
+                    drawer == PlayerDrawer.None &&
+                    miniEpgIndex == null,
+                enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
+                exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
+            ) {
+                DtvSportsTickerBar(
+                    games = sportsGames,
+                    weather = weather,
+                    trafficIncidents = trafficIncidents,
+                    headlines = headlines,
+                    options = tickerOptions
+                )
+            }
         }
     }
 }
-
-/** Height of the bluebird ticker strip (DtvSportsTickerBar); the OSD docks on top of it. */
-private val PLAYER_TICKER_HEIGHT = 44.dp
 
 /** Min position advance (ms) over a 1 s tick that counts as "still playing". */
 private const val PLAYBACK_PROGRESS_EPSILON_MS = 250L
@@ -5996,6 +5937,7 @@ private fun VideoPlayer(
     preferredAudioLanguage: String? = null,
     extraSubtitles: List<SubtitleTrack> = emptyList(),
     initialResumePositionSec: Int = 0,
+    captionBottomPadding: Dp = 0.dp,
     onVodProgressUpdate: ((movieId: String, positionSec: Int, durationSec: Int, title: String, posterUrl: String) -> Unit)? = null,
     onAudioLanguageChanged: (String?) -> Unit = {},
     onSubtitleChanged: (Boolean, String?) -> Unit = { _, _ -> },
@@ -6472,6 +6414,7 @@ private fun VideoPlayer(
     DisposableEffect(mediaSession) { onDispose { mediaSession?.release() } }
     val isMobilePlayer = remember(context) { DeviceFormFactor.isMobileExperience(context) }
     val showEmbeddedSubtitles = captionsEnabled && sidecarCues.isEmpty()
+    val captionBottomPx = with(LocalDensity.current) { captionBottomPadding.roundToPx() }
     Box(modifier.background(Color.Black, if (useTextureView || isMobilePlayer) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(24.dp))) {
         if (useTextureView) {
             AndroidView(
@@ -6487,6 +6430,7 @@ private fun VideoPlayer(
                         isFocusable = false
                         isFocusableInTouchMode = false
                         subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
+                        subtitleView?.setPadding(0, 0, 0, captionBottomPx)
                     }
                 },
                 update = {
@@ -6495,6 +6439,7 @@ private fun VideoPlayer(
                     it.resizeMode = if (cropVideo) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     it.subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
+                    it.subtitleView?.setPadding(0, 0, 0, captionBottomPx)
                 },
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
@@ -6514,6 +6459,7 @@ private fun VideoPlayer(
                         isFocusable = showControls
                         isFocusableInTouchMode = showControls
                         subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
+                        subtitleView?.setPadding(0, 0, 0, captionBottomPx)
                         if (!isMobilePlayer) {
                             (videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
                         }
@@ -6528,6 +6474,7 @@ private fun VideoPlayer(
                     it.controllerAutoShow = false
                     it.controllerShowTimeoutMs = 4500
                     it.subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
+                    it.subtitleView?.setPadding(0, 0, 0, captionBottomPx)
                 },
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
@@ -6539,7 +6486,7 @@ private fun VideoPlayer(
             exit = fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 48.dp, vertical = 36.dp)
+                .padding(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 36.dp + captionBottomPadding)
         ) {
             Surface(
                 color = Color.Black.copy(alpha = 0.78f),
@@ -7083,6 +7030,12 @@ private fun SettingsDialog(
                                 onNext = { onUpdateTickerOptions(tickerOptions.copy(showTraffic = !tickerOptions.showTraffic)) }
                             )
                             SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Mostrar Vuelos" else "Show Flights",
+                                valueText = onOff(tickerOptions.showFlights, appLanguageValue),
+                                onPrev = { onUpdateTickerOptions(tickerOptions.copy(showFlights = !tickerOptions.showFlights)) },
+                                onNext = { onUpdateTickerOptions(tickerOptions.copy(showFlights = !tickerOptions.showFlights)) }
+                            )
+                            SettingsChoiceRow(
                                 name = if (appLanguageValue == "es") "Mostrar Noticias" else "Show News Headlines",
                                 valueText = onOff(tickerOptions.showNews, appLanguageValue),
                                 onPrev = { onUpdateTickerOptions(tickerOptions.copy(showNews = !tickerOptions.showNews)) },
@@ -7092,7 +7045,7 @@ private fun SettingsDialog(
                             ProtectedSourceField(
                                 value = if (locationLockedByHub) hubManagedWeatherLocation.orEmpty() else weatherLocationValue,
                                 onValueChange = { if (!locationLockedByHub) weatherLocationValue = it },
-                                label = if (appLanguageValue == "es") "Ubicación (Clima y Tráfico)" else "Ticker Location (Weather & Traffic)",
+                                label = if (appLanguageValue == "es") "Ubicación (Clima, Tráfico y Vuelos)" else "Ticker Location (Weather, Traffic & Flights)",
                                 help = if (locationLockedByHub) {
                                     if (appLanguageValue == "es") "Administrado por GlzHub (siempre tiene prioridad)"
                                     else "Managed by GlzHub (Hub always overrides)"

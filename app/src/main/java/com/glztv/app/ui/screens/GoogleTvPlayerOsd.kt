@@ -51,6 +51,8 @@ import com.glztv.app.EpgGuide
 import com.glztv.app.Programme
 import com.glztv.app.player.PlaybackDiagnostics
 import com.glztv.app.ui.components.GoogleTvChannelLogo
+import com.glztv.app.ui.theme.DtvBadge
+import com.glztv.app.ui.theme.DtvBadgeStyle
 import com.glztv.app.ui.theme.GoogleTvTokens
 import com.glztv.app.ui.theme.LocalTvViewport
 import java.text.SimpleDateFormat
@@ -88,8 +90,8 @@ private data class DtvOsdTab(
 )
 
 /**
- * DirecTV-inspired Top Channel Banner OSD with an attached full-width options menu strip
- * directly below the channel info bar, plus an expandable Program Info drawer.
+ * Bluebird Bottom-Docked Channel Banner OSD: sits flush above the 44 dp Ticker with an
+ * upward-expanding Program Info drawer above the banner and a full-width 8-tab options strip below.
  */
 @Composable
 fun GoogleTvPlayerOsd(
@@ -242,99 +244,105 @@ fun GoogleTvPlayerOsd(
 
     val focusRequesters = remember(tabs.size, firstButtonFocusRequester) {
         List(tabs.size) { index ->
-            // Focus "Favorites" (index 3) or "Info" (index 1) on open; attach parent requester to index 1 ("Info")
-            if (index == 1 && firstButtonFocusRequester != null) firstButtonFocusRequester
+            // Bluebird: default focus lands on "Guide" (index 0) when opening the bottom-docked OSD.
+            if (index == 0 && firstButtonFocusRequester != null) firstButtonFocusRequester
             else FocusRequester()
         }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // ── 0. Expandable Program Info Panel (when "Info" is toggled)
-        // bluebird: the OSD is docked at the bottom, so the panel sits above the
-        // banner and grows upward.
+        // ── 0. Upward-Expanding Program Info Panel (when "Info" is toggled) ───────
         AnimatedVisibility(
             visible = showInfoPanel,
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xF0090B0F))
-                    .padding(
-                        horizontal = viewport.safeHorizontal.coerceAtLeast(36.dp),
-                        vertical = 14.dp
-                    )
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.4f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val description = currentProgramme?.description?.takeIf { it.isNotBlank() }
-                            ?: "Live broadcast on ${channel.name}."
-                        Text(
-                            text = description,
-                            color = DtvPrimaryText.copy(alpha = 0.90f),
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xF2090B0F))
+                        .padding(
+                            horizontal = viewport.safeHorizontal.coerceAtLeast(36.dp),
+                            vertical = 14.dp
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.4f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            diagnostics?.videoQualityBadge()
-                                ?.takeIf { it != "LIVE" }
-                                ?.let { DtvSpecBadge(it) }
-                            diagnostics?.fpsBadge()
-                                ?.let { DtvSpecBadge(it) }
-                            diagnostics?.audioChannelBadge()
-                                ?.let { DtvSpecBadge(it) }
-                            if (captionsEnabled) {
-                                DtvSpecBadge("CC ${captionLanguage.uppercase()}", accent = true)
+                            val description = currentProgramme?.description?.takeIf { it.isNotBlank() }
+                                ?: "Live broadcast on ${channel.name}."
+                            Text(
+                                text = description,
+                                color = DtvPrimaryText.copy(alpha = 0.90f),
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                diagnostics?.videoQualityBadge()
+                                    ?.takeIf { it != "LIVE" }
+                                    ?.let { DtvSpecBadge(it) }
+                                diagnostics?.fpsBadge()
+                                    ?.let { DtvSpecBadge(it) }
+                                diagnostics?.audioChannelBadge()
+                                    ?.let { DtvSpecBadge(it) }
+                                if (captionsEnabled) {
+                                    DtvSpecBadge("CC ${captionLanguage.uppercase()}", accent = true)
+                                }
+                            }
+                        }
+
+                        if (nextProgramme != null) {
+                            Column(
+                                modifier = Modifier.weight(0.6f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "UP NEXT",
+                                    color = DtvElectricBlue,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Text(
+                                    text = nextProgramme.title,
+                                    color = DtvPrimaryText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${formatCompactTime(nextProgramme.startMillis)} - ${formatCompactTime(nextProgramme.endMillis)}",
+                                    color = DtvSecondaryText,
+                                    fontSize = 13.sp,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
-
-                    if (nextProgramme != null) {
-                        Column(
-                            modifier = Modifier.weight(0.6f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "UP NEXT",
-                                color = DtvElectricBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Text(
-                                text = nextProgramme.title,
-                                color = DtvPrimaryText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${formatCompactTime(nextProgramme.startMillis)} - ${formatCompactTime(nextProgramme.endMillis)}",
-                                color = DtvSecondaryText,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(DtvDivider)
+                )
             }
         }
 
-        // ── 1. Glossy Dark Channel Banner (bottom-docked) ─────────────────────────────────────
+        // ── 1. Glossy Dark Channel Banner ─────────────────────────────────────────
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,19 +404,12 @@ fun GoogleTvPlayerOsd(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // bluebird: LIVE tag in front of the title (live TV is always live).
+                    // bluebird: shared LIVE badge in front of the title (live TV is always live).
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
+                        DtvBadge(
                             text = "LIVE",
-                            color = Color.White,
-                            fontSize = if (viewport.isCompactHeight) 11.sp else 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0xFFDC2626))
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                            color = Color(0xFFDC2626),
+                            height = if (viewport.isCompactHeight) 20.dp else 22.dp
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
@@ -578,14 +579,13 @@ fun GoogleTvPlayerOsd(
             }
         }
 
-        // Bottom hairline shadow under menu strip
+        // Bottom hairline shadow under menu strip (meets Ticker top edge flush)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
                 .background(Color.Black.copy(alpha = 0.85f))
         )
-
     }
 }
 
@@ -654,16 +654,10 @@ private fun DtvStripTabItem(
 
 @Composable
 private fun DtvSpecBadge(text: String, accent: Boolean = false) {
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = if (accent) DtvElectricBlue.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            color = if (accent) DtvElectricBlue else DtvPrimaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    DtvBadge(
+        text = text,
+        color = if (accent) DtvElectricBlue else Color(0xFF4A525E),
+        style = if (accent) DtvBadgeStyle.Tint else DtvBadgeStyle.Outline,
+        height = 20.dp
+    )
 }

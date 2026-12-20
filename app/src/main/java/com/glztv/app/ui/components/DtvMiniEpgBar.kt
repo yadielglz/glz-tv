@@ -192,13 +192,11 @@ private fun MiniEpgRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (isTuned) {
-                    Text(
-                        text = "● WATCHING",
-                        color = Color(0xFFFF4D4D),
-                        fontSize = 10.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                    com.glztv.app.ui.theme.DtvBadge(
+                        text = "WATCHING",
+                        color = Color(0xFFDC2626),
+                        dot = true,
+                        height = 18.dp
                     )
                 }
             }

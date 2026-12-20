@@ -331,6 +331,43 @@ object SportsChannelMatcher {
     }
 
     /**
+     * Finds an active or soon-starting ESPN game airing on [channel] using direct team-name
+     * matching first, then broadcast-network matching when the EPG title is generic or blank.
+     */
+    fun findMatchingGameForChannel(
+        channel: Channel,
+        guide: EpgGuide,
+        games: List<SportsGame>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SportsGame? {
+        if (games.isEmpty()) return null
+        val prog = guide.nowProgrammeForChannel(channel, nowMillis)
+        val rawTitle = prog?.title?.takeIf { it.isNotBlank() }
+            ?: channel.eventTitle.takeIf { it.isNotBlank() }
+            ?: ""
+        val activeOrSoon = games.filter { g ->
+            g.isLive || (g.isUpcoming && g.startTimeMillis in (nowMillis - 15 * 60_000L)..(nowMillis + 45 * 60_000L))
+        }
+        val inspectText = "${channel.eventTitle} ${channel.name} $rawTitle ${prog?.description.orEmpty()}"
+            .uppercase(Locale.US)
+        val directTeamGame = activeOrSoon.firstOrNull { matchesGameTeams(inspectText, it) }
+        if (directTeamGame != null) return directTeamGame
+
+        val isGenericSportsTitle = rawTitle.isBlank() ||
+            GENERIC_SPORTS_EPG_REGEX.containsMatchIn(rawTitle) ||
+            PLACEHOLDER_TITLE_REGEX.matches(rawTitle)
+        if (!isGenericSportsTitle) return null
+
+        return activeOrSoon.firstOrNull { game ->
+            if (!leagueConsistentWithLabel(game, rawTitle)) return@firstOrNull false
+            game.broadcasts.any { b ->
+                val matcher = resolveNetworkMatcher(b) ?: return@any false
+                matchesNetwork(channel, matcher)
+            }
+        }
+    }
+
+    /**
      * Inspects a channel's current show and enriches generic sports EPG labels
      * (like "Live: College Football", "NBA Basketball", "SPORTS PPV") with the actual
      * live matchup & score from ESPN when matched.
@@ -345,40 +382,9 @@ object SportsChannelMatcher {
         val rawTitle = prog?.title?.takeIf { it.isNotBlank() }
             ?: channel.eventTitle.takeIf { it.isNotBlank() }
             ?: ""
-
-        if (games.isNotEmpty()) {
-            val activeOrSoon = games.filter { g ->
-                g.isLive || (g.isUpcoming && g.startTimeMillis in (nowMillis - 15 * 60_000L)..(nowMillis + 45 * 60_000L))
-            }
-
-            // 1. Direct team match in event title / channel name / EPG title or description
-            val inspectText = "${channel.eventTitle} ${channel.name} $rawTitle ${prog?.description.orEmpty()}"
-                .uppercase(Locale.US)
-            val directTeamGame = activeOrSoon.firstOrNull { matchesGameTeams(inspectText, it) }
-            if (directTeamGame != null) {
-                return directTeamGame.liveHeadline
-            }
-
-            // 2. If EPG shows a generic sports label (e.g. "Live: College Football" on FOX/ABC/ESPN/ESPN2),
-            //    inspect live games currently broadcasting on this exact network!
-            val isGenericSportsTitle = rawTitle.isBlank() ||
-                GENERIC_SPORTS_EPG_REGEX.containsMatchIn(rawTitle) ||
-                PLACEHOLDER_TITLE_REGEX.matches(rawTitle)
-
-            if (isGenericSportsTitle) {
-                val liveNetworkGame = activeOrSoon.firstOrNull { game ->
-                    if (!leagueConsistentWithLabel(game, rawTitle)) return@firstOrNull false
-                    game.broadcasts.any { b ->
-                        val matcher = resolveNetworkMatcher(b) ?: return@any false
-                        matchesNetwork(channel, matcher)
-                    }
-                }
-                if (liveNetworkGame != null) {
-                    return liveNetworkGame.liveHeadline
-                }
-            }
+        findMatchingGameForChannel(channel, guide, games, nowMillis)?.let { matched ->
+            return matched.liveHeadline
         }
-
         return rawTitle.ifBlank { channel.group.ifBlank { "Live Broadcast" } }
     }
 
