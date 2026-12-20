@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * 1.52.1.30: location lookup by ZIP code, with Puerto Rico support.
+ * 1.52.1.40: location lookup by ZIP code, with Puerto Rico support.
  *
  * Accepts "33844", "Haines City, FL 33844", "00901" (PR), "San Juan, PR", "Ponce, Puerto Rico", "Orlando, FL".
  * ZIP → Open-Meteo postal search (countryCode PR first for PR ZIPs, then US) → Zippopotam fallback.

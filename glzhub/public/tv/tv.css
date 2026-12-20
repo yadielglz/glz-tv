@@ -4959,7 +4959,7 @@ body.live-backdrop-active .epg-card {
 }
 
 
-/* 1.52.1.30: More row (same flat cells), opens above the banner */
+/* 1.52.1.40: More row (same flat cells), opens above the banner */
 .bb-osd-more { border-top: 1px solid rgba(255, 255, 255, 0.09); }
 .bb-osd-more.hidden { display: none; }
 .bb-osd-strip .bb-osd-tab.hidden { display: none; }

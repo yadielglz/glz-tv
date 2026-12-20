@@ -22,7 +22,7 @@ class WeatherRepository(client: OkHttpClient) {
     }
 
     fun load(location: String): WeatherInfo {
-        // 1.52.1.30: ZIP codes (incl. Puerto Rico 006xx–009xx) and "City, ST" / "City, PR" filters.
+        // 1.52.1.40: ZIP codes (incl. Puerto Rico 006xx–009xx) and "City, ST" / "City, PR" filters.
         val place = LocationLookup.resolve(location) { url -> runCatching { fetchTextWithFallback(url) }.getOrNull() }
             ?: throw IllegalStateException("Location not found: $location")
         val latitude = place.latitude

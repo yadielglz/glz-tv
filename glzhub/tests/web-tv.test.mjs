@@ -249,7 +249,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.52.1.30"), "index.html should bust CSS/JS caches for 1.52.1.30");
+  assert.ok(tvHtml.includes("?v=1.52.1.40"), "index.html should bust CSS/JS caches for 1.52.1.40");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -460,7 +460,7 @@ test("bluebird: Web TV top bar has a LIVE tab (no pill) and a Show Flights ticke
   }
 });
 
-test("bluebird 1.52.1.30: normalizeViewerSettings supports showFlights & showNews, Hub & Web TV OSD/Home parity wired", async () => {
+test("bluebird 1.52.1.20: normalizeViewerSettings supports showFlights & showNews, Hub & Web TV OSD/Home parity wired", async () => {
   const ts = (await import("typescript")).default;
   const transpile = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   const uri = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");

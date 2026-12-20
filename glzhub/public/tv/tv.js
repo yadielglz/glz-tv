@@ -51,7 +51,7 @@ export function resolveEffectiveLocation(hubLocation, localLocation, fallback = 
   return local || fallback;
 }
 
-// ── Location lookup (1.52.1.30): ZIP codes + Puerto Rico ────────────────────
+// ── Location lookup (1.52.1.40): ZIP codes + Puerto Rico ────────────────────
 // "33844", "Haines City, FL 33844", "00901" (PR), "San Juan, PR", "Ponce, Puerto Rico", "Orlando, FL".
 const US_STATES = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
@@ -3571,7 +3571,7 @@ if (typeof document !== "undefined") {
     sel.innerHTML = `<option value="off">Off</option>` + tracks.map((t) => `<option value="${escapeHtml(t.val)}">${escapeHtml(t.label)}</option>`).join("");
   }
 
-  // 1.52.1.30: the OSD strip shows 6 primary cells + More; More opens a second row above the banner.
+  // 1.52.1.40: the OSD strip shows 6 primary cells + More; More opens a second row above the banner.
   function setOsdMoreOpen(open) {
     const row = $("osdMoreRow");
     if (!row) return;
