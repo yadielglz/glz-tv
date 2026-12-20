@@ -51,6 +51,111 @@ export function resolveEffectiveLocation(hubLocation, localLocation, fallback = 
   return local || fallback;
 }
 
+// ── Location lookup (1.52.1.30): ZIP codes + Puerto Rico ────────────────────
+// "33844", "Haines City, FL 33844", "00901" (PR), "San Juan, PR", "Ponce, Puerto Rico", "Orlando, FL".
+const US_STATES = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
+  DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+  MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+  NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania",
+  RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
+  VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+};
+
+/** PR ZIPs are 006xx, 007xx and 009xx (008xx is the USVI). */
+export function isPuertoRicoZip(zip) {
+  return /^00[679]\d\d$/.test(String(zip || ""));
+}
+
+/** Splits a location into { zip, name, country, state } for the geocoders. */
+export function parseLocationQuery(raw) {
+  const text = String(raw || "").trim();
+  const zipMatch = text.match(/(?:^|\D)(\d{5})(?:-\d{4})?\s*$/) || text.match(/^(\d{5})(?:-\d{4})?$/);
+  const zip = zipMatch ? zipMatch[1] : "";
+  let rest = zip ? text.slice(0, text.lastIndexOf(zip)).replace(/[\s,]+$/, "").trim() : text;
+  let country = zip ? (isPuertoRicoZip(zip) ? "PR" : "US") : "";
+  let state = "";
+  const parts = rest.split(",").map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    const tail = parts[parts.length - 1];
+    const upper = tail.toUpperCase();
+    if (upper === "PR" || /^puerto\s*rico$/i.test(tail)) {
+      country = "PR";
+      parts.pop();
+    } else if (US_STATES[upper]) {
+      country = country || "US";
+      state = US_STATES[upper];
+      parts.pop();
+    } else if (Object.values(US_STATES).some((n) => n.toLowerCase() === tail.toLowerCase())) {
+      country = country || "US";
+      state = Object.values(US_STATES).find((n) => n.toLowerCase() === tail.toLowerCase());
+      parts.pop();
+    } else if (/^(usa?|united states)$/i.test(tail)) {
+      country = country || "US";
+      parts.pop();
+    }
+    rest = parts.join(", ");
+  } else if (/^puerto\s*rico$/i.test(rest)) {
+    country = "PR";
+    rest = "San Juan";
+  }
+  return { zip, name: rest, country, state };
+}
+
+/**
+ * Resolves a location to { name, latitude, longitude } or null.
+ * ZIP → Open-Meteo postal search (PR first for PR ZIPs, then US) → Zippopotam fallback.
+ * Name → Open-Meteo search filtered by country/state ("San Juan, PR" never lands in Argentina).
+ */
+export async function geocodeLocation(raw, fetchFn = fetch) {
+  const q = parseLocationQuery(raw);
+  const getJson = async (url) => {
+    try {
+      const res = await fetchFn(url);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch { return null; }
+  };
+  const meteo = (name, countryCode, count = 10) =>
+    getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=${count}&language=en&format=json${countryCode ? `&countryCode=${countryCode}` : ""}`);
+  const pick = (results, state) => {
+    if (!Array.isArray(results) || !results.length) return null;
+    const hit = (state && results.find((r) => String(r.admin1 || "").toLowerCase() === state.toLowerCase())) || results[0];
+    return { name: hit.name, latitude: hit.latitude, longitude: hit.longitude, admin1: hit.admin1 || "", country_code: hit.country_code || "" };
+  };
+
+  if (q.zip) {
+    const countries = isPuertoRicoZip(q.zip) ? ["PR", "US"] : ["US"];
+    for (const cc of countries) {
+      const geo = await meteo(q.zip, cc, 5);
+      const place = pick(geo?.results, q.state);
+      if (place) return place;
+    }
+    for (const cc of countries.map((c) => c.toLowerCase())) {
+      const z = await getJson(`https://api.zippopotam.us/${cc}/${q.zip}`);
+      const p = z?.places?.[0];
+      if (p) {
+        const pr = cc === "pr" || p["state abbreviation"] === "PR";
+        return {
+          name: p["place name"], latitude: Number(p.latitude), longitude: Number(p.longitude),
+          admin1: pr ? "Puerto Rico" : (p.state || ""), country_code: pr ? "PR" : "US"
+        };
+      }
+    }
+    if (!q.name) return null;
+  }
+
+  if (q.name) {
+    const geo = await meteo(q.name, q.country);
+    const place = pick(geo?.results, q.state);
+    if (place) return place;
+    if (q.country) return pick((await meteo(q.name, ""))?.results, q.state);
+  }
+  return null;
+}
+
 export function canonicalChannelKey(ch) {
   if (!ch) return "";
   const raw = ch.tvg_id || ch.metadata?.tvg_id || ch.metadata?.tvgId || ch.title || ch.key || "";
@@ -1691,9 +1796,7 @@ if (typeof document !== "undefined") {
   async function loadWeatherAndTraffic() {
     const loc = resolveEffectiveLocation(state.hubWeatherLocation, state.prefs.localLocation);
     try {
-      const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(loc)}&count=1&language=en&format=json`);
-      const geo = await geoRes.json();
-      const place = geo.results?.[0];
+      const place = await geocodeLocation(loc);
       if (!place) return;
       const lat = place.latitude;
       const lon = place.longitude;
@@ -3468,12 +3571,25 @@ if (typeof document !== "undefined") {
     sel.innerHTML = `<option value="off">Off</option>` + tracks.map((t) => `<option value="${escapeHtml(t.val)}">${escapeHtml(t.label)}</option>`).join("");
   }
 
+  // 1.52.1.30: the OSD strip shows 6 primary cells + More; More opens a second row above the banner.
+  function setOsdMoreOpen(open) {
+    const row = $("osdMoreRow");
+    if (!row) return;
+    row.classList.toggle("hidden", !open);
+    const btn = $("osdMoreBtn");
+    if (btn) {
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = open ? "Close" : "More";
+      btn.classList.toggle("active", open);
+    }
+  }
+
   function showOsd() {
     $("playerOsd").classList.remove("osd-hidden");
     clearTimeout(state.osdTimer);
     if (!state.drawerMode) {
       state.osdTimer = setTimeout(() => {
-        if (state.playerOpen && !state.drawerMode) $("playerOsd").classList.add("osd-hidden");
+        if (state.playerOpen && !state.drawerMode && $("osdMoreRow").classList.contains("hidden")) $("playerOsd").classList.add("osd-hidden");
       }, 6000);
     }
   }
@@ -3545,6 +3661,7 @@ if (typeof document !== "undefined") {
     if (!state.playerOpen || !state.channels.length) return;
     if (state.drawerMode) closeQuickDrawer();
     $("playerOsd").classList.add("osd-hidden");
+    setOsdMoreOpen(false);
     const isAlreadyOpen = state.surferIndex >= 0 && !$("channelSurferBanner").classList.contains("hidden");
     if (!isAlreadyOpen) {
       // Start-on-current channel (9s dwell parity with Android TV & Roku)
@@ -4318,7 +4435,7 @@ if (typeof document !== "undefined") {
       if (state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
       else {
         const hidden = $("playerOsd").classList.contains("osd-hidden");
-        if (hidden) showOsd(); else $("playerOsd").classList.add("osd-hidden");
+        if (hidden) showOsd(); else { $("playerOsd").classList.add("osd-hidden"); setOsdMoreOpen(false); }
       }
     });
     $("paneB").addEventListener("click", () => {
@@ -4381,6 +4498,12 @@ if (typeof document !== "undefined") {
     $("osdMuteBtn").addEventListener("click", () => {
       const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
       v.muted = !v.muted; updateOsdMeta();
+    });
+    $("osdMoreBtn").addEventListener("click", () => {
+      const open = $("osdMoreRow").classList.contains("hidden");
+      setOsdMoreOpen(open);
+      showOsd();
+      if (open) setTimeout(() => setTvFocus($("osdMoreRow").querySelector("button:not(.hidden)")), 20);
     });
     $("osdFavBtn").addEventListener("click", () => { if (state.paneAChannel && !state.paneAChannel.isMovie) toggleFavorite(state.paneAChannel.key); });
     $("osdSurfBtn")?.addEventListener("click", () => openOrStepSurfer(0));
@@ -4665,8 +4788,13 @@ if (typeof document !== "undefined") {
         closeQuickDrawer();
       } else if (state.playerOpen && !$("channelSurferBanner").classList.contains("hidden")) {
         dismissSurfer();
+      } else if (state.playerOpen && !$("osdMoreRow").classList.contains("hidden")) {
+        setOsdMoreOpen(false);
+        showOsd();
+        setTimeout(() => setTvFocus($("osdMoreBtn")), 20);
       } else if (state.playerOpen && !$("playerOsd").classList.contains("osd-hidden")) {
         $("playerOsd").classList.add("osd-hidden");
+        setOsdMoreOpen(false);
       } else if (state.playerOpen) {
         closePlayer();
       } else if (state.activeTab === "guide" && state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) {

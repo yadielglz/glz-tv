@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.20">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.30">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -389,6 +389,20 @@
       <!-- Bluebird Bottom-Docked Broadcast OSD -->
       <div id="playerOsd" class="player-osd bb-player-osd">
         <div class="osd-bottom bb-osd-deck">
+          <div id="osdMoreRow" class="bb-osd-strip bb-osd-more hidden" role="toolbar" aria-label="More player controls">
+            <button id="osdBackBtn" class="bb-osd-tab" type="button">← Back</button>
+            <button id="osdPrevChBtn" class="bb-osd-tab" type="button">CH −</button>
+            <button id="osdNextChBtn" class="bb-osd-tab" type="button">CH +</button>
+            <button id="osdMuteBtn" class="bb-osd-tab" type="button">Mute</button>
+            <button id="osdRestartBtn" class="bb-osd-tab hidden" type="button" title="Start movie from beginning">↺ Restart</button>
+            <button id="osdGuideBtn" class="bb-osd-tab" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
+            <button id="osdSurfBtn" class="bb-osd-tab" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
+            <button id="osdSwapPaneBBtn" class="bb-osd-tab hidden" type="button">Pane B</button>
+            <button id="osdTickerToggleBtn" class="bb-osd-tab" type="button">Ticker</button>
+            <button id="osdAirPlayBtn" class="bb-osd-tab hidden" type="button">AirPlay</button>
+            <button id="osdPipBtn" class="bb-osd-tab" type="button">PiP</button>
+            <button id="osdFullscreenBtn" class="bb-osd-tab" type="button">Fullscreen</button>
+          </div>
           <div class="bb-osd-banner">
             <div class="bb-osd-channel">
               <img id="osdLogo" class="pip-logo hidden" alt="">
@@ -409,35 +423,25 @@
               </div>
             </div>
             <div class="bb-osd-right">
-              <img src="/assets/glztv_logo_bug.png" alt="GLZ TV" class="bb-osd-bug">
+              <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="bb-osd-bug">
               <div id="osdClock" class="topbar-clock bb-osd-clock"></div>
             </div>
           </div>
 
+          <!-- 6 primary cells + More (1.52.1.30); extras live in the More row above the banner -->
           <div class="bb-osd-strip" role="toolbar" aria-label="Player controls">
             <button id="osdGuideViewBtn" class="bb-osd-tab active" type="button" title="Browse Guide over live video">Guide</button>
-            <button id="osdBackBtn" class="bb-osd-tab" type="button">← Back</button>
-            <button id="osdPrevChBtn" class="bb-osd-tab" type="button">CH −</button>
             <button id="osdPlayPauseBtn" class="bb-osd-tab" type="button">Pause</button>
-            <button id="osdRestartBtn" class="bb-osd-tab hidden" type="button" title="Start movie from beginning">↺ Restart</button>
-            <button id="osdNextChBtn" class="bb-osd-tab" type="button">CH +</button>
-            <button id="osdMuteBtn" class="bb-osd-tab" type="button">Mute</button>
             <div class="bb-osd-tab bb-osd-cc">
               <label for="osdCaptionSelect" class="bb-osd-cc-label">CC</label>
               <select id="osdCaptionSelect" class="osd-select bb-osd-select">
                 <option value="off">Off</option>
               </select>
             </div>
-            <button id="osdGuideBtn" class="bb-osd-tab" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
-            <button id="osdSurfBtn" class="bb-osd-tab" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
             <button id="osdMultiViewBtn" class="bb-osd-tab" type="button">Multi-View</button>
-            <button id="osdSwapPaneBBtn" class="bb-osd-tab hidden" type="button">Pane B</button>
             <button id="osdFavBtn" class="bb-osd-tab" type="button">☆ Favorite</button>
             <button id="osdSleepBtn" class="bb-osd-tab" type="button">Sleep</button>
-            <button id="osdTickerToggleBtn" class="bb-osd-tab" type="button">Ticker</button>
-            <button id="osdAirPlayBtn" class="bb-osd-tab hidden" type="button">AirPlay</button>
-            <button id="osdPipBtn" class="bb-osd-tab" type="button">PiP</button>
-            <button id="osdFullscreenBtn" class="bb-osd-tab" type="button">Fullscreen</button>
+            <button id="osdMoreBtn" class="bb-osd-tab bb-osd-more-btn" type="button" aria-haspopup="true" aria-expanded="false">More</button>
           </div>
         </div>
       </div>
@@ -657,6 +661,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.52.1.20"></script>
+  <script type="module" src="/tv/tv.js?v=1.52.1.30"></script>
 </body>
 </html>

@@ -4958,3 +4958,15 @@ body.live-backdrop-active .epg-card {
   .bb-continue-grid { grid-template-columns: 1fr; }
 }
 
+
+/* 1.52.1.30: More row (same flat cells), opens above the banner */
+.bb-osd-more { border-top: 1px solid rgba(255, 255, 255, 0.09); }
+.bb-osd-more.hidden { display: none; }
+.bb-osd-strip .bb-osd-tab.hidden { display: none; }
+.tv-focused.bb-osd-tab,
+body.dpad-mode .bb-osd-tab:focus {
+  background: #000 !important;
+  color: #fff !important;
+  outline: none !important;
+  box-shadow: inset 0 -3.5px 0 var(--dtv-blue, #1990ff) !important;
+}
