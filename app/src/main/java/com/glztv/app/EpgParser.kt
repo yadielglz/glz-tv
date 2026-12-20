@@ -321,8 +321,10 @@ object EpgParser {
             }
         }
 
+        // Some EPG sources list the same programme twice; keep one per start time so the guide and the
+        // Mini EPG don't show duplicates.
         val prunedProgrammes = handler.programmes.mapValues { (_, list) ->
-            list.sortedBy(Programme::startMillis)
+            list.sortedBy(Programme::startMillis).distinctBy(Programme::startMillis)
         }.filterValues { it.isNotEmpty() }
         return EpgGuide(prunedProgrammes, handler.channelNames, handler.channelLogos, handler.allChannelNames)
     }

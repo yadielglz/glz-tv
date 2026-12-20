@@ -3926,6 +3926,7 @@ async function streamFilterXmlTvFromUrl(
     }
   };
 
+  const seenProgrammeStarts = new WeakMap<string[], Set<number>>();
   const processProgrammeBlock = (block: string, epgKey: string, progRawCh: string) => {
     const itemIds = epgKeyToItems.get(epgKey);
     if (!itemIds || !itemIds.size) return;
@@ -3939,6 +3940,13 @@ async function streamFilterXmlTvFromUrl(
     for (const itemId of itemIds) {
       const entry = candidatesByItem.get(itemId)?.get(epgKey);
       if (!entry) continue;
+      // Some sources list the same programme twice (or repeat a channel's schedule); keep one per start.
+      let seen = seenProgrammeStarts.get(entry.programmes);
+      if (!seen) { seen = new Set<number>(); seenProgrammeStarts.set(entry.programmes, seen); }
+      if (startMs > 0) {
+        if (seen.has(startMs)) continue;
+        seen.add(startMs);
+      }
       const outBlock = progRawCh !== entry.targetCanonicalId
         ? rewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
         : trimmed;
