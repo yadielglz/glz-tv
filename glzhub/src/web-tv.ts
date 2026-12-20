@@ -810,6 +810,8 @@ export interface TickerTrafficIncident {
   event?: string;
   direction?: string;
   at?: string;
+  /** Where the slowdown ends, when it spans two points ("US 27 → Champions Gate Blvd"). */
+  toPlace?: string;
   area?: string;
   mph?: number;
   route?: string;
@@ -1011,7 +1013,7 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     return {
       road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), roadName, summary, severity,
       event: trafficEventWord(String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "")),
-      direction: dir, at: tickerPlaceText(fromText || toText), route,
+      direction: dir, at: tickerPlaceText(fromText || toText), toPlace: fromText && toText ? tickerPlaceText(toText) : "", route,
       delayMinutes: delaySec >= 60 ? Math.round(delaySec / 60) : 0, mph,
       point, rank: (severe ? 10 : magnitude) * 10_000 + delaySec
     };
@@ -1021,8 +1023,8 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     .filter((r) => r.severity !== "MINOR" || rows.length <= max)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, max)
-    .map(({ road, roadName, summary, severity, event, direction, at, route, delayMinutes, mph, point }) => ({
-      road, ...(roadName ? { roadName } : {}), summary, severity, event, direction, at, route, delayMinutes, mph,
+    .map(({ road, roadName, summary, severity, event, direction, at, toPlace, route, delayMinutes, mph, point }) => ({
+      road, ...(roadName ? { roadName } : {}), summary, severity, event, direction, at, ...(toPlace ? { toPlace } : {}), route, delayMinutes, mph,
       ...(point ? { _point: point } : {})
     }) as TickerTrafficIncident);
 }

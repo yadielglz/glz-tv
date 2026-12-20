@@ -1512,21 +1512,33 @@ img {
 .tk-tag.tk-seg:not(.tk-show) { padding-left: 0; padding-right: 0; }
 .tk-seg.tk-show { max-width: 420px; opacity: 1; transform: none; }
 .tk-seg.tk-swap { animation: tk-seg-swap 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
-.tk-levels {
+/* Sub and third levels: same type as the category, on darker shades of the accent, slanted on both
+   sides so the strip reads as one chevron. */
+.tk-lv {
+  position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
   flex-shrink: 0;
   white-space: nowrap;
-  background: #162131;
-  padding: 0;
-  transition: padding 0.6s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+  overflow: hidden;
+  margin-left: -12px;
+  padding: 0 22px 0 26px;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  background: color-mix(in srgb, var(--tk-accent) 76%, #000);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
 }
-.tk-levels:not(.tk-levels-on) { background: transparent; }
-.tk-levels.tk-levels-on { padding: 0 12px 0 6px; }
-.tk-sub { display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.92); overflow: hidden; }
-.tk-third { display: inline-flex; align-items: center; gap: 8px; overflow: hidden; }
-.tk-sub.tk-show + .tk-third.tk-show::before { content: ""; width: 1px; height: 16px; margin: 0 9px; background: rgba(255, 255, 255, 0.28); flex-shrink: 0; }
-.tk-third-text { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; color: #fff; }
+.tk-lv::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.14)); pointer-events: none; }
+.tk-third.tk-lv { background: color-mix(in srgb, var(--tk-accent) 56%, #000); }
+.tk-lv.tk-seg:not(.tk-show) { padding: 0; margin-left: 0; }
+.tk-seg { transition: max-width 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), padding 0.6s cubic-bezier(0.22, 1, 0.36, 1), margin 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.tk-third-live { color: #ff5a4e; }
+.tk-dir { font-weight: 800; margin-left: -2px; }
+.tk-unit { color: #fff; font-weight: 800; letter-spacing: 0.04em; }
 
 /* Intro cards: centered, then they slide left into the tag */
 .tk-intro-card { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
@@ -1535,7 +1547,7 @@ img {
 .tk-intro-detail { font-size: 15px; font-weight: 700; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.62); }
 .tk-intro-sub { font-size: 19px; font-weight: 800; letter-spacing: 0.12em; color: color-mix(in srgb, var(--tk-accent) 55%, #fff); }
 .tk-sep { width: 1px; height: 16px; background: rgba(255, 255, 255, 0.25); flex-shrink: 0; }
-.tk-delay { color: #ffb020; font-weight: 700; }
+.tk-delay { color: #ffb020; font-weight: 800; letter-spacing: 0.04em; }
 .tk-rain { color: #8fd3ff; font-weight: 700; }
 .tk-league-bar { width: 4px; height: 18px; border-radius: 1px; background: var(--tk-accent); }
 .tk-league-title { font-weight: 800; font-size: 19px; letter-spacing: 0.08em; }

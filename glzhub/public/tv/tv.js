@@ -299,7 +299,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       return shield ? { shield } : (x.road && x.road !== "LOCAL ROADS" ? { label: x.road } : null);
     };
     trafficIncidents.filter(isTravel).forEach((incident) => slides.push({
-      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident,
+      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident, stateCode,
       third: third(incident), categoryIntroDetail: near
     }));
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
@@ -307,7 +307,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
       const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
       slides.push({
-        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: 6000, incident,
+        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: 6000, incident, stateCode,
         third: clear ? null : third(incident), categoryIntroDetail: near
       });
     });
@@ -3515,12 +3515,13 @@ if (typeof document !== "undefined") {
 
   /** Text with route numbers (I-4, US-27, SR-482, CR-557) drawn as shields in line. */
   function inlineShieldsHtml(text, stateCode = "") {
-    const re = /\b(?:I|US|SR|CR)-\d{1,4}\b/g;
+    const re = /\b(?:I-\d{1,3}|(?:US|SR|CR)[ -]\d{1,4})\b/g;
     let out = "";
     let last = 0;
-    for (const m of String(text || "").matchAll(re)) {
+    text = String(text || "");
+    for (const m of text.matchAll(re)) {
       out += escapeHtml(text.slice(last, m.index));
-      const shield = parseRoadShield(m[0], stateCode);
+      const shield = parseRoadShield(m[0].replace(" ", "-"), stateCode);
       out += shield ? shieldHtml(shield) : escapeHtml(m[0]);
       last = m.index + m[0].length;
     }
@@ -3570,22 +3571,27 @@ if (typeof document !== "undefined") {
       }
       case "traffic": {
         const inc = slide.incident;
+        const code = slide.stateCode || "";
         if (slide.travel) {
           const level = inc.delayMinutes >= 10 ? "major" : inc.delayMinutes >= 4 ? "moderate" : "clear";
-          return `<span class="tk-text">${escapeHtml(tickerRouteText(inc.route || inc.summary))}</span>${sep}<span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span>${sep}<span class="tk-muted">${inc.delayMinutes > 0 ? `+${Number(inc.delayMinutes)} min` : "No delay"}</span>`;
+          return `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.route || inc.summary, code)}</span>${sep}<span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span>${sep}<span class="tk-unit">${inc.delayMinutes > 0 ? `+${Number(inc.delayMinutes)} MIN` : "NO DELAY"}</span>`;
         }
         if (inc.severity === "CLEAR") return `<span class="tk-sev-text tk-sev-text-clear">Roads clear</span>${sep}<span class="tk-muted">No active incidents</span>`;
         const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "MINOR" ? "minor" : "moderate";
         const sevWord = { major: "Major", moderate: "Moderate", minor: "Minor" }[sev];
         // Older Hub without the short fields: severity + its summary line.
-        if (!inc.event) return `<span class="tk-sev-text tk-sev-text-${sev}">${sevWord}:</span><span class="tk-text">${escapeHtml(tickerRouteText(inc.summary))}</span>`;
-        // "Major Stop: I-4 W @ US 27 | +9 min | 20 MPH"
-        const road = inc.road && inc.road !== "LOCAL ROADS" ? tickerRouteText(inc.road) : "";
-        const where = [road, inc.direction || ""].filter(Boolean).join(" ") + (inc.at ? `${road ? " @ " : ""}${inc.at}` : "");
+        if (!inc.event) return `<span class="tk-sev-text tk-sev-text-${sev}">${sevWord}:</span><span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.summary, code)}</span>`;
+        // "Major Stop: [I-4] W @ [US 27] | +9 MIN | 20 MPH", or "[I-4] W  [US 27] → [SR 429]" when it spans two points
+        const hasRoad = inc.road && inc.road !== "LOCAL ROADS";
+        const roadShield = hasRoad ? parseRoadShield(inc.road, code) : null;
+        const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `${hasRoad ? "@ " : ""}${inc.at}` : "";
         return `<span class="tk-sev-text tk-sev-text-${sev}">${sevWord} ${escapeHtml(inc.event)}:</span>` +
-          (where.trim() ? `<span class="tk-text">${escapeHtml(where.trim())}</span>` : "") +
-          (inc.delayMinutes > 0 ? `${sep}<span class="tk-delay">+${Number(inc.delayMinutes)} min</span>` : "") +
-          (inc.mph > 0 ? `${sep}<span class="tk-muted">${Number(inc.mph)} MPH</span>` : "");
+          `<span class="tk-text tk-inline-shields">` +
+          (hasRoad ? (roadShield ? shieldHtml(roadShield) : escapeHtml(tickerRouteText(inc.road))) : "") +
+          (inc.direction ? `<span class="tk-dir">${escapeHtml(inc.direction)}</span>` : "") +
+          (place ? inlineShieldsHtml(place, code) : "") + `</span>` +
+          (inc.delayMinutes > 0 ? `${sep}<span class="tk-delay">+${Number(inc.delayMinutes)} MIN</span>` : "") +
+          (inc.mph > 0 ? `${sep}<span class="tk-unit">${Number(inc.mph)} MPH</span>` : "");
       }
       case "game": {
         const g = slide.game;
@@ -3643,7 +3649,8 @@ if (typeof document !== "undefined") {
         <div class="tk">
           <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
           <div class="tk-tag tk-seg"><span class="tk-cat"></span></div>
-          <div class="tk-levels"><span class="tk-sub tk-seg"></span><span class="tk-third tk-seg"></span></div>
+          <div class="tk-lv tk-sub tk-seg"></div>
+          <div class="tk-lv tk-third tk-seg"></div>
           <div class="tk-body"></div>
         </div>`;
     }
@@ -3678,14 +3685,13 @@ if (typeof document !== "undefined") {
   function tickerThirdHtml(third) {
     if (!third) return "";
     if (third.shield) return shieldHtml(third.shield);
-    return `<span class="${third.live ? "tk-live-text" : "tk-third-text"}">${escapeHtml(third.label)}</span>`;
+    return `<span class="${third.live ? "tk-third-live" : ""}">${escapeHtml(third.label)}</span>`;
   }
 
   function setTickerTag(root, category, sub, third) {
     setTickerSegment(root.querySelector(".tk-tag"), category ? `<span class="tk-cat">${escapeHtml(category)}</span>` : "");
     setTickerSegment(root.querySelector(".tk-sub"), sub ? escapeHtml(sub) : "");
     setTickerSegment(root.querySelector(".tk-third"), tickerThirdHtml(third));
-    root.querySelector(".tk-levels").classList.toggle("tk-levels-on", Boolean(sub || third));
   }
 
   /** Swaps the content area. Intros leave to the left (into the tag); items rise in. */

@@ -32,6 +32,7 @@ data class TrafficIncident(
     val event: String = "",
     val direction: String = "",
     val at: String = "",
+    val toPlace: String = "",
     val area: String = "",
     val mph: Int = 0,
     val severity: String = "MODERATE" // "MAJOR", "MODERATE", "MINOR", "CLEAR"

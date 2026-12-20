@@ -407,6 +407,7 @@ object GlzHubManager {
                                 event = item.optString("event", ""),
                                 direction = item.optString("direction", ""),
                                 at = item.optString("at", ""),
+                                toPlace = item.optString("toPlace", ""),
                                 area = item.optString("area", ""),
                                 mph = item.optInt("mph", 0),
                                 severity = item.optString("severity", "MODERATE")
