@@ -1,6 +1,8 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.animateContentSize
@@ -476,7 +478,7 @@ private fun buildTickerSlides(
     nowMillis: Long
 ): List<TickerSlide> = buildList {
     // Intro has no tag: the content is just "GLZ TV  LIVE".
-    add(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), 4_000L, TickerSlideContent.Intro))
+    add(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), SLIDE_MS, TickerSlideContent.Intro))
     val city = weather?.location?.substringBefore(",")?.trim()?.uppercase(Locale.US)?.takeIf { options.showLocation && it.isNotBlank() }
 
     if (options.showNews) {
@@ -488,7 +490,7 @@ private fun buildTickerSlides(
         for ((scope, sub, perPass) in sections) {
             headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass).forEach { h ->
                 add(TickerSlide("NEWS", sub, h.source.takeIf { it.isNotBlank() }?.let { TagThird.Label(it.uppercase(Locale.US)) },
-                    categoryAccentColor("NEWS"), 7_000L, TickerSlideContent.News(h),
+                    categoryAccentColor("NEWS"), SLIDE_MS, TickerSlideContent.News(h),
                     subIntro = if (sub == "PUERTO RICO") "PUERTO RICO" else "$sub NEWS"))
             }
         }
@@ -496,11 +498,11 @@ private fun buildTickerSlides(
 
     if (options.showWeather && weather != null) {
         val accent = categoryAccentColor("WEATHER")
-        add(TickerSlide("WEATHER", "NOW", city?.let { TagThird.Label(it) }, accent, 6_000L, TickerSlideContent.WeatherNow(weather),
+        add(TickerSlide("WEATHER", "NOW", city?.let { TagThird.Label(it) }, accent, SLIDE_MS, TickerSlideContent.WeatherNow(weather),
             categoryIntroDetail = city.orEmpty(), subIntro = "CURRENT CONDITIONS"))
         val days = if (weather.forecast.size >= 6) weather.forecast.drop(1).take(5) else weather.forecast.take(5)
         days.forEach { day ->
-            add(TickerSlide("WEATHER", "5-DAY", TagThird.Label(fullDayLabel(day.date)), accent, 3_500L,
+            add(TickerSlide("WEATHER", "5-DAY", TagThird.Label(fullDayLabel(day.date)), accent, SLIDE_MS,
                 TickerSlideContent.WeatherDay(day), subIntro = "5-DAY FORECAST"))
         }
     }
@@ -510,7 +512,7 @@ private fun buildTickerSlides(
         val near = city?.let { "NEAR $it" } ?: "LOCAL ROADS"
         val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
         travel.forEach { item ->
-            add(TickerSlide("TRAFFIC", "TRAVEL TIMES", trafficThird(item, context.stateCode), accent, 6_000L,
+            add(TickerSlide("TRAFFIC", "TRAVEL TIMES", trafficThird(item, context.stateCode), accent, SLIDE_MS,
                 TickerSlideContent.Traffic(item), categoryIntroDetail = near))
         }
         incidents.forEach { incident ->
@@ -518,7 +520,7 @@ private fun buildTickerSlides(
             val area = incident.area.trim().uppercase(Locale.US).ifBlank { city ?: "LOCAL ROADS" }
             add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
                 if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
-                accent, 6_000L, TickerSlideContent.Traffic(incident), categoryIntroDetail = near))
+                accent, SLIDE_MS, TickerSlideContent.Traffic(incident), categoryIntroDetail = near))
         }
     }
 
@@ -536,7 +538,7 @@ private fun buildTickerSlides(
                 leagueGames.filter { gameSection(it, nowMillis) == section }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION).forEach { g ->
                     add(TickerSlide("SPORTS", leagueLabel(league),
                         TagThird.Label(section, if (section == "LIVE") LIVE_RED else Color.White),
-                        categoryAccentColor(league), 4_500L, TickerSlideContent.Game(g),
+                        categoryAccentColor(league), SLIDE_MS, TickerSlideContent.Game(g),
                         categoryIntroDetail = "SCORES & SCHEDULE", subIntro = leagueFullTitle(league)))
                 }
             }
@@ -573,6 +575,8 @@ private enum class TickerStage { CategoryIntro, SubIntro, Data }
 private data class TickerContentState(val stage: TickerStage, val key: Int, val slide: TickerSlide)
 
 private const val CATEGORY_INTRO_MS = 1_600L
+/** Every ticker item stays up this long. */
+private const val SLIDE_MS = 4_000L
 private const val SUB_INTRO_MS = 1_000L
 
 /** Ease-out used for every slide: quick start, soft landing. */
@@ -615,10 +619,6 @@ fun DtvSportsTickerBar(
     var tagThird by remember { mutableStateOf<TagThird?>(null) }
     var content by remember { mutableStateOf(TickerContentState(TickerStage.Data, -1, currentSlide)) }
 
-    // Scroll distance per data item (0 when it fits), measured after layout.
-    val scrollBySlide = remember { mutableStateMapOf<Int, Int>() }
-    val density = LocalDensity.current
-    val velocityPx = with(density) { MARQUEE_VELOCITY.toPx() }
 
     LaunchedEffect(safeIndex, cycle) {
         val slide = latestSlides.getOrNull(safeIndex) ?: return@LaunchedEffect
@@ -647,17 +647,8 @@ fun DtvSportsTickerBar(
         }
         content = TickerContentState(TickerStage.Data, key, slide)
 
-        // Stay up for the item's time, or until a long line has scrolled fully off, whichever is longer.
-        val dataStart = System.currentTimeMillis()
-        delay(400)
-        while (true) {
-            val scroll = scrollBySlide[key] ?: 0
-            val needed = if (scroll > 0) maxOf(slide.durationMs, marqueeStartDelay(slide) + (scroll / velocityPx * 1000f).toLong() + MARQUEE_AFTER_EXIT_MS)
-                else slide.durationMs
-            val left = needed - (System.currentTimeMillis() - dataStart)
-            if (left <= 0) break
-            delay(minOf(left, 250L))
-        }
+        // Every item stays up the same 4 s (no scrolling).
+        delay(slide.durationMs)
         val count = latestSlides.size
         if (count <= 1) return@LaunchedEffect
         if (safeIndex + 1 >= count) {
@@ -722,32 +713,31 @@ fun DtvSportsTickerBar(
                     transitionSpec = {
                         val fromIntro = initialState.stage != TickerStage.Data
                         val toIntro = targetState.stage != TickerStage.Data
+                        val inSpec = tween<IntOffset>(480, easing = TickerEase)
+                        val outSpec = tween<IntOffset>(400, easing = TickerEase)
                         when {
-                            // An intro leaves to the left, into the tag; what follows rises in.
-                            fromIntro -> (fadeIn(tween(420, delayMillis = 120)) + slideInVertically(tween(520, easing = TickerEase)) { it / 2 }) togetherWith
-                                (slideOutHorizontally(tween(560, easing = TickerEase)) { -it } + fadeOut(tween(380)))
-                            // New intro: in from the right.
-                            toIntro -> (slideInHorizontally(tween(560, easing = TickerEase)) { it / 3 } + fadeIn(tween(420))) togetherWith
-                                (slideOutHorizontally(tween(420, easing = TickerEase)) { -it / 4 } + fadeOut(tween(300)))
-                            // Next item in the same section: up and over.
-                            else -> (slideInVertically(tween(520, easing = TickerEase)) { it } + fadeIn(tween(380))) togetherWith
-                                (slideOutVertically(tween(440, easing = TickerEase)) { -it } + fadeOut(tween(300)))
-                        }.using(SizeTransform(clip = true))
+                            // An intro slides out to the left, into the tag; the next thing slides up.
+                            fromIntro -> (slideInVertically(inSpec) { it } + fadeIn(tween(360))) togetherWith
+                                (slideOutHorizontally(outSpec) { -it / 2 } + fadeOut(tween(300)))
+                            // A new intro comes in from the right.
+                            toIntro -> (slideInHorizontally(inSpec) { it / 3 } + fadeIn(tween(360))) togetherWith
+                                (slideOutVertically(outSpec) { -it } + fadeOut(tween(300)))
+                            // Next item: slides up, the old one slides up and out.
+                            else -> (slideInVertically(inSpec) { it } + fadeIn(tween(360))) togetherWith
+                                (slideOutVertically(outSpec) { -it } + fadeOut(tween(300)))
+                        }
                     },
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize().clipToBounds(),
                     label = "ticker_content"
                 ) { state ->
                     when (state.stage) {
                         TickerStage.CategoryIntro -> TickerCategoryIntro(state.slide)
                         TickerStage.SubIntro -> TickerSubIntro(state.slide)
-                        TickerStage.Data -> TickerMarqueeArea(
-                            key = state.key,
-                            velocityPx = velocityPx,
-                            startPadding = CONTENT_EDGE_PADDING,
-                            alignStart = false,
-                            startDelayMs = marqueeStartDelay(state.slide),
-                            onScrollDistance = { scrollBySlide[state.key] = it },
-                            modifier = Modifier.fillMaxSize()
+                        TickerStage.Data -> Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = CONTENT_EDGE_PADDING).clipToBounds(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                         ) {
                             TickerSlideBody(slide = state.slide)
                         }
@@ -783,19 +773,15 @@ private fun tagBrush(accent: Color, level: Int): Brush {
 
 /** One tag level: same font, weight and spacing as the category, on its own shade of the accent. */
 @Composable
-private fun TagLevel(level: Int, accent: Color, content: @Composable () -> Unit) {
+private fun TagChip(level: Int, accent: Color, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxHeight()
-            .then(if (level > 0) Modifier.offset(x = -TAG_SLANT * level) else Modifier)
             .clip(if (level == 0) TagShape else TagLevelShape)
             .background(tagBrush(accent, level))
-            .padding(start = if (level == 0) 12.dp else 22.dp, end = 20.dp),
+            .padding(start = if (level == 0) 12.dp else 24.dp, end = 20.dp),
         contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent))))
-        content()
-    }
+    ) { content() }
 }
 
 @Composable
@@ -804,34 +790,48 @@ private fun TagText(text: String, color: Color = Color.White) {
         fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
 }
 
-/** [CATEGORY][SUB][THIRD]: one chevron strip in the accent color, darker per level. Levels slide in from the right. */
+/**
+ * One level of the tag. It opens to the right when it gets a value and closes when it's cleared; a new
+ * value while it's open slides up in place. Levels after the first sit [TAG_SLANT] further left per level
+ * so their slanted edge meets the one before (the offset is outside the clip, so nothing gets cut).
+ */
+@Composable
+private fun <T : Any> TagLevelSlot(level: Int, value: T?, accent: Color, content: @Composable (T) -> Unit) {
+    // Keeps the last value so the level can close smoothly after it's cleared.
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (value != null) last[0] = value
+    @Suppress("UNCHECKED_CAST") val shown = last[0] as T?
+    AnimatedVisibility(
+        visible = value != null,
+        modifier = if (level > 0) Modifier.offset(x = -TAG_SLANT * level) else Modifier,
+        enter = expandHorizontally(tween(480, easing = TickerEase), expandFrom = Alignment.Start) + fadeIn(tween(320)),
+        exit = shrinkHorizontally(tween(360, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220))
+    ) {
+        val current = shown ?: return@AnimatedVisibility
+        TagChip(level, accent) {
+            AnimatedContent(
+                targetState = current,
+                transitionSpec = {
+                    (slideInVertically(tween(420, easing = TickerEase)) { it } + fadeIn(tween(300))) togetherWith
+                        (slideOutVertically(tween(340, easing = TickerEase)) { -it } + fadeOut(tween(220)))
+                },
+                contentAlignment = Alignment.Center,
+                label = "ticker_tag_level_$level"
+            ) { v -> content(v) }
+        }
+    }
+}
+
+/** [CATEGORY][SUB][THIRD]: one chevron strip in the accent color, darker per level. */
 @Composable
 private fun TickerTag(category: String, sub: String, third: TagThird?, accent: Color) {
-    val enter = slideInHorizontally(tween(560, easing = TickerEase)) { it } + fadeIn(tween(300)) +
-        expandHorizontally(tween(560, easing = TickerEase), expandFrom = Alignment.Start)
-    val exit = shrinkHorizontally(tween(380, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220))
     Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-        AnimatedContent(targetState = category, transitionSpec = { enter togetherWith exit }, label = "ticker_tag_category") { cat ->
-            if (cat.isEmpty()) Spacer(Modifier.width(0.dp)) else TagLevel(0, accent) { TagText(cat) }
-        }
-        AnimatedContent(targetState = sub, transitionSpec = { enter togetherWith exit }, label = "ticker_tag_sub") { s ->
-            if (s.isEmpty()) Spacer(Modifier.width(0.dp)) else TagLevel(1, accent) { TagText(s) }
-        }
-        AnimatedContent(
-            targetState = third,
-            transitionSpec = {
-                if (initialState != null && targetState != null) {
-                    // Next road / source / day: flip in place.
-                    (slideInVertically(tween(460, easing = TickerEase)) { it } + fadeIn(tween(320))) togetherWith
-                        (slideOutVertically(tween(360, easing = TickerEase)) { -it } + fadeOut(tween(240)))
-                } else enter togetherWith exit
-            },
-            label = "ticker_tag_third"
-        ) { t ->
+        TagLevelSlot(0, category.ifEmpty { null }, accent) { TagText(it) }
+        TagLevelSlot(1, sub.ifEmpty { null }, accent) { TagText(it) }
+        TagLevelSlot(2, third, accent) { t ->
             when (t) {
-                null -> Spacer(Modifier.width(0.dp))
-                is TagThird.Shield -> TagLevel(2, accent) { RoadShieldBadge(t.shield, heightDp = 24.dp) }
-                is TagThird.Label -> TagLevel(2, accent) { TagText(t.text, if (t.color == LIVE_RED) Color(0xFFFF5A4E) else Color.White) }
+                is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 24.dp)
+                is TagThird.Label -> TagText(t.text, if (t.color == LIVE_RED) Color(0xFFFF5A4E) else Color.White)
             }
         }
     }
@@ -919,7 +919,7 @@ private fun TickerMarqueeArea(
 }
 
 @Composable
-private fun TickerSlideBody(slide: TickerSlide) {
+private fun RowScope.TickerSlideBody(slide: TickerSlide) {
     when (val content = slide.content) {
         is TickerSlideContent.Intro -> TickerIntro()
         is TickerSlideContent.News -> TickerNewsItem(content.headline)
@@ -956,9 +956,11 @@ private fun TickerIntro() {
 }
 
 @Composable
-private fun TickerNewsItem(headline: NewsHeadline) {
+private fun RowScope.TickerNewsItem(headline: NewsHeadline) {
+    // No scrolling: a long headline ends with "…".
     Text(headline.title, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false,
+        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
 }
 
 private val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0

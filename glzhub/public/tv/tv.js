@@ -133,6 +133,8 @@ const LEAGUE_FULL_TITLES = {
 };
 
 /** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
+/** Every ticker item stays up this long (no scrolling; long lines end with "…"). */
+export const TICKER_SLIDE_MS = 4000;
 const TICKER_MARQUEE_DELAY_MS = 1400;
 const TICKER_MARQUEE_PX_PER_SEC = 45;
 const TICKER_TRAFFIC_MARQUEE_DELAY_MS = 2500;
@@ -261,7 +263,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   };
   const city = opts.showLocation && weather?.location ? weather.location.split(",")[0].trim().toUpperCase() : "";
   // Intro has no tag: the content is just "GLZ TV  LIVE".
-  const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: 4000 }];
+  const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: TICKER_SLIDE_MS }];
 
   if (opts.showNews && Array.isArray(headlines)) {
     const sections = [
@@ -272,7 +274,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     for (const [scope, sub] of sections) {
       const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
       items.forEach((headline) => slides.push({
-        type: "news", category: "NEWS", sub, durationMs: 7000, headline,
+        type: "news", category: "NEWS", sub, durationMs: TICKER_SLIDE_MS, headline,
         third: headline.source ? { label: String(headline.source).toUpperCase() } : null,
         subIntro: sub === "PUERTO RICO" ? "PUERTO RICO" : `${sub} NEWS`
       }));
@@ -281,11 +283,11 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
 
   if (opts.showWeather && weather) {
     slides.push({
-      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: 6000, weather,
+      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: TICKER_SLIDE_MS, weather,
       third: city ? { label: city } : null, categoryIntroDetail: city, subIntro: "CURRENT CONDITIONS"
     });
     (Array.isArray(weather.forecast) ? weather.forecast.slice(0, 5) : []).forEach((day) => slides.push({
-      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: 3500, day,
+      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: TICKER_SLIDE_MS, day,
       third: { label: fullDayName(day) }, subIntro: "5-DAY FORECAST"
     }));
   }
@@ -299,7 +301,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       return shield ? { shield } : (x.road && x.road !== "LOCAL ROADS" ? { label: x.road } : null);
     };
     trafficIncidents.filter(isTravel).forEach((incident) => slides.push({
-      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident, stateCode,
+      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: TICKER_SLIDE_MS, incident, stateCode,
       third: third(incident), categoryIntroDetail: near
     }));
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
@@ -307,7 +309,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
       const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
       slides.push({
-        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: 6000, incident, stateCode,
+        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: TICKER_SLIDE_MS, incident, stateCode,
         third: clear ? null : third(incident), categoryIntroDetail: near
       });
     });
@@ -321,7 +323,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
         items.forEach((game) => slides.push({
           type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
-          durationMs: 4500, game, third: { label: section, live: section === "LIVE" },
+          durationMs: TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" },
           categoryIntroDetail: "SCORES & SCHEDULE", subIntro: LEAGUE_FULL_TITLES[league.key] || league.label.toUpperCase()
         }));
       }
@@ -3712,19 +3714,7 @@ if (typeof document !== "undefined") {
 
     const click = tickerClickAction(slide);
     if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
-    // Long lines pause, then scroll left until fully off; the next item waits for that.
-    let duration = slide.durationMs || 5000;
-    const track = item.querySelector(".tk-track");
-    const scroller = item.querySelector(".tk-scroll");
-    if (track.scrollWidth > scroller.clientWidth) {
-      const distance = track.scrollWidth;
-      const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
-      item.classList.add("tk-marquee");
-      track.style.setProperty("--tk-shift", `-${distance}px`);
-      const startDelay = slide.type === "traffic" ? TICKER_TRAFFIC_MARQUEE_DELAY_MS : TICKER_MARQUEE_DELAY_MS;
-      track.style.animation = `tk-marquee ${scrollMs}ms linear ${startDelay}ms forwards`;
-      duration = Math.max(duration, startDelay + scrollMs + 250);
-    }
+    const duration = slide.durationMs || TICKER_SLIDE_MS;
     return duration;
   }
 

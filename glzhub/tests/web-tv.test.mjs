@@ -104,7 +104,7 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
   assert.equal(nhl.subIntro, "NHL HOCKEY");
   assert.equal(slides.find((s) => s.type === "news").third.label, "S");
-  assert.equal(slides.find((s) => s.type === "weather_now").durationMs, 6000);
+  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs === 4000), "every item stays up 4 s");
   const day = slides.find((s) => s.type === "weather_day");
   assert.equal(day.sub, "5-DAY");
   assert.equal(day.third.label, "SATURDAY");
