@@ -143,6 +143,10 @@ fun YouTubePlayerScreen(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        // Keep the player's renderer at full priority while it's on screen.
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                        }
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             // Taps on YouTube links (logo, title) open the YouTube app instead of leaving the player.
@@ -262,7 +266,7 @@ fun openInYouTubeApp(context: Context, url: String) {
 private fun playerHtml(movie: Movie, startSec: Int): String {
     val vars = JSONObject()
         .put("autoplay", 1).put("playsinline", 1).put("rel", 0).put("modestbranding", 1)
-        .put("fs", 0).put("iv_load_policy", 3).put("origin", EMBED_ORIGIN)
+        .put("fs", 0).put("iv_load_policy", 3).put("origin", EMBED_ORIGIN).put("vq", "hd1080")
     if (startSec >= 10) vars.put("start", startSec)
     val videoId = movie.youtubeId.orEmpty()
     if (videoId.isBlank() && !movie.youtubePlaylistId.isNullOrBlank()) {
@@ -272,10 +276,22 @@ private fun playerHtml(movie: Movie, startSec: Int): String {
     return """
 <!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;inset:0;width:100%;height:100%}</style>
-</head><body><div id="p"></div>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#wrap{position:absolute;left:0;top:0;transform-origin:0 0}#wrap,#p{width:100%;height:100%}</style>
+</head><body><div id="wrap"><div id="p"></div></div>
 <script>
 var player = null;
+// YouTube picks the quality from the player's size times the screen density, so on a 4K TV it goes for
+// 2160p, which TV chips often can't decode smoothly in a WebView (dropped frames). Laying the player out
+// at 1080p size and scaling it up keeps it at 1080p or lower; it still fills the screen.
+(function fitTo1080p(){
+  var dpr = window.devicePixelRatio || 1;
+  var w = window.innerWidth, h = window.innerHeight;
+  var s = Math.max(1, (w * dpr) / 1920);
+  var wrap = document.getElementById("wrap");
+  wrap.style.width = (w / s) + "px";
+  wrap.style.height = (h / s) + "px";
+  wrap.style.transform = "scale(" + s + ")";
+})();
 function glzReportProgress(){ try { if (player && player.getCurrentTime) GlzYT.progress(player.getCurrentTime(), player.getDuration() || 0); } catch (e) {} }
 function glzToggle(){ if (!player || !player.getPlayerState) return; if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); }
 function glzSeek(d){ if (!player || !player.getCurrentTime) return; player.seekTo(Math.max(0, player.getCurrentTime() + d), true); }
@@ -289,7 +305,7 @@ function onYouTubeIframeAPIReady(){
   var id = $videoIdJs;
   if (id) opts.videoId = id;
   player = new YT.Player("p", opts);
-  setInterval(glzReportProgress, 10000);
+  setInterval(glzReportProgress, 30000); // each save redraws the app, so keep it occasional
 }
 </script>
 <script src="https://www.youtube.com/iframe_api" onerror="GlzYT.error(-1)"></script>
