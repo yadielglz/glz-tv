@@ -145,9 +145,21 @@ fun GlzMobileRoot(
     onOpenSettings: () -> Unit,
     onOpenUpdate: () -> Unit,
     videoPlayerSlot: @Composable (Channel, PlaybackControlState, Modifier) -> Unit,
-    moviePlayerSlot: @Composable (Movie, PlaybackControlState, Modifier) -> Unit
+    moviePlayerSlot: @Composable (Movie, PlaybackControlState, Modifier) -> Unit,
+    youtubeResumeSec: (movieId: String) -> Int = { 0 },
+    onYouTubeProgress: (movieId: String, positionSec: Int, durationSec: Int, title: String, posterUrl: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     // Active Touch Players take over the full screen
+    if (selectedMovie != null && selectedMovie.isYouTube) {
+        // YouTube titles use YouTube's own player
+        com.glztv.app.ui.components.YouTubePlayerScreen(
+            movie = selectedMovie,
+            initialResumePositionSec = youtubeResumeSec(selectedMovie.id),
+            onVodProgressUpdate = onYouTubeProgress,
+            onExit = onExitMoviePlayer
+        )
+        return
+    }
     if (selectedMovie != null) {
         MobileMoviePlayerScreen(
             movie = selectedMovie,

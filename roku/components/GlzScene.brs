@@ -1209,6 +1209,19 @@ sub launchEntertainmentApp(app as Dynamic, fromPlayer = false as Boolean)
     end if
 end sub
 
+sub showYouTubeHandOff(movie as Object)
+    dialog = CreateObject("roSGNode", "Dialog")
+    dialog.title = "Watch on YouTube"
+    dialog.message = Chr(34) + Text(movie.title) + Chr(34) + " plays in the YouTube channel." + Chr(10) + "Press Home, open YouTube and search for the title."
+    dialog.buttons = ["OK"]
+    dialog.ObserveField("buttonSelected", "onYouTubeDialogClosed")
+    m.top.dialog = dialog
+end sub
+
+sub onYouTubeDialogClosed()
+    if m.top.dialog <> invalid then m.top.dialog.close = true
+end sub
+
 sub onHomeAppSelected()
     if m.apps = invalid or m.apps.Count() = 0 then return
     idx = m.appsGrid.itemSelected
@@ -2358,6 +2371,10 @@ sub syncBrowsePlayerMode()
 end sub
 
 sub playItem(row as Object, forceReload = false as Boolean)
+    if row.isMovie = true and IsYouTubeMovie(row)
+        showYouTubeHandOff(row)
+        return
+    end if
     ' Zero-reload fullscreen resume if already playing this exact live channel
     if not forceReload and row.isMovie <> true and m.liveChannel <> invalid and m.playerMode <> "off" and Text(m.liveChannel.url) = Text(row.url) and m.video.state <> "error"
         enterFullscreenLive()

@@ -1,3 +1,4 @@
+import { expandMoviesForClients } from "./youtube";
 import {
   emptySyncState,
   readSubscriberSyncState,
@@ -654,7 +655,9 @@ export async function webBootstrap(
     return { ...pl, playlist_items: sortedItems };
   });
   const events = eventsRes.status === "fulfilled" && Array.isArray(eventsRes.value) ? eventsRes.value : [];
-  const movies = moviesRes.status === "fulfilled" && Array.isArray(moviesRes.value) ? moviesRes.value : [];
+  const movieRows = moviesRes.status === "fulfilled" && Array.isArray(moviesRes.value) ? moviesRes.value : [];
+  // YouTube links get source/youtube_id; playlists become series (one episode per video).
+  const movies = await expandMoviesForClients(env, movieRows as Record<string, unknown>[]).catch(() => movieRows);
   const stations = radioRes.status === "fulfilled" && Array.isArray(radioRes.value) ? radioRes.value : [];
   const sites = sitesRes.status === "fulfilled" && Array.isArray(sitesRes.value) ? sitesRes.value : [];
   const site = (sites[0] || null) as Record<string, unknown> | null;

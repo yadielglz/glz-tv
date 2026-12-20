@@ -4534,3 +4534,19 @@ body.live-backdrop-active .epg-card {
 
 
 
+
+/* ── YouTube player overlay ─────────────────────────────────────────────── */
+.yt-overlay { position: fixed; inset: 0; z-index: 9000; background: #000; outline: none; }
+.yt-overlay.hidden { display: none; }
+.yt-player-host, .yt-player-host iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.yt-topbar {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px; background: linear-gradient(rgba(0, 0, 0, 0.75), transparent); pointer-events: none;
+  opacity: 0; transition: opacity 0.25s ease;
+}
+.yt-overlay:hover .yt-topbar, .yt-overlay:focus .yt-topbar { opacity: 1; }
+.yt-title { color: #fff; font-weight: 700; font-size: 18px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
+.yt-close { pointer-events: auto; background: rgba(0, 0, 0, 0.6); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.yt-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #fff; font-size: 20px; background: rgba(0, 0, 0, 0.85); text-align: center; padding: 24px; }
+.yt-message.hidden { display: none; }
+.yt-open-link { background: #c4302b; color: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 700; text-decoration: none; }

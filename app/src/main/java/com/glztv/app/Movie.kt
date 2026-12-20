@@ -165,8 +165,20 @@ data class Movie(
     val subtitles: List<SubtitleTrack> = emptyList(),
     val seriesTitle: String? = null,
     val seasonNumber: Int? = null,
-    val episodeNumber: Int? = null
+    val episodeNumber: Int? = null,
+    /** YouTube titles play in YouTube's own player (see YouTubePlayerScreen), never through ExoPlayer. */
+    val youtubeId: String? = null,
+    val youtubePlaylistId: String? = null,
+    val youtubeLive: Boolean = false
 ) {
+    val isYouTube: Boolean get() = !youtubeId.isNullOrBlank() || !youtubePlaylistId.isNullOrBlank()
+
+    /** Link for the YouTube app (fallback when the embedded player can't play it). */
+    fun youtubeWatchUrl(): String = when {
+        !youtubeId.isNullOrBlank() -> "https://www.youtube.com/watch?v=$youtubeId"
+        else -> "https://www.youtube.com/playlist?list=$youtubePlaylistId"
+    }
+
     fun resolvedSeriesMetadata(): SeriesMetadata? {
         val parsed = parseSeriesMetadata(title)
         val explicitShow = seriesTitle?.trim()?.takeIf { it.isNotBlank() }
@@ -250,7 +262,10 @@ data class Movie(
                         subtitles = parsedSubtitles,
                         seriesTitle = explicitSeriesTitle ?: parsedFromTitle?.seriesTitle,
                         seasonNumber = explicitSeason ?: parsedFromTitle?.seasonNumber,
-                        episodeNumber = explicitEpisode ?: parsedFromTitle?.episodeNumber
+                        episodeNumber = explicitEpisode ?: parsedFromTitle?.episodeNumber,
+                        youtubeId = item.optString("youtubeId").takeIf { item.optString("source") == "youtube" && it.isNotBlank() && it != "null" },
+                        youtubePlaylistId = item.optString("youtubePlaylistId").takeIf { item.optString("source") == "youtube" && it.isNotBlank() && it != "null" },
+                        youtubeLive = item.optBoolean("youtubeLive", false)
                     )
                 }
             }.getOrDefault(emptyList())

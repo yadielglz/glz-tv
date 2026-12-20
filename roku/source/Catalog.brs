@@ -153,6 +153,18 @@ function MovieMetaLine(year as Integer, runtime as Integer, genres as String) as
     return parts.Join(" · ")
 end function
 
+' YouTube titles (source "youtube") can't play in a Roku channel's video player, and a channel can't
+' open another channel, so the app shows how to find them in the YouTube channel instead.
+function YouTubeField(item as Object, key as String) as String
+    if Text(item.source) <> "youtube" then return ""
+    return Text(item[key]).Trim()
+end function
+
+function IsYouTubeMovie(movie as Dynamic) as Boolean
+    if type(movie) <> "roAssociativeArray" then return false
+    return Text(movie.youtubeId) <> "" or Text(movie.youtubePlaylistId) <> ""
+end function
+
 function ParseMovies(rawMovies as Dynamic, defaultHeaders = {} as Dynamic) as Object
     movies = []
     if type(rawMovies) <> "roArray" then return movies
@@ -238,6 +250,8 @@ function ParseMovies(rawMovies as Dynamic, defaultHeaders = {} as Dynamic) as Ob
                     number: badge
                     headers: headers
                     isMovie: true
+                    youtubeId: YouTubeField(item, "youtubeId")
+                    youtubePlaylistId: YouTubeField(item, "youtubePlaylistId")
                     eventTitle: ""
                     league: ""
                     eventStart: 0

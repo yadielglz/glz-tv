@@ -2656,7 +2656,7 @@ function renderMovies() {
         <span class="movie-visibility-badge">${movie.is_active ? (movie.show_on_home ? "On Home" : "Hidden from Home") : "Inactive"}</span>
       </div>
       <div class="movie-admin-copy">
-        <h4>${escapeHtml(movie.title)}</h4>
+        <h4>${escapeHtml(movie.title)}${youtubeLinkKind(movie.stream_url) ? ` <span class="movie-source-badge">${{ video: "YouTube", live: "YouTube Live", playlist: "YouTube Playlist" }[youtubeLinkKind(movie.stream_url)]}</span>` : ""}</h4>
         <p>${[movie.release_year, movie.runtime_minutes ? `${movie.runtime_minutes} min` : "", ...(movie.genres || []).slice(0, 2)].filter(Boolean).map((value) => escapeHtml(String(value))).join(" · ") || "Movie stream"}</p>
         <small>${escapeHtml(movie.description || "No description yet.")}</small>
         <div class="movie-admin-actions">
@@ -2670,7 +2670,10 @@ function renderMovies() {
   $$(".edit-movie").forEach((button) => button.addEventListener("click", () => openMovieDialog(button.dataset.id)));
   $$(".preview-movie").forEach((button) => button.addEventListener("click", () => {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
-    if (movie) previewStream(movie.stream_url, movie.title);
+    if (!movie) return;
+    // YouTube titles open on YouTube; they can't play in the stream preview.
+    if (youtubeLinkKind(movie.stream_url)) window.open(movie.stream_url, "_blank", "noopener");
+    else previewStream(movie.stream_url, movie.title);
   }));
   $$(".toggle-movie-home").forEach((button) => button.addEventListener("click", async () => {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
@@ -2700,6 +2703,8 @@ function openMovieDialog(id = null) {
   $("#movieDescription").value = movie?.description || "";
   $("#movieActive").checked = movie?.is_active ?? true;
   $("#movieShowOnHome").checked = movie?.show_on_home ?? true;
+  $("#movieYouTubeLive").checked = (movie?.genres || []).some((g) => /^live( stream)?$/i.test(g)) || youtubeLinkKind(movie?.stream_url) === "live";
+  syncYouTubeRow();
   $("#movieDialogTitle").textContent = movie ? "Edit movie" : "Add movie";
   $("#movieMetadataStatus").textContent = "Searches TMDB for current movie data; every field remains editable.";
   $("#movieMetadataResults").classList.add("hidden");
@@ -2710,6 +2715,51 @@ function openMovieDialog(id = null) {
 }
 
 $("#addMovieButton")?.addEventListener("click", () => openMovieDialog());
+
+/** "video", "live", "playlist" for a YouTube link, otherwise "". Mirrors the Hub's parser. */
+function youtubeLinkKind(raw) {
+  let url;
+  try { url = new URL(String(raw || "").trim()); } catch { return ""; }
+  const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
+  if (!["youtube.com", "youtu.be", "youtube-nocookie.com"].includes(host)) return "";
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (host === "youtu.be") return parts[0] ? "video" : "";
+  if (parts[0] === "live" && parts[1]) return "live";
+  if (parts[0] === "playlist" || (parts[0] === "embed" && parts[1] === "videoseries")) return url.searchParams.get("list") ? "playlist" : "";
+  if ((parts[0] === "watch" && url.searchParams.get("v")) || ["shorts", "embed", "v"].includes(parts[0])) return "video";
+  return "";
+}
+
+function syncYouTubeRow() {
+  const kind = youtubeLinkKind($("#movieStreamUrl").value);
+  $("#movieYouTubeRow")?.classList.toggle("hidden", !kind);
+  $("#movieYouTubeLive").disabled = kind === "playlist" || kind === "live";
+  if (kind === "live") $("#movieYouTubeLive").checked = true;
+  if (kind === "playlist") $("#movieYouTubeLive").checked = false;
+  return kind;
+}
+
+$("#movieStreamUrl")?.addEventListener("input", () => {
+  const kind = syncYouTubeRow();
+  // New YouTube link and nothing typed yet: fill the form straight away.
+  if (kind && !$("#movieTitle").value.trim()) $("#lookupYouTubeMovie").click();
+});
+
+$("#lookupYouTubeMovie")?.addEventListener("click", async () => {
+  const link = $("#movieStreamUrl").value.trim();
+  const status = $("#movieYouTubeStatus");
+  status.textContent = "Looking up on YouTube…";
+  try {
+    const info = await api(`/api/v1/admin/movies/youtube-lookup?url=${encodeURIComponent(link)}`);
+    if (info.title) $("#movieTitle").value = info.title;
+    if (info.posterUrl) $("#moviePosterUrl").value = info.posterUrl;
+    if (info.backdropUrl) $("#movieBackdropUrl").value = info.backdropUrl;
+    if (info.channel && !$("#movieDescription").value.trim()) $("#movieDescription").value = `From ${info.channel} on YouTube.`;
+    status.textContent = info.kind === "playlist"
+      ? `Playlist: ${info.episodeCount} episodes${info.fullPlaylist ? "" : " (newest 15 without a YouTube API key)"}. Review before saving.`
+      : `Filled from YouTube${info.channel ? ` (${info.channel})` : ""}. Review before saving.`;
+  } catch (error) { status.textContent = error.message; }
+});
 $$('[data-close-movie]').forEach((button) => button.addEventListener("click", () => $("#movieDialog").close()));
 
 $("#lookupMovieMetadata")?.addEventListener("click", async () => {
@@ -2762,7 +2812,12 @@ $("#movieForm")?.addEventListener("submit", async (event) => {
     releaseYear: numberOrNull("#movieReleaseYear"),
     runtimeMinutes: numberOrNull("#movieRuntime"),
     sortOrder: Number($("#movieSortOrder").value || 0),
-    genres: $("#movieGenres").value.split(",").map((value) => value.trim()).filter(Boolean),
+    genres: (() => {
+      // "Live" genre marks a YouTube live stream (no seeking, LIVE badge in the apps).
+      const list = $("#movieGenres").value.split(",").map((value) => value.trim()).filter((g) => g && !/^live( stream)?$/i.test(g));
+      if (youtubeLinkKind($("#movieStreamUrl").value) && $("#movieYouTubeLive").checked) list.push("Live");
+      return list;
+    })(),
     isActive: $("#movieActive").checked,
     showOnHome: $("#movieShowOnHome").checked
   };

@@ -1,3 +1,4 @@
+import { expandMoviesForClients, fetchPlaylistVideos, parseYouTubeUrl, youtubeOEmbed, youtubeThumbnail } from "./youtube";
 import {
   assignNumberForPlaylist,
   assignPlaylistChannelNumber,
@@ -79,6 +80,8 @@ import {
 interface Env {
   /** TomTom Traffic API key (wrangler secret put TOMTOM_API_KEY). Without it the ticker shows no traffic. */
   TOMTOM_API_KEY?: string;
+  /** Optional YouTube Data API key (wrangler secret put YOUTUBE_API_KEY): whole playlists instead of the newest 15. */
+  YOUTUBE_API_KEY?: string;
   ASSETS: Fetcher;
   EPG_BUCKET: R2Bucket;
   SUPABASE_URL: string;
@@ -1014,10 +1017,15 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
     updateChannel: enrichedDevice.update_channel ?? "production",
     forceRefreshToken: device.force_refresh_token ?? null,
     commands: pendingCommandList,
-    movies: movies.map((movie) => ({
+    movies: (await expandMoviesForClients(env, movies)).map((movie) => ({
       id: movie.id,
       title: movie.title,
       streamUrl: movie.stream_url,
+      // "youtube": play youtubeId (or youtubePlaylistId) in YouTube's own player / the YouTube app.
+      source: movie.source,
+      youtubeId: movie.youtube_id ?? null,
+      youtubePlaylistId: movie.youtube_playlist_id ?? null,
+      youtubeLive: movie.youtube_live ?? false,
       posterUrl: movie.poster_url ?? null,
       backdropUrl: movie.backdrop_url ?? null,
       description: movie.description ?? "",
@@ -1758,6 +1766,30 @@ async function deleteMovie(request: Request, env: Env, movieId: string): Promise
   await supabaseJson(env, `/rest/v1/movies?id=eq.${encodeURIComponent(movieId)}&owner_id=eq.${user.id}`, { method: "DELETE" });
   await bumpMovieConfigVersions(env, user.id);
   return json({ ok: true });
+}
+
+/** Fills the movie form from a YouTube link: title, channel, thumbnail, and the playlist's video count. */
+async function lookupYouTubeMovie(request: Request, env: Env): Promise<Response> {
+  await adminUser(request, env);
+  const url = requiredString(new URL(request.url).searchParams.get("url"), "YouTube link", 500);
+  const ref = parseYouTubeUrl(url);
+  if (!ref) return json({ error: "That isn't a YouTube video, live stream or playlist link." }, 400);
+  const [meta, videos] = await Promise.all([
+    youtubeOEmbed(url),
+    ref.kind === "playlist" ? fetchPlaylistVideos(env, ref.playlistId!) : Promise.resolve([])
+  ]);
+  const thumb = ref.videoId ? youtubeThumbnail(ref.videoId, "maxres") : videos[0]?.thumbnail || meta?.thumbnail || null;
+  return json({
+    kind: ref.kind,
+    videoId: ref.videoId ?? null,
+    playlistId: ref.playlistId ?? null,
+    title: meta?.title || "",
+    channel: meta?.author || "",
+    posterUrl: ref.videoId ? youtubeThumbnail(ref.videoId) : videos[0]?.thumbnail || meta?.thumbnail || null,
+    backdropUrl: thumb,
+    episodeCount: videos.length,
+    fullPlaylist: Boolean(String(env.YOUTUBE_API_KEY || "").trim())
+  });
 }
 
 async function searchMovieMetadata(request: Request, env: Env): Promise<Response> {
@@ -7226,6 +7258,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (adminEvent && request.method === "DELETE") return deleteEventChannel(request, env, adminEvent[1]);
 
   if (path === "/api/v1/admin/movies/metadata-search" && request.method === "GET") return searchMovieMetadata(request, env);
+  if (path === "/api/v1/admin/movies/youtube-lookup" && request.method === "GET") return lookupYouTubeMovie(request, env);
   if (path === "/api/v1/admin/movies" && request.method === "GET") return listMovies(request, env);
   if (path === "/api/v1/admin/movies" && request.method === "POST") return createMovie(request, env);
   const adminMovie = path.match(/^\/api\/v1\/admin\/movies\/([0-9a-f-]+)$/i);
