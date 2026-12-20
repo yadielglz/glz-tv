@@ -5,6 +5,7 @@ import {
   resolveEffectiveLocation,
   filterGuideChannels,
   buildTickerSlides,
+  splitTickerPages,
   parseRoadShield,
   roadSignFor,
   roadDisplayName,
@@ -104,7 +105,7 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
   assert.equal(nhl.subIntro, "NHL HOCKEY");
   assert.equal(slides.find((s) => s.type === "news").third.label, "S");
-  assert.equal(slides.find((s) => s.type === "weather_now").durationMs, 6000);
+  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs === 4000), "every item stays up 4 s");
   const day = slides.find((s) => s.type === "weather_day");
   assert.equal(day.sub, "5-DAY");
   assert.equal(day.third.label, "SATURDAY");
@@ -410,4 +411,15 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   const seen = new Set();
   for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
   assert.equal(seen.size, games.length);
+});
+
+test("long headlines split into up to 3 pages that each fit", () => {
+  const width = (t) => t.length * 10; // 10px per character
+  const title = "Orange County commissioners approve new SunRail stop near Disney Springs after a long debate";
+  assert.deepEqual(splitTickerPages("Short one", 500, 3, width), ["Short one"]);
+  const pages = splitTickerPages(title, 400, 3, width);
+  assert.ok(pages.length >= 2 && pages.length <= 3);
+  assert.ok(pages.slice(0, -1).every((p) => width(p) <= 400 && p.endsWith(" …")));
+  assert.ok(pages.slice(1).every((p) => p.startsWith("… ")));
+  assert.equal(pages.join(" ").replace(/ … … /g, " ").replace(/ …$/, ""), title);
 });

@@ -133,6 +133,30 @@ const LEAGUE_FULL_TITLES = {
 };
 
 /** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
+/** Every ticker item stays up this long (no scrolling; long headlines are split into pages). */
+export const TICKER_SLIDE_MS = 4000;
+const TICKER_MAX_PAGES = 3;
+
+/**
+ * Splits a headline into pages that each fit on one line ("first part …", "… rest"), at most maxPages;
+ * whatever still doesn't fit on the last page ends with "…" (CSS).
+ */
+export function splitTickerPages(text, maxWidth, maxPages, width) {
+  if (!(maxWidth > 0) || width(text) <= maxWidth) return [text];
+  const words = String(text).split(" ").filter(Boolean);
+  const pages = [];
+  let i = 0;
+  while (i < words.length && pages.length < maxPages) {
+    const prefix = pages.length ? "… " : "";
+    if (pages.length === maxPages - 1) { pages.push(prefix + words.slice(i).join(" ")); break; }
+    let end = i + 1;
+    while (end < words.length && width(`${prefix}${words.slice(i, end + 1).join(" ")} …`) <= maxWidth) end++;
+    const last = end >= words.length;
+    pages.push(prefix + words.slice(i, end).join(" ") + (last ? "" : " …"));
+    i = end;
+  }
+  return pages;
+}
 const TICKER_MARQUEE_DELAY_MS = 1400;
 const TICKER_MARQUEE_PX_PER_SEC = 45;
 const TICKER_TRAFFIC_MARQUEE_DELAY_MS = 2500;
@@ -261,7 +285,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   };
   const city = opts.showLocation && weather?.location ? weather.location.split(",")[0].trim().toUpperCase() : "";
   // Intro has no tag: the content is just "GLZ TV  LIVE".
-  const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: 4000 }];
+  const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: TICKER_SLIDE_MS }];
 
   if (opts.showNews && Array.isArray(headlines)) {
     const sections = [
@@ -272,7 +296,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     for (const [scope, sub] of sections) {
       const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
       items.forEach((headline) => slides.push({
-        type: "news", category: "NEWS", sub, durationMs: 7000, headline,
+        type: "news", category: "NEWS", sub, durationMs: TICKER_SLIDE_MS, headline,
         third: headline.source ? { label: String(headline.source).toUpperCase() } : null,
         subIntro: sub === "PUERTO RICO" ? "PUERTO RICO" : `${sub} NEWS`
       }));
@@ -281,11 +305,11 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
 
   if (opts.showWeather && weather) {
     slides.push({
-      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: 6000, weather,
+      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: TICKER_SLIDE_MS, weather,
       third: city ? { label: city } : null, categoryIntroDetail: city, subIntro: "CURRENT CONDITIONS"
     });
     (Array.isArray(weather.forecast) ? weather.forecast.slice(0, 5) : []).forEach((day) => slides.push({
-      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: 3500, day,
+      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: TICKER_SLIDE_MS, day,
       third: { label: fullDayName(day) }, subIntro: "5-DAY FORECAST"
     }));
   }
@@ -299,7 +323,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       return shield ? { shield } : (x.road && x.road !== "LOCAL ROADS" ? { label: x.road } : null);
     };
     trafficIncidents.filter(isTravel).forEach((incident) => slides.push({
-      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: 6000, incident, stateCode,
+      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: TICKER_SLIDE_MS, incident, stateCode,
       third: third(incident), categoryIntroDetail: near
     }));
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
@@ -307,7 +331,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
       const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
       slides.push({
-        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: 6000, incident, stateCode,
+        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: TICKER_SLIDE_MS, incident, stateCode,
         third: clear ? null : third(incident), categoryIntroDetail: near
       });
     });
@@ -321,7 +345,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
         items.forEach((game) => slides.push({
           type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
-          durationMs: 4500, game, third: { label: section, live: section === "LIVE" },
+          durationMs: TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" },
           categoryIntroDetail: "SCORES & SCHEDULE", subIntro: LEAGUE_FULL_TITLES[league.key] || league.label.toUpperCase()
         }));
       }
@@ -3712,18 +3736,42 @@ if (typeof document !== "undefined") {
 
     const click = tickerClickAction(slide);
     if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
-    // Long lines pause, then scroll left until fully off; the next item waits for that.
-    let duration = slide.durationMs || 5000;
-    const track = item.querySelector(".tk-track");
-    const scroller = item.querySelector(".tk-scroll");
-    if (track.scrollWidth > scroller.clientWidth) {
-      const distance = track.scrollWidth;
-      const scrollMs = Math.round((distance / TICKER_MARQUEE_PX_PER_SEC) * 1000);
-      item.classList.add("tk-marquee");
-      track.style.setProperty("--tk-shift", `-${distance}px`);
-      const startDelay = slide.type === "traffic" ? TICKER_TRAFFIC_MARQUEE_DELAY_MS : TICKER_MARQUEE_DELAY_MS;
-      track.style.animation = `tk-marquee ${scrollMs}ms linear ${startDelay}ms forwards`;
-      duration = Math.max(duration, startDelay + scrollMs + 250);
+    let duration = slide.durationMs || TICKER_SLIDE_MS;
+    // A headline that doesn't fit is split into 2–3 pages, 4 s each, sliding up like the items do.
+    if (slide.type === "news") {
+      const textEl = item.querySelector(".tk-text");
+      const scroller = item.querySelector(".tk-scroll");
+      const ctx = (showTickerContent._ctx ||= document.createElement("canvas").getContext("2d"));
+      const cs = getComputedStyle(textEl);
+      ctx.font = cs.font;
+      const spacing = parseFloat(cs.letterSpacing) || 0; // canvas doesn't count letter-spacing
+      // The tag levels may still be opening, so measure the text's room on a hidden copy of the bar with
+      // the animations off (that's the width it will have once they're open).
+      const probe = root.cloneNode(true);
+      probe.classList.add("tk-measure");
+      probe.style.cssText += `;position:absolute;left:0;top:0;width:${root.clientWidth}px;visibility:hidden;pointer-events:none`;
+      probe.querySelectorAll(".tk-item").forEach((el) => el.remove());
+      root.parentElement.appendChild(probe);
+      const bodyWidth = probe.querySelector(".tk-body").clientWidth;
+      probe.remove();
+      const avail = (bodyWidth || scroller.clientWidth) - 36 - 12; // item padding + a little slack
+      const pages = splitTickerPages(slide.headline.title, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
+      if (pages.length > 1) {
+        textEl.textContent = pages[0];
+        const run = state.tickerRun;
+        pages.slice(1).forEach((page, n) => setTimeout(() => {
+          if (run !== state.tickerRun || !item.isConnected) return;
+          const track = item.querySelector(".tk-track");
+          const old = track.querySelector(".tk-text:not(.tk-page-out)");
+          old?.classList.add("tk-page-out");
+          setTimeout(() => old?.remove(), 420);
+          const next = document.createElement("span");
+          next.className = "tk-text tk-page-in";
+          next.textContent = page;
+          track.appendChild(next);
+        }, (n + 1) * duration));
+        duration *= pages.length;
+      }
     }
     return duration;
   }
