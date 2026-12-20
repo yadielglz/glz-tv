@@ -28,6 +28,12 @@ data class TrafficIncident(
     val route: String = "",
     val minutes: Int = 0,
     val delayMinutes: Int = 0,
+    /** Incidents: short event ("Stop"), direction ("W"), where ("US 27"), area ("ChampionsGate"), mph. */
+    val event: String = "",
+    val direction: String = "",
+    val at: String = "",
+    val area: String = "",
+    val mph: Int = 0,
     val severity: String = "MODERATE" // "MAJOR", "MODERATE", "MINOR", "CLEAR"
 )
 

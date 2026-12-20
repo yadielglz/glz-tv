@@ -404,6 +404,11 @@ object GlzHubManager {
                                 route = item.optString("route", ""),
                                 minutes = item.optInt("minutes", 0),
                                 delayMinutes = item.optInt("delayMinutes", 0),
+                                event = item.optString("event", ""),
+                                direction = item.optString("direction", ""),
+                                at = item.optString("at", ""),
+                                area = item.optString("area", ""),
+                                mph = item.optInt("mph", 0),
                                 severity = item.optString("severity", "MODERATE")
                             ))
                         }
