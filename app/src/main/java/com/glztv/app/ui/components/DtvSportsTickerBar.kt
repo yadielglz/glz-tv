@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -757,75 +758,80 @@ fun DtvSportsTickerBar(
     }
 }
 
-/** [CATEGORY] in the accent color with a slanted edge, then [SUB │ THIRD] on dark. Levels slide in from the right. */
+/**
+ * Follow-on tag level: slanted on both sides so it tucks under the level before it (drawn with an
+ * offset of [TAG_SLANT] to the left), like one continuous chevron strip.
+ */
+private val TagLevelShape = GenericShape { size, _ ->
+    val slant = size.height * 0.32f
+    moveTo(slant, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width - slant, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+private val TAG_SLANT = 13.dp
+
+private fun Color.shade(factor: Float): Color = copy(red = red * factor, green = green * factor, blue = blue * factor)
+
+/** The accent gradient every tag level uses, a step darker per level. */
+private fun tagBrush(accent: Color, level: Int): Brush {
+    val base = accent.shade(when (level) { 0 -> 1f; 1 -> 0.78f; else -> 0.6f })
+    return Brush.verticalGradient(listOf(base, base.shade(0.82f)))
+}
+
+/** One tag level: same font, weight and spacing as the category, on its own shade of the accent. */
+@Composable
+private fun TagLevel(level: Int, accent: Color, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .then(if (level > 0) Modifier.offset(x = -TAG_SLANT * level) else Modifier)
+            .clip(if (level == 0) TagShape else TagLevelShape)
+            .background(tagBrush(accent, level))
+            .padding(start = if (level == 0) 12.dp else 22.dp, end = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent))))
+        content()
+    }
+}
+
+@Composable
+private fun TagText(text: String, color: Color = Color.White) {
+    Text(text, color = color, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
+}
+
+/** [CATEGORY][SUB][THIRD]: one chevron strip in the accent color, darker per level. Levels slide in from the right. */
 @Composable
 private fun TickerTag(category: String, sub: String, third: TagThird?, accent: Color) {
+    val enter = slideInHorizontally(tween(560, easing = TickerEase)) { it } + fadeIn(tween(300)) +
+        expandHorizontally(tween(560, easing = TickerEase), expandFrom = Alignment.Start)
+    val exit = shrinkHorizontally(tween(380, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220))
     Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-        AnimatedContent(
-            targetState = category,
-            transitionSpec = {
-                (slideInHorizontally(tween(560, easing = TickerEase)) { it } + fadeIn(tween(300)) +
-                    expandHorizontally(tween(560, easing = TickerEase), expandFrom = Alignment.Start)) togetherWith
-                    (shrinkHorizontally(tween(380, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220)))
-            },
-            label = "ticker_tag_category"
-        ) { cat ->
-            if (cat.isEmpty()) {
-                Spacer(Modifier.width(0.dp))
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .clip(TagShape)
-                        .background(Brush.verticalGradient(listOf(accent, accent.copy(red = accent.red * 0.82f, green = accent.green * 0.82f, blue = accent.blue * 0.82f))))
-                        .padding(start = 12.dp, end = 20.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(cat, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
-                }
-            }
+        AnimatedContent(targetState = category, transitionSpec = { enter togetherWith exit }, label = "ticker_tag_category") { cat ->
+            if (cat.isEmpty()) Spacer(Modifier.width(0.dp)) else TagLevel(0, accent) { TagText(cat) }
         }
-        val showLevels = sub.isNotEmpty() || third != null
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .animateContentSize(tween(520, easing = TickerEase))
-                .then(if (showLevels) Modifier.background(Color(0xFF162131)).padding(start = 4.dp, end = 12.dp) else Modifier),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AnimatedContent(
-                targetState = sub,
-                transitionSpec = {
-                    (slideInHorizontally(tween(560, easing = TickerEase)) { it * 2 } + fadeIn(tween(320))) togetherWith
-                        (slideOutVertically(tween(320)) { -it } + fadeOut(tween(220)))
-                },
-                label = "ticker_tag_sub"
-            ) { s ->
-                if (s.isEmpty()) Spacer(Modifier.width(0.dp))
-                else Text(s, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
-            }
-            AnimatedContent(
-                targetState = third,
-                transitionSpec = {
+        AnimatedContent(targetState = sub, transitionSpec = { enter togetherWith exit }, label = "ticker_tag_sub") { s ->
+            if (s.isEmpty()) Spacer(Modifier.width(0.dp)) else TagLevel(1, accent) { TagText(s) }
+        }
+        AnimatedContent(
+            targetState = third,
+            transitionSpec = {
+                if (initialState != null && targetState != null) {
+                    // Next road / source / day: flip in place.
                     (slideInVertically(tween(460, easing = TickerEase)) { it } + fadeIn(tween(320))) togetherWith
                         (slideOutVertically(tween(360, easing = TickerEase)) { -it } + fadeOut(tween(240)))
-                },
-                label = "ticker_tag_third"
-            ) { t ->
-                when (t) {
-                    null -> Spacer(Modifier.width(0.dp))
-                    else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (sub.isNotEmpty()) Box(Modifier.width(1.dp).height(14.dp).background(Color.White.copy(alpha = 0.28f)))
-                        when (t) {
-                            is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 24.dp)
-                            is TagThird.Label -> Text(t.text, color = t.color, fontSize = 13.sp, fontFamily = BarlowCondensedFontFamily,
-                                fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
-                        }
-                    }
-                }
+                } else enter togetherWith exit
+            },
+            label = "ticker_tag_third"
+        ) { t ->
+            when (t) {
+                null -> Spacer(Modifier.width(0.dp))
+                is TagThird.Shield -> TagLevel(2, accent) { RoadShieldBadge(t.shield, heightDp = 24.dp) }
+                is TagThird.Label -> TagLevel(2, accent) { TagText(t.text, if (t.color == LIVE_RED) Color(0xFFFF5A4E) else Color.White) }
             }
         }
     }
@@ -972,23 +978,43 @@ private fun TickerDataDivider() {
     Box(Modifier.width(1.dp).height(14.dp).background(Color.White.copy(alpha = 0.25f)))
 }
 
+private val ROUTE_IN_TEXT = Regex("\\b(?:I-\\d{1,3}|(?:US|SR|CR)[ -]\\d{1,4})\\b")
+
+/** Text with route numbers (I-4, US 27, SR 482, CR 557) drawn as road shields in line. */
+@Composable
+private fun RouteText(text: String, stateCode: String, color: Color = Color.White, weight: FontWeight = FontWeight.SemiBold) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        var last = 0
+        for (m in ROUTE_IN_TEXT.findAll(text)) {
+            val before = text.substring(last, m.range.first).trim()
+            if (before.isNotEmpty()) TickerDataText(before, color, weight)
+            val shield = parseRoadShield(m.value.replace(' ', '-'), stateCode)
+            if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(m.value), color, weight)
+            last = m.range.last + 1
+        }
+        val rest = text.substring(last).trim()
+        if (rest.isNotEmpty()) TickerDataText(rest, color, weight)
+    }
+}
+
 /**
- * "Major Stop: I-4 W @ US 27 | +9 min | 20 MPH" for incidents, "US 27 → Disney | 25 MIN | +5 min" for
- * travel times, "Roads clear" when there's nothing.
+ * "Major Stop: [I-4] W @ [US 27] | +9 MIN | 20 MPH" (or "[I-4] W  [US 27] → [SR 429]" when it spans two
+ * points), "[US 27] → Disney | 25 MIN | +5 MIN" for travel times, "Roads clear" when there's nothing.
  */
 @Composable
 private fun TickerTrafficData(incident: TrafficIncident) {
+    val stateCode = LocalTickerContext.current.stateCode
     if (incident.isTravelTime) {
         val color = when {
             incident.delayMinutes >= 10 -> LIVE_RED
             incident.delayMinutes >= 4 -> Color(0xFFFFB020)
             else -> Color(0xFF34D399)
         }
-        TickerDataText(tickerRouteText(incident.route.ifBlank { incident.summary }))
+        RouteText(incident.route.ifBlank { incident.summary }, stateCode)
         TickerDataDivider()
         TickerDataText("${incident.minutes} MIN", color, FontWeight.Black, 16)
         TickerDataDivider()
-        TickerDataText(if (incident.delayMinutes > 0) "+${incident.delayMinutes} min" else "No delay", DtvChrome.SecondaryText)
+        TickerDataText(if (incident.delayMinutes > 0) "+${incident.delayMinutes} MIN" else "NO DELAY", DtvChrome.SecondaryText, FontWeight.Bold)
         return
     }
     if (incident.severity == "CLEAR") {
@@ -1005,24 +1031,27 @@ private fun TickerTrafficData(incident: TrafficIncident) {
     if (incident.event.isBlank()) {
         // Older Hub without the short fields: severity + its summary line.
         TickerDataText("$label:", color, FontWeight.Black)
-        TickerDataText(tickerRouteText(incident.summary))
+        RouteText(incident.summary, stateCode)
         return
     }
     TickerDataText("$label ${incident.event}:", color, FontWeight.Black)
-    val where = buildString {
-        val road = incident.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }
-        if (road != null) append(tickerRouteText(road))
-        if (incident.direction.isNotBlank()) append(" ${incident.direction}")
-        if (incident.at.isNotBlank()) append(if (isEmpty()) incident.at else " @ ${incident.at}")
+    val road = incident.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }
+    if (road != null) {
+        val shield = parseRoadShield(road, stateCode)
+        if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(road))
     }
-    if (where.isNotBlank()) TickerDataText(where.trim())
+    if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
+    when {
+        incident.at.isNotBlank() && incident.toPlace.isNotBlank() -> RouteText("${incident.at} → ${incident.toPlace}", stateCode)
+        incident.at.isNotBlank() -> RouteText(if (road != null) "@ ${incident.at}" else incident.at, stateCode)
+    }
     if (incident.delayMinutes > 0) {
         TickerDataDivider()
-        TickerDataText("+${incident.delayMinutes} min", Color(0xFFFFB020), FontWeight.Bold)
+        TickerDataText("+${incident.delayMinutes} MIN", Color(0xFFFFB020), FontWeight.Black)
     }
     if (incident.mph > 0) {
         TickerDataDivider()
-        TickerDataText("${incident.mph} MPH", DtvChrome.SecondaryText, FontWeight.Bold)
+        TickerDataText("${incident.mph} MPH", Color.White, FontWeight.Black)
     }
 }
 
