@@ -461,8 +461,6 @@ internal fun TvScreen(
     var movieRestartOverride by remember { mutableStateOf(false) }
     var managedMovies by remember { mutableStateOf(Movie.fromPreferences(prefs)) }
     var multiViewSecondary by remember { mutableStateOf<Channel?>(null) }
-    // Home "Multi-View": tune the hero channel, then open the second-channel picker.
-    var openMultiViewPickerOnTune by remember { mutableStateOf(false) }
     // Multi-view opens a second live stream; tell GLZ Hub so it can share the provider's stream limit.
     LaunchedEffect(multiViewSecondary != null) {
         GlzHubManager.reportLiveStreamCount(prefs, if (multiViewSecondary != null) 2 else 1)
@@ -2027,8 +2025,6 @@ internal fun TvScreen(
                     }
                 ) else if (activeChannel != null) ImmersivePlayerScreen(
                     channel = activeChannel,
-                    openMultiViewPicker = openMultiViewPickerOnTune,
-                    onMultiViewPickerOpened = { openMultiViewPickerOnTune = false },
                     channels = ordered,
                     guide = guide,
                     captionsEnabled = captionsEnabled,
@@ -2264,12 +2260,6 @@ internal fun TvScreen(
                         tuneChannel(channel)
                     },
                     onToggleFavorite = ::handleToggleFavorite,
-                    onOpenMultiView = { channel ->
-                        stopRadio()
-                        openMultiViewPickerOnTune = true
-                        section = AppSection.Live
-                        tuneChannel(channel)
-                    },
                     onOpenGuide = { stopRadio(); playerActive = false; section = AppSection.Live },
                     onOpenSports = { playerActive = false; section = AppSection.Sports },
                     onOpenMovies = { playerActive = false; section = AppSection.Movies },
@@ -3912,8 +3902,6 @@ private fun PipActionIconButton(
 @Composable
 private fun ImmersivePlayerScreen(
     channel: Channel,
-    openMultiViewPicker: Boolean = false,
-    onMultiViewPickerOpened: () -> Unit = {},
     channels: List<Channel>,
     guide: EpgGuide,
     captionsEnabled: Boolean,
@@ -3956,13 +3944,6 @@ private fun ImmersivePlayerScreen(
     var drawer by remember { mutableStateOf(PlayerDrawer.None) }
     var showOsd by remember { mutableStateOf(false) }
     var selectingMultiViewChannel by remember { mutableStateOf(false) }
-    LaunchedEffect(openMultiViewPicker) {
-        if (openMultiViewPicker) {
-            selectingMultiViewChannel = true
-            drawer = PlayerDrawer.Channels
-            onMultiViewPickerOpened()
-        }
-    }
     var showDiagnostics by remember { mutableStateOf(false) }
     var collapsedPpvPrefixes by remember(channels.size) {
         mutableStateOf(
@@ -4452,19 +4433,11 @@ private fun ImmersivePlayerScreen(
                 }
         )
 
-        // bluebird: the OSD is docked at the bottom, right on top of the 44 dp ticker
-        // (flush with the bottom edge when the ticker is off or hidden).
-        val playerTickerShowing = sportsTickerEnabled &&
-            drawer == PlayerDrawer.None &&
-            surfChannel == null &&
-            miniEpgIndex == null
         AnimatedVisibility(
             visible = drawer == PlayerDrawer.None && showOsd,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (playerTickerShowing) PLAYER_TICKER_HEIGHT else 0.dp),
-            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it / 2 },
-            exit = fadeOut(animationSpec = tween(350)) + slideOutVertically(animationSpec = tween(350)) { it / 2 }
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { -it / 2 },
+            exit = fadeOut(animationSpec = tween(350)) + slideOutVertically(animationSpec = tween(350)) { -it / 2 }
         ) {
             GoogleTvPlayerOsd(
                 channel = channel,
@@ -4517,7 +4490,7 @@ private fun ImmersivePlayerScreen(
             )
         }
 
-        // Compact DirecTV Bottom Channel Surfer (UP/DOWN or CH+/CH-): only while the OSD is hidden
+        // Compact DirecTV Bottom Channel Surfer (UP/DOWN or CH+/CH-): never overshadows the top OSD
         var lastSurfChannel by remember { mutableStateOf<Channel?>(null) }
         if (surfChannel != null) lastSurfChannel = surfChannel
         AnimatedVisibility(
@@ -4588,12 +4561,8 @@ private fun ImmersivePlayerScreen(
         AnimatedVisibility(
             visible = streamUnavailableBanner && drawer == PlayerDrawer.None,
             modifier = Modifier
-                // OSD owns the bottom edge while it is up; move the notice to the top then.
-                .align(if (showOsd) Alignment.TopCenter else Alignment.BottomCenter)
-                .padding(
-                    top = if (showOsd) 24.dp else 0.dp,
-                    bottom = if (showOsd) 0.dp else if (sportsTickerEnabled) 46.dp else 24.dp
-                ),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (sportsTickerEnabled) 46.dp else 24.dp),
             enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
         ) {
@@ -5517,9 +5486,6 @@ private fun ImmersivePlayerScreen(
         }
     }
 }
-
-/** Height of the bluebird ticker strip (DtvSportsTickerBar); the OSD docks on top of it. */
-private val PLAYER_TICKER_HEIGHT = 44.dp
 
 /** Min position advance (ms) over a 1 s tick that counts as "still playing". */
 private const val PLAYBACK_PROGRESS_EPSILON_MS = 250L

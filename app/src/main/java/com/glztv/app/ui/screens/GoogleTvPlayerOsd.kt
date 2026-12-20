@@ -249,92 +249,7 @@ fun GoogleTvPlayerOsd(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // ── 0. Expandable Program Info Panel (when "Info" is toggled)
-        // bluebird: the OSD is docked at the bottom, so the panel sits above the
-        // banner and grows upward.
-        AnimatedVisibility(
-            visible = showInfoPanel,
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xF0090B0F))
-                    .padding(
-                        horizontal = viewport.safeHorizontal.coerceAtLeast(36.dp),
-                        vertical = 14.dp
-                    )
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.4f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val description = currentProgramme?.description?.takeIf { it.isNotBlank() }
-                            ?: "Live broadcast on ${channel.name}."
-                        Text(
-                            text = description,
-                            color = DtvPrimaryText.copy(alpha = 0.90f),
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            diagnostics?.videoQualityBadge()
-                                ?.takeIf { it != "LIVE" }
-                                ?.let { DtvSpecBadge(it) }
-                            diagnostics?.fpsBadge()
-                                ?.let { DtvSpecBadge(it) }
-                            diagnostics?.audioChannelBadge()
-                                ?.let { DtvSpecBadge(it) }
-                            if (captionsEnabled) {
-                                DtvSpecBadge("CC ${captionLanguage.uppercase()}", accent = true)
-                            }
-                        }
-                    }
-
-                    if (nextProgramme != null) {
-                        Column(
-                            modifier = Modifier.weight(0.6f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "UP NEXT",
-                                color = DtvElectricBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                            Text(
-                                text = nextProgramme.title,
-                                color = DtvPrimaryText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${formatCompactTime(nextProgramme.startMillis)} - ${formatCompactTime(nextProgramme.endMillis)}",
-                                color = DtvSecondaryText,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ── 1. Glossy Dark Channel Banner (bottom-docked) ─────────────────────────────────────
+        // ── 1. Top Glossy Dark Channel Banner ─────────────────────────────────────
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -586,6 +501,88 @@ fun GoogleTvPlayerOsd(
                 .background(Color.Black.copy(alpha = 0.85f))
         )
 
+        // ── 3. Expandable DirecTV-Style Program Info Panel (when "Info" is toggled)
+        AnimatedVisibility(
+            visible = showInfoPanel,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xF0090B0F))
+                    .padding(
+                        horizontal = viewport.safeHorizontal.coerceAtLeast(36.dp),
+                        vertical = 14.dp
+                    )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1.4f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val description = currentProgramme?.description?.takeIf { it.isNotBlank() }
+                            ?: "Live broadcast on ${channel.name}."
+                        Text(
+                            text = description,
+                            color = DtvPrimaryText.copy(alpha = 0.90f),
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            diagnostics?.videoQualityBadge()
+                                ?.takeIf { it != "LIVE" }
+                                ?.let { DtvSpecBadge(it) }
+                            diagnostics?.fpsBadge()
+                                ?.let { DtvSpecBadge(it) }
+                            diagnostics?.audioChannelBadge()
+                                ?.let { DtvSpecBadge(it) }
+                            if (captionsEnabled) {
+                                DtvSpecBadge("CC ${captionLanguage.uppercase()}", accent = true)
+                            }
+                        }
+                    }
+
+                    if (nextProgramme != null) {
+                        Column(
+                            modifier = Modifier.weight(0.6f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "UP NEXT",
+                                color = DtvElectricBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                text = nextProgramme.title,
+                                color = DtvPrimaryText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatCompactTime(nextProgramme.startMillis)} - ${formatCompactTime(nextProgramme.endMillis)}",
+                                color = DtvSecondaryText,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

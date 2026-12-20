@@ -124,7 +124,6 @@ fun GoogleTvHomeScreen(
     networkInfo: NetworkInfo?,
     onWatchChannel: (Channel) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onOpenMultiView: (Channel) -> Unit = {},
     onOpenGuide: () -> Unit,
     onOpenSports: () -> Unit = {},
     onOpenMovies: () -> Unit = {},
@@ -184,10 +183,10 @@ fun GoogleTvHomeScreen(
         movies.mapNotNull { movie ->
             val entry = vodProgress[movie.id]
             if (entry != null && !entry.completed && entry.positionSec >= 10) movie to entry else null
-        }.sortedByDescending { it.second.updatedAt }.take(3)
+        }.sortedByDescending { it.second.updatedAt }.take(2)
     }
     val myChannels = remember(channels, favorites, recentChannels, resumeChannel, continueWatchingMovies.isNotEmpty()) {
-        val limit = if (continueWatchingMovies.isNotEmpty() && viewport.isCompactHeight) 4 else 6
+        val limit = if (continueWatchingMovies.isNotEmpty()) 4 else 6
         buildList {
             resumeChannel?.let { add(it) }
             channels.filter { it.id in favorites }.forEach { add(it) }
@@ -211,9 +210,9 @@ fun GoogleTvHomeScreen(
     val compactHero = bothBottomBars || viewport.isCompactHeight
     val heroHeight = when {
         bothBottomBars -> 148.dp
-        anyBottomBar -> if (viewport.isCompactHeight) 176.dp else 236.dp
-        viewport.isCompactHeight -> 190.dp
-        else -> 248.dp
+        anyBottomBar -> if (viewport.isCompactHeight) 156.dp else 166.dp
+        viewport.isCompactHeight -> 174.dp
+        else -> 188.dp
     }
 
     val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
@@ -313,21 +312,6 @@ fun GoogleTvHomeScreen(
                 ) {
                     activePreview()
                     Box(Modifier.fillMaxSize().background(HeroPreviewLeftFade))
-                    // bluebird: LIVE badge on the preview (TickerBadge style, filled red)
-                    Text(
-                        text = "LIVE",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 10.dp, end = horizontalPad)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFFDC2626))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
                 }
             } else if (weather != null) {
                 HeroRightWeatherPanel(
@@ -437,20 +421,47 @@ fun GoogleTvHomeScreen(
                         )
                     }
                 } else if (showPreviewVideo && active != null) {
-                    // bluebird Home v2: eyebrow · big title · meta, then square buttons
-                    Column(verticalArrangement = Arrangement.spacedBy(if (compactHero) 4.dp else 8.dp)) {
-                        Text(
-                            text = buildString {
-                                append("ON NOW")
-                                if (active.number.isNotBlank()) append(" · CH ${active.number}")
-                            },
-                            color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 14.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.6.sp,
-                            maxLines = 1
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GoogleTvChannelLogo(
+                                channel = active,
+                                size = 30.dp,
+                                guide = guide,
+                                shape = RoundedCornerShape(3.dp)
+                            )
+                            Text(
+                                text = active.number.ifBlank { "LIVE" },
+                                color = DtvChrome.ElectricBlueSoft,
+                                fontSize = 16.sp,
+                                fontFamily = BarlowCondensedFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = active.name,
+                                color = DtvChrome.SecondaryText,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0x2EEF4444), RoundedCornerShape(2.dp))
+                                    .border(1.dp, Color(0x66EF4444), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "ON AIR",
+                                    color = Color(0xFFFCA5A5),
+                                    fontSize = 10.sp,
+                                    fontFamily = BarlowCondensedFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp
+                                )
+                            }
+                        }
 
                         val heroTitle = remember(active, guide, sportsGames, now) {
                             com.glztv.app.data.SportsChannelMatcher.resolveChannelShowTitle(
@@ -460,51 +471,54 @@ fun GoogleTvHomeScreen(
                         Text(
                             text = heroTitle,
                             color = Color.White,
-                            fontSize = if (compactHero) 28.sp else 38.sp,
-                            lineHeight = if (compactHero) 30.sp else 40.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = if (viewport.isCompactHeight) 22.sp else 25.sp,
+                            fontWeight = FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
                         val timeRange = currentProg?.let {
-                            "${formatDtvCompactTime(it.startMillis)} – ${formatDtvCompactTime(it.endMillis)}"
+                            "${formatDtvCompactTime(it.startMillis)} - ${formatDtvCompactTime(it.endMillis)}"
                         } ?: "Live Broadcast"
                         Text(
                             text = buildList {
-                                add(active.name)
                                 add(timeRange)
                                 if (active.group.isNotBlank()) add(active.group)
-                            }.joinToString("  ·  "),
+                            }.joinToString(", "),
                             color = DtvChrome.SecondaryText,
-                            fontSize = if (compactHero) 15.sp else 17.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (currentProg != null) {
+                            Spacer(Modifier.height(2.dp))
+                            DtvProgressBar(
+                                progress = progProgress,
+                                modifier = Modifier.width(240.dp)
+                            )
+                        }
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DtvActionButton(
-                            label = "Watch live",
+                            label = "Watch Live",
                             primary = true,
+                            showPlayIcon = true,
                             modifier = Modifier.focusRequester(watchLiveFocus),
                             onClick = { onWatchChannel(active) }
                         )
                         DtvActionButton(
-                            label = "Guide",
+                            label = "Apps",
                             primary = false,
-                            onClick = onOpenGuide
+                            onClick = onOpenApps
                         )
-                        DtvActionButton(
-                            label = "Multi-View",
-                            primary = false,
-                            onClick = { onOpenMultiView(active) }
+                        DtvHomeFavToggle(
+                            isFavorite = active.id in favorites,
+                            onClick = { onToggleFavorite(active.id) }
                         )
                     }
                 } else {
@@ -599,18 +613,37 @@ fun GoogleTvHomeScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            DtvHomeSectionHeader(
-                                if (selectedLeague == "ALL") "LIVE SCORES" else "$selectedLeague SCORES"
+                            if (liveCount > 0) {
+                                com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(DtvChrome.ElectricBlue)
+                                )
+                            }
+                            Text(
+                                text = if (selectedLeague == "ALL") "LIVE SCOREBOARD" else "$selectedLeague SCOREBOARD",
+                                color = DtvChrome.PrimaryText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.9.sp
                             )
                             if (liveCount > 0) {
-                                DtvHomeLiveCountBadge(liveCount)
+                                Text(
+                                    text = "$liveCount LIVE",
+                                    color = DtvChrome.LiveRed,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                         if (availableLeagues.size > 1) {
                             DtvMoreLinkChip(
-                                label = if (selectedLeague == "ALL") "All leagues ▾" else "$selectedLeague ▾",
+                                label = "$selectedLeague ▾",
                                 onClick = {
                                     val idx = availableLeagues.indexOf(selectedLeague).coerceAtLeast(0)
                                     selectedLeague = availableLeagues[(idx + 1) % availableLeagues.size]
@@ -635,30 +668,7 @@ fun GoogleTvHomeScreen(
                                 onClick = { directChannel?.let(onWatchChannel) ?: onOpenGuide() },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(if (viewport.isCompactHeight) 52.dp else 60.dp)
-                            )
-                        }
-                        // bluebird: "Next:" row for the next upcoming game that didn't make the list
-                        val nextGame = remember(sportsGames, selectedLeague, visibleGames, now) {
-                            sportsGames
-                                .filter { selectedLeague == "ALL" || it.league == selectedLeague }
-                                .filter { it.isUpcoming && it.startTimeMillis > now && it !in visibleGames }
-                                .minByOrNull { it.startTimeMillis }
-                        }
-                        if (nextGame != null) {
-                            val nextChannel = remember(nextGame.id, channels, guide, now) {
-                                com.glztv.app.data.SportsChannelMatcher.findDirectChannel(nextGame, channels, guide, now)
-                            }
-                            DtvHomeNextGameRow(
-                                matchup = "${nextGame.awayTeam.abbreviation} @ ${nextGame.homeTeam.abbreviation}",
-                                detail = buildList {
-                                    add(formatDtvCompactTime(nextGame.startTimeMillis))
-                                    nextChannel?.number?.takeIf { it.isNotBlank() }?.let { add("CH $it") }
-                                }.joinToString(" · "),
-                                onClick = { nextChannel?.let(onWatchChannel) ?: onOpenSports() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(if (viewport.isCompactHeight) 44.dp else 52.dp)
+                                    .weight(1f)
                             )
                         }
                         if (visibleGames.size <= 2 && weather != null) {
@@ -766,7 +776,14 @@ fun GoogleTvHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        DtvHomeSectionHeader("MY CHANNELS")
+                        Box(Modifier.width(3.dp).height(11.dp).background(DtvChrome.ElectricBlue))
+                        Text(
+                            text = "MY CHANNELS",
+                            color = DtvChrome.PrimaryText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp
+                        )
                     }
                     DtvMoreLinkChip(
                         label = "All ${channels.size} in Guide ▸",
@@ -786,7 +803,7 @@ fun GoogleTvHomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (viewport.isCompactHeight) 46.dp else 52.dp),
+                                .weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { ch ->
@@ -838,7 +855,14 @@ fun GoogleTvHomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    DtvHomeSectionHeader("CONTINUE WATCHING")
+                                    Box(Modifier.width(3.dp).height(11.dp).background(DtvChrome.ElectricBlue))
+                                    Text(
+                                        text = "CONTINUE WATCHING",
+                                        color = DtvChrome.PrimaryText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.9.sp
+                                    )
                                 }
                                 DtvMoreLinkChip(
                                     label = "Movies ▸",
@@ -848,7 +872,7 @@ fun GoogleTvHomeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(if (viewport.isCompactHeight) 52.dp else 58.dp),
+                                    .height(if (viewport.isCompactHeight) 62.dp else 72.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 continueWatchingMovies.forEach { (movie, entry) ->
@@ -861,7 +885,7 @@ fun GoogleTvHomeScreen(
                                             .fillMaxHeight()
                                     )
                                 }
-                                repeat(3 - continueWatchingMovies.size) {
+                                if (continueWatchingMovies.size == 1) {
                                     Spacer(Modifier.weight(1f))
                                 }
                             }
@@ -1134,13 +1158,13 @@ private fun DtvScoreboardGameRow(
                             model = game.awayTeam.logoUrl,
                             contentDescription = game.awayTeam.abbreviation,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     Text(
                         text = game.awayTeam.abbreviation,
                         color = awayScoreColor,
-                        fontSize = 17.sp,
+                        fontSize = 14.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = if (awayLeading) FontWeight.Black else FontWeight.Bold,
                         maxLines = 1
@@ -1156,7 +1180,7 @@ private fun DtvScoreboardGameRow(
                         Text(
                             text = game.awayTeam.score.ifBlank { "0" },
                             color = if (awayLeading) Color(0xFFFFD43B) else awayScoreColor,
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
                             maxLines = 1
@@ -1171,7 +1195,7 @@ private fun DtvScoreboardGameRow(
                         Text(
                             text = game.homeTeam.score.ifBlank { "0" },
                             color = if (homeLeading) Color(0xFFFFD43B) else homeScoreColor,
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
                             maxLines = 1
@@ -1180,7 +1204,7 @@ private fun DtvScoreboardGameRow(
                     Text(
                         text = game.homeTeam.abbreviation,
                         color = homeScoreColor,
-                        fontSize = 17.sp,
+                        fontSize = 14.sp,
                         fontFamily = BarlowCondensedFontFamily,
                         fontWeight = if (homeLeading) FontWeight.Black else FontWeight.Bold,
                         maxLines = 1
@@ -1190,14 +1214,14 @@ private fun DtvScoreboardGameRow(
                             model = game.homeTeam.logoUrl,
                             contentDescription = game.homeTeam.abbreviation,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
                 Text(
                     text = game.clockPeriodLabel,
                     color = if (game.isLive) Color(0xFFFCA5A5) else DtvChrome.SecondaryText,
-                    fontSize = 14.sp,
+                    fontSize = 11.sp,
                     fontFamily = BarlowCondensedFontFamily,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
@@ -1429,93 +1453,6 @@ private fun DtvHomeWeatherWidget(
     }
 }
 
-/** bluebird Home v2 section header: Barlow Condensed 14 sp ExtraBold, tracked, muted. */
-@Composable
-private fun DtvHomeSectionHeader(text: String) {
-    Text(
-        text = text,
-        color = DtvChrome.SecondaryText,
-        fontSize = 14.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.6.sp,
-        maxLines = 1
-    )
-}
-
-/** Filled red "3 LIVE" badge (TickerBadge Filled style). */
-@Composable
-private fun DtvHomeLiveCountBadge(count: Int) {
-    Text(
-        text = "$count LIVE",
-        color = Color.White,
-        fontSize = 13.sp,
-        fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFFDC2626))
-            .padding(horizontal = 7.dp, vertical = 1.dp)
-    )
-}
-
-/** "Next: MIA @ NYK ........ 7:30p · CH 213" — flat row under the live games. */
-@Composable
-private fun DtvHomeNextGameRow(
-    matchup: String,
-    detail: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isFocused) Color.Black else Color.Transparent)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("Next:", color = DtvChrome.SecondaryText, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily)
-        Text(
-            matchup,
-            color = DtvChrome.PrimaryText,
-            fontSize = 16.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            detail,
-            color = DtvChrome.SecondaryText,
-            fontSize = 14.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-    }
-}
-
 @Composable
 private fun DtvCompactChannelCard(
     channel: Channel,
@@ -1532,13 +1469,13 @@ private fun DtvCompactChannelCard(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(3.dp))
             .background(if (isFocused) Color.Black else Color.Transparent)
             .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)
             .border(
                 width = if (isFocused) 2.dp else 1.dp,
                 color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(3.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
@@ -1553,50 +1490,72 @@ private fun DtvCompactChannelCard(
             }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
-        // bluebird Home v2: logo · "206  ESPN" (15 sp) over the programme (13 sp)
-        Row(
+        if (isFocused) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(DtvChrome.ElectricBlue))
+        }
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            GoogleTvChannelLogo(
-                channel = channel,
-                size = 30.dp,
-                guide = guide,
-                shape = RoundedCornerShape(4.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                GoogleTvChannelLogo(
+                    channel = channel,
+                    size = 22.dp,
+                    guide = guide,
+                    shape = RoundedCornerShape(2.dp)
+                )
+                Text(
+                    text = channel.number.ifBlank { "—" },
+                    color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = channel.name,
+                    color = if (isFocused) Color.White else DtvChrome.PrimaryText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isFavorite) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = null,
+                        tint = DtvChrome.Gold,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = listOf(channel.number, channel.name).filter { it.isNotBlank() }.joinToString("  "),
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = programmeTitle.ifBlank { timeRange },
+                    text = programmeTitle,
                     color = if (isFocused) Color.White else DtvChrome.SecondaryText,
-                    fontSize = 13.sp,
-                    fontFamily = BarlowCondensedFontFamily,
+                    fontSize = 11.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = timeRange,
+                    color = DtvChrome.MutedText,
+                    fontSize = 9.sp,
+                    maxLines = 1
                 )
             }
-            if (isFavorite) {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = null,
-                    tint = DtvChrome.Gold,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
+            DtvProgressBar(progress = progress, modifier = Modifier.fillMaxWidth())
         }
     }
 }

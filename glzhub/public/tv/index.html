@@ -14,8 +14,8 @@
   <meta name="description" content="GLZ TV Web &amp; iOS PWA — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather managed by GLZ Hub.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.30">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.10">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -372,66 +372,58 @@
         </div>
       </div>
 
-      <!-- bluebird On-Screen Display: docked at the bottom, right on top of the ticker.
-           Banner + 6 primary cells + More (web-only extras). Element ids are unchanged. -->
-      <div id="playerOsd" class="player-osd bb-osd">
-        <div class="bb-osd-dock">
-          <div id="osdMorePanel" class="bb-more hidden" role="menu" aria-label="More player options">
-            <button id="osdBackBtn" class="bb-more-btn" type="button">← Back</button>
-            <button id="osdGuideBtn" class="bb-more-btn" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
-            <button id="osdSurfBtn" class="bb-more-btn" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
-            <button id="osdPrevChBtn" class="bb-more-btn" type="button">CH −</button>
-            <button id="osdNextChBtn" class="bb-more-btn" type="button">CH +</button>
-            <button id="osdMuteBtn" class="bb-more-btn" type="button">Mute</button>
-            <button id="osdRestartBtn" class="bb-more-btn hidden" type="button" title="Start movie from beginning">↺ Restart</button>
-            <button id="osdSwapPaneBBtn" class="bb-more-btn hidden" type="button">Change Pane B</button>
-            <button id="osdPipBtn" class="bb-more-btn" type="button">PiP</button>
-            <button id="osdAirPlayBtn" class="bb-more-btn hidden" type="button">AirPlay</button>
-            <button id="osdTickerToggleBtn" class="bb-more-btn" type="button">Ticker</button>
-            <button id="osdFullscreenBtn" class="bb-more-btn" type="button">Fullscreen</button>
-            <label class="bb-more-cc"><span>Captions</span>
+      <!-- DirecTV HD On-Screen Display -->
+      <div id="playerOsd" class="player-osd">
+        <div class="osd-top">
+          <div class="osd-btn-group">
+            <button id="osdBackBtn" class="btn-secondary" type="button">← Back</button>
+            <button id="osdGuideViewBtn" class="btn-secondary" type="button" title="Browse Guide over live video">Guide</button>
+            <button id="osdMultiViewBtn" class="btn-secondary" type="button">Multi-View</button>
+            <button id="osdSwapPaneBBtn" class="btn-secondary hidden" type="button">Change Pane B</button>
+            <button id="osdSleepBtn" class="btn-secondary" type="button">Sleep: Off</button>
+          </div>
+          <div class="osd-btn-group">
+            <button id="osdAirPlayBtn" class="btn-secondary hidden" type="button">AirPlay</button>
+            <button id="osdPipBtn" class="btn-secondary" type="button">PiP</button>
+            <button id="osdSurfBtn" class="btn-secondary" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
+            <button id="osdGuideBtn" class="btn-secondary" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
+            <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker</button>
+            <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen</button>
+          </div>
+        </div>
+
+        <div class="osd-bottom">
+          <div class="osd-info-row">
+            <div class="pip-channel-info">
+              <img id="osdLogo" class="pip-logo hidden" alt="">
+              <div>
+                <div class="pip-ch-num" style="display:flex;align-items:center;gap:8px;">
+                  <span class="live-dot" id="osdLiveDot"></span>
+                  <span id="osdChNum">CH --</span>
+                  <span id="osdGroup" style="color:var(--text-muted);"></span>
+                </div>
+                <div id="osdTitle" class="pip-ch-name">Channel Name</div>
+                <div id="osdProg" class="pip-ch-prog">Live Broadcast</div>
+              </div>
+            </div>
+            <div id="osdClock" class="topbar-clock" style="font-size:15px;"></div>
+          </div>
+
+          <div class="osd-controls-row">
+            <div class="osd-btn-group">
+              <button id="osdPrevChBtn" class="btn-secondary" type="button">CH −</button>
+              <button id="osdPlayPauseBtn" class="btn-secondary" type="button">Pause</button>
+              <button id="osdRestartBtn" class="btn-secondary hidden" type="button" title="Start movie from beginning">↺ Restart</button>
+              <button id="osdNextChBtn" class="btn-secondary" type="button">CH +</button>
+              <button id="osdMuteBtn" class="btn-secondary" type="button">Mute</button>
+              <button id="osdFavBtn" class="btn-secondary" type="button">★ Favorite</button>
+            </div>
+            <div class="osd-btn-group">
+              <label for="osdCaptionSelect" class="section-meta">CC</label>
               <select id="osdCaptionSelect" class="osd-select">
                 <option value="off">Off</option>
               </select>
-            </label>
-          </div>
-
-          <div class="bb-banner">
-            <div class="bb-ch">
-              <img id="osdLogo" class="bb-logo hidden" alt="">
-              <div class="bb-ch-text">
-                <span id="osdChNum" class="bb-num">--</span>
-                <span id="osdTitle" class="bb-name">Channel Name</span>
-              </div>
             </div>
-            <div class="bb-prog">
-              <div class="bb-title-row">
-                <span id="osdLiveDot" class="bb-live">LIVE</span>
-                <span id="osdProg" class="bb-title">Live Broadcast</span>
-              </div>
-              <span class="bb-meta"><span id="osdTime"></span><span id="osdGroup"></span></span>
-              <div id="osdProgressRow" class="bb-progress-row hidden">
-                <div class="bb-progress"><div id="osdProgressFill" class="bb-progress-fill"></div></div>
-                <span id="osdTimeLeft" class="bb-left"></span>
-              </div>
-            </div>
-            <div class="bb-right">
-              <img class="bb-bug" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV">
-              <div class="bb-clock">
-                <span id="osdClock"></span>
-                <span id="osdDate"></span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bb-strip" role="toolbar" aria-label="Player options">
-            <button id="osdGuideViewBtn" class="bb-cell" type="button" title="Browse Guide over live video"><span class="bb-dot"></span><span class="bb-label">Guide</span></button>
-            <button id="osdPlayPauseBtn" class="bb-cell" type="button"><span class="bb-dot"></span><span class="bb-label">Pause</span></button>
-            <button id="osdCcBtn" class="bb-cell" type="button" title="Cycle captions"><span class="bb-dot"></span><span class="bb-label">CC</span></button>
-            <button id="osdMultiViewBtn" class="bb-cell" type="button"><span class="bb-dot"></span><span class="bb-label">Multi-View</span></button>
-            <button id="osdFavBtn" class="bb-cell" type="button"><span class="bb-dot"></span><span class="bb-label">Favorite</span></button>
-            <button id="osdSleepBtn" class="bb-cell" type="button"><span class="bb-dot"></span><span class="bb-label">Sleep</span></button>
-            <button id="osdMoreBtn" class="bb-cell bb-cell-more" type="button" aria-haspopup="menu" aria-expanded="false"><span class="bb-dot"></span><span class="bb-label">More</span></button>
           </div>
         </div>
       </div>
@@ -651,6 +643,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.52.1.30"></script>
+  <script type="module" src="/tv/tv.js?v=1.52.1.10"></script>
 </body>
 </html>
