@@ -249,7 +249,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.52.1.10"), "index.html should bust CSS/JS caches for 1.52.1.10");
+  assert.ok(tvHtml.includes("?v=1.52.1.20"), "index.html should bust CSS/JS caches for 1.52.1.20");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -459,3 +459,40 @@ test("bluebird: Web TV top bar has a LIVE tab (no pill) and a Show Flights ticke
     assert.ok(!block.includes("999px"), `${sel} is no longer a pill`);
   }
 });
+
+test("bluebird 1.52.1.20: normalizeViewerSettings supports showFlights & showNews, Hub & Web TV OSD/Home parity wired", async () => {
+  const ts = (await import("typescript")).default;
+  const transpile = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  const uri = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");
+  const youtubeUri = uri(transpile(readFileSync(new URL("../src/youtube.ts", import.meta.url), "utf8")));
+  const syncUri = uri(transpile(readFileSync(new URL("../src/subscriber-sync.ts", import.meta.url), "utf8")));
+  const webTv = await import(uri(transpile(readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8")).replace('"./youtube"', JSON.stringify(youtubeUri)).replace('"./subscriber-sync"', JSON.stringify(syncUri))));
+
+  const defaults = webTv.normalizeViewerSettings({}, true, false);
+  assert.equal(defaults.showFlights, true);
+  assert.equal(defaults.showNews, true);
+  const disabled = webTv.normalizeViewerSettings({ showFlights: false, showNews: false }, true, false);
+  assert.equal(disabled.showFlights, false);
+  assert.equal(disabled.showNews, false);
+  const snake = webTv.normalizeViewerSettings({ show_flights: false, show_news: false }, true, false);
+  assert.equal(snake.showFlights, false);
+  assert.equal(snake.showNews, false);
+
+  const hubHtml = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(hubHtml.includes('id="wvShowFlights"'), "Hub Web Viewer form should include Ticker: Flights checkbox");
+  assert.ok(hubHtml.includes('id="wvShowNews"'), "Hub Web Viewer form should include Ticker: News checkbox");
+
+  const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
+  for (const marker of ["bb-player-osd", "bb-osd-strip", "homeOnNowEyebrow", "homeHeroTitle", "homeLeagueFilter", "homeNextScoreRow", "osdTimeLeft"]) {
+    assert.ok(tvHtml.includes(marker), `Web TV index.html should include ${marker}`);
+  }
+
+  const tvCss = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
+  assert.ok(tvCss.includes(".player-osd.bb-player-osd { justify-content: flex-end; }"), "Web TV OSD should dock at bottom");
+  assert.ok(tvCss.includes(".bb-cell-btn"), "Web TV Home should style squared cell buttons");
+  const epgPillStart = tvCss.indexOf(".epg-pill {");
+  const epgPillBlock = tvCss.slice(epgPillStart, tvCss.indexOf("}", epgPillStart));
+  assert.ok(!epgPillBlock.includes("999px"), ".epg-pill should not use pill radius");
+  assert.ok(epgPillBlock.includes("4px"), ".epg-pill should use 4px radius");
+});
+

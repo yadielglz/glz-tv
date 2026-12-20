@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.10">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.20">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -76,25 +76,40 @@
     </header>
 
     <main id="tvStage" class="stage">
-      <!-- HOME VIEW -->
+      <!-- HOME VIEW (Bluebird 2-Band Broadcast Dashboard) -->
       <section id="view-home" class="view-section">
-        <div class="home-hero">
-          <div id="homePipCard" class="pip-card" title="Click to watch fullscreen">
+        <div class="home-hero bb-home-hero">
+          <div class="bb-hero-copy">
+            <div id="homeOnNowEyebrow" class="bb-eyebrow">ON NOW</div>
+            <h1 id="homeHeroTitle" class="bb-hero-title">Welcome to GLZ TV</h1>
+            <div id="homeHeroMeta" class="bb-hero-meta">Direct from GLZ Hub · Live Broadcast</div>
+            <div class="bb-hero-actions">
+              <button id="pipFullBtn" class="bb-cell-btn active" type="button" title="Watch Fullscreen">Watch live</button>
+              <button id="homeGuideBtn" class="bb-cell-btn" type="button" title="Open Guide">Guide</button>
+              <button id="homeMultiViewBtn" class="bb-cell-btn" type="button" title="Open 2-Screen Multi-View">Multi-View</button>
+            </div>
+            <div class="bb-hero-hidden-meta" aria-hidden="true">
+              <span id="homeGreeting" class="welcome-greeting hidden">Welcome to GLZ TV</span>
+              <span id="homeGreetingSub" class="welcome-sub hidden">Direct from GLZ Hub · Live Broadcast</span>
+              <div id="homeWeatherCard" class="hidden"><span id="homeWeatherLoc"></span><span id="homeWeatherCond"></span><span id="homeWeatherTemp"></span></div>
+            </div>
+          </div>
+
+          <div id="homePipCard" class="pip-card bb-pip-frame" title="Click to watch fullscreen">
             <video id="homePipVideo" muted playsinline autoplay x-webkit-airplay="allow"></video>
-            <div class="pip-overlay">
+            <div class="pip-overlay bb-pip-overlay">
               <div class="pip-top">
-                <div class="pip-live-tag">
+                <div class="pip-live-tag tk-badge tk-badge-live">
                   <span class="live-dot"></span>
-                  <span id="pipLiveBadge">LIVE TV PREVIEW</span>
+                  <span id="pipLiveBadge">LIVE</span>
                 </div>
                 <div class="pip-controls">
                   <button id="pipPrevBtn" class="pip-btn" type="button" title="Previous Channel">CH −</button>
                   <button id="pipNextBtn" class="pip-btn" type="button" title="Next Channel">CH +</button>
                   <button id="pipMuteBtn" class="pip-btn" type="button" title="Toggle Preview Sound">Unmute</button>
-                  <button id="pipFullBtn" class="pip-btn" type="button" title="Watch Fullscreen">Fullscreen</button>
                 </div>
               </div>
-              <div class="pip-bottom">
+              <div class="pip-bottom bb-pip-bottom hidden">
                 <div class="pip-channel-info">
                   <img id="pipChLogo" class="pip-logo hidden" alt="">
                   <div>
@@ -106,29 +121,44 @@
               </div>
             </div>
           </div>
+        </div>
 
-          <div class="home-side">
-            <div class="broadcast-panel">
-              <div id="homeGreeting" class="welcome-greeting">Welcome to GLZ TV</div>
-              <div id="homeGreetingSub" class="welcome-sub">Direct from GLZ Hub · Live Broadcast</div>
-            </div>
-
-            <div id="homeWeatherCard" class="broadcast-panel home-weather-strip" title="Open 5-Day Forecast">
-              <div class="home-weather-meta">
-                <div id="homeWeatherLoc" class="home-weather-loc">LOCAL WEATHER</div>
-                <div id="homeWeatherCond" class="home-weather-cond">Loading forecast…</div>
+        <div class="bb-home-deck">
+          <div class="bb-col-left">
+            <div class="broadcast-panel home-scores-panel bb-scores-panel">
+              <div class="section-header bb-section-head">
+                <div class="bb-head-left">
+                  <span class="section-title bb-section-title">LIVE SCORES</span>
+                  <span id="homeScoresMeta" class="tk-badge tk-badge-live hidden">ESPN</span>
+                </div>
+                <select id="homeLeagueFilter" class="bb-league-select" aria-label="Filter league">
+                  <option value="ALL">All leagues</option>
+                </select>
               </div>
-              <div id="homeWeatherTemp" class="home-temp">--°</div>
-            </div>
-
-            <div class="broadcast-panel home-scores-panel">
-              <div class="section-header">
-                <span class="section-title">Live Scores</span>
-                <span id="homeScoresMeta" class="section-meta">ESPN</span>
-              </div>
-              <div id="homeScoresList">
+              <div id="homeScoresList" class="bb-scores-list">
                 <div class="welcome-sub">Loading live scores…</div>
               </div>
+              <div id="homeNextScoreRow" class="bb-next-score hidden"></div>
+            </div>
+          </div>
+
+          <div class="bb-deck-divider" aria-hidden="true"></div>
+
+          <div class="bb-col-right">
+            <div class="bb-channels-block">
+              <div class="section-header bb-section-head">
+                <span class="section-title bb-section-title">MY CHANNELS</span>
+                <button id="homeAllChannelsLink" class="bb-more-link" type="button"><span id="homeChannelsMeta">All in Guide ▸</span></button>
+              </div>
+              <div id="homeChannelsGrid" class="rail-grid bb-channels-grid"></div>
+            </div>
+
+            <div id="homeContinueBlock" class="hidden bb-continue-block">
+              <div class="section-header bb-section-head">
+                <span class="section-title bb-section-title">CONTINUE WATCHING</span>
+                <button id="homeMoviesLink" class="bb-more-link" type="button"><span id="homeContinueMeta">Movies ▸</span></button>
+              </div>
+              <div id="homeContinueGrid" class="movies-grid bb-continue-grid"></div>
             </div>
           </div>
         </div>
@@ -139,22 +169,6 @@
             <span id="homeEventsCount" class="section-meta"></span>
           </div>
           <div id="homeEventsGrid" class="rail-grid"></div>
-        </div>
-
-        <div>
-          <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title">Quick Tune Channels</span>
-            <span id="homeChannelsMeta" class="section-meta"></span>
-          </div>
-          <div id="homeChannelsGrid" class="rail-grid"></div>
-        </div>
-
-        <div id="homeContinueBlock" class="hidden">
-          <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title">Continue Watching</span>
-            <span id="homeContinueMeta" class="section-meta">SYNCED</span>
-          </div>
-          <div id="homeContinueGrid" class="movies-grid"></div>
         </div>
 
         <div id="homeMoviesBlock" class="hidden">
@@ -372,58 +386,58 @@
         </div>
       </div>
 
-      <!-- DirecTV HD On-Screen Display -->
-      <div id="playerOsd" class="player-osd">
-        <div class="osd-top">
-          <div class="osd-btn-group">
-            <button id="osdBackBtn" class="btn-secondary" type="button">← Back</button>
-            <button id="osdGuideViewBtn" class="btn-secondary" type="button" title="Browse Guide over live video">Guide</button>
-            <button id="osdMultiViewBtn" class="btn-secondary" type="button">Multi-View</button>
-            <button id="osdSwapPaneBBtn" class="btn-secondary hidden" type="button">Change Pane B</button>
-            <button id="osdSleepBtn" class="btn-secondary" type="button">Sleep: Off</button>
-          </div>
-          <div class="osd-btn-group">
-            <button id="osdAirPlayBtn" class="btn-secondary hidden" type="button">AirPlay</button>
-            <button id="osdPipBtn" class="btn-secondary" type="button">PiP</button>
-            <button id="osdSurfBtn" class="btn-secondary" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
-            <button id="osdGuideBtn" class="btn-secondary" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
-            <button id="osdTickerToggleBtn" class="btn-secondary" type="button">Ticker</button>
-            <button id="osdFullscreenBtn" class="btn-secondary" type="button">Fullscreen</button>
-          </div>
-        </div>
-
-        <div class="osd-bottom">
-          <div class="osd-info-row">
-            <div class="pip-channel-info">
+      <!-- Bluebird Bottom-Docked Broadcast OSD -->
+      <div id="playerOsd" class="player-osd bb-player-osd">
+        <div class="osd-bottom bb-osd-deck">
+          <div class="bb-osd-banner">
+            <div class="bb-osd-channel">
               <img id="osdLogo" class="pip-logo hidden" alt="">
-              <div>
-                <div class="pip-ch-num" style="display:flex;align-items:center;gap:8px;">
-                  <span class="live-dot" id="osdLiveDot"></span>
-                  <span id="osdChNum">CH --</span>
-                  <span id="osdGroup" style="color:var(--text-muted);"></span>
-                </div>
-                <div id="osdTitle" class="pip-ch-name">Channel Name</div>
-                <div id="osdProg" class="pip-ch-prog">Live Broadcast</div>
+              <div class="bb-osd-ch-meta">
+                <div id="osdChNum" class="bb-osd-ch-num">CH --</div>
+                <div id="osdTitle" class="bb-osd-ch-name">Channel Name</div>
               </div>
             </div>
-            <div id="osdClock" class="topbar-clock" style="font-size:15px;"></div>
+            <div class="bb-osd-programme">
+              <div class="bb-osd-prog-line">
+                <span class="tk-badge tk-badge-live" id="osdLiveDot">LIVE</span>
+                <span id="osdProg" class="bb-osd-prog-title">Live Broadcast</span>
+              </div>
+              <div id="osdGroup" class="bb-osd-sub"></div>
+              <div class="bb-osd-progress-wrap">
+                <div class="bb-osd-progress-track"><div id="osdProgFill" class="bb-osd-progress-fill"></div></div>
+                <span id="osdTimeLeft" class="bb-osd-time-left"></span>
+              </div>
+            </div>
+            <div class="bb-osd-right">
+              <img src="/assets/glztv_logo_bug.png" alt="GLZ TV" class="bb-osd-bug">
+              <div id="osdClock" class="topbar-clock bb-osd-clock"></div>
+            </div>
           </div>
 
-          <div class="osd-controls-row">
-            <div class="osd-btn-group">
-              <button id="osdPrevChBtn" class="btn-secondary" type="button">CH −</button>
-              <button id="osdPlayPauseBtn" class="btn-secondary" type="button">Pause</button>
-              <button id="osdRestartBtn" class="btn-secondary hidden" type="button" title="Start movie from beginning">↺ Restart</button>
-              <button id="osdNextChBtn" class="btn-secondary" type="button">CH +</button>
-              <button id="osdMuteBtn" class="btn-secondary" type="button">Mute</button>
-              <button id="osdFavBtn" class="btn-secondary" type="button">★ Favorite</button>
-            </div>
-            <div class="osd-btn-group">
-              <label for="osdCaptionSelect" class="section-meta">CC</label>
-              <select id="osdCaptionSelect" class="osd-select">
+          <div class="bb-osd-strip" role="toolbar" aria-label="Player controls">
+            <button id="osdGuideViewBtn" class="bb-osd-tab active" type="button" title="Browse Guide over live video">Guide</button>
+            <button id="osdBackBtn" class="bb-osd-tab" type="button">← Back</button>
+            <button id="osdPrevChBtn" class="bb-osd-tab" type="button">CH −</button>
+            <button id="osdPlayPauseBtn" class="bb-osd-tab" type="button">Pause</button>
+            <button id="osdRestartBtn" class="bb-osd-tab hidden" type="button" title="Start movie from beginning">↺ Restart</button>
+            <button id="osdNextChBtn" class="bb-osd-tab" type="button">CH +</button>
+            <button id="osdMuteBtn" class="bb-osd-tab" type="button">Mute</button>
+            <div class="bb-osd-tab bb-osd-cc">
+              <label for="osdCaptionSelect" class="bb-osd-cc-label">CC</label>
+              <select id="osdCaptionSelect" class="osd-select bb-osd-select">
                 <option value="off">Off</option>
               </select>
             </div>
+            <button id="osdGuideBtn" class="bb-osd-tab" type="button" title="Open Channel Panel (C/G or Xbox X)">Channels</button>
+            <button id="osdSurfBtn" class="bb-osd-tab" type="button" title="Open 9s Channel Surfer (↑/↓ or LB/RB)">Surf ▲▼</button>
+            <button id="osdMultiViewBtn" class="bb-osd-tab" type="button">Multi-View</button>
+            <button id="osdSwapPaneBBtn" class="bb-osd-tab hidden" type="button">Pane B</button>
+            <button id="osdFavBtn" class="bb-osd-tab" type="button">☆ Favorite</button>
+            <button id="osdSleepBtn" class="bb-osd-tab" type="button">Sleep</button>
+            <button id="osdTickerToggleBtn" class="bb-osd-tab" type="button">Ticker</button>
+            <button id="osdAirPlayBtn" class="bb-osd-tab hidden" type="button">AirPlay</button>
+            <button id="osdPipBtn" class="bb-osd-tab" type="button">PiP</button>
+            <button id="osdFullscreenBtn" class="bb-osd-tab" type="button">Fullscreen</button>
           </div>
         </div>
       </div>
@@ -643,6 +657,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.52.1.10"></script>
+  <script type="module" src="/tv/tv.js?v=1.52.1.20"></script>
 </body>
 </html>

@@ -78,6 +78,8 @@ import com.glztv.app.resolveEpgCategoryBucket
 import com.glztv.app.ui.components.GoogleTvChannelLogo
 import com.glztv.app.ui.components.resolveLiveEventSportDrawable
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
+import com.glztv.app.ui.theme.DtvBadge
+import com.glztv.app.ui.theme.DtvBadgeStyle
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvProgressBar
 import com.glztv.app.ui.theme.DtvSegmentedStripBar
@@ -370,32 +372,33 @@ fun GoogleTvGuideScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (bucket != EpgCategoryBucket.GENERAL) {
-                                    EpgMetaPill(
+                                    DtvBadge(
                                         text = bucketStyle.label,
-                                        bg = bucketStyle.accent.copy(alpha = 0.22f),
-                                        fg = bucketStyle.accent,
-                                        borderColor = bucketStyle.accent.copy(alpha = 0.65f)
+                                        color = bucketStyle.accent,
+                                        style = DtvBadgeStyle.Tint,
+                                        height = 20.dp
                                     )
                                 }
                                 if (activeProg?.isLive == true) {
-                                    EpgMetaPill(
+                                    DtvBadge(
                                         text = "LIVE",
-                                        bg = DtvChrome.LiveRed,
-                                        fg = Color.White
+                                        color = Color(0xFFDC2626),
+                                        height = 20.dp
                                     )
                                 }
                                 if (activeProg?.isNew == true) {
-                                    EpgMetaPill(
+                                    DtvBadge(
                                         text = "NEW",
-                                        bg = Color(0xFFF59E0B),
-                                        fg = Color(0xFF0A0D12)
+                                        color = Color(0xFFFFB020),
+                                        height = 20.dp
                                     )
                                 }
                                 if (qualityBadge != null) {
-                                    EpgMetaPill(
+                                    DtvBadge(
                                         text = qualityBadge,
-                                        bg = if (qualityBadge == "4K") Color(0xFF7C3AED) else Color(0xFF1D4ED8),
-                                        fg = Color.White
+                                        color = if (qualityBadge == "4K") Color(0xFFA855F7) else Color(0xFF4A525E),
+                                        style = if (qualityBadge == "4K") DtvBadgeStyle.Tint else DtvBadgeStyle.Outline,
+                                        height = 20.dp
                                     )
                                 }
                                 DtvGuideFavPill(

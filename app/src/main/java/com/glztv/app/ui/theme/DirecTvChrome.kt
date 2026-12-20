@@ -44,11 +44,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -793,3 +797,132 @@ fun DtvProgressBar(
         }
     }
 }
+
+/** How a [DtvBadge] is drawn: solid color, a translucent tint of it, or an outline. */
+enum class DtvBadgeStyle { Filled, Tint, Outline }
+
+/**
+ * Shared Bluebird broadcast badge (LIVE, FINAL, game clock, network, traffic severity/delay,
+ * flight status, Guide metadata). Matches Ticker v2 geometry: 22 dp default height, 4 dp corners,
+ * Barlow Condensed 14 sp ExtraBold.
+ */
+@Composable
+fun DtvBadge(
+    text: String,
+    color: Color,
+    style: DtvBadgeStyle = DtvBadgeStyle.Filled,
+    textColor: Color? = null,
+    dot: Boolean = false,
+    height: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(4.dp)
+    val surface = when (style) {
+        DtvBadgeStyle.Filled -> Modifier.clip(shape).background(color)
+        DtvBadgeStyle.Tint -> Modifier.clip(shape).background(color.copy(alpha = 0.16f))
+        DtvBadgeStyle.Outline -> Modifier.clip(shape).border(1.dp, color, shape)
+    }
+    val fg = textColor ?: when (style) {
+        DtvBadgeStyle.Filled -> if (color.luminance() > 0.45f) Color(0xFF1A1300) else Color.White
+        DtvBadgeStyle.Tint -> color
+        DtvBadgeStyle.Outline -> Color(0xFFC9D1DC)
+    }
+    val fontSp = if (height < 21.dp) 12.sp else 14.sp
+    Row(
+        modifier = modifier
+            .height(height)
+            .then(surface)
+            .padding(horizontal = if (height < 21.dp) 6.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (dot) {
+            Box(
+                Modifier
+                    .size(if (height < 21.dp) 6.dp else 7.dp)
+                    .clip(CircleShape)
+                    .background(fg)
+            )
+        }
+        Text(
+            text = text,
+            color = fg,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                fontSize = fontSp,
+                lineHeight = fontSp,
+                letterSpacing = 0.6.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+            )
+        )
+    }
+}
+
+/**
+ * Bluebird squared action cell button (e.g. "Watch live", "Guide", "Multi-View").
+ * Highlights with a black fill and a 3.5 dp electric-blue bottom bar on focus or activeBar.
+ */
+@Composable
+fun DtvCellButton(
+    label: String,
+    activeBar: Boolean = false,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val bg = if (isFocused || activeBar) Color(0xFF05070A) else Color(0xFF10151E)
+    val borderColor = if (isFocused) DtvChrome.ElectricBlue.copy(alpha = 0.7f) else DtvChrome.Divider
+    Box(
+        modifier = modifier
+            .height(if (compact) 36.dp else 40.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(2.dp))
+            .drawBehind {
+                if (isFocused || activeBar) {
+                    val barH = 3.5.dp.toPx()
+                    drawRect(
+                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.85f),
+                        topLeft = Offset(0f, size.height - barH),
+                        size = Size(size.width, barH)
+                    )
+                }
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onClick()
+                            return@onKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = if (compact) 16.dp else 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (isFocused || activeBar) Color.White else DtvChrome.PrimaryText,
+            fontSize = if (compact) 13.sp else 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
