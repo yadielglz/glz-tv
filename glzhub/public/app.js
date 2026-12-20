@@ -1450,8 +1450,8 @@ function updateNavBadges() {
   const fleetText = $("#fleetHealthText");
   if (fleetText) {
     fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · v1.52.1.10`
-      : "Fleet Ready · v1.52.1.10";
+      ? `${onlineCount} of ${total} Online · v1.52.1.30`
+      : "Fleet Ready · v1.52.1.30";
   }
 }
 
@@ -8484,6 +8484,8 @@ function openWebViewerModal(viewer = null) {
   $("#wvShowLocation").checked = vs.showLocation !== false;
   $("#wvShowWeather").checked = vs.showWeather !== false;
   $("#wvShowTraffic").checked = vs.showTraffic !== false;
+  $("#wvShowFlights").checked = vs.showFlights !== false;
+  $("#wvShowNews").checked = vs.showNews !== false;
   $("#wvFormError").textContent = "";
 
   const magicBox = $("#wvMagicLinkBox");
@@ -8710,7 +8712,9 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
       showTime: $("#wvShowTime").checked,
       showLocation: $("#wvShowLocation").checked,
       showWeather: $("#wvShowWeather").checked,
-      showTraffic: $("#wvShowTraffic").checked
+      showTraffic: $("#wvShowTraffic").checked,
+      showFlights: $("#wvShowFlights").checked,
+      showNews: $("#wvShowNews").checked
     },
     notes: $("#wvNotes").value.trim() || null,
     maxStreams: Number($("#wvMaxStreams").value || 1),

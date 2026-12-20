@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,8 @@ import com.glztv.app.data.SportsChannelMatcher
 import com.glztv.app.data.SportsGame
 import com.glztv.app.ui.components.GoogleTvChannelLogo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
+import com.glztv.app.ui.theme.DtvBadge
+import com.glztv.app.ui.theme.DtvBadgeStyle
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvSegmentedStripBar
 import com.glztv.app.ui.theme.LocalTvViewport
@@ -418,29 +421,38 @@ private fun DtvSportsTabScoreboardCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (game.isLive) {
-                        com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
-                    }
                     Text(
                         text = game.subLeague,
                         color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 10.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.9.sp
-                    )
-                    Text(
-                        text = "·",
-                        color = DtvChrome.MutedText,
-                        fontSize = 10.sp
-                    )
-                    Text(
-                        text = game.clockPeriodLabel,
-                        color = if (game.isLive) Color(0xFFFCA5A5) else DtvChrome.SecondaryText,
                         fontSize = 11.sp,
                         fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.8.sp
                     )
+                    if (game.isLive) {
+                        DtvBadge(
+                            text = game.clockPeriodLabel,
+                            color = DtvChrome.ElectricBlue,
+                            style = DtvBadgeStyle.Tint,
+                            textColor = DtvChrome.ElectricBlueSoft,
+                            height = 20.dp
+                        )
+                    } else if (game.isFinal) {
+                        DtvBadge(
+                            text = game.clockPeriodLabel,
+                            color = Color.White,
+                            style = DtvBadgeStyle.Tint,
+                            textColor = Color(0xFFD0D7E2),
+                            height = 20.dp
+                        )
+                    } else if (game.clockPeriodLabel.isNotBlank()) {
+                        DtvBadge(
+                            text = game.clockPeriodLabel,
+                            color = Color(0xFF4A525E),
+                            style = DtvBadgeStyle.Outline,
+                            height = 20.dp
+                        )
+                    }
                 }
                 if (directChannel != null) {
                     Row(
@@ -479,7 +491,8 @@ private fun DtvSportsTabScoreboardCard(
             // Crisp 1dp hairline divider
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
 
-            // 2-Row Broadcast Box Score with bigger 30dp logos & Yellow lead/winning scores
+            // 2-Row Broadcast Box Score with bigger 30dp logos & Yellow lead/winning tabular scores
+            val tabular = TextStyle(fontFeatureSettings = "tnum")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -523,6 +536,7 @@ private fun DtvSportsTabScoreboardCard(
                             fontSize = 21.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
+                            style = tabular,
                             maxLines = 1
                         )
                     }
@@ -566,6 +580,7 @@ private fun DtvSportsTabScoreboardCard(
                             fontSize = 21.sp,
                             fontFamily = BarlowCondensedFontFamily,
                             fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
+                            style = tabular,
                             maxLines = 1
                         )
                     }

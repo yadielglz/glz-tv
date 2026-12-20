@@ -1,6 +1,5 @@
 package com.glztv.app.data
 
-import android.net.Uri
 import com.glztv.app.model.ForecastDay
 import com.glztv.app.model.WeatherInfo
 import okhttp3.OkHttpClient
@@ -23,15 +22,12 @@ class WeatherRepository(client: OkHttpClient) {
     }
 
     fun load(location: String): WeatherInfo {
-        val geocodingJson = fetchTextWithFallback(
-            "https://geocoding-api.open-meteo.com/v1/search" +
-                "?name=${Uri.encode(location)}&count=1&language=en&format=json"
-        )
-        val geocoding = JSONObject(geocodingJson)
-        val place = geocoding.getJSONArray("results").getJSONObject(0)
-        val latitude = place.getDouble("latitude")
-        val longitude = place.getDouble("longitude")
-        val displayName = place.optString("name", location)
+        // 1.52.1.30: ZIP codes (incl. Puerto Rico 006xx–009xx) and "City, ST" / "City, PR" filters.
+        val place = LocationLookup.resolve(location) { url -> runCatching { fetchTextWithFallback(url) }.getOrNull() }
+            ?: throw IllegalStateException("Location not found: $location")
+        val latitude = place.latitude
+        val longitude = place.longitude
+        val displayName = place.name.ifBlank { location }
         val forecastJson = fetchTextWithFallback(
             "https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure" +

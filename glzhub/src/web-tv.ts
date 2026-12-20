@@ -113,7 +113,7 @@ export function normalizeUsername(raw: unknown): string {
     .slice(0, 40);
 }
 
-function normalizeViewerSettings(
+export function normalizeViewerSettings(
   raw: unknown,
   defaultTickerEnabled = true,
   stampVersion = false
@@ -132,6 +132,8 @@ function normalizeViewerSettings(
     showLocation: s.showLocation !== false && s.show_location !== false,
     showWeather: s.showWeather !== false && s.show_weather !== false,
     showTraffic: s.showTraffic !== false && s.show_traffic !== false,
+    showFlights: s.showFlights !== false && s.show_flights !== false,
+    showNews: s.showNews !== false && s.show_news !== false,
     settingsVersion: stampVersion ? Date.now() : Number(s.settingsVersion ?? s.settings_version ?? 0)
   };
 }
