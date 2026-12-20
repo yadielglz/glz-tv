@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -613,6 +614,9 @@ fun DtvSportsTickerBar(
     val safeIndex = slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
     val currentSlide = slides.getOrNull(safeIndex) ?: return
 
+    // How many 4 s pages each item needs (a long headline is split across 2–3 pages), set when it's laid out.
+    val pagesByKey = remember { mutableStateMapOf<Int, Int>() }
+
     // What the tag shows right now. The choreography below fills it level by level.
     var tagCategory by remember { mutableStateOf("") }
     var tagSub by remember { mutableStateOf("") }
@@ -647,8 +651,10 @@ fun DtvSportsTickerBar(
         }
         content = TickerContentState(TickerStage.Data, key, slide)
 
-        // Every item stays up the same 4 s (no scrolling).
-        delay(slide.durationMs)
+        // Every item (and each page of a long headline) stays up 4 s; no scrolling.
+        delay(250)
+        val pages = (pagesByKey[key] ?: 1).coerceIn(1, MAX_NEWS_PAGES)
+        delay(slide.durationMs * pages - 250)
         val count = latestSlides.size
         if (count <= 1) return@LaunchedEffect
         if (safeIndex + 1 >= count) {
@@ -739,7 +745,7 @@ fun DtvSportsTickerBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                         ) {
-                            TickerSlideBody(slide = state.slide)
+                            TickerSlideBody(slide = state.slide, key = state.key, onPages = { pagesByKey[state.key] = it })
                         }
                     }
                 }
@@ -919,10 +925,10 @@ private fun TickerMarqueeArea(
 }
 
 @Composable
-private fun RowScope.TickerSlideBody(slide: TickerSlide) {
+private fun RowScope.TickerSlideBody(slide: TickerSlide, key: Int, onPages: (Int) -> Unit) {
     when (val content = slide.content) {
         is TickerSlideContent.Intro -> TickerIntro()
-        is TickerSlideContent.News -> TickerNewsItem(content.headline)
+        is TickerSlideContent.News -> TickerNewsItem(content.headline, key, onPages)
         is TickerSlideContent.WeatherNow -> TickerWeatherNow(content.weather)
         is TickerSlideContent.WeatherDay -> TickerWeatherDay(content.day)
         is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
@@ -955,12 +961,64 @@ private fun TickerIntro() {
     }
 }
 
+private const val MAX_NEWS_PAGES = 3
+
+/**
+ * Splits a headline into pages that each fit on one line ("first part …", "… rest"), at most [maxPages];
+ * whatever still doesn't fit on the last page ends with "…".
+ */
+internal fun splitIntoPages(text: String, maxWidth: Int, maxPages: Int, width: (String) -> Int): List<String> {
+    if (maxWidth <= 0 || width(text) <= maxWidth) return listOf(text)
+    val words = text.split(' ').filter { it.isNotBlank() }
+    val pages = mutableListOf<String>()
+    var i = 0
+    while (i < words.size && pages.size < maxPages) {
+        val prefix = if (pages.isEmpty()) "" else "… "
+        if (pages.size == maxPages - 1) {
+            pages += prefix + words.drop(i).joinToString(" ")
+            break
+        }
+        var end = i + 1
+        while (end < words.size && width(prefix + words.subList(i, end + 1).joinToString(" ") + " …") <= maxWidth) end++
+        val last = end >= words.size
+        pages += prefix + words.subList(i, end).joinToString(" ") + if (last) "" else " …"
+        i = end
+    }
+    return pages
+}
+
+/** A headline that doesn't fit is split into 2–3 pages, each 4 s, sliding up like the items do. */
 @Composable
-private fun RowScope.TickerNewsItem(headline: NewsHeadline) {
-    // No scrolling: a long headline ends with "…".
-    Text(headline.title, color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false,
-        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+private fun RowScope.TickerNewsItem(headline: NewsHeadline, key: Int, onPages: (Int) -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        val maxWidth = constraints.maxWidth
+        val pages = remember(headline.title, maxWidth) {
+            splitIntoPages(headline.title, maxWidth, MAX_NEWS_PAGES) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
+        }
+        LaunchedEffect(key, pages.size) { onPages(pages.size) }
+        var page by remember(key) { mutableIntStateOf(0) }
+        LaunchedEffect(key, pages) {
+            page = 0
+            repeat(pages.size - 1) {
+                delay(SLIDE_MS)
+                page++
+            }
+        }
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                (slideInVertically(tween(480, easing = TickerEase)) { it } + fadeIn(tween(360))) togetherWith
+                    (slideOutVertically(tween(400, easing = TickerEase)) { -it } + fadeOut(tween(300)))
+            },
+            contentAlignment = Alignment.Center,
+            label = "ticker_news_page"
+        ) { p ->
+            Text(pages.getOrElse(p) { "" }, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 private val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0

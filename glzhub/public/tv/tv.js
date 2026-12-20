@@ -133,8 +133,30 @@ const LEAGUE_FULL_TITLES = {
 };
 
 /** Long ticker items pause this long, then scroll at this speed until they're fully off to the left. */
-/** Every ticker item stays up this long (no scrolling; long lines end with "…"). */
+/** Every ticker item stays up this long (no scrolling; long headlines are split into pages). */
 export const TICKER_SLIDE_MS = 4000;
+const TICKER_MAX_PAGES = 3;
+
+/**
+ * Splits a headline into pages that each fit on one line ("first part …", "… rest"), at most maxPages;
+ * whatever still doesn't fit on the last page ends with "…" (CSS).
+ */
+export function splitTickerPages(text, maxWidth, maxPages, width) {
+  if (!(maxWidth > 0) || width(text) <= maxWidth) return [text];
+  const words = String(text).split(" ").filter(Boolean);
+  const pages = [];
+  let i = 0;
+  while (i < words.length && pages.length < maxPages) {
+    const prefix = pages.length ? "… " : "";
+    if (pages.length === maxPages - 1) { pages.push(prefix + words.slice(i).join(" ")); break; }
+    let end = i + 1;
+    while (end < words.length && width(`${prefix}${words.slice(i, end + 1).join(" ")} …`) <= maxWidth) end++;
+    const last = end >= words.length;
+    pages.push(prefix + words.slice(i, end).join(" ") + (last ? "" : " …"));
+    i = end;
+  }
+  return pages;
+}
 const TICKER_MARQUEE_DELAY_MS = 1400;
 const TICKER_MARQUEE_PX_PER_SEC = 45;
 const TICKER_TRAFFIC_MARQUEE_DELAY_MS = 2500;
@@ -3714,7 +3736,43 @@ if (typeof document !== "undefined") {
 
     const click = tickerClickAction(slide);
     if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
-    const duration = slide.durationMs || TICKER_SLIDE_MS;
+    let duration = slide.durationMs || TICKER_SLIDE_MS;
+    // A headline that doesn't fit is split into 2–3 pages, 4 s each, sliding up like the items do.
+    if (slide.type === "news") {
+      const textEl = item.querySelector(".tk-text");
+      const scroller = item.querySelector(".tk-scroll");
+      const ctx = (showTickerContent._ctx ||= document.createElement("canvas").getContext("2d"));
+      const cs = getComputedStyle(textEl);
+      ctx.font = cs.font;
+      const spacing = parseFloat(cs.letterSpacing) || 0; // canvas doesn't count letter-spacing
+      // The tag levels may still be opening, so measure the text's room on a hidden copy of the bar with
+      // the animations off (that's the width it will have once they're open).
+      const probe = root.cloneNode(true);
+      probe.classList.add("tk-measure");
+      probe.style.cssText += `;position:absolute;left:0;top:0;width:${root.clientWidth}px;visibility:hidden;pointer-events:none`;
+      probe.querySelectorAll(".tk-item").forEach((el) => el.remove());
+      root.parentElement.appendChild(probe);
+      const bodyWidth = probe.querySelector(".tk-body").clientWidth;
+      probe.remove();
+      const avail = (bodyWidth || scroller.clientWidth) - 36 - 12; // item padding + a little slack
+      const pages = splitTickerPages(slide.headline.title, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
+      if (pages.length > 1) {
+        textEl.textContent = pages[0];
+        const run = state.tickerRun;
+        pages.slice(1).forEach((page, n) => setTimeout(() => {
+          if (run !== state.tickerRun || !item.isConnected) return;
+          const track = item.querySelector(".tk-track");
+          const old = track.querySelector(".tk-text:not(.tk-page-out)");
+          old?.classList.add("tk-page-out");
+          setTimeout(() => old?.remove(), 420);
+          const next = document.createElement("span");
+          next.className = "tk-text tk-page-in";
+          next.textContent = page;
+          track.appendChild(next);
+        }, (n + 1) * duration));
+        duration *= pages.length;
+      }
+    }
     return duration;
   }
 

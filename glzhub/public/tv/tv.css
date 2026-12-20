@@ -4576,3 +4576,7 @@ body.live-backdrop-active .epg-card {
 .tk-track { max-width: 100%; min-width: 0; overflow: hidden; }
 .tk-track > * { flex-shrink: 0; }
 .tk-track > .tk-text { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tk-track { position: relative; }
+.tk-text.tk-page-in { animation: tk-rise-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tk-text.tk-page-out { position: absolute; left: 0; right: 0; text-align: center; animation: tk-rise-out 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tk.tk-measure, .tk.tk-measure * { transition: none !important; animation: none !important; }
