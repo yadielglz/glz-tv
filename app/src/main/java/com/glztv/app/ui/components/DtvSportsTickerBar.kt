@@ -57,6 +57,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.FlightLand
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +93,7 @@ import com.glztv.app.R
 import com.glztv.app.data.SportsGame
 import com.glztv.app.model.ForecastDay
 import com.glztv.app.model.NewsHeadline
+import com.glztv.app.model.TickerFlight
 import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
@@ -102,6 +111,8 @@ private const val MAX_GAMES_PER_SECTION = 6
 private const val LOCAL_HEADLINES_PER_PASS = 4
 private const val NATIONAL_HEADLINES_PER_PASS = 4
 private const val PR_HEADLINES_PER_PASS = 3
+private const val OVERHEAD_FLIGHTS_PER_PASS = 3
+private const val BOARD_FLIGHTS_PER_PASS = 3
 
 /** Long content pauses, then scrolls left at this speed until it has fully passed under the category tag. */
 private const val MARQUEE_START_DELAY_MS = 1_400L
@@ -111,7 +122,8 @@ private const val MARQUEE_AFTER_EXIT_MS = 250L
 private val MARQUEE_VELOCITY = 45.dp
 private val CONTENT_EDGE_PADDING = 16.dp
 
-private val TICKER_HEIGHT = 40.dp
+/** bluebird: 44 dp (was 40) so sports can use the same type scale as everything else. */
+private val TICKER_HEIGHT = 44.dp
 
 /** Up to [max] items, starting further along on each [cycle] so every item gets its turn. */
 private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
@@ -130,6 +142,9 @@ data class TickerContext(
 )
 
 val LocalTickerContext = staticCompositionLocalOf { TickerContext() }
+
+/** Flight items from GLZ Hub (bluebird); provided once near the top of the app next to [LocalTickerContext]. */
+val LocalTickerFlights = compositionLocalOf { emptyList<TickerFlight>() }
 
 /** Two-letter state from a location like "Champions Gate, FL" (PR for Puerto Rico). */
 fun tickerStateCode(location: String): String {
@@ -338,6 +353,7 @@ private sealed interface TickerSlideContent {
     data class WeatherDay(val day: ForecastDay) : TickerSlideContent
     data class Traffic(val incident: TrafficIncident) : TickerSlideContent
     data class Game(val game: SportsGame) : TickerSlideContent
+    data class Flight(val flight: TickerFlight) : TickerSlideContent
 }
 
 /**
@@ -388,6 +404,7 @@ private fun categoryAccentColor(category: String): Color = when (category.upperc
     "GLZ TV" -> DtvChrome.ElectricBlue
     "WEATHER" -> Color(0xFF38BDF8)
     "TRAFFIC" -> Color(0xFFF59E0B)
+    "FLIGHTS" -> Color(0xFF14B8A6)
     "NEWS" -> Color(0xFFE11D48)
     "NFL" -> Color(0xFF16A34A)
     "NCAAF" -> Color(0xFF1F7A4C)
@@ -404,16 +421,6 @@ private fun categoryAccentColor(category: String): Color = when (category.upperc
     else -> DtvChrome.ElectricBlue
 }
 
-private fun compactWeatherGlyph(code: Int): String = when (code) {
-    0 -> "☀"
-    1, 2 -> "⛅"
-    3 -> "☁"
-    45, 48 -> "🌫"
-    51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧"
-    71, 73, 75, 77, 85, 86 -> "❄"
-    95, 96, 99 -> "⛈"
-    else -> "☁"
-}
 
 private fun weatherConditionLabel(code: Int): String = when (code) {
     0 -> "Clear"
@@ -453,7 +460,8 @@ data class TickerDisplayOptions(
     val showLocation: Boolean = true,
     val showWeather: Boolean = true,
     val showTraffic: Boolean = true,
-    val showNews: Boolean = true
+    val showNews: Boolean = true,
+    val showFlights: Boolean = true
 )
 
 private fun gameSection(game: SportsGame, nowMillis: Long): String = when {
@@ -476,7 +484,8 @@ private fun buildTickerSlides(
     options: TickerDisplayOptions,
     context: TickerContext,
     cycle: Int,
-    nowMillis: Long
+    nowMillis: Long,
+    flights: List<TickerFlight> = emptyList()
 ): List<TickerSlide> = buildList {
     // Intro has no tag: the content is just "GLZ TV  LIVE".
     add(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), SLIDE_MS, TickerSlideContent.Intro))
@@ -522,6 +531,24 @@ private fun buildTickerSlides(
             add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
                 if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
                 accent, SLIDE_MS, TickerSlideContent.Traffic(incident), categoryIntroDetail = near))
+        }
+    }
+
+    if (options.showFlights && flights.isNotEmpty()) {
+        // [FLIGHTS | OVERHEAD | 6 MI NE] nearest aircraft; [FLIGHTS | MCO DEPARTURES | 3:45 PM] the airport board.
+        val accent = categoryAccentColor("FLIGHTS")
+        val near = city?.let { "NEAR $it" }.orEmpty()
+        flights.filter { it.kind == "overhead" }.rotatingWindow(cycle, OVERHEAD_FLIGHTS_PER_PASS).forEach { f ->
+            val where = listOf(if (f.distanceMi > 0) "${f.distanceMi} MI" else "", f.bearing).filter { it.isNotBlank() }.joinToString(" ")
+            add(TickerSlide("FLIGHTS", "OVERHEAD", where.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
+                accent, SLIDE_MS, TickerSlideContent.Flight(f), categoryIntroDetail = near, subIntro = "OVERHEAD NOW"))
+        }
+        for (kind in listOf("departure", "arrival")) {
+            flights.filter { it.kind == kind }.rotatingWindow(cycle, BOARD_FLIGHTS_PER_PASS).forEach { f ->
+                val sub = "${f.airport} ${if (kind == "departure") "DEPARTURES" else "ARRIVALS"}".trim()
+                add(TickerSlide("FLIGHTS", sub, f.time.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
+                    accent, SLIDE_MS, TickerSlideContent.Flight(f), categoryIntroDetail = near, subIntro = sub))
+            }
         }
     }
 
@@ -593,6 +620,7 @@ fun DtvSportsTickerBar(
     headlines: List<NewsHeadline> = emptyList()
 ) {
     val context = LocalTickerContext.current
+    val flights = LocalTickerFlights.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -604,8 +632,8 @@ fun DtvSportsTickerBar(
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
     var cycle by remember { mutableIntStateOf(0) }
-    val slides = remember(games, weather, trafficIncidents, headlines, options, context, nowMillis / 60_000L, cycle) {
-        buildTickerSlides(games, weather, trafficIncidents, headlines, options, context, cycle, nowMillis)
+    val slides = remember(games, weather, trafficIncidents, headlines, flights, options, context, nowMillis / 60_000L, cycle) {
+        buildTickerSlides(games, weather, trafficIncidents, headlines, options, context, cycle, nowMillis, flights)
     }
     val latestSlides by rememberUpdatedState(slides)
 
@@ -695,16 +723,19 @@ fun DtvSportsTickerBar(
                     painter = painterResource(id = R.drawable.glztv_logo_horizontal),
                     contentDescription = "GLZ TV",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.height(17.dp)
+                    modifier = Modifier.height(18.dp)
                 )
-                Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.16f)))
+                Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.16f)))
                 if (options.showTime) {
-                    Text(clockText, color = Color.White, fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily,
+                    Text(clockText, color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
                 }
                 if (options.showWeather && weather != null) {
-                    Text("${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°", color = Color(0xFF8FD3FF),
-                        fontSize = 14.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DtvWeatherIcon(weatherCode = weather.weatherCode, size = 18.dp)
+                        Text("${weather.temperature}°", color = Color(0xFF8FD3FF),
+                            fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
 
@@ -792,7 +823,7 @@ private fun TagChip(level: Int, accent: Color, content: @Composable () -> Unit) 
 
 @Composable
 private fun TagText(text: String, color: Color = Color.White) {
-    Text(text, color = color, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+    Text(text, color = color, fontSize = 16.sp, fontFamily = BarlowCondensedFontFamily,
         fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
 }
 
@@ -836,8 +867,16 @@ private fun TickerTag(category: String, sub: String, third: TagThird?, accent: C
         TagLevelSlot(1, sub.ifEmpty { null }, accent) { TagText(it) }
         TagLevelSlot(2, third, accent) { t ->
             when (t) {
-                is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 24.dp)
-                is TagThird.Label -> TagText(t.text, if (t.color == LIVE_RED) Color(0xFFFF5A4E) else Color.White)
+                is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 22.dp)
+                is TagThird.Label -> if (t.color == LIVE_RED) {
+                    // bluebird: white "LIVE" with a red dot (red text on the green tag was hard to read).
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5A4E)))
+                        TagText(t.text)
+                    }
+                } else {
+                    TagText(t.text, t.color)
+                }
             }
         }
     }
@@ -933,6 +972,7 @@ private fun RowScope.TickerSlideBody(slide: TickerSlide, key: Int, onPages: (Int
         is TickerSlideContent.WeatherDay -> TickerWeatherDay(content.day)
         is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
         is TickerSlideContent.Game -> TickerGameItem(game = content.game)
+        is TickerSlideContent.Flight -> TickerFlightData(content.flight)
     }
 }
 
@@ -991,7 +1031,7 @@ internal fun splitIntoPages(text: String, maxWidth: Int, maxPages: Int, width: (
 @Composable
 private fun RowScope.TickerNewsItem(headline: NewsHeadline, key: Int, onPages: (Int) -> Unit) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = BarlowCondensedFontFamily,
+    val style = TextStyle(color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
         fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
         val maxWidth = constraints.maxWidth
@@ -1028,14 +1068,14 @@ private fun tickerRouteText(text: String): String =
     text.replace(Regex("\\b(US|SR|CR)-(\\d{1,4})\\b"), "$1 $2")
 
 @Composable
-private fun TickerDataText(text: String, color: Color = Color.White, weight: FontWeight = FontWeight.SemiBold, size: Int = 15) {
+private fun TickerDataText(text: String, color: Color = Color.White, weight: FontWeight = FontWeight.SemiBold, size: Int = 17) {
     Text(text, color = color, fontSize = size.sp, fontFamily = BarlowCondensedFontFamily,
         fontWeight = weight, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
 }
 
 @Composable
 private fun TickerDataDivider() {
-    Box(Modifier.width(1.dp).height(14.dp).background(Color.White.copy(alpha = 0.25f)))
+    Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.25f)))
 }
 
 private val ROUTE_IN_TEXT = Regex("\\b(?:I-\\d{1,3}|(?:US|SR|CR)[ -]\\d{1,4})\\b")
@@ -1057,9 +1097,66 @@ private fun RouteText(text: String, stateCode: String, color: Color = Color.Whit
     }
 }
 
+// ── bluebird badges ───────────────────────────────────────────────────────────────────────────
+
+/** How a [TickerBadge] is drawn: solid color, a tint of it, or an outline. */
+internal enum class TickerBadgeStyle { Filled, Tint, Outline }
+
 /**
- * "Major Stop: [I-4] W @ [US 27] | +9 MIN | 20 MPH" (or "[I-4] W  [US 27] → [SR 429]" when it spans two
- * points), "[US 27] → Disney | 25 MIN | +5 MIN" for travel times, "Roads clear" when there's nothing.
+ * One badge style for the whole ticker (LIVE, FINAL, game clock, network, traffic severity and delay,
+ * flight status): 22 dp tall, 4 dp corners, Barlow Condensed 14 sp ExtraBold.
+ */
+@Composable
+internal fun TickerBadge(
+    text: String,
+    color: Color,
+    style: TickerBadgeStyle = TickerBadgeStyle.Filled,
+    textColor: Color? = null,
+    dot: Boolean = false
+) {
+    val shape = RoundedCornerShape(4.dp)
+    val surface = when (style) {
+        TickerBadgeStyle.Filled -> Modifier.clip(shape).background(color)
+        TickerBadgeStyle.Tint -> Modifier.clip(shape).background(color.copy(alpha = 0.16f))
+        TickerBadgeStyle.Outline -> Modifier.clip(shape).border(1.dp, color, shape)
+    }
+    val fg = textColor ?: when (style) {
+        TickerBadgeStyle.Filled -> if (color.luminance() > 0.45f) Color(0xFF1A1300) else Color.White
+        TickerBadgeStyle.Tint -> color
+        TickerBadgeStyle.Outline -> Color(0xFFC9D1DC)
+    }
+    Row(
+        modifier = Modifier.height(22.dp).then(surface).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (dot) Box(Modifier.size(7.dp).clip(CircleShape).background(fg))
+        Text(
+            text = text,
+            color = fg,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                fontSize = 14.sp,
+                lineHeight = 14.sp,
+                letterSpacing = 0.6.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+            )
+        )
+    }
+}
+
+private val AMBER = Color(0xFFFFB020)
+private val GREEN_OK = Color(0xFF34D399)
+private val BADGE_OUTLINE = Color(0xFF4A525E)
+private val FLIGHT_TEAL = Color(0xFF5EEAD4)
+
+/**
+ * "[MAJOR] Stop: [I-4] W @ [US 27] | [+9 MIN] | 20 MPH" (or "[I-4] W  [US 27] → [SR 429]" when it spans two
+ * points), "[US 27] → Disney | 25 MIN | [+5 MIN]" for travel times, "Roads clear" when there's nothing.
  */
 @Composable
 private fun TickerTrafficData(incident: TrafficIncident) {
@@ -1067,34 +1164,36 @@ private fun TickerTrafficData(incident: TrafficIncident) {
     if (incident.isTravelTime) {
         val color = when {
             incident.delayMinutes >= 10 -> LIVE_RED
-            incident.delayMinutes >= 4 -> Color(0xFFFFB020)
-            else -> Color(0xFF34D399)
+            incident.delayMinutes >= 4 -> AMBER
+            else -> GREEN_OK
         }
         RouteText(incident.route.ifBlank { incident.summary }, stateCode)
         TickerDataDivider()
-        TickerDataText("${incident.minutes} MIN", color, FontWeight.Black, 16)
-        TickerDataDivider()
-        TickerDataText(if (incident.delayMinutes > 0) "+${incident.delayMinutes} MIN" else "NO DELAY", DtvChrome.SecondaryText, FontWeight.Bold)
+        TickerDataText("${incident.minutes} MIN", color, FontWeight.Black, 19)
+        if (incident.delayMinutes > 0) {
+            TickerBadge("+${incident.delayMinutes} MIN", if (incident.delayMinutes >= 10) Color(0xFFDC2626) else AMBER)
+        } else {
+            TickerBadge("NO DELAY", GREEN_OK, TickerBadgeStyle.Tint)
+        }
         return
     }
     if (incident.severity == "CLEAR") {
-        TickerDataText("Roads clear", Color(0xFF34D399), FontWeight.Bold)
-        TickerDataDivider()
+        TickerBadge("CLEAR", GREEN_OK)
         TickerDataText("No active incidents", DtvChrome.SecondaryText)
         return
     }
     val (label, color) = when (incident.severity) {
-        "MAJOR" -> "Major" to LIVE_RED
-        "MINOR" -> "Minor" to Color(0xFFFCD34D)
-        else -> "Moderate" to Color(0xFFFFB020)
+        "MAJOR" -> "MAJOR" to Color(0xFFDC2626)
+        "MINOR" -> "MINOR" to Color(0xFFFCD34D)
+        else -> "MODERATE" to AMBER
     }
+    TickerBadge(label, color)
     if (incident.event.isBlank()) {
         // Older Hub without the short fields: severity + its summary line.
-        TickerDataText("$label:", color, FontWeight.Black)
         RouteText(incident.summary, stateCode)
         return
     }
-    TickerDataText("$label ${incident.event}:", color, FontWeight.Black)
+    TickerDataText("${incident.event}:", Color.White, FontWeight.Bold)
     val road = incident.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }
     if (road != null) {
         val shield = parseRoadShield(road, stateCode)
@@ -1107,18 +1206,18 @@ private fun TickerTrafficData(incident: TrafficIncident) {
     }
     if (incident.delayMinutes > 0) {
         TickerDataDivider()
-        TickerDataText("+${incident.delayMinutes} MIN", Color(0xFFFFB020), FontWeight.Black)
+        TickerBadge("+${incident.delayMinutes} MIN", AMBER)
     }
     if (incident.mph > 0) {
-        TickerDataDivider()
         TickerDataText("${incident.mph} MPH", Color.White, FontWeight.Black)
     }
 }
 
-/** "☀ 78°  Sunny | Feels 81° | Humidity 60% | Wind 8 mph NE" */
+/** "[icon] 78°  Mostly Clear | Feels 81° | Humidity 60% | Wind 8 mph NE" */
 @Composable
 private fun TickerWeatherNow(weather: WeatherInfo) {
-    TickerDataText("${compactWeatherGlyph(weather.weatherCode)} ${weather.temperature}°", Color.White, FontWeight.Black, 16)
+    DtvWeatherIcon(weatherCode = weather.weatherCode, size = 22.dp)
+    TickerDataText("${weather.temperature}°", Color.White, FontWeight.Black, 21)
     TickerDataText(weatherConditionLabel(weather.weatherCode), Color.White, FontWeight.Bold)
     TickerDataDivider()
     TickerDataText("Feels ${weather.feelsLike}°", DtvChrome.SecondaryText)
@@ -1132,18 +1231,85 @@ private fun TickerWeatherNow(weather: WeatherInfo) {
     }
 }
 
-/** "☀ 78° / 61°  Sunny | Rain 30%" */
+/** "[icon] 78° / 61°  Sunny | [RAIN 30%]" */
 @Composable
 private fun TickerWeatherDay(day: ForecastDay) {
-    TickerDataText("${compactWeatherGlyph(day.weatherCode)} ${day.high}°", Color.White, FontWeight.Black, 16)
+    DtvWeatherIcon(weatherCode = day.weatherCode, size = 22.dp, isNight = false)
+    TickerDataText("${day.high}°", Color.White, FontWeight.Black, 21)
     TickerDataText("/ ${day.low}°", DtvChrome.SecondaryText, FontWeight.Bold)
     TickerDataText(weatherConditionLabel(day.weatherCode), Color.White, FontWeight.Bold)
     if (day.precipitationChance >= 20) {
         TickerDataDivider()
-        TickerDataText("Rain ${day.precipitationChance}%", Color(0xFF8FD3FF), FontWeight.Bold)
+        TickerBadge("RAIN ${day.precipitationChance}%", Color(0xFF8FD3FF), TickerBadgeStyle.Tint)
     }
 }
 
+/**
+ * Overhead: "[plane] DAL1452 Delta | [ATL] → [MCO] | A321 | 12,400 ft [DESCENDING]"
+ * Board: "[takeoff] B6 1123 JetBlue → San Juan [SJU] | Gate 34 | [ON TIME]"
+ */
+@Composable
+private fun TickerFlightData(flight: TickerFlight) {
+    val icon = when (flight.kind) {
+        "departure" -> Icons.Filled.FlightTakeoff
+        "arrival" -> Icons.Filled.FlightLand
+        else -> Icons.Filled.Flight
+    }
+    Icon(icon, contentDescription = null, tint = FLIGHT_TEAL, modifier = Modifier.size(22.dp))
+    TickerDataText(flight.flight, Color.White, FontWeight.ExtraBold, 18)
+    // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
+    val hasRoute = flight.origin.isNotBlank() || flight.destination.isNotBlank()
+    if (flight.airline.isNotBlank() && !(flight.kind == "overhead" && hasRoute)) TickerDataText(flight.airline, DtvChrome.SecondaryText)
+    if (flight.kind == "overhead") {
+        if (flight.origin.isNotBlank() || flight.destination.isNotBlank()) {
+            TickerDataDivider()
+            if (flight.origin.isNotBlank()) TickerBadge(flight.origin, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+            TickerDataText("→", DtvChrome.MutedText)
+            if (flight.destination.isNotBlank()) TickerBadge(flight.destination, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+        }
+        if (flight.aircraft.isNotBlank()) {
+            TickerDataDivider()
+            TickerDataText(flight.aircraft, DtvChrome.SecondaryText)
+        }
+        if (flight.altitudeFt > 0) {
+            TickerDataDivider()
+            TickerDataText(String.format(Locale.US, "%,d ft", flight.altitudeFt), Color.White, FontWeight.ExtraBold)
+            if (flight.trend.isNotBlank() && flight.trend != "LEVEL") TickerBadge(flight.trend, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
+        }
+        return
+    }
+    val departure = flight.kind == "departure"
+    val city = if (departure) flight.destinationCity else flight.originCity
+    val code = if (departure) flight.destination else flight.origin
+    TickerDataText(if (departure) "→" else "from", DtvChrome.MutedText)
+    if (city.isNotBlank()) TickerDataText(city, Color.White, FontWeight.Bold)
+    if (code.isNotBlank()) TickerBadge(code, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+    if (flight.gate.isNotBlank()) {
+        TickerDataDivider()
+        TickerDataText("Gate ${flight.gate}", DtvChrome.SecondaryText)
+    }
+    if (flight.status.isNotBlank()) {
+        TickerDataDivider()
+        FlightStatusBadge(flight.status)
+    }
+}
+
+@Composable
+private fun FlightStatusBadge(status: String) {
+    when {
+        status == "ON TIME" -> TickerBadge(status, GREEN_OK)
+        status == "BOARDING" -> TickerBadge(status, DtvChrome.ElectricBlue)
+        status == "CANCELED" || status == "DIVERTED" -> TickerBadge(status, Color(0xFFDC2626))
+        status.startsWith("DELAYED") -> TickerBadge(status, AMBER)
+        status == "LANDED" || status == "DEPARTED" -> TickerBadge(status, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
+        else -> TickerBadge(status, Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
+    }
+}
+
+/**
+ * "[logo] #4 BUF 24 – 17 MIA [logo] [Q3 · 8:42] [CBS]". bluebird sizes: logos 22 dp, names 18 sp,
+ * scores 21 sp with tabular digits, the clock as a tinted badge and the network as an outlined badge.
+ */
 @Composable
 private fun TickerGameItem(
     game: SportsGame,
@@ -1155,46 +1321,33 @@ private fun TickerGameItem(
     val awayLeading = hasScores && (game.awayTeam.winner || awayNum > homeNum)
     val homeLeading = hasScores && (game.homeTeam.winner || homeNum > awayNum)
 
-    val awayNameColor = when {
-        awayLeading -> Color.White
-        homeLeading -> DtvChrome.MutedText
+    fun nameColor(leading: Boolean, trailing: Boolean) = when {
+        leading -> Color.White
+        trailing -> DtvChrome.SecondaryText
         else -> DtvChrome.PrimaryText
     }
-    val homeNameColor = when {
-        homeLeading -> Color.White
-        awayLeading -> DtvChrome.MutedText
-        else -> DtvChrome.PrimaryText
-    }
-    val awayScoreColor = when {
-        awayLeading -> LEAD_SCORE_YELLOW
-        homeLeading -> DtvChrome.MutedText
+    fun scoreColor(leading: Boolean, trailing: Boolean) = when {
+        leading -> LEAD_SCORE_YELLOW
+        trailing -> DtvChrome.SecondaryText
         else -> Color.White
     }
-    val homeScoreColor = when {
-        homeLeading -> LEAD_SCORE_YELLOW
-        awayLeading -> DtvChrome.MutedText
-        else -> Color.White
-    }
+    val tabular = TextStyle(fontFeatureSettings = "tnum")
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         if (game.awayTeam.logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = game.awayTeam.logoUrl,
-                contentDescription = game.awayTeam.abbreviation,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(16.dp)
-            )
+            AsyncImage(model = game.awayTeam.logoUrl, contentDescription = game.awayTeam.abbreviation,
+                contentScale = ContentScale.Fit, modifier = Modifier.size(22.dp))
         }
         Text(
             text = game.awayTeam.rankedShortName,
-            color = awayNameColor,
-            fontSize = 14.sp,
+            color = nameColor(awayLeading, homeLeading),
+            fontSize = 18.sp,
             fontFamily = BarlowCondensedFontFamily,
-            fontWeight = if (awayLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (awayLeading || !hasScores) FontWeight.Bold else FontWeight.SemiBold,
             letterSpacing = 0.4.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1202,80 +1355,60 @@ private fun TickerGameItem(
         if (hasScores) {
             Text(
                 text = game.awayTeam.score,
-                color = awayScoreColor,
-                fontSize = 14.sp,
+                color = scoreColor(awayLeading, homeLeading),
+                fontSize = 21.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
-                maxLines = 1
+                fontWeight = if (awayLeading) FontWeight.Black else FontWeight.Bold,
+                textAlign = TextAlign.End,
+                style = tabular,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 26.dp)
             )
         }
         Text(
-            text = if (hasScores) "-" else "at",
+            text = if (hasScores) "–" else "at",
             color = DtvChrome.MutedText,
-            fontSize = 12.sp,
+            fontSize = 15.sp,
             fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
         if (hasScores) {
             Text(
                 text = game.homeTeam.score,
-                color = homeScoreColor,
-                fontSize = 14.sp,
+                color = scoreColor(homeLeading, awayLeading),
+                fontSize = 21.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
-                maxLines = 1
+                fontWeight = if (homeLeading) FontWeight.Black else FontWeight.Bold,
+                style = tabular,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 26.dp)
             )
         }
         Text(
             text = game.homeTeam.rankedShortName,
-            color = homeNameColor,
-            fontSize = 14.sp,
+            color = nameColor(homeLeading, awayLeading),
+            fontSize = 18.sp,
             fontFamily = BarlowCondensedFontFamily,
-            fontWeight = if (homeLeading || !hasScores) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (homeLeading || !hasScores) FontWeight.Bold else FontWeight.SemiBold,
             letterSpacing = 0.4.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         if (game.homeTeam.logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = game.homeTeam.logoUrl,
-                contentDescription = game.homeTeam.abbreviation,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(16.dp)
-            )
+            AsyncImage(model = game.homeTeam.logoUrl, contentDescription = game.homeTeam.abbreviation,
+                contentScale = ContentScale.Fit, modifier = Modifier.size(22.dp))
         }
         if (game.clockPeriodLabel.isNotBlank()) {
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .height(12.dp)
-                    .background(Color.White.copy(alpha = 0.22f))
-            )
-            Text(
-                text = game.clockPeriodLabel,
-                color = when {
-                    game.isLive -> DtvChrome.ElectricBlueSoft
-                    game.isFinal -> Color(0xFFD0D7E2)
-                    else -> DtvChrome.MutedText
-                },
-                fontSize = 12.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1
-            )
+            Spacer(Modifier.width(2.dp))
+            when {
+                game.isLive -> TickerBadge(game.clockPeriodLabel, DtvChrome.ElectricBlue, TickerBadgeStyle.Tint, textColor = DtvChrome.ElectricBlueSoft)
+                game.isFinal -> TickerBadge(game.clockPeriodLabel, Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
+                else -> TickerDataText(game.clockPeriodLabel, DtvChrome.SecondaryText, FontWeight.Bold, 16)
+            }
         }
         if (game.primaryBroadcast.isNotBlank() && !game.isFinal) {
-            Text(
-                text = "·  ${game.primaryBroadcast}",
-                color = DtvChrome.MutedText,
-                fontSize = 11.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.3.sp,
-                maxLines = 1
-            )
+            TickerBadge(game.primaryBroadcast, BADGE_OUTLINE, TickerBadgeStyle.Outline)
         }
     }
 }

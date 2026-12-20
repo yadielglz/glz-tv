@@ -364,7 +364,8 @@ object GlzHubManager {
 
     data class TickerFeeds(
         val incidents: List<com.glztv.app.model.TrafficIncident>,
-        val headlines: List<com.glztv.app.model.NewsHeadline>
+        val headlines: List<com.glztv.app.model.NewsHeadline>,
+        val flights: List<com.glztv.app.model.TickerFlight> = emptyList()
     )
 
     /**
@@ -390,7 +391,34 @@ object GlzHubManager {
                 val json = JSONObject(response.body?.string().orEmpty())
                 val incidents = json.optJSONArray("incidents")
                 val headlines = json.optJSONArray("headlines")
+                val flights = json.optJSONArray("flights")
                 TickerFeeds(
+                    flights = buildList {
+                        for (i in 0 until (flights?.length() ?: 0)) {
+                            val item = flights?.optJSONObject(i) ?: continue
+                            val flight = item.optString("flight")
+                            val kind = item.optString("kind")
+                            if (flight.isBlank() || kind.isBlank()) continue
+                            add(com.glztv.app.model.TickerFlight(
+                                kind = kind,
+                                flight = flight,
+                                airline = item.optString("airline", ""),
+                                origin = item.optString("origin", ""),
+                                originCity = item.optString("originCity", ""),
+                                destination = item.optString("destination", ""),
+                                destinationCity = item.optString("destinationCity", ""),
+                                aircraft = item.optString("aircraft", ""),
+                                altitudeFt = item.optInt("altitudeFt", 0),
+                                trend = item.optString("trend", ""),
+                                distanceMi = item.optInt("distanceMi", 0),
+                                bearing = item.optString("bearing", ""),
+                                time = item.optString("time", ""),
+                                gate = item.optString("gate", ""),
+                                status = item.optString("status", ""),
+                                airport = item.optString("airport", "")
+                            ))
+                        }
+                    },
                     incidents = buildList {
                         for (i in 0 until (incidents?.length() ?: 0)) {
                             val item = incidents?.optJSONObject(i) ?: continue

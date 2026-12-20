@@ -311,20 +311,36 @@ fun GoogleTvPlayerOsd(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Text(
-                        text = displayTitle,
-                        color = DtvPrimaryText,
-                        fontSize = if (viewport.isCompactHeight) 21.sp else 25.sp,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 1200,
-                                velocity = 36.dp
-                            )
-                    )
+                    // bluebird: LIVE tag in front of the title (live TV is always live).
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "LIVE",
+                            color = Color.White,
+                            fontSize = if (viewport.isCompactHeight) 11.sp else 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0xFFDC2626))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = displayTitle,
+                            color = DtvPrimaryText,
+                            fontSize = if (viewport.isCompactHeight) 21.sp else 25.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    initialDelayMillis = 1200,
+                                    velocity = 36.dp
+                                )
+                        )
+                    }
                     Text(
                         text = subtitleText,
                         color = DtvSecondaryText,
@@ -335,18 +351,29 @@ fun GoogleTvPlayerOsd(
                     )
                     if (currentProgramme != null) {
                         Spacer(Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.55f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                        ) {
+                        // bluebird: time left next to the progress bar.
+                        val minutesLeft = ((currentProgramme.endMillis - now) / 60_000L).coerceAtLeast(0L)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(progress)
-                                    .fillMaxHeight()
-                                    .background(DtvElectricBlue)
+                                    .fillMaxWidth(0.55f)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress)
+                                        .fillMaxHeight()
+                                        .background(DtvElectricBlue)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (minutesLeft >= 60) "${minutesLeft / 60}h ${minutesLeft % 60}m left" else "${minutesLeft}m left",
+                                color = DtvSecondaryText,
+                                fontSize = if (viewport.isCompactHeight) 12.sp else 13.sp,
+                                maxLines = 1
                             )
                         }
                     }
@@ -514,13 +541,13 @@ fun GoogleTvPlayerOsd(
                         ) {
                             diagnostics?.videoQualityBadge()
                                 ?.takeIf { it != "LIVE" }
-                                ?.let { DtvSpecPill(it) }
+                                ?.let { DtvSpecBadge(it) }
                             diagnostics?.fpsBadge()
-                                ?.let { DtvSpecPill(it) }
+                                ?.let { DtvSpecBadge(it) }
                             diagnostics?.audioChannelBadge()
-                                ?.let { DtvSpecPill(it) }
+                                ?.let { DtvSpecBadge(it) }
                             if (captionsEnabled) {
-                                DtvSpecPill("CC ${captionLanguage.uppercase()}", accent = true)
+                                DtvSpecBadge("CC ${captionLanguage.uppercase()}", accent = true)
                             }
                         }
                     }
@@ -623,7 +650,7 @@ private fun DtvStripTabItem(
 }
 
 @Composable
-private fun DtvSpecPill(text: String, accent: Boolean = false) {
+private fun DtvSpecBadge(text: String, accent: Boolean = false) {
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = if (accent) DtvElectricBlue.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f)

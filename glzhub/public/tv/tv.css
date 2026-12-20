@@ -20,7 +20,7 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --topbar-h: 56px;
-  --ticker-h: 40px;
+  --ticker-h: 44px; /* bluebird: 44 (was 40) */
   --radius-sm: 2px;
   --radius-md: 4px;
 }
@@ -4042,7 +4042,7 @@ body.live-backdrop-active .epg-card {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 3px; /* bluebird: no pills */
   background: rgba(239, 68, 68, 0.22);
   border: 1px solid rgba(239, 68, 68, 0.5);
   color: #fecaca;
@@ -4110,7 +4110,7 @@ body.live-backdrop-active .epg-card {
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: 4px; /* bluebird: no pills */
   border: 1px solid rgba(239, 68, 68, 0.55);
   background: linear-gradient(135deg, rgba(220, 38, 38, 0.88), rgba(185, 28, 28, 0.92));
   color: #ffffff;
@@ -4322,7 +4322,7 @@ body.live-backdrop-active .epg-card {
 
 .movies-meta-pill {
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: 4px; /* bluebird: no pills */
   font-size: 11px;
   font-weight: 700;
   color: #e2e8f0;
@@ -4580,3 +4580,53 @@ body.live-backdrop-active .epg-card {
 .tk-text.tk-page-in { animation: tk-rise-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .tk-text.tk-page-out { position: absolute; left: 0; right: 0; text-align: center; animation: tk-rise-out 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .tk.tk-measure, .tk.tk-measure * { transition: none !important; animation: none !important; }
+
+
+/* ── bluebird (1.52.1.10) ─────────────────────────────────────────────────────────────────────
+   Ticker v2: one type scale for every category, one badge style, line-art weather icons, flights.
+   Top bar: the live channel is a tab, and the active tab is a black cell with the blue bar. */
+.tk-brand-info { font-size: 17px; }
+.tk-wx { display: inline-flex; align-items: center; gap: 5px; }
+.tk-wx-icon { flex-shrink: 0; display: block; }
+.tk-team { font-size: 18px; }
+.tk-logo { width: 22px; height: 22px; }
+.tk-score { font-size: 21px; gap: 8px; }
+.tk-score > span:not(.tk-muted) { min-width: 26px; text-align: center; }
+.tk-wx-big { font-size: 21px; }
+.tk-third-live { display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+.tk-third-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5a4e; }
+.tk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tk-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tk-badge-live { background: #dc2626; color: #fff; }
+.tk-badge-final { background: rgba(255, 255, 255, 0.08); color: #d0d7e2; }
+.tk-badge-clock { background: rgba(25, 144, 255, 0.16); color: #4da8ff; }
+.tk-badge-net, .tk-badge-code { border: 1px solid #4a525e; color: #c9d1dc; padding: 0 7px; }
+.tk-badge-major { background: #dc2626; color: #fff; }
+.tk-badge-moderate { background: #ffb020; color: #1a1300; }
+.tk-badge-minor { background: #fcd34d; color: #1a1300; }
+.tk-badge-ok { background: rgba(52, 211, 153, 0.16); color: #34d399; }
+.tk-badge-okfill { background: #34d399; color: #06220f; }
+.tk-badge-info { background: rgba(143, 211, 255, 0.16); color: #8fd3ff; }
+.tk-badge-teal { background: rgba(20, 184, 166, 0.16); color: #5eead4; }
+.tk-badge-board { background: #1990ff; color: #fff; }
+.tk-plane { color: #5eead4; font-size: 19px; line-height: 1; }
+.tk-flight { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: 0.02em; }
+
+/* Top bar tabs: full-height cells; active = black + blue bar (no pills anywhere) */
+.nav-tab.active { background: #000; }
+.nav-live-tab { color: #fff; }
+.nav-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--live-red, #ef4444); flex-shrink: 0; }
+.nav-live-tab:hover, .nav-live-tab:focus-visible { background: #000; box-shadow: inset 0 -3px 0 var(--dtv-blue); }

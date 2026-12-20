@@ -1358,3 +1358,242 @@ export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): 
   const headlines = await withinBudget(fetchTickerNews(loc, lat, lon), 9000, [] as TickerHeadline[], "news");
   return deps.json({ headlines }, 200, { "cache-control": "private, max-age=600" });
 }
+
+// ── Flights (bluebird ticker) ───────────────────────────────────────────────────────────────────
+// Two kinds of ticker items:
+//  • "overhead": the nearest airborne aircraft around the TV's location, from the adsb.lol community
+//    ADS-B network (free, no key), with the route looked up from adsbdb.com by callsign.
+//  • "departure" / "arrival": the airport board for the location's chosen airport, from AeroDataBox.
+//    Only runs when AERODATABOX_API_KEY is set, since that API is paid past its free tier.
+// Everything is cached at the Hub so every TV at one location shares one upstream request.
+
+export interface TickerFlight {
+  kind: "overhead" | "departure" | "arrival";
+  /** Callsign ("DAL1452") for overhead, flight number ("B6 1123") for the airport board. */
+  flight: string;
+  airline?: string;
+  origin?: string;
+  originCity?: string;
+  destination?: string;
+  destinationCity?: string;
+  aircraft?: string;
+  altitudeFt?: number;
+  trend?: "CLIMBING" | "DESCENDING" | "LEVEL";
+  distanceMi?: number;
+  bearing?: string;
+  /** Board items: local scheduled time "3:45 PM", gate, status label, airport IATA. */
+  time?: string;
+  gate?: string;
+  status?: string;
+  airport?: string;
+}
+
+const OVERHEAD_LIMIT = 4;
+const BOARD_LIMIT = 6;
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/** Distance in statute miles and compass bearing from (lat1, lon1) to (lat2, lon2). */
+export function distanceAndBearing(lat1: number, lon1: number, lat2: number, lon2: number): { miles: number; bearing: string } {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  const miles = 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const y = Math.sin(dLon) * Math.cos(lat2 * rad);
+  const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(dLon);
+  const deg = (Math.atan2(y, x) / rad + 360) % 360;
+  return { miles, bearing: COMPASS[Math.round(deg / 45) % 8] };
+}
+
+/**
+ * adsb.lol v2 aircraft list → the nearest airborne flights with a callsign, closest first.
+ * Ground traffic, gliders/balloons without callsigns and anything under 500 ft are left out.
+ */
+export function parseAdsbAircraft(payload: any, lat: number, lon: number, limit = OVERHEAD_LIMIT): TickerFlight[] {
+  const list: any[] = Array.isArray(payload?.ac) ? payload.ac : Array.isArray(payload?.aircraft) ? payload.aircraft : [];
+  const flights: TickerFlight[] = [];
+  for (const ac of list) {
+    const callsign = String(ac?.flight ?? "").trim().toUpperCase();
+    const alt = typeof ac?.alt_baro === "number" ? ac.alt_baro : typeof ac?.alt_geom === "number" ? ac.alt_geom : NaN;
+    if (!callsign || !Number.isFinite(alt) || alt < 500) continue;
+    if (typeof ac?.lat !== "number" || typeof ac?.lon !== "number") continue;
+    const { miles, bearing } = distanceAndBearing(lat, lon, ac.lat, ac.lon);
+    const rate = typeof ac?.baro_rate === "number" ? ac.baro_rate : typeof ac?.geom_rate === "number" ? ac.geom_rate : 0;
+    flights.push({
+      kind: "overhead",
+      flight: callsign,
+      aircraft: typeof ac?.t === "string" ? ac.t.trim() : undefined,
+      altitudeFt: Math.round(alt / 100) * 100,
+      trend: rate > 500 ? "CLIMBING" : rate < -500 ? "DESCENDING" : "LEVEL",
+      distanceMi: Math.round(miles),
+      bearing
+    });
+  }
+  flights.sort((a, b) => (a.distanceMi ?? 0) - (b.distanceMi ?? 0));
+  return flights.slice(0, limit);
+}
+
+/** adsbdb /v0/callsign response → airline and route (IATA codes and cities); null when unknown. */
+export function parseAdsbdbRoute(payload: any): Pick<TickerFlight, "airline" | "origin" | "originCity" | "destination" | "destinationCity"> | null {
+  const route = payload?.response?.flightroute;
+  if (!route || typeof route !== "object") return null;
+  const code = (ap: any) => String(ap?.iata_code || ap?.icao_code || "").trim().toUpperCase() || undefined;
+  const city = (ap: any) => String(ap?.municipality || ap?.name || "").trim() || undefined;
+  return {
+    airline: String(route?.airline?.name || "").trim() || undefined,
+    origin: code(route.origin),
+    originCity: city(route.origin),
+    destination: code(route.destination),
+    destinationCity: city(route.destination)
+  };
+}
+
+async function flightRoute(callsign: string): Promise<ReturnType<typeof parseAdsbdbRoute>> {
+  // Routes don't change during the day: cache six hours per callsign (misses for an hour).
+  return cachedJson(`flight-route:v1:${callsign}`, 6 * 3600, async () => {
+    const res = await fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`, {
+      headers: { accept: "application/json" }, signal: feedTimeout(3000)
+    }).catch(() => null);
+    if (!res || !res.ok) return null;
+    return parseAdsbdbRoute(await res.json().catch(() => ({})));
+  }, (v) => (v ? 6 * 3600 : 3600));
+}
+
+/** Nearest aircraft around a point, cached 90 s per ~5 km cell. */
+export async function fetchOverheadFlights(lat: number, lon: number, radiusNm = 15): Promise<TickerFlight[]> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return [];
+  const nm = Math.min(Math.max(Math.round(radiusNm), 3), 50);
+  return cachedJson(`flights-overhead:v1:${lat.toFixed(2)},${lon.toFixed(2)}:${nm}`, 90, async () => {
+    const res = await fetch(`https://api.adsb.lol/v2/lat/${lat.toFixed(4)}/lon/${lon.toFixed(4)}/dist/${nm}`, {
+      headers: { accept: "application/json" }, signal: feedTimeout(5000)
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      console.error(JSON.stringify({ event: "adsb_overhead_failed", status: res?.status ?? 0 }));
+      return [];
+    }
+    const flights = parseAdsbAircraft(await res.json().catch(() => ({})), lat, lon);
+    await Promise.all(flights.map(async (f) => {
+      const route = await flightRoute(f.flight).catch(() => null);
+      if (route) Object.assign(f, Object.fromEntries(Object.entries(route).filter(([, v]) => v !== undefined)));
+    }));
+    return flights;
+  }, (v) => (v.length ? 90 : 60));
+}
+
+/** "2026-12-20 15:45-05:00" → "3:45 PM" (the airport's local time as AeroDataBox gives it). */
+export function boardTimeLabel(local: unknown): string {
+  const m = /(\d{1,2}):(\d{2})/.exec(String(local ?? "").split(" ")[1] ?? String(local ?? ""));
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function boardStatus(raw: unknown, scheduled: unknown, revised: unknown): string {
+  const s = String(raw ?? "").toLowerCase();
+  if (s.includes("cancel")) return "CANCELED";
+  if (s.includes("divert")) return "DIVERTED";
+  if (s.includes("boarding")) return "BOARDING";
+  if (s.includes("gateclosed") || s.includes("gate closed")) return "GATE CLOSED";
+  if (s.includes("departed") || s.includes("enroute") || s.includes("en route")) return "DEPARTED";
+  if (s.includes("arrived") || s.includes("landed")) return "LANDED";
+  if (s.includes("approach")) return "APPROACHING";
+  const a = Date.parse(String(scheduled ?? "").replace(" ", "T"));
+  const b = Date.parse(String(revised ?? "").replace(" ", "T"));
+  if (Number.isFinite(a) && Number.isFinite(b)) {
+    const late = Math.round((b - a) / 60000);
+    if (late >= 15) return `DELAYED ${late}M`;
+  }
+  if (s.includes("delay")) return "DELAYED";
+  return "ON TIME";
+}
+
+/** AeroDataBox FIDS response → departures then arrivals, soonest first, BOARD_LIMIT of each. */
+export function parseAeroDataBoxBoard(payload: any, airport: string, nowMs = Date.now()): TickerFlight[] {
+  const out: TickerFlight[] = [];
+  for (const [key, kind] of [["departures", "departure"], ["arrivals", "arrival"]] as const) {
+    const rows: any[] = Array.isArray(payload?.[key]) ? payload[key] : [];
+    const items = rows.map((row) => {
+      const mv = row?.movement ?? row?.[kind === "departure" ? "departure" : "arrival"] ?? {};
+      const scheduled = mv?.scheduledTime?.local ?? mv?.scheduledTimeLocal;
+      const revised = mv?.revisedTime?.local ?? mv?.revisedTimeLocal;
+      const when = Date.parse(String(mv?.scheduledTime?.utc ?? "").replace(" ", "T").replace(/Z?$/, "Z"));
+      const other = mv?.airport ?? {};
+      const f: TickerFlight = {
+        kind,
+        flight: String(row?.number ?? "").trim(),
+        airline: String(row?.airline?.name ?? "").trim() || undefined,
+        aircraft: String(row?.aircraft?.model ?? "").trim() || undefined,
+        time: boardTimeLabel(revised ?? scheduled),
+        gate: String(mv?.gate ?? "").trim() || undefined,
+        status: boardStatus(row?.status, scheduled, revised),
+        airport,
+        ...(kind === "departure"
+          ? { destination: String(other?.iata ?? "").trim() || undefined, destinationCity: String(other?.municipalityName ?? other?.name ?? "").trim() || undefined }
+          : { origin: String(other?.iata ?? "").trim() || undefined, originCity: String(other?.municipalityName ?? other?.name ?? "").trim() || undefined })
+      };
+      return { f, when: Number.isFinite(when) ? when : nowMs };
+    }).filter(({ f }) => f.flight && f.time);
+    items.sort((a, b) => a.when - b.when);
+    out.push(...items.slice(0, BOARD_LIMIT).map(({ f }) => f));
+  }
+  return out;
+}
+
+/** Airport board for an IATA code; needs AERODATABOX_API_KEY. Cached 15 minutes per airport. */
+export async function fetchAirportBoard(env: any, airport: string): Promise<TickerFlight[]> {
+  const key = String(env?.AERODATABOX_API_KEY || "").trim();
+  const iata = String(airport || "").trim().toUpperCase();
+  if (!key || !/^[A-Z]{3}$/.test(iata)) return [];
+  const host = String(env?.AERODATABOX_HOST || "aerodatabox.p.rapidapi.com").trim();
+  return cachedJson(`flights-board:v1:${iata}`, 900, async () => {
+    const url = `https://${host}/flights/airports/iata/${iata}?offsetMinutes=-30&durationMinutes=180&withLeg=false` +
+      "&direction=Both&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false";
+    const res = await fetch(url, {
+      headers: { accept: "application/json", "x-rapidapi-key": key, "x-rapidapi-host": host },
+      signal: feedTimeout(6000)
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      console.error(JSON.stringify({ event: "aerodatabox_board_failed", airport: iata, status: res?.status ?? 0 }));
+      return [];
+    }
+    return parseAeroDataBoxBoard(await res.json().catch(() => ({})), iata);
+  }, (v) => (v.length ? 900 : 300));
+}
+
+/** Site flight settings → what the ticker shows. Missing settings mean overhead only, 15 nm. */
+export interface FlightSettings { enabled: boolean; airport: string; radiusNm: number }
+
+export async function fetchTickerFlights(env: any, lat: number, lon: number, settings: FlightSettings): Promise<TickerFlight[]> {
+  if (!settings.enabled) return [];
+  const [overhead, board] = await Promise.all([
+    fetchOverheadFlights(lat, lon, settings.radiusNm).catch(() => [] as TickerFlight[]),
+    fetchAirportBoard(env, settings.airport).catch(() => [] as TickerFlight[])
+  ]);
+  return [...overhead, ...board];
+}
+
+/** Flight settings for a location (sites row); overhead flights within 15 nm when nothing is set. */
+export async function flightSettingsForSite(env: any, deps: Pick<WebTvDeps, "supabaseJson">, siteId: string): Promise<FlightSettings> {
+  const fallback: FlightSettings = { enabled: true, airport: "", radiusNm: 15 };
+  if (!siteId) return fallback;
+  const rows = await deps.supabaseJson(
+    env,
+    `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&select=flights_enabled,flight_airport,flight_radius_nm`
+  ).catch(() => []) as Record<string, unknown>[];
+  const site = Array.isArray(rows) ? rows[0] : undefined;
+  if (!site) return fallback;
+  return {
+    enabled: site.flights_enabled !== false,
+    airport: typeof site.flight_airport === "string" ? site.flight_airport.trim().toUpperCase() : "",
+    radiusNm: typeof site.flight_radius_nm === "number" ? site.flight_radius_nm : 15
+  };
+}
+
+/** GET /api/v1/web/flights?lat=&lon= — flight ticker items for a Web TV viewer, using its location's settings. */
+export async function webFlightsFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
+  const { viewer } = await resolveWebSession(request, env, deps, true);
+  const { lat, lon } = tickerParams(request);
+  const settings = await flightSettingsForSite(env, deps, viewer.site_id ? String(viewer.site_id) : "");
+  const flights = await withinBudget(fetchTickerFlights(env, lat, lon, settings), 8000, [] as TickerFlight[], "flights");
+  return deps.json({ flights }, 200, { "cache-control": "private, max-age=90" });
+}

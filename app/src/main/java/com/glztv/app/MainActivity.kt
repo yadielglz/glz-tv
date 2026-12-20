@@ -471,6 +471,7 @@ internal fun TvScreen(
     var weather by remember { mutableStateOf<WeatherInfo?>(null) }
     var trafficIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
     var newsHeadlines by remember { mutableStateOf<List<com.glztv.app.model.NewsHeadline>>(emptyList()) }
+    var tickerFlights by remember { mutableStateOf<List<com.glztv.app.model.TickerFlight>>(emptyList()) }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherError by remember { mutableStateOf<String?>(null) }
     var networkInfo by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -1353,6 +1354,8 @@ internal fun TvScreen(
             if (feeds != null) {
                 if (feeds.incidents.isNotEmpty()) trafficIncidents = feeds.incidents
                 if (feeds.headlines.isNotEmpty()) newsHeadlines = feeds.headlines
+                // Flights can legitimately be empty (quiet sky, or turned off for this location).
+                tickerFlights = feeds.flights
             }
             val complete = feeds != null && feeds.headlines.isNotEmpty() && feeds.incidents.isNotEmpty()
             delay(if (complete) 5 * 60 * 1000L else 60 * 1000L)
@@ -1622,7 +1625,8 @@ internal fun TvScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled,
         LocalLivePipNav provides livePipNav,
-        com.glztv.app.ui.components.LocalTickerContext provides tickerContext
+        com.glztv.app.ui.components.LocalTickerContext provides tickerContext,
+        com.glztv.app.ui.components.LocalTickerFlights provides tickerFlights
     ) {
     Box(
         Modifier
@@ -6938,7 +6942,7 @@ private fun SettingsDialog(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            "v${BuildConfig.VERSION_NAME}",
+                            "v${BuildConfig.VERSION_NAME} · ${BuildConfig.CODENAME}",
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
                             color = DtvChrome.ElectricBlueSoft
