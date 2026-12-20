@@ -405,6 +405,15 @@ public struct MovieItem: Identifiable, Hashable, Codable, Sendable {
     public let seriesTitle: String?
     public let seasonNumber: Int?
     public let episodeNumber: Int?
+    /// "youtube" for YouTube titles, which open in the YouTube app (tvOS can't embed YouTube's player).
+    public let source: String?
+    public let youtubeId: String?
+    public let youtubePlaylistId: String?
+    public let youtubeLive: Bool?
+
+    public var isYouTube: Bool {
+        source == "youtube" && !((youtubeId ?? "").isEmpty && (youtubePlaylistId ?? "").isEmpty)
+    }
 
     public init(
         id: String,
@@ -419,7 +428,11 @@ public struct MovieItem: Identifiable, Hashable, Codable, Sendable {
         requestHeaders: [String: String]? = nil,
         seriesTitle: String? = nil,
         seasonNumber: Int? = nil,
-        episodeNumber: Int? = nil
+        episodeNumber: Int? = nil,
+        source: String? = nil,
+        youtubeId: String? = nil,
+        youtubePlaylistId: String? = nil,
+        youtubeLive: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -434,6 +447,10 @@ public struct MovieItem: Identifiable, Hashable, Codable, Sendable {
         self.seriesTitle = seriesTitle
         self.seasonNumber = seasonNumber
         self.episodeNumber = episodeNumber
+        self.source = source
+        self.youtubeId = youtubeId
+        self.youtubePlaylistId = youtubePlaylistId
+        self.youtubeLive = youtubeLive
     }
 }
 

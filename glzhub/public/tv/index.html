@@ -589,6 +589,16 @@
   </div>
 
   <!-- TV Series Seasons & Episodes Modal -->
+  <!-- YouTube titles play in YouTube's own player -->
+  <div id="ytOverlay" class="yt-overlay hidden" tabindex="-1" role="dialog" aria-label="YouTube player">
+    <div id="ytPlayerHost" class="yt-player-host"></div>
+    <div class="yt-topbar">
+      <span id="ytTitle" class="yt-title"></span>
+      <button id="ytCloseBtn" type="button" class="yt-close">✕ Close</button>
+    </div>
+    <div id="ytMessage" class="yt-message hidden"></div>
+  </div>
+
   <div id="seriesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seriesModalTitle">
     <div class="modal-card series-modal-card">
       <div id="seriesModalHero" class="series-modal-hero">

@@ -932,8 +932,13 @@ if (typeof document !== "undefined") {
     if (!v || !Number.isFinite(v.currentTime)) return;
     const movieId = String(ch.movieId || ch.key || "").replace(/^movie:/, "").trim();
     if (!movieId) return;
-    const pos = Math.floor(v.currentTime || 0);
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? Math.floor(v.duration) : 0;
+    recordVodProgress(movieId, v.currentTime, v.duration, ch.title, ch.logo || "", forcePush);
+  }
+
+  /** Saves (or clears, near the end) a movie's resume point locally and, with forcePush, to the cloud. */
+  function recordVodProgress(movieId, currentTime, duration, title, posterUrl, forcePush = false) {
+    const pos = Math.floor(Number(currentTime) || 0);
+    const dur = Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0;
     const completed = dur >= 60 && pos / dur >= 0.94;
     if (!completed && pos < 10) return;
 
@@ -944,8 +949,8 @@ if (typeof document !== "undefined") {
       state.vodProgress[movieId] = {
         positionSec: pos,
         durationSec: dur,
-        title: ch.title,
-        posterUrl: ch.logo || "",
+        title,
+        posterUrl,
         updatedAt: now
       };
     }
@@ -2521,6 +2526,7 @@ if (typeof document !== "undefined") {
 
   function playMovieRecord(mv, { restart = false } = {}) {
     if (!mv?.stream_url) return;
+    if (mv.source === "youtube") { openYouTubePlayer(mv, { restart }); return; }
     if (restart) {
       const mid = String(mv.id);
       delete state.vodProgress[mid];
@@ -2538,6 +2544,121 @@ if (typeof document !== "undefined") {
       isMovie: true,
       _restartFromZero: restart
     });
+  }
+
+  // ── YouTube titles: YouTube's own embedded player (no stream extraction) ──────
+  let youTubeApiPromise = null;
+  function loadYouTubeApi() {
+    if (window.YT?.Player) return Promise.resolve(window.YT);
+    if (!youTubeApiPromise) {
+      youTubeApiPromise = new Promise((resolve, reject) => {
+        const previous = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => { previous?.(); resolve(window.YT); };
+        const script = document.createElement("script");
+        script.src = "https://www.youtube.com/iframe_api";
+        script.onerror = () => { youTubeApiPromise = null; reject(new Error("YouTube player didn't load")); };
+        document.head.appendChild(script);
+      });
+    }
+    return youTubeApiPromise;
+  }
+
+  function isYouTubeOpen() {
+    return !$("ytOverlay")?.classList.contains("hidden");
+  }
+
+  function saveYouTubeProgress(forcePush = false) {
+    const mv = state.ytMovie;
+    const player = state.ytPlayer;
+    if (!mv || mv.youtube_live || !player?.getCurrentTime) return;
+    try { recordVodProgress(String(mv.id), player.getCurrentTime(), player.getDuration(), mv.title, mv.poster_url || "", forcePush); } catch {}
+  }
+
+  async function openYouTubePlayer(mv, { restart = false } = {}) {
+    if (isOverlayOpen($("seriesModal"))) closeSeriesModal();
+    if (state.playerOpen) closePlayer({ forceStop: true });
+    stopPipVideo();
+    if (state.radioPlaying) { $("radioAudio").pause(); state.radioPlaying = false; updateRadioDock(); }
+    closeYouTubePlayer({ save: true });
+
+    const id = String(mv.id);
+    if (restart) { delete state.vodProgress[id]; saveVodProgressLocal(); }
+    const saved = !restart && !mv.youtube_live ? state.vodProgress?.[id] : null;
+    const start = saved && !saved.completed && Number(saved.positionSec) >= 10 ? Math.floor(saved.positionSec) : 0;
+
+    state.ytMovie = mv;
+    state.currentActivity = `Watching ${mv.title}`;
+    $("ytTitle").textContent = mv.youtube_live ? `${mv.title} · LIVE` : mv.title;
+    $("ytMessage").classList.add("hidden");
+    $("ytPlayerHost").innerHTML = '<div id="ytPlayerFrame"></div>';
+    $("ytOverlay").classList.remove("hidden");
+    $("ytOverlay").focus();
+
+    try {
+      const YT = await loadYouTubeApi();
+      if (state.ytMovie !== mv) return;
+      const playerVars = { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin, ...(start ? { start } : {}) };
+      if (!mv.youtube_id && mv.youtube_playlist_id) Object.assign(playerVars, { listType: "playlist", list: mv.youtube_playlist_id });
+      state.ytPlayer = new YT.Player("ytPlayerFrame", {
+        width: "100%",
+        height: "100%",
+        host: "https://www.youtube-nocookie.com",
+        ...(mv.youtube_id ? { videoId: mv.youtube_id } : {}),
+        playerVars,
+        events: {
+          onReady: (e) => { e.target.playVideo?.(); $("ytOverlay").focus(); if (start) showToast(`Resuming at ${formatResumeTime(start)}`); },
+          onStateChange: (e) => { if (e.data === 0) saveYouTubeProgress(true); },
+          onError: (e) => {
+            // 101/150: the owner turned off playback on other sites; 100: removed or private.
+            const blocked = e.data === 101 || e.data === 150;
+            showYouTubeMessage(blocked ? "This video can only be watched on YouTube." : "This video isn't available.", blocked);
+          }
+        }
+      });
+      clearInterval(state.ytSaveTimer);
+      state.ytSaveTimer = setInterval(() => saveYouTubeProgress(false), 12_000);
+    } catch {
+      showYouTubeMessage("The YouTube player couldn't load.", true);
+    }
+  }
+
+  function showYouTubeMessage(text, offerYouTube) {
+    const mv = state.ytMovie;
+    const link = mv ? (mv.youtube_id ? `https://www.youtube.com/watch?v=${encodeURIComponent(mv.youtube_id)}` : `https://www.youtube.com/playlist?list=${encodeURIComponent(mv.youtube_playlist_id || "")}`) : "";
+    $("ytMessage").innerHTML = `<p>${escapeHtml(text)}</p>${offerYouTube && link ? `<a class="yt-open-link" href="${escapeHtml(link)}" target="_blank" rel="noopener">Open on YouTube</a>` : ""}`;
+    $("ytMessage").classList.remove("hidden");
+  }
+
+  function closeYouTubePlayer({ save = true } = {}) {
+    if (save) saveYouTubeProgress(true);
+    clearInterval(state.ytSaveTimer);
+    state.ytSaveTimer = null;
+    try { state.ytPlayer?.destroy?.(); } catch {}
+    state.ytPlayer = null;
+    state.ytMovie = null;
+    const host = $("ytPlayerHost");
+    if (host) host.innerHTML = "";
+    $("ytOverlay")?.classList.add("hidden");
+  }
+
+  /** Remote / keyboard while the YouTube player is up. Returns true when the key was used. */
+  function handleYouTubeKey(e) {
+    if (!isYouTubeOpen()) return false;
+    const player = state.ytPlayer;
+    const live = Boolean(state.ytMovie?.youtube_live);
+    if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") { closeYouTubePlayer(); return true; }
+    if (!player?.getPlayerState) return true;
+    if (e.key === "Enter" || e.key === " " || e.key === "MediaPlayPause") {
+      if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo();
+      return true;
+    }
+    if (!live && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      player.seekTo(Math.max(0, player.getCurrentTime() + (e.key === "ArrowRight" ? 10 : -10)), true);
+      return true;
+    }
+    if (e.key === "MediaTrackNext" && player.nextVideo) { player.nextVideo(); return true; }
+    if (e.key === "MediaTrackPrevious" && player.previousVideo) { player.previousVideo(); return true; }
+    return true;
   }
 
   function bindMovieClicks(root) {
@@ -4212,7 +4333,9 @@ if (typeof document !== "undefined") {
     }, true);
 
     // Keyboard & Remote D-Pad Shortcuts
+    document.addEventListener("click", (e) => { if (e.target.closest?.("#ytCloseBtn")) closeYouTubePlayer(); });
     document.addEventListener("keydown", (e) => {
+      if (handleYouTubeKey(e)) { e.preventDefault(); return; }
       if (e.target.matches("input, textarea, select")) {
         if (e.key === "Escape") e.target.blur();
         return;

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import GlzTVCore
 
 @MainActor
@@ -802,8 +803,41 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// YouTube titles open in the YouTube app: tvOS has no web view, so YouTube's player can't be embedded.
+    func openInYouTubeApp(_ movie: MovieItem) {
+        let candidates: [String]
+        if let id = movie.youtubeId, !id.isEmpty {
+            candidates = ["youtube://watch/\(id)", "youtube://www.youtube.com/watch?v=\(id)", "https://www.youtube.com/watch?v=\(id)"]
+        } else if let list = movie.youtubePlaylistId, !list.isEmpty {
+            candidates = ["youtube://www.youtube.com/playlist?list=\(list)", "https://www.youtube.com/playlist?list=\(list)"]
+        } else {
+            return
+        }
+        stopRadio()
+        func attempt(_ index: Int) {
+            guard index < candidates.count, let url = URL(string: candidates[index]) else {
+                showToast("Install the YouTube app to watch \(movie.title).")
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { [weak self] opened in
+                Task { @MainActor in
+                    if opened {
+                        self?.showToast("Opening \(movie.title) in YouTube")
+                    } else {
+                        attempt(index + 1)
+                    }
+                }
+            }
+        }
+        attempt(0)
+    }
+
     func watchMovie(_ movie: MovieItem, restart: Bool = false) {
         touchUserInteraction()
+        if movie.isYouTube {
+            openInYouTubeApp(movie)
+            return
+        }
         if activeLiveChannel != nil {
             activeLiveChannel = nil
         }

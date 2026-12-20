@@ -3625,6 +3625,8 @@ dialog.dialog-wide {
 .movie-admin-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
 .metadata-lookup-row { display: flex; align-items: center; gap: 12px; }
 .metadata-lookup-row small { color: var(--text-muted); }
+.metadata-lookup-row .inline-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600; }
+.movie-source-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #c4302b; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; vertical-align: middle; }
 
 /* ==========================================================================
    Unified Responsive Breakpoints (1024px / 768px / 480px)

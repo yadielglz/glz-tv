@@ -1722,6 +1722,8 @@ internal fun TvScreen(
                         controlState = controlState
                     )
                 },
+                youtubeResumeSec = { id -> vodProgress[id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0 },
+                onYouTubeProgress = ::handleVodProgressUpdate,
                 moviePlayerSlot = { movie, controlState, mod ->
                     val savedSec = vodProgress[movie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
                     VideoPlayer(
@@ -1943,7 +1945,18 @@ internal fun TvScreen(
                         if (movieRestartOverride) 0
                         else vodProgress[activeMovie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
                     }
-                    MoviePlaybackScreen(
+                    if (activeMovie.isYouTube) {
+                        com.glztv.app.ui.components.YouTubePlayerScreen(
+                            movie = activeMovie,
+                            initialResumePositionSec = savedSec,
+                            onVodProgressUpdate = ::handleVodProgressUpdate,
+                            onExit = {
+                                selectedMovie = null
+                                movieRestartOverride = false
+                                GlzHubManager.reportActivity(prefs, "idle")
+                            }
+                        )
+                    } else MoviePlaybackScreen(
                         movie = activeMovie,
                         captionsEnabled = captionsEnabled,
                         captionLanguage = captionLanguage,

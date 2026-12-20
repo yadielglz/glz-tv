@@ -2652,7 +2652,12 @@
           <select id="movieMetadataResults" class="hidden" aria-label="Metadata match"></select>
           <small id="movieMetadataStatus">Searches TMDB for current movie data; every field remains editable.</small>
         </div>
-        <label class="wide">Video / Stream URL (M3U8 or MP4)<input id="movieStreamUrl" type="url" required placeholder="https://dl.glztech.com/movie.mp4 or https://…/master.m3u8"></label>
+        <label class="wide">Video / Stream URL (M3U8, MP4 or YouTube link)<input id="movieStreamUrl" type="url" required placeholder="https://…/master.m3u8, https://…/movie.mp4 or https://youtube.com/watch?v=…"></label>
+        <div id="movieYouTubeRow" class="wide metadata-lookup-row hidden">
+          <button id="lookupYouTubeMovie" type="button" class="secondary"><svg class="icon"><use href="#icon-play"/></svg><span>Fill from YouTube</span></button>
+          <label class="inline-check"><input id="movieYouTubeLive" type="checkbox"> Live stream</label>
+          <small id="movieYouTubeStatus">YouTube link: plays in YouTube's player (Apple TV and Roku open the YouTube app). A playlist link becomes a series, one episode per video.</small>
+        </div>
         <label>Poster URL<input id="moviePosterUrl" type="url" placeholder="https://…/poster.jpg"></label>
         <label>Backdrop URL<input id="movieBackdropUrl" type="url" placeholder="https://…/backdrop.jpg"></label>
         <label>Release year<input id="movieReleaseYear" type="number" min="1888" max="2200"></label>
