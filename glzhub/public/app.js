@@ -1450,8 +1450,8 @@ function updateNavBadges() {
   const fleetText = $("#fleetHealthText");
   if (fleetText) {
     fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · v1.51.6.30`
-      : "Fleet Ready · v1.51.6.30";
+      ? `${onlineCount} of ${total} Online · v1.52.1.10`
+      : "Fleet Ready · v1.52.1.10";
   }
 }
 
@@ -2007,6 +2007,9 @@ function openSite(id = "") {
   $("#siteDialogTitle").textContent = site ? `Edit Location · ${site.name}` : "Add New Location";
   $("#siteName").value = site?.name || "";
   $("#siteAddress").value = site?.address || "";
+  $("#siteFlightsEnabled").value = site?.flights_enabled === false ? "false" : "true";
+  $("#siteFlightAirport").value = site?.flight_airport || "";
+  $("#siteFlightRadius").value = site?.flight_radius_nm ?? 15;
   $("#siteError").textContent = "";
 
   const deleteBtn = $("#deleteSiteBtn");
@@ -2214,7 +2217,10 @@ $("#siteForm").addEventListener("submit", async (event) => {
       method: id ? "PATCH" : "POST",
       body: JSON.stringify({
         name: $("#siteName").value,
-        address: $("#siteAddress").value || null
+        address: $("#siteAddress").value || null,
+        flights_enabled: $("#siteFlightsEnabled").value !== "false",
+        flight_airport: $("#siteFlightAirport").value.trim().toUpperCase() || null,
+        flight_radius_nm: Number($("#siteFlightRadius").value || 15)
       })
     });
     const targetSiteId = id || result.site?.id;

@@ -246,28 +246,26 @@ fun DtvTopCommandBar(
                     )
                     Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider.copy(alpha = 0.7f)))
                 }
+                // bluebird: the live channel is a tab at the end of the row (no pill).
+                if (livePipNav != null) {
+                    DtvLiveTab(
+                        label = if (livePipNav.channelNumber.isNotBlank()) "LIVE ${livePipNav.channelNumber}"
+                            else "LIVE ${livePipNav.channelName.take(10)}",
+                        compact = viewport.isCompactHeight,
+                        onExpand = livePipNav.onExpand,
+                        onFocusPip = livePipNav.onFocusPip,
+                        focusRequester = livePipPillFocusRequester
+                    )
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider.copy(alpha = 0.7f)))
+                }
             }
 
-            // Right: Live PiP quick-access pill + broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
+            // Right: broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
             Row(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (livePipNav != null) {
-                    val pillLabel = if (livePipNav.channelNumber.isNotBlank()) {
-                        "LIVE · CH ${livePipNav.channelNumber}"
-                    } else {
-                        "LIVE · ${livePipNav.channelName.take(10)}"
-                    }
-                    DtvLivePipHeaderChip(
-                        label = pillLabel,
-                        onExpand = livePipNav.onExpand,
-                        onFocusPip = livePipNav.onFocusPip,
-                        focusRequester = livePipPillFocusRequester
-                    )
-                }
-
                 if (hasUpdate) {
                     DtvTopStatusChip(
                         label = if (updateReady) "Restart to update" else "Update",
@@ -462,81 +460,76 @@ private fun DtvTopStatusChip(
     }
 }
 
+/**
+ * bluebird live-channel tab: same cell as [DtvTopBarTab] (black when focused, blue bar at the bottom)
+ * with a red live dot. OK expands the live video; Down moves focus to the live preview below.
+ */
 @Composable
-private fun DtvLivePipHeaderChip(
+private fun DtvLiveTab(
     label: String,
+    compact: Boolean,
     onExpand: () -> Unit,
     onFocusPip: () -> Unit,
     focusRequester: FocusRequester? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
-    val pillShape = RoundedCornerShape(6.dp)
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxHeight()
-            .padding(vertical = 6.dp, horizontal = 3.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .then(
-                    if (focusRequester != null) Modifier.focusRequester(focusRequester)
-                    else Modifier
-                )
-                .clip(pillShape)
-                .background(
-                    if (isFocused) DtvChrome.ElectricBlue
-                    else Color(0xCC1E1016)
-                )
-                .border(
-                    width = if (isFocused) 1.5.dp else 1.dp,
-                    color = if (isFocused) Color.White else DtvChrome.LiveRed.copy(alpha = 0.72f),
-                    shape = pillShape
-                )
-                .onFocusChanged { isFocused = it.isFocused }
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                        when (keyEvent.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                onFocusPip()
-                                return@onPreviewKeyEvent true
-                            }
-                            KeyEvent.KEYCODE_DPAD_CENTER,
-                            KeyEvent.KEYCODE_ENTER,
-                            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                onExpand()
-                                return@onPreviewKeyEvent true
-                            }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .background(if (isFocused) Color.Black else Color.Transparent)
+            .drawBehind {
+                if (isFocused) {
+                    val barH = 3.5.dp.toPx()
+                    drawRect(
+                        color = DtvChrome.ElectricBlue,
+                        topLeft = Offset(0f, size.height - barH),
+                        size = Size(size.width, barH)
+                    )
+                }
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            onFocusPip()
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onExpand()
+                            return@onPreviewKeyEvent true
                         }
                     }
-                    false
                 }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onExpand
-                )
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (isFocused) Color.White else DtvChrome.LiveRed)
+                false
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onExpand
             )
-            Text(
-                text = label,
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+            .padding(horizontal = if (compact) 10.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(DtvChrome.LiveRed)
+        )
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = if (compact) 12.sp else 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

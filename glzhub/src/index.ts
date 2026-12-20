@@ -70,16 +70,24 @@ import {
   webStreamProxy,
   webTrafficFeed,
   webNewsFeed,
+  webFlightsFeed,
+  flightSettingsForSite,
   fetchTickerTraffic,
   fetchTravelTimes,
   withinBudget,
   fetchTickerNews,
+  fetchTickerFlights,
+  type TickerFlight,
   type WebTvDeps
 } from "./web-tv";
 
 interface Env {
   /** TomTom Traffic API key (wrangler secret put TOMTOM_API_KEY). Without it the ticker shows no traffic. */
   TOMTOM_API_KEY?: string;
+  /** Optional AeroDataBox key (wrangler secret put AERODATABOX_API_KEY) for the airport-board flight slides. */
+  AERODATABOX_API_KEY?: string;
+  /** Optional AeroDataBox host; defaults to the RapidAPI host. */
+  AERODATABOX_HOST?: string;
   /** Optional YouTube Data API key (wrangler secret put YOUTUBE_API_KEY): whole playlists instead of the newest 15. */
   YOUTUBE_API_KEY?: string;
   ASSETS: Fetcher;
@@ -1237,6 +1245,23 @@ async function listSites(request: Request, env: Env): Promise<Response> {
   return json({ sites });
 }
 
+/** Flight ticker fields a location form may send: flights_enabled, flight_airport (IATA), flight_radius_nm. */
+function siteFlightPatch(input: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if ("flights_enabled" in input) patch.flights_enabled = input.flights_enabled !== false;
+  if ("flight_airport" in input) {
+    const code = String(input.flight_airport ?? "").trim().toUpperCase();
+    if (code && !/^[A-Z]{3}$/.test(code)) throw new Error("Airport must be a 3-letter IATA code, like MCO.");
+    patch.flight_airport = code || null;
+  }
+  if ("flight_radius_nm" in input) {
+    const nm = Number(input.flight_radius_nm);
+    if (!Number.isFinite(nm) || nm < 3 || nm > 50) throw new Error("Flight radius must be between 3 and 50 nautical miles.");
+    patch.flight_radius_nm = Math.round(nm);
+  }
+  return patch;
+}
+
 async function createSite(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -1246,7 +1271,8 @@ async function createSite(request: Request, env: Env): Promise<Response> {
     body: JSON.stringify({
       owner_id: user.id,
       name: requiredString(input.name, "location name", 100),
-      address: optionalString(input.address, "address", 240)
+      address: optionalString(input.address, "address", 240),
+      ...siteFlightPatch(input)
     })
   }) as Record<string, unknown>[];
   const site = sites[0];
@@ -1270,6 +1296,7 @@ async function updateSite(request: Request, env: Env, siteId: string): Promise<R
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if ("name" in input) patch.name = requiredString(input.name, "location name", 100);
   if ("address" in input) patch.address = optionalString(input.address, "address", 240);
+  Object.assign(patch, siteFlightPatch(input));
   const sites = await supabaseJson(
     env,
     `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&owner_id=eq.${user.id}&select=*`,
@@ -1505,20 +1532,22 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
 
 /** GET /api/v1/devices/ticker?lat=&lon=&loc= — traffic (TomTom) and news headlines for the TV ticker. */
 async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> {
-  await deviceForToken(request, env);
+  const device = await deviceForToken(request, env);
   const url = new URL(request.url);
   const lat = Number(url.searchParams.get("lat") || 0);
   const lon = Number(url.searchParams.get("lon") || 0);
   const loc = String(url.searchParams.get("loc") || "").trim().slice(0, 80);
   // Each feed has its own time budget: a slow Google or TomTom answer drops only that part, never the
   // whole response (the TV gives up after 20 s and would lose news and traffic together).
-  const [traffic, travel, headlines] = await Promise.all([
+  const flightSettings = await flightSettingsForSite(env, { supabaseJson: (e, p) => supabaseJson(e as Env, p) }, typeof device.site_id === "string" ? device.site_id : "");
+  const [traffic, travel, headlines, flights] = await Promise.all([
     withinBudget(fetchTickerTraffic(env, lat, lon, loc), 8000, { incidents: [], source: "slow" }, "traffic"),
     withinBudget(fetchTravelTimes(env, lat, lon), 8000, [], "travel"),
-    withinBudget(fetchTickerNews(loc, lat, lon), 9000, [], "news")
+    withinBudget(fetchTickerNews(loc, lat, lon), 9000, [], "news"),
+    withinBudget(fetchTickerFlights(env, lat, lon, flightSettings), 8000, [] as TickerFlight[], "flights")
   ]);
   // Highway travel times first, then incidents
-  return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines } as unknown as JsonValue, 200, {
+  return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines, flights } as unknown as JsonValue, 200, {
     "cache-control": "private, max-age=180"
   });
 }
@@ -7142,6 +7171,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/stream-lease" && (request.method === "POST" || request.method === "DELETE")) return webStreamLease(request, env, webTvDeps);
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/news" && request.method === "GET") return webNewsFeed(request, env, webTvDeps);
+  if (path === "/api/v1/web/flights" && request.method === "GET") return webFlightsFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
     return webStreamProxy(request, env, webTvDeps);
   }

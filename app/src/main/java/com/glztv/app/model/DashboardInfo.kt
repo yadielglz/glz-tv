@@ -46,6 +46,29 @@ data class NewsHeadline(
     val lang: String = "en"
 )
 
+/**
+ * A ticker flight from GLZ Hub (bluebird). kind = "overhead" (nearest aircraft, ADS-B) or
+ * "departure" / "arrival" (the location's airport board).
+ */
+data class TickerFlight(
+    val kind: String,
+    val flight: String,
+    val airline: String = "",
+    val origin: String = "",
+    val originCity: String = "",
+    val destination: String = "",
+    val destinationCity: String = "",
+    val aircraft: String = "",
+    val altitudeFt: Int = 0,
+    val trend: String = "", // "CLIMBING", "DESCENDING", "LEVEL"
+    val distanceMi: Int = 0,
+    val bearing: String = "",
+    val time: String = "",
+    val gate: String = "",
+    val status: String = "",
+    val airport: String = ""
+)
+
 data class ForecastDay(
     val date: String,
     val weatherCode: Int,

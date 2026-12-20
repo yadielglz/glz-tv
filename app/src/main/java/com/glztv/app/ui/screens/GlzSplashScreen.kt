@@ -136,7 +136,7 @@ fun GlzSplashScreen(
         val isMobileSplash = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
         // Subtle bottom-right build version badge
         Text(
-            text = "v${BuildConfig.VERSION_NAME}",
+            text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.CODENAME}",
             color = DtvChrome.MutedText.copy(alpha = 0.7f),
             fontSize = 11.sp,
             fontFamily = BarlowCondensedFontFamily,

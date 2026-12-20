@@ -8,7 +8,7 @@ const uri = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("bas
 const youtubeUri = uri(transpile(readFileSync(new URL('../src/youtube.ts', import.meta.url), 'utf8')));
 const syncUri = uri(transpile(readFileSync(new URL("../src/subscriber-sync.ts", import.meta.url), "utf8")));
 const webTv = await import(uri(transpile(readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8")).replace('"./youtube"', JSON.stringify(youtubeUri)).replace('"./subscriber-sync"', JSON.stringify(syncUri))));
-const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox, fetchTravelTimes, corridorsNear, parseRouteSummary, withinBudget } = webTv;
+const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox, fetchTravelTimes, corridorsNear, parseRouteSummary, withinBudget, parseAdsbAircraft, parseAdsbdbRoute, parseAeroDataBoxBoard, boardTimeLabel, distanceAndBearing, fetchTickerFlights, fetchAirportBoard } = webTv;
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -179,4 +179,98 @@ test("each incident gets the area it's in from TomTom reverse geocoding", async 
   const { incidents } = await fetchTickerTraffic({ TOMTOM_API_KEY: "k" }, 28.11, -81.62, "Haines City, FL");
   assert.equal(incidents[0].area, "ChampionsGate");
   assert.equal(incidents[0]._point, undefined, "internal point isn't sent to apps");
+});
+
+// ── Flights (bluebird) ───────────────────────────────────────────────────────────────────────────
+
+test("overhead flights: airborne aircraft with callsigns, nearest first, with trend and bearing", () => {
+  const home = { lat: 28.114, lon: -81.624 }; // Haines City
+  const flights = parseAdsbAircraft({ ac: [
+    { flight: "DAL1452 ", t: "A321", alt_baro: 12420, baro_rate: -1408, lat: 28.19, lon: -81.55 },
+    { flight: "N123AB", alt_baro: "ground", lat: 28.12, lon: -81.62 },
+    { flight: "", alt_baro: 30000, lat: 28.11, lon: -81.62 },
+    { flight: "JBU1123", t: "A320", alt_baro: 35000, baro_rate: 0, lat: 28.12, lon: -81.63 },
+    { flight: "SWA22", t: "B38M", alt_baro: 4000, baro_rate: 1800, lat: 27.9, lon: -81.9 }
+  ] }, home.lat, home.lon);
+  assert.deepEqual(flights.map((f) => f.flight), ["JBU1123", "DAL1452", "SWA22"]);
+  const dal = flights.find((f) => f.flight === "DAL1452");
+  assert.equal(dal.trend, "DESCENDING");
+  assert.equal(dal.altitudeFt, 12400);
+  assert.equal(dal.bearing, "NE");
+  assert.equal(flights.find((f) => f.flight === "SWA22").trend, "CLIMBING");
+  assert.equal(parseAdsbAircraft({}, 0, 0).length, 0);
+});
+
+test("distance and bearing are in statute miles and 8-point compass", () => {
+  const { miles, bearing } = distanceAndBearing(28.0, -81.6, 28.1, -81.6);
+  assert.ok(Math.abs(miles - 6.9) < 0.2, `~6.9 mi per 0.1° latitude (got ${miles})`);
+  assert.equal(bearing, "N");
+});
+
+test("adsbdb routes give airline, IATA codes and cities", () => {
+  const route = parseAdsbdbRoute({ response: { flightroute: {
+    callsign: "DAL1452", airline: { name: "Delta Air Lines" },
+    origin: { iata_code: "ATL", municipality: "Atlanta" }, destination: { iata_code: "MCO", municipality: "Orlando" }
+  } } });
+  assert.deepEqual(route, { airline: "Delta Air Lines", origin: "ATL", originCity: "Atlanta", destination: "MCO", destinationCity: "Orlando" });
+  assert.equal(parseAdsbdbRoute({ response: "unknown callsign" }), null);
+});
+
+test("airport board: departures then arrivals, soonest first, with status labels", () => {
+  const board = parseAeroDataBoxBoard({
+    departures: [
+      { number: "B6 1123", status: "Expected", airline: { name: "JetBlue" }, aircraft: { model: "Airbus A320" },
+        movement: { airport: { iata: "SJU", municipalityName: "San Juan" }, scheduledTime: { utc: "2026-12-20 20:45Z", local: "2026-12-20 15:45-05:00" }, gate: "34" } },
+      { number: "DL 900", status: "Expected", airline: { name: "Delta" },
+        movement: { airport: { iata: "ATL" }, scheduledTime: { utc: "2026-12-20 20:00Z", local: "2026-12-20 15:00-05:00" }, revisedTime: { local: "2026-12-20 15:40-05:00" } } },
+      { number: "WN 1", status: "Canceled", movement: { airport: { iata: "BWI" }, scheduledTime: { utc: "2026-12-20 21:00Z", local: "2026-12-20 16:00-05:00" } } }
+    ],
+    arrivals: [
+      { number: "AA 55", status: "Arrived", movement: { airport: { iata: "MIA", municipalityName: "Miami" }, scheduledTime: { utc: "2026-12-20 20:10Z", local: "2026-12-20 15:10-05:00" } } }
+    ]
+  }, "MCO");
+  assert.deepEqual(board.map((f) => `${f.kind}:${f.flight}:${f.status}`), [
+    "departure:DL 900:DELAYED 40M", "departure:B6 1123:ON TIME", "departure:WN 1:CANCELED", "arrival:AA 55:LANDED"
+  ]);
+  const jbu = board.find((f) => f.flight === "B6 1123");
+  assert.equal(jbu.time, "3:45 PM");
+  assert.equal(jbu.destination, "SJU");
+  assert.equal(jbu.destinationCity, "San Juan");
+  assert.equal(jbu.gate, "34");
+  assert.equal(board.find((f) => f.flight === "AA 55").origin, "MIA");
+});
+
+test("board time labels use 12-hour local time", () => {
+  assert.equal(boardTimeLabel("2026-12-20 00:05-05:00"), "12:05 AM");
+  assert.equal(boardTimeLabel("2026-12-20 12:30-05:00"), "12:30 PM");
+  assert.equal(boardTimeLabel(""), "");
+});
+
+test("flights feed: no airport board without a key, nothing when the location turns flights off", async () => {
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("adsb.lol")) return new Response(JSON.stringify({ ac: [{ flight: "AAL9", alt_baro: 9000, lat: 28.2, lon: -81.6 }] }));
+    if (String(url).includes("adsbdb")) return new Response(JSON.stringify({ response: "unknown callsign" }));
+    return new Response("{}", { status: 500 });
+  };
+  assert.deepEqual(await fetchAirportBoard({}, "MCO"), []);
+  assert.deepEqual(await fetchTickerFlights({}, 28.1, -81.6, { enabled: false, airport: "MCO", radiusNm: 15 }), []);
+  const flights = await fetchTickerFlights({}, 28.1, -81.6, { enabled: true, airport: "MCO", radiusNm: 15 });
+  assert.deepEqual(flights.map((f) => f.flight), ["AAL9"]);
+  assert.ok(!calls.some((u) => u.includes("aerodatabox")), "no AeroDataBox call without AERODATABOX_API_KEY");
+  assert.ok(calls.some((u) => u.includes("/dist/15")), "uses the location's radius");
+});
+
+test("flight settings come from the location; missing rows mean overhead flights within 15 nm", async () => {
+  const { flightSettingsForSite } = webTv;
+  const deps = (rows) => ({ supabaseJson: async (_env, path) => { assert.match(path, /\/rest\/v1\/sites\?id=eq\.site-1&select=flights_enabled,flight_airport,flight_radius_nm/); return rows; } });
+  assert.deepEqual(await flightSettingsForSite({}, deps([{ flights_enabled: true, flight_airport: "mco", flight_radius_nm: 25 }]), "site-1"),
+    { enabled: true, airport: "MCO", radiusNm: 25 });
+  assert.deepEqual(await flightSettingsForSite({}, deps([{ flights_enabled: false, flight_airport: null, flight_radius_nm: 15 }]), "site-1"),
+    { enabled: false, airport: "", radiusNm: 15 });
+  assert.deepEqual(await flightSettingsForSite({}, deps([]), "site-1"), { enabled: true, airport: "", radiusNm: 15 });
+  assert.deepEqual(await flightSettingsForSite({}, { supabaseJson: async () => { throw new Error("column does not exist"); } }, "site-1"),
+    { enabled: true, airport: "", radiusNm: 15 }, "works before the migration is applied");
+  assert.deepEqual(await flightSettingsForSite({}, deps([]), ""), { enabled: true, airport: "", radiusNm: 15 });
 });

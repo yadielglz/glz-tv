@@ -249,7 +249,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.51.6.30"), "index.html should bust CSS/JS caches for 1.51.6.30");
+  assert.ok(tvHtml.includes("?v=1.52.1.10"), "index.html should bust CSS/JS caches for 1.52.1.10");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -422,4 +422,40 @@ test("long headlines split into up to 3 pages that each fit", () => {
   assert.ok(pages.slice(0, -1).every((p) => width(p) <= 400 && p.endsWith(" …")));
   assert.ok(pages.slice(1).every((p) => p.startsWith("… ")));
   assert.equal(pages.join(" ").replace(/ … … /g, " ").replace(/ …$/, ""), title);
+});
+
+test("bluebird: flight slides come after traffic and before sports, overhead then the airport board", () => {
+  const flights = [
+    { kind: "overhead", flight: "DAL1452", distanceMi: 6, bearing: "NE", origin: "ATL", destination: "MCO", altitudeFt: 12400, trend: "DESCENDING" },
+    { kind: "overhead", flight: "JBU9", distanceMi: 2, bearing: "" },
+    { kind: "departure", flight: "B6 1123", airport: "MCO", time: "3:45 PM", destination: "SJU", destinationCity: "San Juan", status: "ON TIME" },
+    { kind: "arrival", flight: "AA 55", airport: "MCO", time: "3:10 PM", origin: "MIA", status: "LANDED" }
+  ];
+  const games = [{ id: "a", league: "NFL", away: { abbr: "BUF", score: "24" }, home: { abbr: "MIA", score: "17" }, isLive: true, statusText: "Q3 8:42" }];
+  const weather = { location: "Haines City, FL", stateCode: "FL", temp: 78, feelsLike: 81, humidity: 60, windMph: 8, code: 0, forecast: [] };
+  const trafficIncidents = [{ road: "I-4", summary: "Crash", severity: "MAJOR" }];
+  const slides = buildTickerSlides({ games, weather, trafficIncidents, flights });
+  const tags = slides.map((s) => `${s.category}|${s.sub}`);
+  const first = (p) => tags.findIndex((t) => t.startsWith(p));
+  assert.ok(first("TRAFFIC|") < first("FLIGHTS|"));
+  assert.ok(first("FLIGHTS|") < first("SPORTS|"));
+  assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES", "FLIGHTS|MCO ARRIVALS"]);
+  const dal = slides.find((s) => s.flight?.flight === "DAL1452");
+  assert.equal(dal.third.label, "6 MI NE");
+  assert.equal(dal.categoryIntroDetail, "NEAR HAINES CITY");
+  assert.equal(slides.find((s) => s.flight?.flight === "JBU9").third.label, "2 MI");
+  assert.equal(slides.find((s) => s.flight?.flight === "B6 1123").third.label, "3:45 PM");
+  const off = buildTickerSlides({ games, weather, trafficIncidents, flights, options: { showFlights: false } });
+  assert.equal(off.filter((s) => s.category === "FLIGHTS").length, 0, "Show Flights off hides the section");
+});
+
+test("bluebird: Web TV top bar has a LIVE tab (no pill) and a Show Flights ticker setting", () => {
+  const tvHtml = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
+  assert.match(tvHtml, /id="navLiveTab"[^>]*class|class="nav-tab nav-live-tab[^"]*" id="navLiveTab"/);
+  assert.ok(tvHtml.includes('id="setShowFlightsBtn"'));
+  const css = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
+  for (const sel of [".mini-pip-live", ".btn-live-return", ".movies-meta-pill"]) {
+    const block = css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
+    assert.ok(!block.includes("999px"), `${sel} is no longer a pill`);
+  }
 });
