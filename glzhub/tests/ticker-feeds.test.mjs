@@ -7,7 +7,7 @@ const transpile = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.S
 const uri = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");
 const syncUri = uri(transpile(readFileSync(new URL("../src/subscriber-sync.ts", import.meta.url), "utf8")));
 const webTv = await import(uri(transpile(readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8")).replace('"./subscriber-sync"', JSON.stringify(syncUri))));
-const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox, fetchTravelTimes, corridorsNear, parseRouteSummary } = webTv;
+const { parseTomTomIncidents, parseGoogleNewsRss, isPuertoRicoLocation, fetchTickerTraffic, fetchTickerNews, trafficBoundingBox, fetchTravelTimes, corridorsNear, parseRouteSummary, withinBudget } = webTv;
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -148,4 +148,13 @@ test("highway travel times: nearby corridors, direction by time of day, delay fr
   assert.equal(i4.summary, "US-27 → Disney · 25 min (+5)");
 
   assert.deepEqual(await fetchTravelTimes({}, 28.114, -81.624), [], "no key, no requests");
+});
+
+test("a slow feed only drops its own part of the ticker response", async () => {
+  const slow = new Promise((resolve) => setTimeout(() => resolve(["late"]), 500));
+  const started = Date.now();
+  assert.deepEqual(await withinBudget(slow, 50, [], "news"), []);
+  assert.ok(Date.now() - started < 400);
+  assert.deepEqual(await withinBudget(Promise.resolve(["ok"]), 50, [], "news"), ["ok"]);
+  assert.deepEqual(await withinBudget(Promise.reject(new Error("x")), 50, ["fallback"], "news"), ["fallback"]);
 });

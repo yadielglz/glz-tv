@@ -1012,20 +1012,57 @@ export function isPuertoRicoLocation(loc: string, lat?: number, lon?: number): b
   return /(\bPR\b|puerto rico)/i.test(loc);
 }
 
-async function cachedJson<T>(cacheKey: string, ttlSeconds: number, produce: () => Promise<T>): Promise<T> {
-  const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+/** Aborts an outbound feed request that hasn't answered in time (Google / TomTom can hang). */
+function feedTimeout(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
+}
+
+function tickerCache(): Cache | undefined {
+  return typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+}
+
+async function peekCachedJson<T>(cacheKey: string): Promise<T | null> {
+  const hit = await tickerCache()?.match(new Request(`https://ticker-cache.glz/${encodeURIComponent(cacheKey)}`)).catch(() => undefined);
+  return hit ? await hit.json().catch(() => null) as T | null : null;
+}
+
+async function cachedJson<T>(
+  cacheKey: string,
+  ttlSeconds: number,
+  produce: () => Promise<T>,
+  ttlFor?: (value: T) => number,
+  overwrite = false
+): Promise<T> {
+  const cache = tickerCache();
   const req = new Request(`https://ticker-cache.glz/${encodeURIComponent(cacheKey)}`);
-  if (cache) {
+  if (cache && !overwrite) {
     const hit = await cache.match(req).catch(() => undefined);
     if (hit) return await hit.json() as T;
   }
   const value = await produce();
   if (cache) {
+    const ttl = ttlFor ? ttlFor(value) : ttlSeconds;
     await cache.put(req, new Response(JSON.stringify(value), {
-      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttlSeconds}` }
+      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` }
     })).catch(() => undefined);
   }
   return value;
+}
+
+/** Resolves to `fallback` if `work` takes longer than `ms`, so one slow feed never sinks the response. */
+export async function withinBudget<T>(work: Promise<T>, ms: number, fallback: T, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<T>((resolve) => {
+    timer = setTimeout(() => {
+      console.error(JSON.stringify({ event: "ticker_feed_slow", feed: label, ms }));
+      resolve(fallback);
+    }, ms);
+  });
+  try {
+    return await Promise.race([work.catch(() => fallback), timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
@@ -1041,7 +1078,7 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
     const fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay,length}}}";
     const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}` +
       `&bbox=${trafficBoundingBox(lat, lon)}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present`;
-    const res = await fetch(url, { headers: { accept: "application/json" } }).catch(() => null);
+    const res = await fetch(url, { headers: { accept: "application/json" }, signal: feedTimeout(5000) }).catch(() => null);
     if (!res || !res.ok) {
       console.error(JSON.stringify({ event: "tomtom_traffic_failed", status: res?.status ?? 0 }));
       return { incidents: [], source: "tomtom-error" };
@@ -1051,7 +1088,7 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
       incidents.push({ road: (loc || "LOCAL ROADS").toUpperCase().slice(0, 40), summary: "Roads clear · No active incidents reported", severity: "CLEAR" });
     }
     return { incidents, source: "tomtom" };
-  });
+  }, (v) => (v.source === "tomtom" ? 300 : 60));
 }
 
 // ── Highway travel times (TomTom Routing, live traffic) ─────────────────────────────────────────
@@ -1139,13 +1176,13 @@ export async function fetchTravelTimes(env: any, lat: number, lon: number, nowMs
     const t = await cachedJson(`travel:v1:${c.id}:${inbound ? "in" : "out"}`, 600, async () => {
       const url = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json` +
         `?key=${encodeURIComponent(key)}&traffic=true&computeTravelTimeFor=all&routeRepresentation=summaryOnly&travelMode=car`;
-      const res = await fetch(url, { headers: { accept: "application/json" } }).catch(() => null);
+      const res = await fetch(url, { headers: { accept: "application/json" }, signal: feedTimeout(5000) }).catch(() => null);
       if (!res || !res.ok) {
         console.error(JSON.stringify({ event: "tomtom_route_failed", corridor: c.id, status: res?.status ?? 0 }));
         return null;
       }
       return parseRouteSummary(await res.json().catch(() => ({})));
-    }).catch(() => null);
+    }, (v) => (v ? 600 : 60)).catch(() => null);
     return t ? travelTimeItem(c, inbound, t) : null;
   }));
   return results.filter((x): x is TickerTrafficIncident => Boolean(x));
@@ -1163,21 +1200,28 @@ export async function fetchTickerNews(loc: string, lat?: number, lon?: number): 
   const spanishEdition = "hl=es-419&gl=US&ceid=US:es-419";
   const city = loc.split(",")[0].trim();
   const get = async (url: string) => {
-    const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" } }).catch(() => null);
-    return res && res.ok ? parseGoogleNewsRss(await res.text(), 10) : [];
+    const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 GLZ-TV/2.0" }, signal: feedTimeout(5000) }).catch(() => null);
+    if (!res || !res.ok) {
+      console.error(JSON.stringify({ event: "ticker_news_feed_failed", status: res?.status ?? 0, url: url.replace(/\?.*/, "") }));
+      return [];
+    }
+    return parseGoogleNewsRss(await res.text().catch(() => ""), 10);
   };
   // Local and Puerto Rico use Google News' location ("geo") feeds, the same kind of feed as the national
   // one; the search feed often comes back empty for server requests, so it's only a fallback.
   const geo = (place: string, ed: string) => `https://news.google.com/rss/headlines/section/geo/${encodeURIComponent(place)}?${ed}`;
   const search = (q: string, ed: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${ed}`;
+  // Location feeds all at once (one slow feed doesn't hold up the others); first with 3+ items wins.
+  // The search feed (last URL) is asked only when they all come up short.
   const firstWithResults = async (...urls: string[]) => {
-    let best: { title: string; source: string }[] = [];
-    for (const url of urls) {
-      const items = await get(url);
-      if (items.length >= 3) return items;
-      if (items.length > best.length) best = items;
-    }
-    return best;
+    const fallback = urls.length > 1 ? urls[urls.length - 1] : "";
+    const primary = fallback ? urls.slice(0, -1) : urls;
+    const lists = await Promise.all(primary.map(get));
+    const pick = (all: { title: string; source: string }[][]) =>
+      all.find((items) => items.length >= 3) || all.reduce((a, b) => (b.length > a.length ? b : a), []);
+    const best = pick(lists);
+    if (best.length >= 3 || !fallback) return best;
+    return pick([best, await get(fallback)]);
   };
   const build = async () => {
     const [local, national, pr] = await Promise.all([
@@ -1204,14 +1248,17 @@ export async function fetchTickerNews(loc: string, lat?: number, lon?: number): 
     }));
     return items;
   };
-  const cacheKey = `news:v3:${lang}:${city.toLowerCase()}`;
-  const cached = await cachedJson(cacheKey, 900, build);
-  // Don't keep a result that's missing local news for 15 minutes; try again on the next request.
-  if (city && !cached.some((h) => h.scope === "local")) {
-    const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-    await cache?.delete(new Request(`https://ticker-cache.glz/${encodeURIComponent(cacheKey)}`)).catch(() => undefined);
+  const cacheKey = `news:v4:${lang}:${city.toLowerCase()}`;
+  const lastGoodKey = `news:last:${lang}:${city.toLowerCase()}`;
+  // Full results are kept 15 minutes; results missing local news only 3, so local gets another try soon
+  // without every request refetching every feed.
+  const items = await cachedJson(cacheKey, 900, build, (v) => (city && !v.some((h) => h.scope === "local") ? 180 : 900));
+  if (items.length) {
+    await cachedJson(lastGoodKey, 6 * 3600, async () => items, undefined, true).catch(() => undefined);
+    return items;
   }
-  return cached;
+  // Google didn't answer: keep showing the last headlines we had (up to 6 hours old) instead of none.
+  return await peekCachedJson<TickerHeadline[]>(lastGoodKey) || [];
 }
 
 function tickerParams(request: Request) {
@@ -1227,8 +1274,8 @@ export async function webTrafficFeed(request: Request, env: any, deps: WebTvDeps
   await resolveWebSession(request, env, deps, true);
   const { lat, lon, loc } = tickerParams(request);
   const [{ incidents, source }, travel] = await Promise.all([
-    fetchTickerTraffic(env, lat, lon, loc),
-    fetchTravelTimes(env, lat, lon).catch(() => [])
+    withinBudget(fetchTickerTraffic(env, lat, lon, loc), 8000, { incidents: [] as TickerTrafficIncident[], source: "slow" }, "traffic"),
+    withinBudget(fetchTravelTimes(env, lat, lon), 8000, [] as TickerTrafficIncident[], "travel")
   ]);
   return deps.json({ incidents: [...travel, ...incidents], source }, 200, { "cache-control": "private, max-age=180" });
 }
@@ -1236,6 +1283,6 @@ export async function webTrafficFeed(request: Request, env: any, deps: WebTvDeps
 export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
   await resolveWebSession(request, env, deps, true);
   const { lat, lon, loc } = tickerParams(request);
-  const headlines = await fetchTickerNews(loc, lat, lon).catch(() => []);
+  const headlines = await withinBudget(fetchTickerNews(loc, lat, lon), 9000, [] as TickerHeadline[], "news");
   return deps.json({ headlines }, 200, { "cache-control": "private, max-age=600" });
 }

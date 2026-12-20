@@ -2,6 +2,7 @@
 
 package com.glztv.app
 
+import android.util.Log
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -1342,17 +1343,19 @@ internal fun TvScreen(
     LaunchedEffect(weather?.latitude, weather?.longitude, weather?.location) {
         val w = weather ?: return@LaunchedEffect
         while (true) {
-            runCatching {
+            val feeds = runCatching {
                 withContext(Dispatchers.IO) {
                     GlzHubManager.tickerFeeds(prefs, client, w.latitude, w.longitude, w.location)
                 }
-            }.onSuccess { feeds ->
-                if (feeds != null) {
-                    trafficIncidents = feeds.incidents
-                    if (feeds.headlines.isNotEmpty()) newsHeadlines = feeds.headlines
-                }
+            }.onFailure { Log.w("GlzTicker", "Ticker feeds failed: ${it.message}") }.getOrNull()
+            // Keep what's on screen when a refresh comes back empty or fails, and try again in a minute
+            // instead of waiting five with no news or traffic.
+            if (feeds != null) {
+                if (feeds.incidents.isNotEmpty()) trafficIncidents = feeds.incidents
+                if (feeds.headlines.isNotEmpty()) newsHeadlines = feeds.headlines
             }
-            delay(5 * 60 * 1000L)
+            val complete = feeds != null && feeds.headlines.isNotEmpty() && feeds.incidents.isNotEmpty()
+            delay(if (complete) 5 * 60 * 1000L else 60 * 1000L)
         }
     }
     LaunchedEffect(networkPermissionRevision, networkOverrideRevision) {

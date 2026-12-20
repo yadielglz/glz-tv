@@ -71,6 +71,7 @@ import {
   webNewsFeed,
   fetchTickerTraffic,
   fetchTravelTimes,
+  withinBudget,
   fetchTickerNews,
   type WebTvDeps
 } from "./web-tv";
@@ -1501,10 +1502,12 @@ async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> 
   const lat = Number(url.searchParams.get("lat") || 0);
   const lon = Number(url.searchParams.get("lon") || 0);
   const loc = String(url.searchParams.get("loc") || "").trim().slice(0, 80);
+  // Each feed has its own time budget: a slow Google or TomTom answer drops only that part, never the
+  // whole response (the TV gives up after 20 s and would lose news and traffic together).
   const [traffic, travel, headlines] = await Promise.all([
-    fetchTickerTraffic(env, lat, lon, loc).catch(() => ({ incidents: [], source: "error" })),
-    fetchTravelTimes(env, lat, lon).catch(() => []),
-    fetchTickerNews(loc, lat, lon).catch(() => [])
+    withinBudget(fetchTickerTraffic(env, lat, lon, loc), 8000, { incidents: [], source: "slow" }, "traffic"),
+    withinBudget(fetchTravelTimes(env, lat, lon), 8000, [], "travel"),
+    withinBudget(fetchTickerNews(loc, lat, lon), 9000, [], "news")
   ]);
   // Highway travel times first, then incidents
   return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines } as unknown as JsonValue, 200, {

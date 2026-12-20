@@ -1632,8 +1632,9 @@ if (typeof document !== "undefined") {
         webApi(`/api/v1/web/traffic?${feedQuery}`).catch(() => null),
         webApi(`/api/v1/web/news?${feedQuery}`).catch(() => null)
       ]);
-      state.trafficIncidents = tData?.incidents || [];
-      if (nData?.headlines) state.headlines = nData.headlines;
+      // A failed or empty refresh keeps what's already showing.
+      if (tData?.incidents?.length) state.trafficIncidents = tData.incidents;
+      if (nData?.headlines?.length) state.headlines = nData.headlines;
       ensureTickerRunning();
     } catch {}
   }
