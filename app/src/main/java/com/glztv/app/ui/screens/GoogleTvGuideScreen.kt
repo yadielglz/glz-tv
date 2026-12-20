@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
@@ -265,23 +266,12 @@ fun GoogleTvGuideScreen(
     }
     val screenRootBg = if (liveBackdropActive) Color(0xB8070B14) else DtvChrome.ScreenBg
     val bannerBgBrush = if (liveBackdropActive) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xCC0D131F),
-                0.55f to Color(0xA6080D17),
-                1.00f to Color(0x8A060A12)
-            )
-        )
+        SolidColor(Color(0xB80B111C))
     } else {
         DtvChrome.BannerGradient
     }
     val timelineHeaderBrush = if (liveBackdropActive) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xC4161C28),
-                1.00f to Color(0xB20D121B)
-            )
-        )
+        SolidColor(Color(0xBC111722))
     } else {
         DtvChrome.StripGradient
     }
