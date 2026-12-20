@@ -711,27 +711,29 @@ fun DtvActionButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    // bluebird: square cells, no pills. Focus = black cell + full 4 dp blue bar.
+    // Primary at rest = black cell + dimmed blue bar; secondary = dark panel + hairline.
     val bg = when {
-        isFocused && primary -> Color.White
-        isFocused -> Color.Black
-        primary -> DtvChrome.PrimaryText
-        else -> Color(0xFF171B22)
+        isFocused || primary -> Color.Black
+        else -> Color(0xFF141B26)
     }
-    val fg = when {
-        primary -> Color.Black
-        isFocused -> Color.White
-        else -> DtvChrome.PrimaryText
-    }
-    val border = when {
+    val fg = if (isFocused || primary) Color.White else DtvChrome.PrimaryText
+    val border = if (isFocused || primary) Color.Transparent else DtvChrome.Divider
+    val barColor = when {
         isFocused -> DtvChrome.ElectricBlue
-        primary -> Color.Transparent
-        else -> DtvChrome.Divider
+        primary -> DtvChrome.ElectricBlue.copy(alpha = 0.72f)
+        else -> Color.Transparent
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .height(40.dp)
             .background(bg)
-            .border(if (isFocused) 2.dp else 1.dp, border, RoundedCornerShape(3.dp))
+            .border(1.dp, border)
+            .drawBehind {
+                val bar = 4.dp.toPx()
+                drawRect(barColor, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - bar),
+                    size = androidx.compose.ui.geometry.Size(size.width, bar))
+            }
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -751,7 +753,7 @@ fun DtvActionButton(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -766,8 +768,9 @@ fun DtvActionButton(
         Text(
             text = label,
             color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = if (primary) FontWeight.ExtraBold else FontWeight.Bold,
             maxLines = 1
         )
     }

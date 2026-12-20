@@ -1758,6 +1758,9 @@ if (typeof document !== "undefined") {
     const text = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     $("topClock").textContent = text;
     $("osdClock").textContent = text;
+    const osdDate = $("osdDate");
+    if (osdDate) osdDate.textContent = now.toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" }).replace(",", "");
+    if (state.playerOpen && !$("playerOsd").classList.contains("osd-hidden")) updateOsdProgress();
 
     // NYE Countdown Corner Bug (Dec 31 final 15 min OR Preview mode)
     const bug = $("nyeCornerBug");
@@ -3310,7 +3313,7 @@ if (typeof document !== "undefined") {
     $("paneB").classList.toggle("hidden", !state.multiView);
     $("paneBadgeA").classList.toggle("hidden", !state.multiView);
     $("osdSwapPaneBBtn").classList.toggle("hidden", !state.multiView);
-    $("osdMultiViewBtn").textContent = state.multiView ? "Exit Multi-View" : "Multi-View";
+    setOsdCell("osdMultiViewBtn", state.multiView ? "Exit Multi-View" : "Multi-View", state.multiView ? "blue" : null);
     updatePaneFocus();
   }
 
@@ -3326,25 +3329,88 @@ if (typeof document !== "undefined") {
     $("paneLabelB").textContent = state.paneBChannel ? `CH ${state.paneBChannel.channelNum} · ${state.paneBChannel.title}` : "Click to Pick Channel";
   }
 
+  // bluebird OSD: strip cells are [dot][label]; dot = null | "blue" | "gold".
+  function setOsdCell(id, label, dot = null) {
+    const el = $(id);
+    if (!el) return;
+    const lbl = el.querySelector(".bb-label");
+    if (lbl) lbl.textContent = label; else el.textContent = label;
+    const d = el.querySelector(".bb-dot");
+    if (d) {
+      d.classList.toggle("on", Boolean(dot));
+      d.classList.toggle("gold", dot === "gold");
+    }
+  }
+
+  function formatTimeLeft(ms) {
+    const mins = Math.max(0, Math.ceil(ms / 60000));
+    return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m left` : `${mins}m left`;
+  }
+
+  function updateOsdProgress() {
+    const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
+    const row = $("osdProgressRow");
+    if (!ch || !row) return;
+    let pct = null;
+    let left = "";
+    if (ch.isMovie) {
+      const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
+      if (Number.isFinite(v.duration) && v.duration > 0) {
+        pct = (v.currentTime / v.duration) * 100;
+        left = formatTimeLeft((v.duration - v.currentTime) * 1000);
+      }
+    } else {
+      const prog = getCurrentProgram(ch);
+      if (prog) {
+        pct = prog.pct;
+        left = formatTimeLeft(prog.stop - Date.now());
+      }
+    }
+    row.classList.toggle("hidden", pct == null);
+    if (pct != null) {
+      $("osdProgressFill").style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      $("osdTimeLeft").textContent = left;
+    }
+  }
+
   function updateOsdMeta() {
     const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
     if (!ch) return;
-    $("osdChNum").textContent = ch.isMovie ? "ON DEMAND" : `CH ${ch.channelNum}`;
-    $("osdGroup").textContent = ch.group ? `· ${ch.group}` : "";
+    $("osdChNum").textContent = ch.isMovie ? "VOD" : String(ch.channelNum ?? "--");
     $("osdTitle").textContent = ch.title || "GLZ TV";
     const prog = ch.isMovie ? null : getCurrentProgram(ch);
-    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? "Movie Stream" : "Live Broadcast");
+    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? (ch.title || "Movie") : "Live Broadcast");
+    $("osdTime").textContent = prog
+      ? `${formatSlotTime(prog.start)} - ${formatSlotTime(prog.stop)}`
+      : (ch.isMovie ? "On Demand" : "Live");
+    $("osdGroup").textContent = ch.group ? `, ${ch.group}` : "";
     $("osdLiveDot").classList.toggle("hidden", Boolean(ch.isMovie));
     const logo = $("osdLogo");
     if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
     else logo.classList.add("hidden");
+    updateOsdProgress();
 
     const v = state.focusedPane === "B" ? $("playerVideoB") : $("playerVideoA");
-    $("osdPlayPauseBtn").textContent = v.paused ? "Play" : "Pause";
+    setOsdCell("osdPlayPauseBtn", v.paused ? "Play" : "Pause", v.paused ? "blue" : null);
     $("osdRestartBtn")?.classList.toggle("hidden", !ch.isMovie);
     $("osdMuteBtn").textContent = v.muted ? "Unmute" : "Mute";
-    $("osdFavBtn").textContent = isChannelFavorite(ch) ? "★ Favorited" : "☆ Favorite";
+    const fav = isChannelFavorite(ch);
+    setOsdCell("osdFavBtn", "Favorite", fav ? "gold" : null);
     $("osdFavBtn").classList.toggle("hidden", Boolean(ch.isMovie));
+    updateOsdCcCell();
+  }
+
+  function updateOsdCcCell() {
+    const sel = $("osdCaptionSelect");
+    setOsdCell("osdCcBtn", "CC", sel && sel.value !== "off" ? "blue" : null);
+  }
+
+  function setOsdMoreOpen(open) {
+    const panel = $("osdMorePanel");
+    if (!panel) return;
+    panel.classList.toggle("hidden", !open);
+    $("osdMoreBtn")?.setAttribute("aria-expanded", open ? "true" : "false");
+    setOsdCell("osdMoreBtn", open ? "Close" : "More", open ? "blue" : null);
   }
 
   function syncCaptions(hls) {
@@ -3366,7 +3432,9 @@ if (typeof document !== "undefined") {
     clearTimeout(state.osdTimer);
     if (!state.drawerMode) {
       state.osdTimer = setTimeout(() => {
-        if (state.playerOpen && !state.drawerMode) $("playerOsd").classList.add("osd-hidden");
+        if (state.playerOpen && !state.drawerMode && $("osdMorePanel").classList.contains("hidden")) {
+          $("playerOsd").classList.add("osd-hidden");
+        }
       }, 6000);
     }
   }
@@ -3438,6 +3506,7 @@ if (typeof document !== "undefined") {
     if (!state.playerOpen || !state.channels.length) return;
     if (state.drawerMode) closeQuickDrawer();
     $("playerOsd").classList.add("osd-hidden");
+    setOsdMoreOpen(false);
     const isAlreadyOpen = state.surferIndex >= 0 && !$("channelSurferBanner").classList.contains("hidden");
     if (!isAlreadyOpen) {
       // Start-on-current channel (9s dwell parity with Android TV & Roku)
@@ -3562,7 +3631,7 @@ if (typeof document !== "undefined") {
     const next = presets[(presets.indexOf(state.sleepMinutes) + 1) % presets.length];
     state.sleepMinutes = next;
     clearTimeout(state.sleepTimerId);
-    $("osdSleepBtn").textContent = next ? `Sleep: ${next}m` : "Sleep: Off";
+    setOsdCell("osdSleepBtn", next ? `Sleep ${next}m` : "Sleep", next ? "blue" : null);
     if (next > 0) {
       showToast(`Sleep timer set for ${next} min`);
       state.sleepTimerId = setTimeout(() => {
@@ -4206,7 +4275,7 @@ if (typeof document !== "undefined") {
       if (state.multiView) { state.focusedPane = "A"; updatePaneFocus(); updateOsdMeta(); showOsd(); }
       else {
         const hidden = $("playerOsd").classList.contains("osd-hidden");
-        if (hidden) showOsd(); else $("playerOsd").classList.add("osd-hidden");
+        if (hidden) showOsd(); else { $("playerOsd").classList.add("osd-hidden"); setOsdMoreOpen(false); }
       }
     });
     $("paneB").addEventListener("click", () => {
@@ -4295,7 +4364,24 @@ if (typeof document !== "undefined") {
       else if ($("playerOverlay").requestFullscreen) $("playerOverlay").requestFullscreen().catch(() => {});
       else if (typeof v.webkitEnterFullscreen === "function") v.webkitEnterFullscreen();
     });
+    $("osdMoreBtn").addEventListener("click", () => {
+      const open = $("osdMorePanel").classList.contains("hidden");
+      setOsdMoreOpen(open);
+      showOsd();
+      if (open) setTimeout(() => setTvFocus($("osdMorePanel").querySelector("button:not(.hidden)")), 20);
+    });
+    $("osdCcBtn").addEventListener("click", () => {
+      // Cycle Off → track 1 → track 2 … → Off (the full list is in More → Captions).
+      const sel = $("osdCaptionSelect");
+      if (!sel || sel.options.length < 2) { showToast("No captions on this stream"); return; }
+      sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+      sel.dispatchEvent(new Event("change"));
+      const label = sel.options[sel.selectedIndex]?.textContent || "Off";
+      showToast(sel.value === "off" ? "Captions off" : `Captions: ${label}`);
+      showOsd();
+    });
     $("osdCaptionSelect").addEventListener("change", (e) => {
+      updateOsdCcCell();
       const val = e.target.value;
       if (state.hlsA) state.hlsA.subtitleTrack = val.startsWith("hls:") ? Number(val.slice(4)) : -1;
       Array.from($("playerVideoA").textTracks || []).forEach((t, i) => { t.mode = val === `native:${i}` ? "showing" : "disabled"; });
@@ -4553,8 +4639,13 @@ if (typeof document !== "undefined") {
         closeQuickDrawer();
       } else if (state.playerOpen && !$("channelSurferBanner").classList.contains("hidden")) {
         dismissSurfer();
+      } else if (state.playerOpen && !$("osdMorePanel").classList.contains("hidden")) {
+        setOsdMoreOpen(false);
+        showOsd();
+        setTimeout(() => setTvFocus($("osdMoreBtn")), 20);
       } else if (state.playerOpen && !$("playerOsd").classList.contains("osd-hidden")) {
         $("playerOsd").classList.add("osd-hidden");
+        setOsdMoreOpen(false);
       } else if (state.playerOpen) {
         closePlayer();
       } else if (state.activeTab === "guide" && state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) {
