@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,9 +36,7 @@ import com.glztv.app.ui.theme.formatDtvCompactTime
 /** How far ahead the Mini EPG shows programmes. */
 const val MINI_EPG_WINDOW_MS = 2L * 60 * 60 * 1000
 
-private val MiniEpgGradient = Brush.verticalGradient(
-    listOf(Color(0xF20B1220), Color(0xF5070B14))
-)
+private val MiniEpgGradient: Brush = SolidColor(Color(0xF40A0F1A))
 
 /**
  * Mini EPG opened with DOWN while watching: a channel surfer that shows three stacked channels

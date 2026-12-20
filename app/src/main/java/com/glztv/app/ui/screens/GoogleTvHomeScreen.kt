@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
@@ -312,14 +313,8 @@ fun GoogleTvHomeScreen(
                     Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color(0xD90A0D12),
-                                    0.45f to Color(0x8C0A0D12),
-                                    0.72f to Color(0xCC0C1017),
-                                    1.00f to Color(0xF20B0F16)
-                                )
-                            )
+                            // bluebird flat: one even scrim over the property backdrop
+                            SolidColor(Color(0xC70A0D12))
                         )
                 )
             }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,22 +61,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val DtvBannerGradient = Brush.verticalGradient(
-    colorStops = arrayOf(
-        0.00f to Color(0xF51E2228),
-        0.44f to Color(0xF7111419),
-        0.52f to Color(0xFA090B0E),
-        1.00f to Color(0xFC040507)
-    )
-)
-
-private val DtvMenuStripGradient = Brush.verticalGradient(
-    colorStops = arrayOf(
-        0.00f to Color(0xFA22262D),
-        0.45f to Color(0xFA171A20),
-        1.00f to Color(0xFA111419)
-    )
-)
+// bluebird (1.52.1.50): flat surfaces, no glossy gradients.
+private val DtvBannerGradient: Brush = SolidColor(Color(0xF20A0D13))
+private val DtvMenuStripGradient: Brush = SolidColor(Color(0xFA0B0E14))
 
 private val DtvElectricBlue = Color(0xFF1990FF)
 private val DtvDivider = Color(0xFF2E343E)
@@ -170,7 +159,9 @@ fun GoogleTvPlayerOsd(
         ?: channel.eventTitle?.takeIf { it.isNotBlank() }
         ?: channel.name
 
-    // Exact v1.48.7.15 OSD button order: Guide, Info, CC, Audio, Apps, Multi-View, Favorite, Sleep
+    // 1.52.1.50: 6 primary cells + More (Guide, Info, CC, Multi-View, Favorite, Sleep, More).
+    // Audio, Apps and Channels live in the More row, which opens above the banner.
+    var showMore by remember(channel.id) { mutableStateOf(false) }
     val tabs = listOf(
         DtvOsdTab(
             id = "guide",
@@ -199,22 +190,6 @@ fun GoogleTvPlayerOsd(
             }
         ),
         DtvOsdTab(
-            id = "audio",
-            label = "Audio",
-            onClick = {
-                onInteraction()
-                onOpenAudioSelector()
-            }
-        ),
-        DtvOsdTab(
-            id = "apps",
-            label = "Apps",
-            onClick = {
-                onInteraction()
-                onOpenApps()
-            }
-        ),
-        DtvOsdTab(
             id = "multiview",
             label = "Multi-View",
             onClick = {
@@ -239,8 +214,51 @@ fun GoogleTvPlayerOsd(
                 onInteraction()
                 onCycleSleepTimer()
             }
+        ),
+        DtvOsdTab(
+            id = "more",
+            label = if (showMore) "Close" else "More",
+            indicatorColor = if (showMore) DtvElectricBlue else null,
+            onClick = {
+                onInteraction()
+                showMore = !showMore
+            }
         )
     )
+
+    val moreTabs = listOf(
+        DtvOsdTab(
+            id = "audio",
+            label = "Audio",
+            onClick = {
+                onInteraction()
+                onOpenAudioSelector()
+            }
+        ),
+        DtvOsdTab(
+            id = "apps",
+            label = "Apps",
+            onClick = {
+                onInteraction()
+                onOpenApps()
+            }
+        ),
+        DtvOsdTab(
+            id = "channels",
+            label = "Channels",
+            onClick = {
+                onInteraction()
+                onOpenChannels()
+            }
+        )
+    )
+    val moreRequesters = remember(moreTabs.size) { List(moreTabs.size) { FocusRequester() } }
+    LaunchedEffect(showMore) {
+        if (showMore) {
+            kotlinx.coroutines.delay(60)
+            runCatching { moreRequesters.first().requestFocus() }
+        }
+    }
 
     val focusRequesters = remember(tabs.size, firstButtonFocusRequester) {
         List(tabs.size) { index ->
@@ -342,13 +360,33 @@ fun GoogleTvPlayerOsd(
             }
         }
 
-        // ── 1. Glossy Dark Channel Banner ─────────────────────────────────────────
+        // ── 0b. More row (Audio · Apps · Channels): same flat cells, above the banner ─
+        AnimatedVisibility(
+            visible = showMore,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.09f)))
+                OsdCellRow(
+                    items = moreTabs,
+                    requesters = moreRequesters,
+                    compact = viewport.isCompactHeight,
+                    upTarget = null,
+                    downTarget = focusRequesters[tabs.lastIndex],
+                    onInteraction = onInteraction
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(DtvDivider))
+            }
+        }
+
+        // ── 1. Flat Channel Banner ─────────────────────────────────────────
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DtvBannerGradient)
         ) {
-            // Subtle glossy top edge highlight
+            // Flat hairline on the banner's top edge
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -512,72 +550,15 @@ fun GoogleTvPlayerOsd(
             )
         }
 
-        // ── 2. Attached DirecTV-Style Horizontal Options Menu Strip ───────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (viewport.isCompactHeight) 42.dp else 48.dp)
-                .background(DtvMenuStripGradient),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val requester = focusRequesters[index]
-                val prevRequester = if (index > 0) focusRequesters[index - 1] else null
-                val nextRequester = if (index < tabs.lastIndex) focusRequesters[index + 1] else null
-
-                DtvStripTabItem(
-                    tab = tab,
-                    compact = viewport.isCompactHeight,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .focusRequester(requester)
-                        .focusProperties {
-                            left = prevRequester ?: requester
-                            right = nextRequester ?: requester
-                            down = requester
-                        }
-                        .onKeyEvent { keyEvent ->
-                            if (keyEvent.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
-                                when (keyEvent.nativeKeyEvent.keyCode) {
-                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                        onInteraction()
-                                        if (prevRequester != null) {
-                                            runCatching { prevRequester.requestFocus() }
-                                        }
-                                        return@onKeyEvent true
-                                    }
-                                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                        onInteraction()
-                                        if (nextRequester != null) {
-                                            runCatching { nextRequester.requestFocus() }
-                                        }
-                                        return@onKeyEvent true
-                                    }
-                                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                                    android.view.KeyEvent.KEYCODE_ENTER,
-                                    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-                                    android.view.KeyEvent.KEYCODE_SPACE -> {
-                                        tab.onClick()
-                                        return@onKeyEvent true
-                                    }
-                                }
-                            }
-                            false
-                        },
-                    onFocus = onInteraction
-                )
-
-                if (index < tabs.lastIndex) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(DtvDivider.copy(alpha = 0.75f))
-                    )
-                }
-            }
-        }
+        // ── 2. Flat Options Strip: 6 primary cells + More ──────────────────────────
+        OsdCellRow(
+            items = tabs,
+            requesters = focusRequesters,
+            compact = viewport.isCompactHeight,
+            upTarget = if (showMore) moreRequesters.first() else null,
+            downTarget = null,
+            onInteraction = onInteraction
+        )
 
         // Bottom hairline shadow under menu strip (meets Ticker top edge flush)
         Box(
@@ -586,6 +567,94 @@ fun GoogleTvPlayerOsd(
                 .height(1.dp)
                 .background(Color.Black.copy(alpha = 0.85f))
         )
+    }
+}
+
+/** One flat row of equal OSD cells with D-pad left/right wiring (used by the strip and the More row). */
+@Composable
+private fun OsdCellRow(
+    items: List<DtvOsdTab>,
+    requesters: List<FocusRequester>,
+    compact: Boolean,
+    upTarget: FocusRequester?,
+    downTarget: FocusRequester?,
+    onInteraction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (compact) 42.dp else 48.dp)
+            .background(DtvMenuStripGradient),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { index, tab ->
+            val requester = requesters[index]
+            val prevRequester = if (index > 0) requesters[index - 1] else null
+            val nextRequester = if (index < items.lastIndex) requesters[index + 1] else null
+
+            DtvStripTabItem(
+                tab = tab,
+                compact = compact,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .focusRequester(requester)
+                    .focusProperties {
+                        left = prevRequester ?: requester
+                        right = nextRequester ?: requester
+                        down = downTarget ?: requester
+                        if (upTarget != null) up = upTarget
+                    }
+                    .onKeyEvent { keyEvent ->
+                        if (keyEvent.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                            when (keyEvent.nativeKeyEvent.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    onInteraction()
+                                    if (prevRequester != null) runCatching { prevRequester.requestFocus() }
+                                    return@onKeyEvent true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    onInteraction()
+                                    if (nextRequester != null) runCatching { nextRequester.requestFocus() }
+                                    return@onKeyEvent true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                                    if (upTarget != null) {
+                                        onInteraction()
+                                        runCatching { upTarget.requestFocus() }
+                                        return@onKeyEvent true
+                                    }
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    if (downTarget != null) {
+                                        onInteraction()
+                                        runCatching { downTarget.requestFocus() }
+                                        return@onKeyEvent true
+                                    }
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                android.view.KeyEvent.KEYCODE_ENTER,
+                                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+                                android.view.KeyEvent.KEYCODE_SPACE -> {
+                                    tab.onClick()
+                                    return@onKeyEvent true
+                                }
+                            }
+                        }
+                        false
+                    },
+                onFocus = onInteraction
+            )
+
+            if (index < items.lastIndex) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(DtvDivider.copy(alpha = 0.75f))
+                )
+            }
+        }
     }
 }
 

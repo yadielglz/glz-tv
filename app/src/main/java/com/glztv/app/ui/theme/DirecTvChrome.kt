@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -80,41 +81,13 @@ object DtvChrome {
     val SecondaryText = Color(0xFF8A929E)
     val MutedText = Color(0xFF636B77)
 
-    val TopBarGradient = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF23272F),
-            0.50f to Color(0xFF15181E),
-            1.00f to Color(0xFF0D0F13)
-        )
-    )
-    val BannerGradient = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF1C2027),
-            0.48f to Color(0xFF101318),
-            1.00f to Color(0xFF080A0D)
-        )
-    )
-    val StripGradient = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF20242B),
-            0.50f to Color(0xFF16191F),
-            1.00f to Color(0xFF101318)
-        )
-    )
-    val CardGradient = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF191D25),
-            0.55f to Color(0xFF12151B),
-            1.00f to Color(0xFF0D1014)
-        )
-    )
-    val PanelBgGradient = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF1A1E24),
-            0.35f to Color(0xFF0E1116),
-            1.00f to Color(0xFF06080B)
-        )
-    )
+    // bluebird (1.52.1.50): flat surfaces, no glossy gradients. Names kept so every
+    // screen that uses these tokens goes flat without touching call sites.
+    val TopBarGradient: Brush = SolidColor(Color(0xFF0B0F16))
+    val BannerGradient: Brush = SolidColor(Color(0xFF0C1320))
+    val StripGradient: Brush = SolidColor(Color(0xFF0B0E14))
+    val CardGradient: Brush = SolidColor(Color(0xFF0C1017))
+    val PanelBgGradient: Brush = SolidColor(Color(0xFF06080B))
 }
 
 enum class DtvNavTab(val label: String) {
