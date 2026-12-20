@@ -56,6 +56,13 @@ test("incident details read like a traffic report: road, direction, where, delay
   assert.match(items[0].summary, /^Traffic stopped on I-4 W at US-27 exit \(\+12 min\) \(~\d+ mph\)$/);
   const mph = Number(/~(\d+) mph/.exec(items[0].summary)[1]);
   assert.ok(mph > 5 && mph < 20, `about 13 mph through a 3-mile, 12-minute jam (got ${mph})`);
+  // Structured fields for "Major Stop: I-4 W @ US 27 | +12 min | 13 MPH"
+  assert.equal(items[0].event, "Stop");
+  assert.equal(items[0].direction, "W");
+  assert.equal(items[0].route, "I-4");
+  assert.equal(items[0].at, "US 27");
+  assert.equal(items[0].delayMinutes, 12);
+  assert.equal(items[0].mph, mph);
 });
 
 test("bounding box stays under TomTom's 10,000 km² limit", () => {
@@ -158,4 +165,18 @@ test("a slow feed only drops its own part of the ticker response", async () => {
   assert.ok(Date.now() - started < 400);
   assert.deepEqual(await withinBudget(Promise.resolve(["ok"]), 50, [], "news"), ["ok"]);
   assert.deepEqual(await withinBudget(Promise.reject(new Error("x")), 50, ["fallback"], "news"), ["fallback"]);
+});
+
+test("each incident gets the area it's in from TomTom reverse geocoding", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/reverseGeocode/")) return Response.json({ addresses: [{ address: { municipalitySubdivision: "ChampionsGate", municipality: "Davenport" } }] });
+    return Response.json({ incidents: [{
+      geometry: { type: "LineString", coordinates: [[-81.62, 28.23], [-81.70, 28.228]] },
+      properties: { iconCategory: 6, magnitudeOfDelay: 3, events: [{ description: "Stationary traffic" }], from: "US 27 Exit", roadNumbers: ["I-4"], delay: 540, length: 3000 }
+    }] });
+  };
+  const { incidents } = await fetchTickerTraffic({ TOMTOM_API_KEY: "k" }, 28.11, -81.62, "Haines City, FL");
+  assert.equal(incidents[0].area, "ChampionsGate");
+  assert.equal(incidents[0]._point, undefined, "internal point isn't sent to apps");
 });

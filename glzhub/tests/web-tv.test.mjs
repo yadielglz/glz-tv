@@ -95,16 +95,21 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 3);
   const firstIdx = (prefix) => tags.findIndex((t) => t.startsWith(prefix));
   assert.ok(firstIdx("NEWS|LOCAL") < firstIdx("NEWS|NATIONAL"));
-  assert.ok(firstIdx("NEWS|PUERTO RICO") < firstIdx("WEATHER|CURRENT"));
+  assert.ok(firstIdx("NEWS|PUERTO RICO") < firstIdx("WEATHER|NOW"));
   assert.ok(firstIdx("WEATHER|5-DAY") < firstIdx("TRAFFIC|"));
   assert.ok(firstIdx("TRAFFIC|") < firstIdx("SPORTS|"));
   assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NFL", "NBA", "NHL"]);
-  // Each league opens with an intro card under the same SPORTS tag
-  const sportsTypes = slides.filter((s) => s.category === "SPORTS").map((s) => `${s.type}:${s.sub}`);
-  assert.deepEqual(sportsTypes, ["league_intro:NFL", "game:NFL", "league_intro:NBA", "game:NBA", "league_intro:NHL", "game:NHL"]);
-  assert.equal(slides.find((s) => s.type === "weather_current").durationMs, 6000);
-  assert.equal(slides.find((s) => s.type === "weather_forecast").durationMs, 7000);
-  assert.equal(slides.find((s) => s.type === "traffic").shield.kind, "fl-toll");
+  // Three tag levels: [SPORTS | NHL | LIVE], [NEWS | LOCAL | source], [WEATHER | 5-DAY | day], [TRAFFIC | area | shield]
+  const nhl = slides.find((s) => s.type === "game" && s.league === "NHL");
+  assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
+  assert.equal(nhl.subIntro, "NHL HOCKEY");
+  assert.equal(slides.find((s) => s.type === "news").third.label, "S");
+  assert.equal(slides.find((s) => s.type === "weather_now").durationMs, 6000);
+  const day = slides.find((s) => s.type === "weather_day");
+  assert.equal(day.sub, "5-DAY");
+  assert.equal(day.third.label, "SATURDAY");
+  assert.equal(slides.find((s) => s.type === "traffic").third.shield.kind, "fl-toll");
+  assert.equal(slides.find((s) => s.type === "traffic").categoryIntroDetail, "NEAR ORLANDO");
 
   const noPr = buildTickerSlides({ headlines, includePuertoRico: false, options: { showSports: false, showWeather: false, showTraffic: false } });
   assert.ok(!noPr.some((s) => s.sub === "PUERTO RICO"), "PR news only when the lineup has PR channels");
@@ -139,11 +144,11 @@ test("road shields: Interstate, US, Florida (toll), Georgia, Texas/Virginia/Puer
   const tt = buildTickerSlides({
     weather: { location: "Haines City, FL", temp: 70, code: 0 },
     trafficIncidents: [
-      { road: "I-4", summary: "Crash", severity: "MAJOR" },
+      { road: "I-4", summary: "Crash", severity: "MAJOR", area: "ChampionsGate" },
       { road: "I-4", kind: "travel", route: "US-27 → Disney", minutes: 25, delayMinutes: 5, summary: "US-27 → Disney · 25 min (+5)", severity: "MODERATE" }
     ]
   }).filter((x) => x.category === "TRAFFIC").map((x) => x.sub);
-  assert.deepEqual(tt, ["TRAVEL TIMES", "NEAR HAINES CITY"]);
+  assert.deepEqual(tt, ["TRAVEL TIMES", "CHAMPIONSGATE"]);
   assert.equal(locationStateCode("Champions Gate, FL"), "FL");
   assert.equal(locationStateCode("San Juan, Puerto Rico"), "PR");
   assert.equal(lineupHasPuertoRico([{ group: "Local PR", title: "WAPA" }]), true);

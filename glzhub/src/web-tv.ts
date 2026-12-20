@@ -806,6 +806,12 @@ export interface TickerTrafficIncident {
   severity: "MAJOR" | "MODERATE" | "MINOR" | "CLEAR";
   /** "travel" = a highway travel time (route, minutes, delayMinutes); absent = an incident. */
   kind?: "travel";
+  /** Incidents: short event ("Stop", "Crash"), direction (N/E/S/W), where ("US 27"), area ("ChampionsGate"), speed. */
+  event?: string;
+  direction?: string;
+  at?: string;
+  area?: string;
+  mph?: number;
   route?: string;
   minutes?: number;
   delayMinutes?: number;
@@ -936,6 +942,31 @@ const TRAFFIC_EVENT_SHORT: Array<[RegExp, string]> = [
   [/road ?works|roadwork|construction|maintenance/i, "Roadwork"],
   [/broken.?down|disabled vehicle/i, "Disabled vehicle"]
 ];
+/** One- or two-word event for the ticker line ("Major Stop: I-4 W @ US 27"). */
+const TRAFFIC_EVENT_WORD: Array<[RegExp, string]> = [
+  [/^stationary traffic|traffic stopped/i, "Stop"],
+  [/^queuing traffic|^slow traffic/i, "Slowdown"],
+  [/^heavy traffic/i, "Heavy Traffic"],
+  [/^(accident|crash)/i, "Crash"],
+  [/^closed|road closed/i, "Closure"],
+  [/lane closed|lanes? closed|lane restriction/i, "Lane Closure"],
+  [/road ?works|roadwork|construction|maintenance/i, "Roadwork"],
+  [/broken.?down|disabled vehicle/i, "Disabled Vehicle"],
+  [/flood/i, "Flooding"]
+];
+export function trafficEventWord(description: string): string {
+  for (const [re, to] of TRAFFIC_EVENT_WORD) if (re.test(description)) return to;
+  return "Incident";
+}
+
+/** "US-27 exit" → "US 27", "Exit 55 (US-27)" → "Exit 55 (US 27)": route numbers as people write them. */
+export function tickerPlaceText(text: string): string {
+  return String(text || "")
+    .replace(/\b(US|SR|CR)-(\d{1,4})\b/g, "$1 $2")
+    .replace(/\s+exit$/i, "")
+    .trim();
+}
+
 function shortTrafficEvent(description: string): string {
   for (const [re, to] of TRAFFIC_EVENT_SHORT) if (re.test(description)) return to;
   return description.split(/[.;]/)[0].trim().slice(0, 40);
@@ -974,14 +1005,43 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     const roadName = florida && route ? FL_ROAD_NAMES[route] || "" : "";
     const severe = magnitude >= 3 || icon === "accident" || icon === "roadClosed" || icon === "flooding";
     const severity: TickerTrafficIncident["severity"] = severe ? "MAJOR" : magnitude === 2 ? "MODERATE" : "MINOR";
-    return { road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), roadName, summary, severity, rank: (severe ? 10 : magnitude) * 10_000 + delaySec };
+    const coords = ((raw as Record<string, any>)?.geometry?.coordinates || []) as unknown[];
+    const first = Array.isArray(coords[0]) ? (coords[0] as number[]) : (coords as number[]);
+    const point = Number.isFinite(Number(first?.[1])) && Number.isFinite(Number(first?.[0])) ? { lat: Number(first[1]), lon: Number(first[0]) } : null;
+    return {
+      road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), roadName, summary, severity,
+      event: trafficEventWord(String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "")),
+      direction: dir, at: tickerPlaceText(fromText || toText), route,
+      delayMinutes: delaySec >= 60 ? Math.round(delaySec / 60) : 0, mph,
+      point, rank: (severe ? 10 : magnitude) * 10_000 + delaySec
+    };
   });
   // Skip trivial slowdowns; keep the most serious first.
   return rows
     .filter((r) => r.severity !== "MINOR" || rows.length <= max)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, max)
-    .map(({ road, roadName, summary, severity }) => ({ road, ...(roadName ? { roadName } : {}), summary, severity }));
+    .map(({ road, roadName, summary, severity, event, direction, at, route, delayMinutes, mph, point }) => ({
+      road, ...(roadName ? { roadName } : {}), summary, severity, event, direction, at, route, delayMinutes, mph,
+      ...(point ? { _point: point } : {})
+    }) as TickerTrafficIncident);
+}
+
+/**
+ * Neighborhood or town for a spot ("ChampionsGate", "Kissimmee"), from TomTom reverse geocoding.
+ * Cached 30 days per ~1 km square, so the same stretch of road is looked up once.
+ */
+export async function trafficAreaName(env: any, lat: number, lon: number): Promise<string> {
+  const key = String(env?.TOMTOM_API_KEY || "").trim();
+  if (!key || !Number.isFinite(lat) || !Number.isFinite(lon)) return "";
+  return cachedJson(`area:v1:${lat.toFixed(2)},${lon.toFixed(2)}`, 30 * 86400, async () => {
+    const url = `https://api.tomtom.com/search/2/reverseGeocode/${lat.toFixed(5)},${lon.toFixed(5)}.json?key=${encodeURIComponent(key)}&radius=2000&language=en-US`;
+    const res = await fetch(url, { headers: { accept: "application/json" }, signal: feedTimeout(4000) }).catch(() => null);
+    if (!res || !res.ok) return "";
+    const data = await res.json().catch(() => ({})) as { addresses?: Array<{ address?: Record<string, string> }> };
+    const a = data.addresses?.[0]?.address || {};
+    return String(a.municipalitySubdivision || a.municipality || a.countrySecondarySubdivision || "").split(",")[0].trim().slice(0, 32);
+  }, (v) => (v ? 30 * 86400 : 600)).catch(() => "");
 }
 
 /** Google News RSS -> headlines. Titles come as "Headline - Source"; <source> wins when present. */
@@ -1077,7 +1137,7 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
   if (!key || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
     return { incidents: [], source: key ? "no-location" : "no-key" };
   }
-  return cachedJson(`traffic:v3:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
+  return cachedJson(`traffic:v4:${lat.toFixed(2)},${lon.toFixed(2)}`, 300, async () => {
     const fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,roadNumbers,delay,length}}}";
     const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}` +
       `&bbox=${trafficBoundingBox(lat, lon)}&fields=${encodeURIComponent(fields)}&language=en-US&timeValidityFilter=present`;
@@ -1087,6 +1147,13 @@ export async function fetchTickerTraffic(env: any, lat: number, lon: number, loc
       return { incidents: [], source: "tomtom-error" };
     }
     const incidents = parseTomTomIncidents(await res.json().catch(() => ({})), 6, isFloridaPoint(lat, lon));
+    // Where each incident is ("ChampionsGate"), for [TRAFFIC | area | shield] in the ticker.
+    await Promise.all(incidents.map(async (inc) => {
+      const pt = (inc as any)._point as { lat: number; lon: number } | undefined;
+      delete (inc as any)._point;
+      const area = pt ? await trafficAreaName(env, pt.lat, pt.lon) : "";
+      if (area) inc.area = area;
+    }));
     if (!incidents.length) {
       incidents.push({ road: (loc || "LOCAL ROADS").toUpperCase().slice(0, 40), summary: "Roads clear · No active incidents reported", severity: "CLEAR" });
     }
