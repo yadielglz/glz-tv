@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.60">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.52.1.70">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -428,7 +428,7 @@
             </div>
           </div>
 
-          <!-- 6 primary cells + More (1.52.1.60); extras live in the More row above the banner -->
+          <!-- 6 primary cells + More (1.52.1.70); extras live in the More row above the banner -->
           <div class="bb-osd-strip" role="toolbar" aria-label="Player controls">
             <button id="osdGuideViewBtn" class="bb-osd-tab active" type="button" title="Browse Guide over live video">Guide</button>
             <button id="osdPlayPauseBtn" class="bb-osd-tab" type="button">Pause</button>
@@ -502,6 +502,10 @@
         <div class="settings-group-label">Appearance</div>
         <div id="hubSettingsLockBanner" class="setting-help hidden" style="color:#38bdf8;font-weight:600;">
           Managed &amp; locked by GLZ Hub — contact your administrator to change Appearance &amp; Ticker settings.
+        </div>
+        <div class="setting-row">
+          <span class="setting-row-name">Font <small class="setting-row-hint">this browser</small></span>
+          <button id="setFontBtn" class="setting-toggle on" type="button" title="Cycle the app font">Barlow</button>
         </div>
         <div class="setting-row">
           <span class="setting-row-name">Holiday Theme</span>
@@ -661,6 +665,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.52.1.60"></script>
+  <script type="module" src="/tv/tv.js?v=1.52.1.70"></script>
 </body>
 </html>

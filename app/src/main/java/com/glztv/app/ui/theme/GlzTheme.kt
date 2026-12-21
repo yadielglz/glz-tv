@@ -8,6 +8,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -19,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glztv.app.R
 
-val BarlowFontFamily = FontFamily(
+private val BarlowBody = FontFamily(
     Font(R.font.barlow_light, FontWeight.Light),
     Font(R.font.barlow_regular, FontWeight.Normal),
     Font(R.font.barlow_medium, FontWeight.Medium),
@@ -29,7 +33,7 @@ val BarlowFontFamily = FontFamily(
     Font(R.font.barlow_bold, FontWeight.Black)
 )
 
-val BarlowCondensedFontFamily = FontFamily(
+private val BarlowCondensed = FontFamily(
     Font(R.font.barlow_condensed_medium, FontWeight.Normal),
     Font(R.font.barlow_condensed_medium, FontWeight.Medium),
     Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
@@ -37,9 +41,84 @@ val BarlowCondensedFontFamily = FontFamily(
     Font(R.font.barlow_condensed_bold, FontWeight.ExtraBold)
 )
 
+/** Body family from static cuts named <prefix>_light/_regular/_medium/_semibold/_bold. */
+private fun bodyFamily(light: Int, regular: Int, medium: Int, semibold: Int, bold: Int) = FontFamily(
+    Font(light, FontWeight.Light),
+    Font(regular, FontWeight.Normal),
+    Font(medium, FontWeight.Medium),
+    Font(semibold, FontWeight.SemiBold),
+    Font(bold, FontWeight.Bold),
+    Font(bold, FontWeight.ExtraBold),
+    Font(bold, FontWeight.Black)
+)
+
+/** Condensed family (numbers, cells, labels) from _condensed_medium/_semibold/_bold. */
+private fun condensedFamily(medium: Int, semibold: Int, bold: Int) = FontFamily(
+    Font(medium, FontWeight.Normal),
+    Font(medium, FontWeight.Medium),
+    Font(semibold, FontWeight.SemiBold),
+    Font(bold, FontWeight.Bold),
+    Font(bold, FontWeight.ExtraBold)
+)
+
+/**
+ * 1.52.1.70: app-wide font, picked in Settings → Appearance. Each choice pairs a body family
+ * with a condensed family for numbers, cells and labels. All are SIL OFL (see assets/licenses).
+ */
+enum class GlzFontChoice(val id: String, val label: String, body: () -> FontFamily, condensed: () -> FontFamily) {
+    Barlow("barlow", "Barlow", { BarlowBody }, { BarlowCondensed }),
+    Archivo(
+        "archivo", "Archivo",
+        { bodyFamily(R.font.archivo_light, R.font.archivo_regular, R.font.archivo_medium, R.font.archivo_semibold, R.font.archivo_bold) },
+        { condensedFamily(R.font.archivo_condensed_medium, R.font.archivo_condensed_semibold, R.font.archivo_condensed_bold) }
+    ),
+    Saira(
+        "saira", "Saira",
+        { bodyFamily(R.font.saira_light, R.font.saira_regular, R.font.saira_medium, R.font.saira_semibold, R.font.saira_bold) },
+        { condensedFamily(R.font.saira_condensed_medium, R.font.saira_condensed_semibold, R.font.saira_condensed_bold) }
+    ),
+    RobotoFlex(
+        "robotoflex", "Roboto Flex",
+        { bodyFamily(R.font.robotoflex_light, R.font.robotoflex_regular, R.font.robotoflex_medium, R.font.robotoflex_semibold, R.font.robotoflex_bold) },
+        { condensedFamily(R.font.robotoflex_condensed_medium, R.font.robotoflex_condensed_semibold, R.font.robotoflex_condensed_bold) }
+    ),
+    RedHat(
+        "redhat", "Red Hat Display",
+        { bodyFamily(R.font.redhat_light, R.font.redhat_regular, R.font.redhat_medium, R.font.redhat_semibold, R.font.redhat_bold) },
+        { condensedFamily(R.font.redhat_condensed_medium, R.font.redhat_condensed_semibold, R.font.redhat_condensed_bold) }
+    );
+
+    val bodyFamily: FontFamily by lazy(body)
+    val condensedFamily: FontFamily by lazy(condensed)
+
+    companion object {
+        fun fromId(id: String?): GlzFontChoice = entries.firstOrNull { it.id == id } ?: Barlow
+    }
+}
+
+/** Current app font. Backed by Compose state, so changing it recomposes every screen live. */
+object GlzFonts {
+    const val PREF_KEY = "app_font"
+    var choice by mutableStateOf(GlzFontChoice.Barlow)
+
+    fun load(prefs: android.content.SharedPreferences) {
+        choice = GlzFontChoice.fromId(prefs.getString(PREF_KEY, null))
+    }
+
+    fun set(prefs: android.content.SharedPreferences, next: GlzFontChoice) {
+        choice = next
+        prefs.edit().putString(PREF_KEY, next.id).apply()
+    }
+}
+
+// Names kept from before the picker so the ~160 call sites don't change: "Barlow" now means
+// "the app's body font" and "Barlow Condensed" means "the app's condensed font".
+val BarlowFontFamily: FontFamily get() = GlzFonts.choice.bodyFamily
+val BarlowCondensedFontFamily: FontFamily get() = GlzFonts.choice.condensedFamily
+
 // Backwards-compatible alias so any legacy reference resolves to Barlow globally.
 
-private val typography = Typography().run {
+private fun glzTypography() = Typography().run {
     copy(
         displayLarge = displayLarge.copy(fontFamily = BarlowFontFamily),
         displayMedium = displayMedium.copy(fontFamily = BarlowFontFamily),
@@ -155,7 +234,7 @@ fun GlzTheme(mode: String, content: @Composable () -> Unit) {
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = typography,
+        typography = remember(GlzFonts.choice) { glzTypography() },
         shapes = MaterialTheme.shapes.copy(
             small = RoundedCornerShape(16.dp), medium = RoundedCornerShape(24.dp),
             large = RoundedCornerShape(32.dp)
