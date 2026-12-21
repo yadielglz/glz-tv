@@ -17,6 +17,7 @@
   --text-secondary: #a8b5c9;
   --text-muted: #6e7d94;
   --font-display: "Barlow Condensed", system-ui, -apple-system, sans-serif;
+  --font-display-stretch: normal; /* 1.52.1.70: Archivo / Roboto Flex set 75% for the condensed role */
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --topbar-h: 56px;
@@ -95,7 +96,7 @@ img {
 }
 
 .auth-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -118,7 +119,7 @@ img {
 }
 
 .auth-field label {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -151,7 +152,7 @@ img {
   width: 100%;
   background: var(--dtv-blue);
   color: #03131d;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -173,7 +174,7 @@ img {
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -284,7 +285,7 @@ img {
   gap: 6px;
   height: var(--topbar-h);
   padding: 0 14px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -326,7 +327,7 @@ img {
   gap: 10px;
   padding: 0 10px;
   border-right: 1px solid var(--border-subtle);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -353,7 +354,7 @@ img {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -406,7 +407,7 @@ img {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 17px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -423,7 +424,7 @@ img {
 }
 
 .section-meta {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -496,7 +497,7 @@ img {
   background: rgba(6, 9, 15, 0.82);
   border-left: 2.5px solid var(--live-red);
   padding: 4px 9px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -513,7 +514,7 @@ img {
   background: rgba(6, 9, 15, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: var(--text-primary);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -559,7 +560,7 @@ img {
 }
 
 .pip-ch-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 24px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -589,7 +590,7 @@ img {
 }
 
 .welcome-greeting {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -615,7 +616,7 @@ img {
 }
 
 .home-temp {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 34px;
   font-weight: 800;
   line-height: 1;
@@ -628,7 +629,7 @@ img {
 }
 
 .home-weather-loc {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -656,7 +657,7 @@ img {
   gap: 10px;
   padding: 7px 0;
   border-bottom: 1px solid var(--border-subtle);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   cursor: pointer;
 }
 
@@ -751,7 +752,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-weight: 800;
   font-size: 14px;
   color: var(--dtv-blue-bright);
@@ -769,7 +770,7 @@ img {
 }
 
 .channel-tile-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -813,7 +814,7 @@ img {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -969,7 +970,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -999,7 +1000,7 @@ img {
 }
 
 .score-card-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 17px;
   font-weight: 700;
   white-space: nowrap;
@@ -1014,7 +1015,7 @@ img {
 }
 
 .score-card-num {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 22px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -1060,7 +1061,7 @@ img {
   align-items: center;
   justify-content: center;
   background: linear-gradient(160deg, #121c2e 0%, #090e18 100%);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 16px;
   font-weight: 800;
   color: var(--text-muted);
@@ -1073,7 +1074,7 @@ img {
 }
 
 .movie-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15.5px;
   font-weight: 700;
   white-space: nowrap;
@@ -1156,7 +1157,7 @@ img {
 }
 
 .radio-dock-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -1188,7 +1189,7 @@ img {
 }
 
 .weather-big-temp {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 64px;
   font-weight: 800;
   line-height: 0.95;
@@ -1208,7 +1209,7 @@ img {
 }
 
 .weather-metric-label {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1217,7 +1218,7 @@ img {
 }
 
 .weather-metric-val {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 20px;
   font-weight: 800;
   margin-top: 2px;
@@ -1241,7 +1242,7 @@ img {
 }
 
 .forecast-day {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1254,7 +1255,7 @@ img {
 }
 
 .forecast-temps {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 18px;
   font-weight: 800;
 }
@@ -1324,7 +1325,7 @@ img {
   background: rgba(6, 9, 15, 0.85);
   border-left: 3px solid var(--dtv-blue);
   padding: 6px 11px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -1397,7 +1398,7 @@ img {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 6px 10px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -1424,7 +1425,7 @@ img {
   justify-content: space-between;
   padding: 14px 16px;
   border-bottom: 1px solid var(--border-subtle);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1463,7 +1464,7 @@ img {
   align-items: stretch;
   width: 100%;
   height: 100%;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   color: #fff;
 }
 .tk-brand {
@@ -1660,7 +1661,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Barlow Condensed", system-ui, sans-serif;
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-weight: 800;
   line-height: 1;
   font-size: 13px;
@@ -1729,7 +1730,7 @@ img {
   padding: 0 11px;
   background: #141b26;
   border-right: 1px solid rgba(255, 255, 255, 0.14);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -1759,7 +1760,7 @@ img {
   background: #1a2230;
   border-left: 3px solid var(--dtv-blue);
   border-right: 1px solid rgba(255, 255, 255, 0.14);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1774,7 +1775,7 @@ img {
   display: flex;
   align-items: center;
   padding: 0 14px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1828,7 +1829,7 @@ img {
 }
 
 .modal-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 19px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1845,7 +1846,7 @@ img {
 }
 
 .settings-group-label {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -1873,7 +1874,7 @@ img {
 .setting-toggle {
   min-width: 68px;
   padding: 5px 12px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1938,7 +1939,7 @@ img {
   background: rgba(12, 19, 32, 0.96);
   border: 1px solid var(--dtv-blue);
   padding: 8px 16px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -2022,7 +2023,7 @@ img {
   align-items: center;
   gap: 2px;
   padding: 6px 4px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -2054,7 +2055,7 @@ img {
 }
 
 .nye-bug-label {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -2076,7 +2077,7 @@ img {
   border-left: 3px solid var(--dtv-blue);
   border-radius: 2px;
   padding: 12px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2089,7 +2090,7 @@ img {
   align-items: center;
   gap: 5px;
   padding: 0 9px;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -2197,7 +2198,7 @@ img {
 }
 
 .ticker-bumper-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -2206,7 +2207,7 @@ img {
 }
 
 .ticker-bumper-sub {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -2257,7 +2258,7 @@ img {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -2266,7 +2267,7 @@ img {
 }
 
 .dtv-epg-banner-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -2325,7 +2326,7 @@ img {
   justify-content: space-between;
   padding: 9px 12px;
   border-right: 1px solid var(--border-strong);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -2342,7 +2343,7 @@ img {
 .dtv-epg-slot-label {
   padding: 9px 10px;
   border-right: 1px solid var(--border-subtle);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -2416,14 +2417,14 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 800;
   color: var(--dtv-blue-bright);
 }
 
 .dtv-epg-ch-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -2493,7 +2494,7 @@ img {
 }
 
 .dtv-epg-prog-sub {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -2625,7 +2626,7 @@ body.dpad-mode :focus,
 }
 
 .surfer-adj-hint {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -2634,7 +2635,7 @@ body.dpad-mode :focus,
 }
 
 .surfer-adj-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 700;
   white-space: nowrap;
@@ -2663,7 +2664,7 @@ body.dpad-mode :focus,
 }
 
 .surfer-active-name {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 22px;
   font-weight: 800;
   color: #fff;
@@ -2684,7 +2685,7 @@ body.dpad-mode :focus,
 
 .surfer-cta {
   margin-left: auto;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -2942,7 +2943,7 @@ body.dpad-mode :focus,
   gap: 5px;
   padding: 5px 10px;
   border-radius: var(--radius-sm);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -3140,14 +3141,14 @@ body.dpad-mode :focus,
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 800;
   color: var(--dtv-blue-bright);
 }
 
 .epg-card-chname {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -3167,7 +3168,7 @@ body.dpad-mode :focus,
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border-subtle);
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -3200,7 +3201,7 @@ body.dpad-mode :focus,
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -3234,7 +3235,7 @@ body.dpad-mode :focus,
   border-radius: 5px;
   background: var(--dtv-blue);
   color: #03131d;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -3270,7 +3271,7 @@ body.dpad-mode :focus,
 }
 
 .epg-card-next-tag {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -3369,7 +3370,7 @@ body.dpad-mode :focus,
 }
 
 .epg-sheet-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -3399,7 +3400,7 @@ body.dpad-mode :focus,
 }
 
 .epg-sheet-prog-meta {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -3412,7 +3413,7 @@ body.dpad-mode :focus,
 }
 
 .epg-sheet-prog-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 20px;
   font-weight: 800;
   color: #fff;
@@ -3891,7 +3892,7 @@ body.dpad-mode :focus,
 }
 
 .reminder-banner-kicker {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -3899,7 +3900,7 @@ body.dpad-mode :focus,
 }
 
 .reminder-banner-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 17px;
   font-weight: 800;
   color: #ffffff;
@@ -4088,7 +4089,7 @@ body.live-backdrop-active .epg-card {
 }
 
 .mini-pip-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   color: #ffffff;
@@ -4174,7 +4175,7 @@ body.live-backdrop-active .epg-card {
   align-items: center;
   padding: 1px 6px;
   border-radius: 4px;
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -4306,7 +4307,7 @@ body.live-backdrop-active .epg-card {
 }
 
 .movies-hero-title {
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: clamp(24px, 3.2vw, 38px);
   font-weight: 900;
   line-height: 1.08;
@@ -4452,7 +4453,7 @@ body.live-backdrop-active .epg-card {
 
 .series-modal-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch, normal);
   font-size: 24px;
   font-weight: 900;
   color: #fff;
@@ -4647,7 +4648,7 @@ body.live-backdrop-active .epg-card {
 }
 .bb-hero-copy { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .bb-eyebrow {
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -4655,7 +4656,7 @@ body.live-backdrop-active .epg-card {
   text-transform: uppercase;
 }
 .bb-hero-title {
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: clamp(26px, 3vw, 36px);
   font-weight: 700;
   line-height: 1.08;
@@ -4722,7 +4723,7 @@ body.live-backdrop-active .epg-card {
 .bb-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .bb-head-left { display: flex; align-items: center; gap: 8px; }
 .bb-section-title {
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -4765,10 +4766,10 @@ body.live-backdrop-active .epg-card {
 .bb-score-row:hover, .bb-score-row:focus-visible { border-color: var(--dtv-blue, #1990ff); background: #0a0f18; }
 .bb-score-teams { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .team-logo-22 { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
-.bb-score-row .team-abbr { font-family: var(--font-display, "Barlow Condensed", sans-serif); font-size: 16px; font-weight: 700; color: #fff; }
+.bb-score-row .team-abbr { font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal); font-size: 16px; font-weight: 700; color: #fff; }
 .bb-score-row .score-val {
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 19px;
   font-weight: 800;
   color: #fff;
@@ -4794,7 +4795,7 @@ body.live-backdrop-active .epg-card {
   cursor: pointer;
 }
 .bb-next-score:hover { border-color: var(--dtv-blue, #1990ff); color: #fff; }
-.bb-next-label strong { color: #e4e8ee; font-family: var(--font-display, "Barlow Condensed", sans-serif); font-size: 14px; margin-left: 6px; }
+.bb-next-label strong { color: #e4e8ee; font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal); font-size: 14px; margin-left: 6px; }
 .bb-next-meta { font-size: 11.5px; color: #8a929e; white-space: nowrap; }
 
 .bb-channels-grid {
@@ -4818,7 +4819,7 @@ body.live-backdrop-active .epg-card {
   background: #0a0f18;
 }
 .bb-channel-card .channel-tile-name {
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 15px;
   font-weight: 700;
   color: #fff;
@@ -4840,7 +4841,7 @@ body.live-backdrop-active .epg-card {
   border-radius: 4px;
   background: #166534;
   color: #fff;
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-weight: 800;
   font-size: 13px;
   display: flex;
@@ -4868,7 +4869,7 @@ body.live-backdrop-active .epg-card {
 }
 .bb-continue-card:hover, .bb-continue-card:focus-visible { border-color: var(--dtv-blue, #1990ff); background: #0a0f18; }
 .bb-continue-title {
-  font-family: var(--font-display, "Barlow Condensed", sans-serif);
+  font-family: var(--font-display, "Barlow Condensed", sans-serif); font-stretch: var(--font-display-stretch, normal);
   font-size: 13px;
   font-weight: 700;
   color: #fff;

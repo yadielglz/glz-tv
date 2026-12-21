@@ -354,6 +354,8 @@ class MainActivity : ComponentActivity() {
         }
         GlzBackgroundSync.schedule(applicationContext)
         deepLinkChannelId.value = intent?.data?.takeIf { it.host == "channel" }?.lastPathSegment
+        // App font (Settings → Font) is loaded before the first frame so nothing flashes in Barlow.
+        com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
         }
@@ -7084,8 +7086,8 @@ private fun SettingsDialog(
                                     if (appLanguageValue == "es") "Administrado por GlzHub (siempre tiene prioridad)"
                                     else "Managed by GlzHub (Hub always overrides)"
                                 } else {
-                                    if (appLanguageValue == "es") "Ciudad o municipio (GlzHub siempre tiene prioridad)"
-                                    else "City or municipality (GlzHub always overrides)"
+                                    if (appLanguageValue == "es") "Código postal, ciudad o municipio (ej. 33844, 00901, San Juan, PR). GlzHub tiene prioridad"
+                                    else "ZIP, city or municipality (e.g. 33844, 00901, San Juan, PR). GlzHub always overrides"
                                 },
                                 enabled = !locationLockedByHub
                             )
@@ -7095,6 +7097,23 @@ private fun SettingsDialog(
                             valueText = if (appLanguageValue == "es") "Español" else "English",
                             onPrev = { appLanguageValue = if (appLanguageValue == "es") "en" else "es" },
                             onNext = { appLanguageValue = if (appLanguageValue == "es") "en" else "es" }
+                        )
+                        // 1.52.1.70: app-wide font. Applies live (the screen behind is the preview) and is saved on this device.
+                        val fontPrefsContext = androidx.compose.ui.platform.LocalContext.current
+                        val fontPrefs = remember(fontPrefsContext) {
+                            fontPrefsContext.getSharedPreferences(PreferencesRepository.FILE_NAME, Context.MODE_PRIVATE)
+                        }
+                        val fontChoices = com.glztv.app.ui.theme.GlzFontChoice.entries
+                        val currentFont = com.glztv.app.ui.theme.GlzFonts.choice
+                        fun stepFont(delta: Int) {
+                            val next = fontChoices[(fontChoices.indexOf(currentFont) + delta + fontChoices.size) % fontChoices.size]
+                            com.glztv.app.ui.theme.GlzFonts.set(fontPrefs, next)
+                        }
+                        SettingsChoiceRow(
+                            name = if (appLanguageValue == "es") "Tipografía" else "Font",
+                            valueText = currentFont.label + if (currentFont == com.glztv.app.ui.theme.GlzFontChoice.Barlow) " (default)" else "",
+                            onPrev = { stepFont(-1) },
+                            onNext = { stepFont(1) }
                         )
 
                         SettingsLabel(strings.sectionPlayer.uppercase())

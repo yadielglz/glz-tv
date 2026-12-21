@@ -156,6 +156,51 @@ export async function geocodeLocation(raw, fetchFn = fetch) {
   return null;
 }
 
+// ── App font (1.52.1.70): same five choices as Android TV, saved per browser ──────────
+// display = condensed family (numbers, cells, labels); sans = body family.
+export const APP_FONTS = [
+  { id: "barlow", label: "Barlow", display: "Barlow Condensed", sans: "Inter", css: "" }, // default: what index.html already loads
+  { id: "archivo", label: "Archivo", display: "Archivo", displayStretch: "75%", sans: "Archivo", css: "Archivo:wdth,wght@75..100,400..800" },
+  { id: "saira", label: "Saira", display: "Saira Condensed", sans: "Saira", css: "Saira+Condensed:wght@500;600;700;800&family=Saira:wght@400;500;600;700" },
+  { id: "robotoflex", label: "Roboto Flex", display: "Roboto Flex", displayStretch: "75%", sans: "Roboto Flex", css: "Roboto+Flex:opsz,wdth,wght@8..144,75..100,400..800" },
+  { id: "redhat", label: "Red Hat Display", display: "Red Hat Display", sans: "Red Hat Display", css: "Red+Hat+Display:wght@400;500;600;700;800" }
+];
+const APP_FONT_KEY = "glz_tv_font";
+
+export function appFontById(id) {
+  return APP_FONTS.find((f) => f.id === id) || APP_FONTS[0];
+}
+
+export function applyAppFont(id, doc = globalThis.document) {
+  const font = appFontById(id);
+  if (!doc?.documentElement) return font;
+  const root = doc.documentElement.style;
+  root.setProperty("--font-display", `"${font.display}", system-ui, -apple-system, sans-serif`);
+  root.setProperty("--font-sans", `"${font.sans}", system-ui, -apple-system, sans-serif`);
+  root.setProperty("--font-display-stretch", font.displayStretch || "normal");
+  if (font.id !== "barlow" && !doc.getElementById(`appFont-${font.id}`)) {
+    const link = doc.createElement("link");
+    link.id = `appFont-${font.id}`;
+    link.rel = "stylesheet";
+    link.href = `https://fonts.googleapis.com/css2?family=${font.css}&display=swap`;
+    doc.head.appendChild(link);
+  }
+  return font;
+}
+
+function loadAppFontId() {
+  try { return localStorage.getItem(APP_FONT_KEY) || "barlow"; } catch { return "barlow"; }
+}
+
+function cycleAppFont() {
+  const i = APP_FONTS.findIndex((f) => f.id === loadAppFontId());
+  const next = APP_FONTS[(i + 1) % APP_FONTS.length];
+  try { localStorage.setItem(APP_FONT_KEY, next.id); } catch {}
+  applyAppFont(next.id);
+  const btn = document.getElementById("setFontBtn");
+  if (btn) btn.textContent = next.label;
+}
+
 export function canonicalChannelKey(ch) {
   if (!ch) return "";
   const raw = ch.tvg_id || ch.metadata?.tvg_id || ch.metadata?.tvgId || ch.title || ch.key || "";
@@ -4231,6 +4276,8 @@ if (typeof document !== "undefined") {
       }
     };
     $("hubSettingsLockBanner")?.classList.toggle("hidden", !locked);
+    const fontBtn = $("setFontBtn");
+    if (fontBtn) fontBtn.textContent = appFontById(loadAppFontId()).label;
     setToggle("setHolidayBtn", state.prefs.holidayTheme, true);
     setToggle("setTickerBtn", state.prefs.tickerEnabled, true);
     setToggle("setShowSportsBtn", state.prefs.showSports, true);
@@ -4595,6 +4642,7 @@ if (typeof document !== "undefined") {
       syncSettingsModal();
     });
     $("setShowNewsBtn")?.addEventListener("click", () => togglePref("showNews"));
+    $("setFontBtn")?.addEventListener("click", cycleAppFont);
     $("previewNyeBtn").addEventListener("click", () => { state.nyePreview = !state.nyePreview; syncSettingsModal(); updateClockAndNye(); });
     $("runSpeedTestBtn").addEventListener("click", runConnectionSpeedTest);
     $("saveSettingsBtn").addEventListener("click", () => {
@@ -4959,6 +5007,7 @@ if (typeof document !== "undefined") {
   }
 
   async function init() {
+    applyAppFont(loadAppFontId());
     loadLocalPrefs();
     bindEvents();
 
