@@ -1,6 +1,7 @@
 package com.glztv.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,6 +95,8 @@ fun GoogleTvPlayerOsd(
     captionLanguage: String = "en",
     diagnostics: PlaybackDiagnostics? = null,
     firstButtonFocusRequester: FocusRequester? = null,
+    /** 1.52.1.60: banner only until OK; then the option cells slide in. */
+    showOptions: Boolean = true,
     onToggleFavorite: () -> Unit = {},
     onToggleCaptions: () -> Unit = {},
     onOpenAudioSelector: () -> Unit = {},
@@ -162,6 +165,7 @@ fun GoogleTvPlayerOsd(
     // 1.52.1.50: 6 primary cells + More (Guide, Info, CC, Multi-View, Favorite, Sleep, More).
     // Audio, Apps and Channels live in the More row, which opens above the banner.
     var showMore by remember(channel.id) { mutableStateOf(false) }
+    LaunchedEffect(showOptions) { if (!showOptions) showMore = false }
     val tabs = listOf(
         DtvOsdTab(
             id = "guide",
@@ -362,7 +366,7 @@ fun GoogleTvPlayerOsd(
 
         // ── 0b. More row (Audio · Apps · Channels): same flat cells, above the banner ─
         AnimatedVisibility(
-            visible = showMore,
+            visible = showMore && showOptions,
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
         ) {
@@ -550,15 +554,21 @@ fun GoogleTvPlayerOsd(
             )
         }
 
-        // ── 2. Flat Options Strip: 6 primary cells + More ──────────────────────────
-        OsdCellRow(
-            items = tabs,
-            requesters = focusRequesters,
-            compact = viewport.isCompactHeight,
-            upTarget = if (showMore) moreRequesters.first() else null,
-            downTarget = null,
-            onInteraction = onInteraction
-        )
+        // ── 2. Flat Options Strip: 6 primary cells + More (revealed with OK) ───────
+        AnimatedVisibility(
+            visible = showOptions,
+            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top)
+        ) {
+            OsdCellRow(
+                items = tabs,
+                requesters = focusRequesters,
+                compact = viewport.isCompactHeight,
+                upTarget = if (showMore) moreRequesters.first() else null,
+                downTarget = null,
+                onInteraction = onInteraction
+            )
+        }
 
         // Bottom hairline shadow under menu strip (meets Ticker top edge flush)
         Box(

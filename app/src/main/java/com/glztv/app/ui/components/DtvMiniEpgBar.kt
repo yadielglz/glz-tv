@@ -1,27 +1,23 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,13 +32,18 @@ import com.glztv.app.ui.theme.formatDtvCompactTime
 /** How far ahead the Mini EPG shows programmes. */
 const val MINI_EPG_WINDOW_MS = 2L * 60 * 60 * 1000
 
-private val MiniEpgGradient: Brush = SolidColor(Color(0xF40A0F1A))
+// 1.52.1.60 flat Mini EPG: same surfaces and focus language as the bluebird OSD.
+private val MiniEpgSurface = Color(0xF20A0D13)
+private val MiniEpgHairline = Color.White.copy(alpha = 0.09f)
+private val MiniEpgDivider = Color(0xBF2B3038)
+private val MiniEpgNowCell = Color(0xFF111722)
+private val MiniEpgSelectedNowCell = Color(0xFF0E1C2E)
 
 /**
- * Mini EPG opened with DOWN while watching: a channel surfer that shows three stacked channels
- * (previous, selected, next), each with what's on now and the next 2 hours. UP/DOWN surf, staying
- * on a channel tunes to it when the countdown runs out (like the Channel Surfer), OK tunes right
- * away, BACK closes.
+ * Mini EPG opened with UP/DOWN (or CH+/CH-) while watching: a channel surfer that shows three
+ * stacked channels (previous, selected, next), each with what's on now and the next 2 hours.
+ * UP/DOWN surf, staying on a channel tunes to it when the countdown runs out, OK tunes right
+ * away, BACK closes. Flat, full width, docked to the bottom edge.
  */
 @Composable
 fun DtvMiniEpgBar(
@@ -61,58 +62,54 @@ fun DtvMiniEpgBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 1100.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(MiniEpgGradient)
-            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(4.dp))
+            .background(MiniEpgSurface)
     ) {
-        // Top accent doubles as the surf countdown when the selected channel isn't the one playing.
+        // Hairline top edge; the surf countdown runs along it as a 3 dp blue bar.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(if (switching) Color.White.copy(alpha = 0.12f) else DtvChrome.ElectricBlue)
+                .height(3.dp)
+                .background(MiniEpgHairline)
         ) {
-            if (switching) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(countdownProgress.coerceIn(0f, 1f))
-                        .height(2.dp)
-                        .background(DtvChrome.ElectricBlue)
-                )
-            }
+            Box(
+                Modifier
+                    .fillMaxWidth(if (switching) countdownProgress.coerceIn(0f, 1f) else 1f)
+                    .height(3.dp)
+                    .background(if (switching) DtvChrome.ElectricBlue else Color.Transparent)
+            )
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
+                .padding(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "GUIDE",
                 color = DtvChrome.ElectricBlueSoft,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.6.sp,
                 modifier = Modifier.width(CHANNEL_COLUMN_WIDTH)
             )
             Text(
-                text = "NOW · ${formatDtvCompactTime(nowMillis)} – ${formatDtvCompactTime(windowEnd)}",
+                text = "${formatDtvCompactTime(nowMillis)} – ${formatDtvCompactTime(windowEnd)}",
                 color = DtvChrome.SecondaryText,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (switching) "▲▼ SURF · OK WATCH NOW · BACK CLOSE" else "▲▼ SURF · BACK CLOSE",
+                text = if (switching) "▲▼ Surf    OK Watch now    Back Close" else "▲▼ Surf    Back Close",
                 color = DtvChrome.MutedText,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.SemiBold
             )
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MiniEpgDivider))
         listOfNotNull(
             previous?.let { it to false },
             selected to true,
@@ -126,12 +123,13 @@ fun DtvMiniEpgBar(
                 nowMillis = nowMillis,
                 windowEnd = windowEnd
             )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(MiniEpgDivider))
         }
-        Box(Modifier.height(6.dp))
+        Box(Modifier.height(4.dp))
     }
 }
 
-private val CHANNEL_COLUMN_WIDTH = 230.dp
+private val CHANNEL_COLUMN_WIDTH = 260.dp
 
 @Composable
 private fun MiniEpgRow(
@@ -147,46 +145,50 @@ private fun MiniEpgRow(
             .filter { it.endMillis > nowMillis && it.startMillis < windowEnd }
             .sortedBy { it.startMillis }
     }
-    val rowShape = RoundedCornerShape(3.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-            .height(if (isSelected) 54.dp else 44.dp)
-            .clip(rowShape)
-            .background(if (isSelected) DtvChrome.ElectricBlue.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f))
-            .then(if (isSelected) Modifier.border(1.5.dp, DtvChrome.ElectricBlue, rowShape) else Modifier),
+            .height(if (isSelected) 58.dp else 46.dp)
+            .background(if (isSelected) Color.Black else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Selected row: 4 dp blue edge, the OSD's focus bar turned on its side.
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(if (isSelected) DtvChrome.ElectricBlue else Color.Transparent)
+        )
         Row(
             Modifier
                 .width(CHANNEL_COLUMN_WIDTH)
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(start = 28.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = channel.number.ifBlank { "—" },
-                color = DtvChrome.ElectricBlueSoft,
-                fontSize = 14.sp,
+                color = if (isSelected) Color.White else DtvChrome.SecondaryText,
+                fontSize = if (isSelected) 18.sp else 16.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.width(40.dp)
             )
             GoogleTvChannelLogo(
                 channel = channel,
                 size = if (isSelected) 36.dp else 30.dp,
                 guide = guide,
-                shape = RoundedCornerShape(3.dp)
+                shape = RoundedCornerShape(4.dp)
             )
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = channel.name,
-                    color = Color.White,
-                    fontSize = if (isSelected) 15.sp else 13.sp,
+                    color = if (isSelected) Color.White else DtvChrome.PrimaryText,
+                    fontSize = if (isSelected) 17.sp else 15.sp,
                     fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -200,12 +202,12 @@ private fun MiniEpgRow(
                 }
             }
         }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(MiniEpgDivider))
         Row(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(vertical = 4.dp, horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(end = 32.dp)
         ) {
             if (programmes.isEmpty()) {
                 MiniEpgBlock(
@@ -217,14 +219,17 @@ private fun MiniEpgRow(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                programmes.forEach { prog ->
+                programmes.forEachIndexed { index, prog ->
                     val clippedStart = maxOf(prog.startMillis, nowMillis)
                     val clippedEnd = minOf(prog.endMillis, windowEnd)
                     val share = ((clippedEnd - clippedStart).toFloat() / MINI_EPG_WINDOW_MS).coerceAtLeast(0.06f)
                     val isNow = prog.startMillis <= nowMillis
+                    if (index > 0) {
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(MiniEpgDivider))
+                    }
                     MiniEpgBlock(
                         title = prog.title.ifBlank { "Untitled" },
-                        timeLabel = if (isNow) "NOW · until ${formatDtvCompactTime(prog.endMillis)}" else formatDtvCompactTime(prog.startMillis),
+                        timeLabel = if (isNow) "Until ${formatDtvCompactTime(prog.endMillis)}" else formatDtvCompactTime(prog.startMillis),
                         isNow = isNow,
                         isSelected = isSelected,
                         progress = if (isNow) progressOf(prog, nowMillis) else null,
@@ -239,6 +244,7 @@ private fun MiniEpgRow(
 private fun progressOf(prog: Programme, nowMillis: Long): Float =
     ((nowMillis - prog.startMillis).toFloat() / (prog.endMillis - prog.startMillis).coerceAtLeast(1L)).coerceIn(0f, 1f)
 
+/** One flat programme cell: title over time, with a 2 dp progress line along the bottom for "now". */
 @Composable
 private fun MiniEpgBlock(
     title: String,
@@ -248,47 +254,54 @@ private fun MiniEpgBlock(
     progress: Float?,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(2.dp)
-    Column(
+    Box(
         modifier = modifier
             .fillMaxHeight()
-            .clip(shape)
             .background(
                 when {
-                    isNow && isSelected -> Color(0xFF1E3A5F)
-                    isNow -> Color(0xFF162236)
-                    else -> Color(0xFF0F1826)
+                    isNow && isSelected -> MiniEpgSelectedNowCell
+                    isNow -> MiniEpgNowCell
+                    else -> Color.Transparent
                 }
             )
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = title,
-            color = if (isNow) Color.White else DtvChrome.SecondaryText,
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = if (isNow) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (timeLabel.isNotBlank()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
-                text = timeLabel,
-                color = if (isNow) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-                fontSize = 10.sp,
+                text = title,
+                color = when {
+                    isNow -> Color.White
+                    isSelected -> DtvChrome.PrimaryText
+                    else -> DtvChrome.SecondaryText
+                },
+                fontSize = if (isSelected) 16.sp else 14.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                fontWeight = if (isNow) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            if (timeLabel.isNotBlank()) {
+                Text(
+                    text = timeLabel,
+                    color = if (isNow) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
+                    fontSize = 12.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
         }
         if (progress != null) {
             Box(
                 Modifier
-                    .padding(top = 2.dp)
+                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(Color.White.copy(alpha = 0.15f))
+                    .background(Color.White.copy(alpha = 0.10f))
             ) {
                 Box(
                     Modifier

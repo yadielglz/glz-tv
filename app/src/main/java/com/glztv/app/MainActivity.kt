@@ -4005,6 +4005,8 @@ private fun ImmersivePlayerScreen(
         }
     }
     var osdRevision by remember { mutableStateOf(0) }
+    // 1.52.1.60: the OSD opens as the banner only; OK reveals the option cells.
+    var osdOptionsVisible by remember { mutableStateOf(false) }
     LaunchedEffect(showOsd, osdRevision, channel.id, osdTimeoutSeconds) {
         if (showOsd) {
             delay(osdTimeoutSeconds * 1_000L)
@@ -4012,11 +4014,15 @@ private fun ImmersivePlayerScreen(
         }
     }
     LaunchedEffect(showOsd) {
-        if (showOsd) {
+        if (!showOsd) {
+            osdOptionsVisible = false
+            runCatching { playerFocus.requestFocus() }
+        }
+    }
+    LaunchedEffect(osdOptionsVisible) {
+        if (osdOptionsVisible) {
             delay(80)
             runCatching { osdActionFocus.requestFocus() }
-        } else {
-            runCatching { playerFocus.requestFocus() }
         }
     }
     // Mini EPG (UP/DOWN or CH+/CH-): a channel surfer showing previous / selected / next with the next 2 hours.
@@ -4299,13 +4305,40 @@ private fun ImmersivePlayerScreen(
                 if (showOsd && drawer == PlayerDrawer.None) {
                     osdRevision++
                     when (keyCode) {
+                        // Banner only: OK reveals the option cells; other D-pad keys just keep it up.
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BUTTON_A -> if (!osdOptionsVisible) {
+                            osdOptionsVisible = true
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_DOWN -> if (!osdOptionsVisible) {
+                            return@onPreviewKeyEvent true
+                        }
+                        // Back hides the cells first, then the OSD.
                         KeyEvent.KEYCODE_BACK,
-                        KeyEvent.KEYCODE_BUTTON_B,
+                        KeyEvent.KEYCODE_BUTTON_B -> {
+                            if (osdOptionsVisible) {
+                                osdOptionsVisible = false
+                                playerFocus.requestFocus()
+                            } else {
+                                showOsd = false
+                                playerFocus.requestFocus()
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        // With the cells up, Up belongs to them (it moves into the More row).
                         KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (osdOptionsVisible) return@onPreviewKeyEvent false
                             showOsd = false
                             playerFocus.requestFocus()
                             return@onPreviewKeyEvent true
                         }
+                    }
+                    when (keyCode) {
                         KeyEvent.KEYCODE_CHANNEL_UP,
                         KeyEvent.KEYCODE_BUTTON_R1 -> {
                             showOsd = false
@@ -4434,9 +4467,9 @@ private fun ImmersivePlayerScreen(
         // Mini EPG (UP/DOWN or CH+/CH-): previous / selected / next channel, now + next 2 hours
         AnimatedVisibility(
             visible = drawer == PlayerDrawer.None && !showOsd && miniEpgIndex != null,
+            // 1.52.1.60: flat, full-width, docked to the bottom edge like the OSD (the ticker hides while it's open).
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp, start = 28.dp, end = 28.dp),
+                .align(Alignment.BottomCenter),
             enter = fadeIn(animationSpec = tween(150)) + slideInVertically(animationSpec = tween(150)) { it / 2 },
             exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it / 2 }
         ) {
@@ -5402,6 +5435,7 @@ private fun ImmersivePlayerScreen(
                     captionLanguage = captionLanguage,
                     diagnostics = playbackControls.diagnostics,
                     firstButtonFocusRequester = osdActionFocus,
+                    showOptions = osdOptionsVisible,
                     onToggleFavorite = { onToggleFavorite?.invoke(channel.id) },
                     onToggleCaptions = {
                         val newEnabled = !captionsEnabled
