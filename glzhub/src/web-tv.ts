@@ -629,7 +629,7 @@ export async function webBootstrap(
       ? deps.supabaseJson(env, `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&select=*`)
       : deps.supabaseJson(env, `/rest/v1/sites?owner_id=eq.${encodeURIComponent(ownerId)}&order=created_at.asc&limit=1&select=*`),
     readSubscriberSyncState(deps.supabaseJson, env, ownerId, siteId || null),
-    deps.supabaseJson(env, `/rest/v1/guest_experience_profiles?owner_id=eq.${encodeURIComponent(ownerId)}&limit=1&select=welcome_message,wifi_name,wifi_instructions`).catch(() => [])
+    deps.supabaseJson(env, `/rest/v1/guest_experience_profiles?owner_id=eq.${encodeURIComponent(ownerId)}&limit=1&select=welcome_message`).catch(() => [])
   ]);
 
   const parseWebChno = (raw: unknown): [number, number] | null => {
@@ -673,8 +673,7 @@ export async function webBootstrap(
 
   const guestExpRows = guestExpRes.status === "fulfilled" && Array.isArray(guestExpRes.value) ? guestExpRes.value : [];
   const guestExp = (guestExpRows[0] || null) as Record<string, unknown> | null;
-  const wifiName = String(guestExp?.wifi_name || "").trim();
-  const wifiInstructions = String(guestExp?.wifi_instructions || "").trim();
+  // The guest Wi-Fi password stays on the TVs at the location; web viewers can be anywhere.
   const welcomeMessage = String(guestExp?.welcome_message || "").trim();
 
   const sanitized = sanitizeViewer(viewer);
@@ -691,8 +690,6 @@ export async function webBootstrap(
           guestName: site.guest_name || viewer.display_name || "",
           weatherLocation: effectiveWeatherLocation,
           heroImageUrl: site.hero_image_url || "",
-          wifiName,
-          wifiInstructions,
           welcomeMessage
         }
       : {
@@ -701,8 +698,6 @@ export async function webBootstrap(
           guestName: viewer.display_name || "",
           weatherLocation: effectiveWeatherLocation,
           heroImageUrl: "",
-          wifiName,
-          wifiInstructions,
           welcomeMessage
         },
     primaryPlaylistId,
