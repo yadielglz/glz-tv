@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.3.25` (codename `bluebird`)  
+**Current Version:** `v1.53.3.30` (codename `bluebird`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,7 +13,7 @@
 
 ## 2. Recent Changes
 
-### After `v1.53.3.25`: Mini EPG on a half-hour grid (Android TV)
+### `v1.53.3.30`: Mini EPG on a half-hour grid (Android TV)
 - Opens on the :00/:30 before now with four half-hour columns and their times above. `miniEpgCells` (`DtvMiniEpgBar.kt`, unit-tested) gives each column to the programme that fills most of it, and the first always to what's on now; labels keep the real times.
 - Channel numbers have a minimum width, not a fixed one: the app fonts differ in width and a fixed 40 dp cut `1204` to `120`.
 
