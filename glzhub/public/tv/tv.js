@@ -4029,34 +4029,40 @@ if (typeof document !== "undefined") {
       case "notice": {
         const n = slide.notice || {};
         if (n.kind === "wifi") {
-          return `<span class="tk-muted">Network</span><span class="tk-strong">${escapeHtml(n.wifiName)}</span>` +
-            (n.wifiPass ? `${sep}<span class="tk-muted">Password</span><span class="tk-strong">${escapeHtml(n.wifiPass)}</span>` : "");
+          const l1 = `<div class="tk-line1"><span class="tk-muted">Network</span><span class="tk-strong">${escapeHtml(n.wifiName)}</span></div>`;
+          const l2 = n.wifiPass ? `<div class="tk-line2"><span class="tk-muted">Password</span><span class="tk-strong">${escapeHtml(n.wifiPass)}</span></div>` : "";
+          return `<div class="tk-stack">${l1}${l2}</div>`;
         }
-        return `<span class="tk-text">${escapeHtml(n.text || "")}</span>`;
+        return `<div class="tk-stack"><div class="tk-line1 tk-wrap-2"><span class="tk-text">${escapeHtml(n.text || "")}</span></div></div>`;
       }
       case "news":
-        return `<span class="tk-text">${escapeHtml(slide.headline.title)}</span>`;
+        return `<div class="tk-stack"><div class="tk-line1 tk-wrap-2"><span class="tk-text">${escapeHtml(slide.headline.title)}</span></div></div>`;
       case "weather_now": {
         const w = slide.weather;
         const alertBadge = Array.isArray(w.alerts) && w.alerts.length
           ? `${tkBadge(w.alerts[0].toUpperCase(), "major")}${sep}` : "";
-        return `${alertBadge}${weatherIconSvg(w.code)}<span class="tk-wx-big">${w.temp}°</span><span class="tk-strong">${escapeHtml(weatherCondition(w.code))}</span>` +
-          `${sep}<span class="tk-muted">Feels ${w.feelsLike}°</span>` +
-          (w.humidity ? `${sep}<span class="tk-muted">Humidity ${w.humidity}%</span>` : "") +
-          (w.windMph ? `${sep}<span class="tk-muted">Wind ${w.windMph} mph</span>` : "");
+        const l1 = `<div class="tk-line1">${alertBadge}${weatherIconSvg(w.code)}<span class="tk-wx-big">${w.temp}°</span><span class="tk-strong">${escapeHtml(weatherCondition(w.code))}</span></div>`;
+        const meta = [`<span class="tk-muted">Feels ${w.feelsLike}°</span>`];
+        if (w.humidity) meta.push(`<span class="tk-muted">Humidity ${w.humidity}%</span>`);
+        if (w.windMph) meta.push(`<span class="tk-muted">Wind ${w.windMph} mph</span>`);
+        return `<div class="tk-stack">${l1}<div class="tk-line2">${meta.join(sep)}</div></div>`;
       }
       case "weather_day": {
         const d = slide.day;
-        return `${weatherIconSvg(d.code)}<span class="tk-wx-big">${d.high}°</span><span class="tk-muted">/ ${d.low}°</span><span class="tk-strong">${escapeHtml(weatherCondition(d.code))}</span>` +
-          (Number(d.precip) >= 20 ? `${sep}${tkBadge(`RAIN ${Number(d.precip)}%`, "info")}` : "");
+        const l1 = `<div class="tk-line1">${weatherIconSvg(d.code)}<span class="tk-wx-big">${d.high}°</span><span class="tk-muted">/ ${d.low}°</span></div>`;
+        const l2 = `<div class="tk-line2"><span class="tk-strong">${escapeHtml(weatherCondition(d.code))}</span>` +
+          (Number(d.precip) >= 20 ? `${sep}${tkBadge(`RAIN ${Number(d.precip)}%`, "info")}` : "") + `</div>`;
+        return `<div class="tk-stack">${l1}${l2}</div>`;
       }
       case "traffic": {
         const inc = slide.incident;
         const code = slide.stateCode || "";
         if (slide.travel) {
           const level = inc.delayMinutes >= 10 ? "major" : inc.delayMinutes >= 4 ? "moderate" : "clear";
-          return `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.route || inc.summary, code)}</span>${sep}<span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span>` +
-            (inc.delayMinutes > 0 ? tkBadge(`+${Number(inc.delayMinutes)} MIN`, inc.delayMinutes >= 10 ? "major" : "moderate") : tkBadge("NO DELAY", "ok"));
+          const l1 = `<div class="tk-line1"><span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.route || inc.summary, code)}</span></div>`;
+          const l2 = `<div class="tk-line2"><span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span>${sep}` +
+            (inc.delayMinutes > 0 ? tkBadge(`+${Number(inc.delayMinutes)} MIN`, inc.delayMinutes >= 10 ? "major" : "moderate") : tkBadge("NO DELAY", "ok")) + `</div>`;
+          return `<div class="tk-stack">${l1}${l2}</div>`;
         }
         if (inc.severity === "CLEAR") return `${tkBadge("CLEAR", "okfill")}<span class="tk-muted">No active incidents</span>`;
         // Strip redundant leading severity/road prefix when falling back to summary
@@ -4319,18 +4325,22 @@ if (typeof document !== "undefined") {
         const bodyWidth = probe.querySelector(".tk-body").clientWidth;
         probe.remove();
         const plainText = slide.type === "news" ? slide.headline.title : (textEl.textContent || "").trim();
-        const extraWidth = (slide.type === "traffic" && slide.travel) ? Math.max(0, track.scrollWidth - textEl.scrollWidth) : 0;
+        const extraWidth = 0; // travel times and traffic meta now sit on line 2
         const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 24 - 12 - extraWidth);
         const measureText = (t) => {
           const shieldBonus = slide.type === "traffic" ? ((t.match(ROUTE_IN_TEXT) || []).length * 14) : 0;
           return ctx.measureText(t).width + spacing * t.length + shieldBonus;
         };
-        const hasLine2 = Boolean(item.querySelector(".tk-traffic-line2"));
+        const hasLine2 = Boolean(item.querySelector(".tk-traffic-line2, .tk-line2"));
+        if (slide.type === "news") {
+          textEl.parentElement.style.maxWidth = `${avail}px`;
+        }
         if (slide.type === "traffic" && !slide.travel && !hasLine2 && measureText(plainText) > avail && measureText(plainText) <= avail * 1.85) {
           textEl.parentElement.classList.add("tk-wrap-2");
           textEl.parentElement.style.maxWidth = `${avail}px`;
         } else {
-          const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, measureText);
+          const pageBudget = slide.type === "news" ? Math.round(avail * 1.85) : avail;
+          const pages = splitTickerPages(plainText, pageBudget, TICKER_MAX_PAGES, measureText);
           if (pages.length > 1) {
             if (slide.type === "news") textEl.textContent = pages[0];
             else textEl.innerHTML = inlineShieldsHtml(pages[0], slide.stateCode || "");
@@ -4352,6 +4362,10 @@ if (typeof document !== "undefined") {
           }
         }
       }
+    } else if (slide.type === "notice") {
+      const wrapEl = item.querySelector(".tk-line1.tk-wrap-2");
+      const scrollerEl = item.querySelector(".tk-scroll");
+      if (wrapEl && scrollerEl && scrollerEl.clientWidth > 40) wrapEl.style.maxWidth = `${scrollerEl.clientWidth - 24}px`;
     }
     const scrollerEl = item.querySelector(".tk-scroll");
     const trackEl = item.querySelector(".tk-track");

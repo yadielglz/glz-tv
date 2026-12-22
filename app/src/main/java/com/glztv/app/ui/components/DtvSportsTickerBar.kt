@@ -1132,15 +1132,34 @@ private fun RowScope.TickerSlideBody(slide: TickerSlide, key: Int, onPages: (Int
 @Composable
 private fun TickerNoticeData(notice: TickerSlideContent.Notice) {
     if (notice.kind == "wifi") {
-        TickerDataText("Network", DtvChrome.SecondaryText)
-        TickerDataText(notice.primary, Color.White, FontWeight.ExtraBold)
-        if (notice.secondary.isNotBlank()) {
-            TickerDataDivider()
-            TickerDataText("Password", DtvChrome.SecondaryText)
-            TickerDataText(notice.secondary, Color.White, FontWeight.ExtraBold)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TickerDataText("Network", DtvChrome.SecondaryText, size = 14)
+                TickerDataText(notice.primary, Color.White, FontWeight.ExtraBold, size = 14)
+            }
+            if (notice.secondary.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TickerDataText("Password", DtvChrome.SecondaryText, size = 12)
+                    TickerDataText(notice.secondary, Color.White, FontWeight.ExtraBold, size = 12)
+                }
+            }
         }
     } else {
-        TickerDataText(notice.primary, Color.White, FontWeight.SemiBold)
+        Text(
+            text = notice.primary,
+            color = Color.White,
+            fontSize = 14.sp,
+            lineHeight = 16.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1195,14 +1214,14 @@ internal fun splitIntoPages(text: String, maxWidth: Int, maxPages: Int, width: (
     return pages
 }
 
-/** A headline that doesn't fit is split into 2–3 pages, each 4 s, sliding up like the items do. */
+/** A headline that doesn't fit in 2 lines is split into 2–3 pages, each 4 s, sliding up like the items do. */
 @Composable
 private fun RowScope.TickerNewsItem(headline: NewsHeadline, key: Int, onPages: (Int) -> Unit) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+    val style = TextStyle(color = Color.White, fontSize = 14.sp, lineHeight = 16.sp, fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, textAlign = TextAlign.Center)
     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-        val maxWidth = constraints.maxWidth
+        val maxWidth = (constraints.maxWidth * 1.85f).toInt()
         val pages = remember(headline.title, maxWidth) {
             splitIntoPages(headline.title, maxWidth, MAX_NEWS_PAGES) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
         }
@@ -1224,7 +1243,7 @@ private fun RowScope.TickerNewsItem(headline: NewsHeadline, key: Int, onPages: (
             contentAlignment = Alignment.Center,
             label = "ticker_news_page"
         ) { p ->
-            Text(pages.getOrElse(p) { "" }, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(pages.getOrElse(p) { "" }, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1309,13 +1328,24 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
             incident.delayMinutes >= 4 -> AMBER
             else -> GREEN_OK
         }
-        RouteText(incident.route.ifBlank { incident.summary }, stateCode)
-        TickerDataDivider()
-        TickerDataText("${incident.minutes} MIN", color, FontWeight.Black, 19)
-        if (incident.delayMinutes > 0) {
-            TickerBadge("+${incident.delayMinutes} MIN", if (incident.delayMinutes >= 10) Color(0xFFDC2626) else AMBER)
-        } else {
-            TickerBadge("NO DELAY", GREEN_OK, TickerBadgeStyle.Tint)
+        Column(
+            modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            RouteText(incident.route.ifBlank { incident.summary }, stateCode, size = 14)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TickerDataText("${incident.minutes} MIN", color, FontWeight.Black, 13)
+                TickerDataDivider()
+                if (incident.delayMinutes > 0) {
+                    TickerBadge("+${incident.delayMinutes} MIN", if (incident.delayMinutes >= 10) Color(0xFFDC2626) else AMBER)
+                } else {
+                    TickerBadge("NO DELAY", GREEN_OK, TickerBadgeStyle.Tint)
+                }
+            }
         }
         return
     }
@@ -1406,38 +1436,61 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
     }
 }
 
-/** "[icon] 78°  Mostly Clear | Feels 81° | Humidity 60% | Wind 8 mph NE" */
+/**
+ * Line 1: "[ALERT] | [icon] 78° Mostly Clear"
+ * Line 2: "Feels 81° | Humidity 60% | Wind 8 mph NE"
+ */
 @Composable
 private fun TickerWeatherNow(weather: WeatherInfo) {
-    if (weather.alerts.isNotEmpty()) {
-        TickerBadge(weather.alerts.first().uppercase(Locale.US), Color(0xFFDC2626))
-        TickerDataDivider()
-    }
-    DtvWeatherIcon(weatherCode = weather.weatherCode, size = 22.dp)
-    TickerDataText("${weather.temperature}°", Color.White, FontWeight.Black, 21)
-    TickerDataText(weatherConditionLabel(weather.weatherCode), Color.White, FontWeight.Bold)
-    TickerDataDivider()
-    TickerDataText("Feels ${weather.feelsLike}°", DtvChrome.SecondaryText)
-    if (weather.humidity > 0) {
-        TickerDataDivider()
-        TickerDataText("Humidity ${weather.humidity}%", DtvChrome.SecondaryText)
-    }
-    if (weather.windSpeedMph > 0) {
-        TickerDataDivider()
-        TickerDataText("Wind ${weather.windSpeedMph} mph ${weather.windDirection}".trim(), DtvChrome.SecondaryText)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (weather.alerts.isNotEmpty()) {
+                TickerBadge(weather.alerts.first().uppercase(Locale.US), Color(0xFFDC2626))
+                TickerDataDivider()
+            }
+            DtvWeatherIcon(weatherCode = weather.weatherCode, size = 18.dp)
+            TickerDataText("${weather.temperature}°", Color.White, FontWeight.Black, 16)
+            TickerDataText(weatherConditionLabel(weather.weatherCode), Color.White, FontWeight.Bold, 14)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TickerDataText("Feels ${weather.feelsLike}°", DtvChrome.SecondaryText, size = 12)
+            if (weather.humidity > 0) {
+                TickerDataDivider()
+                TickerDataText("Humidity ${weather.humidity}%", DtvChrome.SecondaryText, size = 12)
+            }
+            if (weather.windSpeedMph > 0) {
+                TickerDataDivider()
+                TickerDataText("Wind ${weather.windSpeedMph} mph ${weather.windDirection}".trim(), DtvChrome.SecondaryText, size = 12)
+            }
+        }
     }
 }
 
-/** "[icon] 78° / 61°  Sunny | [RAIN 30%]" */
+/**
+ * Line 1: "[icon] 78° / 61°"
+ * Line 2: "Sunny | [RAIN 30%]"
+ */
 @Composable
 private fun TickerWeatherDay(day: ForecastDay) {
-    DtvWeatherIcon(weatherCode = day.weatherCode, size = 22.dp, isNight = false)
-    TickerDataText("${day.high}°", Color.White, FontWeight.Black, 21)
-    TickerDataText("/ ${day.low}°", DtvChrome.SecondaryText, FontWeight.Bold)
-    TickerDataText(weatherConditionLabel(day.weatherCode), Color.White, FontWeight.Bold)
-    if (day.precipitationChance >= 20) {
-        TickerDataDivider()
-        TickerBadge("RAIN ${day.precipitationChance}%", Color(0xFF8FD3FF), TickerBadgeStyle.Tint)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DtvWeatherIcon(weatherCode = day.weatherCode, size = 18.dp, isNight = false)
+            TickerDataText("${day.high}°", Color.White, FontWeight.Black, 16)
+            TickerDataText("/ ${day.low}°", DtvChrome.SecondaryText, FontWeight.Bold, 14)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TickerDataText(weatherConditionLabel(day.weatherCode), Color.White, FontWeight.Bold, 12)
+            if (day.precipitationChance >= 20) {
+                TickerDataDivider()
+                TickerBadge("RAIN ${day.precipitationChance}%", Color(0xFF8FD3FF), TickerBadgeStyle.Tint)
+            }
+        }
     }
 }
 
