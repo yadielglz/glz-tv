@@ -27,7 +27,10 @@ jobs:
         working-directory: glzhub
       - run: npm run check
         working-directory: glzhub
-      - run: npm test
+      # The runner takes minutes per very long log line (bundled Worker stack traces), so lines are cut, as in
+      # glzhub-deploy.yml. "shell: bash" sets pipefail: failures still fail.
+      - run: npm test 2>&1 | cut -c1-1000
+        shell: bash
         working-directory: glzhub
       - run: npm ci
         working-directory: roku
