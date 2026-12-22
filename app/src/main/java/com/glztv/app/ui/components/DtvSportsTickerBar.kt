@@ -121,9 +121,6 @@ private val TICKER_HEIGHT = 48.dp
 data class TickerContext(
     val stateCode: String = "",
     val includePuertoRico: Boolean = false,
-    val wifiName: String = "",
-    val wifiPassword: String = "",
-    val siteMessage: String = "",
     val channels: List<com.glztv.app.Channel> = emptyList(),
     val trafficUpdatedAtMs: Long = 0L
 )
@@ -344,7 +341,6 @@ private sealed interface TickerSlideContent {
     data class Traffic(val incident: TrafficIncident) : TickerSlideContent
     data class Game(val game: SportsGame) : TickerSlideContent
     data class Flight(val flight: TickerFlight) : TickerSlideContent
-    data class Notice(val kind: String, val primary: String, val secondary: String = "") : TickerSlideContent
 }
 
 /** What happened ("CRASH", "HEAVY", "ALERT"), as a badge in the data line. */
@@ -506,17 +502,6 @@ private fun buildTickerSlides(
     val city = weather?.location?.substringBefore(",")?.trim()?.uppercase(Locale.US)?.takeIf { options.showLocation && it.isNotBlank() }
 
     val news = buildList {
-        val wifiName = context.wifiName.trim()
-        val wifiPass = context.wifiPassword.trim()
-        val siteMsg = context.siteMessage.trim()
-        if (wifiName.isNotEmpty()) {
-            add(TickerSlide("INFO", "WI-FI", null, Color(0xFF0EA5E9), 
-                TickerSlideContent.Notice("wifi", wifiName, wifiPass)))
-        }
-        if (siteMsg.isNotEmpty() && siteMsg != "Live TV, Movies, Sports & Radio.") {
-            add(TickerSlide("INFO", "NOTICE", null, Color(0xFF0EA5E9), 
-                TickerSlideContent.Notice("message", siteMsg)))
-        }
         if (options.showNews) {
             val sections = buildList {
                 add(Triple("local", "LOCAL", LOCAL_HEADLINES_PER_PASS))
@@ -1031,22 +1016,6 @@ private fun TickerSlideBody(slide: TickerSlide) {
         is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, slide.fourth)
         is TickerSlideContent.Game -> TickerGameItem(game = content.game)
         is TickerSlideContent.Flight -> TickerFlightData(content.flight, (slide.third as? TagThird.Label)?.text.orEmpty())
-        is TickerSlideContent.Notice -> TickerNoticeData(content)
-    }
-}
-
-@Composable
-private fun TickerNoticeData(notice: TickerSlideContent.Notice) {
-    if (notice.kind == "wifi") {
-        TickerDataText("Network", DtvChrome.SecondaryText)
-        TickerDataText(notice.primary, weight = FontWeight.ExtraBold)
-        if (notice.secondary.isNotBlank()) {
-            TickerDataDivider()
-            TickerDataText("Password", DtvChrome.SecondaryText)
-            TickerDataText(notice.secondary, weight = FontWeight.ExtraBold)
-        }
-    } else {
-        TickerDataText(notice.primary)
     }
 }
 

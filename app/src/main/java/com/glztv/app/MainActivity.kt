@@ -1631,15 +1631,12 @@ internal fun TvScreen(
     }
 
     // Ticker: state for road shields (from the configured location) and whether the lineup has PR channels.
-    val tickerContext = remember(weatherLocation, channels.size, guestExperience) {
+    val tickerContext = remember(weatherLocation, channels.size) {
         com.glztv.app.ui.components.TickerContext(
             stateCode = com.glztv.app.ui.components.tickerStateCode(weatherLocation),
             includePuertoRico = com.glztv.app.ui.components.lineupHasPuertoRico(
                 channels.asSequence().map { "${it.group} ${it.name}" }
             ),
-            wifiName = guestExperience.wifiName.orEmpty(),
-            wifiPassword = guestExperience.wifiInstructions.orEmpty(),
-            siteMessage = guestExperience.welcomeMessage,
             channels = channels
         )
     }
@@ -5392,7 +5389,6 @@ private fun ImmersivePlayerScreen(
                         onCycleSleepTimer()
                     },
                     nyeCountdown = nyeCountdown,
-                    tickerBelow = sportsTickerEnabled,
                     onInteraction = {
                         osdRevision++
                     }

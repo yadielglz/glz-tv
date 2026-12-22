@@ -123,12 +123,13 @@ test("ticker order: live games first and between sections, news (local 4, nation
   assert.equal(breakingNews.find((s) => s.type === "traffic").fourth.label, "CRASH");
   assert.deepEqual(breakingNews.slice(0, 2).map((s) => [s.type, s.priority]), [["news", true], ["weather_now", true]], "alerts open the loop");
   assert.equal(breakingNews.filter((s) => s.type === "news").length, 1, "an alert is moved, not repeated");
-  const wifiSlides = buildTickerSlides({
-    siteInfo: { wifiName: "GLZ-Guest", wifiInstructions: "pass123", welcomeMessage: "Live TV, Movies, Sports & Radio." },
-    options: { showSports: false, showNews: false, showWeather: false, showTraffic: false, showFlights: false }
+  const siteSlides = buildTickerSlides({
+    headlines,
+    siteInfo: { wifiName: "GLZ-Guest", wifiInstructions: "pass123", welcomeMessage: "Pool closes at 9" },
+    options: { showSports: false, showWeather: false, showTraffic: false, showFlights: false }
   });
-  assert.equal(wifiSlides.some((s) => JSON.stringify(s).includes("pass123")), false, "the guest Wi-Fi password never shows on the web");
-  assert.equal(wifiSlides.some((s) => s.type === "notice" && s.sub === "NOTICE"), false, "default welcome message is skipped");
+  assert.ok(siteSlides.length > 0 && siteSlides.every((s) => s.category === "NEWS"), "the ticker has no INFO section");
+  assert.ok(!/pass123|Pool closes/.test(JSON.stringify(siteSlides)), "no guest Wi-Fi or property message on the ticker");
   assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs >= 3500 && s.durationMs <= (s.type === "weather_week" ? 7000 : 5000)), "dynamic slide pacing");
   const week = slides.filter((s) => s.sub === "5-DAY");
   assert.equal(week.length, 1, "the 5-day forecast is one slide");

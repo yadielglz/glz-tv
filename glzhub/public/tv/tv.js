@@ -420,7 +420,7 @@ export function planTickerOrder({ urgent = [], live = [], sections = [], closing
  * One loop: urgent alerts → live games → news → weather → traffic → flights (live games return between
  * them) → the remaining scores. Labels on the crawl: see tickerItemHead.
  */
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], siteInfo = null, options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
     showFlights: options.showFlights !== false,
     showSports: options.showSports !== false,
@@ -435,15 +435,6 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   const traffic = [];
   const flightSlides = [];
   const sports = [];
-
-  // The guest Wi-Fi is shown on the TVs at the location only, never to remote web viewers.
-  const siteMsg = String(siteInfo?.welcomeMessage || "").trim();
-  if (siteMsg && siteMsg !== "Live TV, Movies, Sports & Radio.") {
-    news.push({
-      type: "notice", category: "INFO", sub: "NOTICE", durationMs: TICKER_SLIDE_MS,
-      notice: { text: siteMsg }, third: null, fourth: null
-    });
-  }
 
   const trafficFourth = (inc) => {
     if (!inc || inc.severity === "CLEAR") return null;
@@ -1876,9 +1867,6 @@ if (typeof document !== "undefined") {
     state.movies = data.movies || [];
     state.stations = data.stations || [];
     state.hubWeatherLocation = String(data.site?.weatherLocation || "").trim();
-    state.siteInfo = {
-      welcomeMessage: String(data.site?.welcomeMessage || "").trim()
-    };
     state.guestName = data.site?.guestName || data.viewer?.display_name || "";
 
     // Apply GLZ Hub viewer settings: always override when forced, or push when Hub settingsVersion advances
@@ -4057,7 +4045,6 @@ if (typeof document !== "undefined") {
       trafficIncidents: trafficFresh ? state.trafficIncidents : [],
       headlines: state.headlines,
       flights: state.flights,
-      siteInfo: state.siteInfo,
       options: state.prefs,
       cycle,
       includePuertoRico: lineupHasPuertoRico(state.channels)
@@ -4101,8 +4088,6 @@ if (typeof document !== "undefined") {
     switch (slide.type) {
       case "brand":
         return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-live-text">LIVE</span></span>`;
-      case "notice":
-        return `<span class="tk-text">${escapeHtml(slide.notice?.text || "")}</span>`;
       case "news":
         return `<span class="tk-text">${escapeHtml(slide.headline.title)}</span>`;
       case "weather_now": {

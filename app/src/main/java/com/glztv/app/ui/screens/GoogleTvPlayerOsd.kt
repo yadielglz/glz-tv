@@ -109,8 +109,6 @@ fun GoogleTvPlayerOsd(
     onCycleSleepTimer: () -> Unit = {},
     nyeCountdown: com.glztv.app.ui.components.NewYearCountdownState = com.glztv.app.ui.components.NewYearCountdownState.None,
     onInteraction: () -> Unit = {},
-    /** The ticker below already shows the clock. */
-    tickerBelow: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
@@ -400,8 +398,27 @@ fun GoogleTvPlayerOsd(
                         "Next: ${nextProgramme.title}", color = DtvChrome.SecondaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 340.dp)
                     )
-                    if (!tickerBelow) Text(formatCompactTime(now), color = DtvChrome.PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+            }
+            // Logo, clock and date: always here, with or without the ticker below.
+            Column(
+                Modifier.padding(start = 26.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.R.drawable.glztv_logo_horizontal),
+                    contentDescription = "GlzTV",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.height(18.dp)
+                )
+                Text(
+                    formatCompactTime(now), color = DtvChrome.PrimaryText, fontSize = 24.sp, lineHeight = 29.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 4.dp)
+                )
+                Text(
+                    remember(now / 60_000L) { java.text.SimpleDateFormat("EEE M/d", java.util.Locale.getDefault()).format(java.util.Date(now)) },
+                    color = DtvChrome.SecondaryText, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1
+                )
             }
         }
 

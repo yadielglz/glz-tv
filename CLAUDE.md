@@ -13,6 +13,10 @@
 
 ## 2. Recent Changes
 
+### Unreleased (after `v1.53.3.50`)
+- **Ticker:** no INFO section. Guest Wi-Fi and the property message are not on the ticker on Android TV or the web; Wi-Fi stays on Home and Profile (Android TV only).
+- **Player panel:** the GlzTV logo, clock and date are always at its right end, with or without the ticker below.
+
 ### `v1.53.3.50` (`caribe`): new Android TV look
 - **Looks:** `GlzLook.kt` holds the palettes. TVs choose Caribe (teal, default) or Night (near black) under Settings → Theme (`app_look`); it repaints live. Phones always get `Classic`, the old colors. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
 - **Focus:** a cream ring on cards, or a cream fill with dark text (`DtvChrome.OnAccent`) on buttons. White text on `ElectricBlue` is unreadable: that color is cream now.
