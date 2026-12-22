@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.1.11` (codename `bluebird`)  
+**Current Version:** `v1.53.3.15` (codename `bluebird`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,7 +13,7 @@
 
 ## 2. Recent Changes
 
-### `v1.53.1.11`: the ticker is a crawl
+### `v1.53.3.15`: the ticker is a crawl
 - **One tape:** items move right to left at a constant speed under one pinned ribbon that shows the section of the item passing beneath it. No paging, no slide-up, no intros. Android: `TickerTape.kt` (positions, unit-tested) + `TickerCrawl` in `DtvSportsTickerBar.kt`. Web: `stepTicker` in `tv.js`; speed is `--tk-speed` (px/s) in `tv.css`.
 - **On the tape:** a colored chip where the section changes, a slanted bar between items of the same section, and a label (LIVE, BREAKING, city, road shield) only when the data doesn't already say it (`tickerItemHead` / `TickerSlide.label`).
 - **Reduced motion (web):** steps from item to item instead of crawling.
