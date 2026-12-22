@@ -4074,6 +4074,16 @@ if (typeof document !== "undefined") {
           }
           return s.trim() || String(raw || "").trim();
         };
+        const metaParts = [];
+        if (inc.delayMinutes > 0) metaParts.push(tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate"));
+        if (inc.mph > 0) metaParts.push(`<span class="tk-unit">${Number(inc.mph)} MPH</span>`);
+        if (!metaParts.length && inc.event) {
+          const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `@ ${inc.at}` : "";
+          const detail = [inc.direction, place].filter(Boolean).join(" ") || cleanSummary(inc.summary);
+          if (detail) {
+            return `<div class="tk-traffic-stack"><div class="tk-traffic-line1"><span class="tk-strong">${escapeHtml(inc.event)}</span></div><div class="tk-traffic-line2"><span class="tk-text tk-inline-shields">${inlineShieldsHtml(detail, code)}</span></div></div>`;
+          }
+        }
         let line1Text;
         if (!inc.event) {
           line1Text = cleanSummary(inc.summary);
@@ -4082,9 +4092,6 @@ if (typeof document !== "undefined") {
           const detail = [inc.direction, place].filter(Boolean).join(" ") || cleanSummary(inc.summary);
           line1Text = detail ? `${inc.event}: ${detail}` : inc.event;
         }
-        const metaParts = [];
-        if (inc.delayMinutes > 0) metaParts.push(tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate"));
-        if (inc.mph > 0) metaParts.push(`<span class="tk-unit">${Number(inc.mph)} MPH</span>`);
         const line2Html = metaParts.length ? `<div class="tk-traffic-line2">${metaParts.join("")}</div>` : "";
         return `<div class="tk-traffic-stack"><div class="tk-traffic-line1"><span class="tk-text tk-inline-shields">${inlineShieldsHtml(line1Text, code)}</span></div>${line2Html}</div>`;
       }

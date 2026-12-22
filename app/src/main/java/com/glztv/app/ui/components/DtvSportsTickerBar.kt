@@ -321,16 +321,16 @@ fun RoadShieldBadge(shield: RoadShield, heightDp: Dp = 26.dp) {
 @Composable
 private fun GreenRoadSign(label: String, heightDp: Dp) {
     val shape = RoundedCornerShape(4.dp)
-    val twoLine = label.length >= 9 && label.contains(' ')
+    val twoLine = label.length >= 8 && label.contains(' ')
     Box(
         modifier = Modifier
             .heightIn(min = heightDp, max = 34.dp)
-            .widthIn(max = 98.dp)
+            .widthIn(max = 84.dp)
             .clip(shape)
             .background(Color(0xFF006B3F))
-            .padding(2.dp)
+            .padding(1.5.dp)
             .border(1.dp, Color.White, RoundedCornerShape(3.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 5.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -342,9 +342,9 @@ private fun GreenRoadSign(label: String, heightDp: Dp) {
             maxLines = if (twoLine) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = if (twoLine) 10.5.sp else 11.5.sp,
-                lineHeight = if (twoLine) 11.sp else 12.sp,
-                letterSpacing = 0.4.sp,
+                fontSize = if (twoLine) 10.sp else 11.sp,
+                lineHeight = if (twoLine) 10.5.sp else 11.5.sp,
+                letterSpacing = 0.3.sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
             )
@@ -793,7 +793,7 @@ fun DtvSportsTickerBar(
         val thirdShield = (tagThird as? TagThird.Shield)?.shield
         val hasRoadShield = thirdShield != null && thirdShield.kind != "green"
         val isCompactTv = maxWidth < 960.dp
-        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.46f else 0.38f
+        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.48f else 0.42f
         // Top hairline (festive gold when the Holiday Theme is on)
         Box(
             Modifier
@@ -920,7 +920,7 @@ private fun TagChip(level: Int, accent: Color, customColor: Color? = null, conte
             .fillMaxHeight()
             .clip(if (level == 0) TagShape else TagLevelShape)
             .background(bgBrush)
-            .padding(start = if (level == 0) 10.dp else 18.dp, end = 14.dp),
+            .padding(start = if (level == 0) 9.dp else 15.dp, end = 10.dp),
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -1369,31 +1369,37 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
         incident.at.isNotBlank() -> "@ ${incident.at}"
         else -> cleanSummary(incident.summary)
     }
-    val combinedText = if (incident.event.isNotBlank()) {
-        val detail = listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
-        if (detail.isNotBlank()) "${incident.event}: $detail" else incident.event
+    val detailWithDir = listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
+    val hasMetaLine2 = incident.delayMinutes > 0 || incident.mph > 0
+    val splitEventToLine1 = !hasMetaLine2 && incident.event.isNotBlank() && detailWithDir.isNotBlank()
+    val pagingText = if (splitEventToLine1) {
+        detailWithDir
+    } else if (incident.event.isNotBlank()) {
+        if (detailWithDir.isNotBlank()) "${incident.event}: $detailWithDir" else incident.event
     } else {
-        listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
+        detailWithDir
     }
-    val hasLine2 = incident.delayMinutes > 0 || incident.mph > 0
-    val line1Size = if (hasLine2) 14 else 15
+    val pagingSize = if (splitEventToLine1) 13 else 14
     Column(
         modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        if (combinedText.isNotBlank()) {
+        if (splitEventToLine1) {
+            TickerDataText(incident.event, Color.White, FontWeight.ExtraBold, 14)
+        }
+        if (pagingText.isNotBlank()) {
             val measurer = rememberTextMeasurer()
             val style = TextStyle(
-                color = Color.White,
-                fontSize = line1Size.sp,
+                color = if (splitEventToLine1) DtvChrome.SecondaryText else Color.White,
+                fontSize = pagingSize.sp,
                 fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (splitEventToLine1) FontWeight.SemiBold else FontWeight.Bold,
                 letterSpacing = 0.3.sp
             )
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 val maxWidth = constraints.maxWidth
-                val pages = remember(combinedText, maxWidth, line1Size) {
-                    splitIntoPages(combinedText, maxWidth, MAX_NEWS_PAGES) { candidate ->
+                val pages = remember(pagingText, maxWidth, pagingSize) {
+                    splitIntoPages(pagingText, maxWidth, MAX_NEWS_PAGES) { candidate ->
                         val shieldBonus = ROUTE_IN_TEXT.findAll(candidate).count() * 28
                         measurer.measure(candidate, style, maxLines = 1, softWrap = false).size.width + shieldBonus
                     }
@@ -1416,11 +1422,17 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
                     contentAlignment = Alignment.CenterStart,
                     label = "ticker_traffic_page"
                 ) { p ->
-                    RouteText(pages.getOrElse(p) { "" }, stateCode, weight = FontWeight.Bold, size = line1Size)
+                    RouteText(
+                        pages.getOrElse(p) { "" },
+                        stateCode,
+                        color = if (splitEventToLine1) DtvChrome.SecondaryText else Color.White,
+                        weight = if (splitEventToLine1) FontWeight.SemiBold else FontWeight.Bold,
+                        size = pagingSize
+                    )
                 }
             }
         }
-        if (hasLine2) {
+        if (hasMetaLine2) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
