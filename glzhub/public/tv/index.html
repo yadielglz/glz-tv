@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#06090f">
+  <meta name="theme-color" content="#0a2c2f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GLZ TV">
@@ -14,8 +14,8 @@
   <meta name="description" content="GLZ TV Web &amp; iOS PWA — Live TV, DirecTV HD Channel Guide, Live Sports Scoreboards, Movies, Radio, and Weather managed by GLZ Hub.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.53.3.50">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.53.3.55">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -38,7 +38,7 @@
     </form>
   </div>
 
-  <!-- Optional Holiday Theme Snowfall Overlay -->
+  <!-- Optional Holiday theme Snowfall Overlay -->
   <canvas id="snowCanvas" class="snow-canvas hidden"></canvas>
 
   <!-- Pill-Free NYE Broadcast Countdown Corner Bug -->
@@ -60,7 +60,7 @@
           <button class="nav-tab" data-tab="sports">Sports</button>
           <button class="nav-tab" data-tab="movies" id="tabMovies">Movies</button>
           <button class="nav-tab" data-tab="radio" id="tabRadio">Radio</button>
-          <button class="nav-tab nav-live-tab hidden" id="navLiveTab" type="button" title="Watch the live channel"><span class="nav-live-dot" aria-hidden="true"></span><span id="navLiveLabel">LIVE</span></button>
+          <button class="nav-tab nav-live-tab hidden" id="navLiveTab" type="button" title="Watch the live channel"><span class="nav-live-dot" aria-hidden="true"></span><span id="navLiveLabel">Live</span></button>
           <span id="navIndicator" class="nav-indicator" aria-hidden="true"></span>
         </nav>
       </div>
@@ -76,29 +76,17 @@
     <main id="tvStage" class="stage">
       <!-- HOME VIEW (Bluebird 2-Band Broadcast Dashboard) -->
       <section id="view-home" class="view-section">
-        <div class="home-hero bb-home-hero">
-          <div class="bb-hero-copy">
-            <div id="homeOnNowEyebrow" class="bb-eyebrow">ON NOW</div>
-            <h1 id="homeHeroTitle" class="bb-hero-title">Welcome to GLZ TV</h1>
-            <div id="homeHeroMeta" class="bb-hero-meta">Direct from GLZ Hub · Live Broadcast</div>
-            <div class="bb-hero-actions">
-              <button id="pipFullBtn" class="bb-cell-btn active" type="button" title="Watch Fullscreen">Watch live</button>
-              <button id="homeMultiViewBtn" class="bb-cell-btn" type="button" title="Open 2-Screen Multi-View">Multi-View</button>
-            </div>
-            <div class="bb-hero-hidden-meta" aria-hidden="true">
-              <span id="homeGreeting" class="welcome-greeting hidden">Welcome to GLZ TV</span>
-              <span id="homeGreetingSub" class="welcome-sub hidden">Direct from GLZ Hub · Live Broadcast</span>
-              <div id="homeWeatherCard" class="hidden"><span id="homeWeatherLoc"></span><span id="homeWeatherCond"></span><span id="homeWeatherTemp"></span></div>
-            </div>
-          </div>
-
+        <div class="home-top">
+          <div class="home-main">
+            <div class="home-hero bb-home-hero">
+              <img id="homeHeroArt" class="hero-art hidden" alt="">
           <div id="homePipCard" class="pip-card bb-pip-frame" title="Click to watch fullscreen">
             <video id="homePipVideo" muted playsinline autoplay x-webkit-airplay="allow"></video>
             <div class="pip-overlay bb-pip-overlay">
               <div class="pip-top">
-                <div class="pip-live-tag tk-badge tk-badge-live">
+                <div class="pip-live-tag tk-badge">
                   <span class="live-dot"></span>
-                  <span id="pipLiveBadge">LIVE</span>
+                  <span id="pipLiveBadge">Live</span>
                 </div>
                 <div class="pip-controls">
                   <button id="pipPrevBtn" class="pip-btn" type="button" title="Previous Channel">CH −</button>
@@ -118,15 +106,37 @@
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="bb-home-deck">
-          <div class="bb-col-left">
+              <div class="bb-hero-copy">
+                <div id="homeOnNowEyebrow" class="bb-eyebrow">On now</div>
+                <h1 id="homeHeroTitle" class="bb-hero-title">Welcome to GLZ TV</h1>
+                <div id="homeHeroMeta" class="bb-hero-meta">Live TV</div>
+                <div class="bb-hero-actions">
+                  <button id="pipFullBtn" class="bb-cell-btn active" type="button" title="Watch full screen">Watch live</button>
+                  <button id="homeMultiViewBtn" class="bb-cell-btn" type="button" title="Watch two channels side by side">Multi-View</button>
+                </div>
+                <div class="bb-hero-hidden-meta" aria-hidden="true">
+                  <span id="homeGreeting" class="welcome-greeting hidden">Welcome to GLZ TV</span>
+                  <span id="homeGreetingSub" class="welcome-sub hidden">Live TV</span>
+                </div>
+              </div>
+            </div>
+            <div class="home-tiles">
+              <button class="home-tile" data-go="guide" type="button"><b>Guide</b><small id="tileGuide">Live TV</small></button>
+              <button class="home-tile" data-go="sports" type="button"><b>Sports</b><small id="tileSports">Live scores</small></button>
+              <button class="home-tile" data-go="movies" type="button"><b>Movies</b><small id="tileMovies">On demand</small></button>
+              <button class="home-tile" data-go="radio" type="button"><b>Radio</b><small id="tileRadio">Live stations</small></button>
+            </div>
+          </div>
+          <div class="home-side">
+            <button id="homeWeatherCard" class="broadcast-panel home-weather-card" type="button" title="Weather">
+              <span><span id="homeWeatherLoc" class="home-weather-loc">Local weather</span><span id="homeWeatherCond" class="home-weather-cond">Loading…</span></span>
+              <span id="homeWeatherTemp" class="home-temp">--°</span>
+            </button>
             <div class="broadcast-panel home-scores-panel bb-scores-panel">
               <div class="section-header bb-section-head">
                 <div class="bb-head-left">
-                  <span class="section-title bb-section-title">LIVE SCORES</span>
-                  <span id="homeScoresMeta" class="tk-badge tk-badge-live hidden">ESPN</span>
+                  <span class="section-title bb-section-title">Scores</span>
+                  <span id="homeScoresMeta" class="home-live-count hidden"></span>
                 </div>
                 <select id="homeLeagueFilter" class="bb-league-select" aria-label="Filter league">
                   <option value="ALL">All leagues</option>
@@ -138,31 +148,24 @@
               <div id="homeNextScoreRow" class="bb-next-score hidden"></div>
             </div>
           </div>
-
-          <div class="bb-deck-divider" aria-hidden="true"></div>
-
-          <div class="bb-col-right">
-            <div class="bb-channels-block">
-              <div class="section-header bb-section-head">
-                <span class="section-title bb-section-title">MY CHANNELS</span>
-                <button id="homeAllChannelsLink" class="bb-more-link" type="button"><span id="homeChannelsMeta">All in Guide ▸</span></button>
-              </div>
-              <div id="homeChannelsGrid" class="rail-grid bb-channels-grid"></div>
-            </div>
-
-            <div id="homeContinueBlock" class="hidden bb-continue-block">
-              <div class="section-header bb-section-head">
-                <span class="section-title bb-section-title">CONTINUE WATCHING</span>
-                <button id="homeMoviesLink" class="bb-more-link" type="button"><span id="homeContinueMeta">Movies ▸</span></button>
-              </div>
-              <div id="homeContinueGrid" class="movies-grid bb-continue-grid"></div>
-            </div>
-          </div>
         </div>
-
+        <div class="bb-channels-block">
+          <div class="section-header bb-section-head">
+            <span class="section-title bb-section-title">My channels</span>
+            <button id="homeAllChannelsLink" class="bb-more-link" type="button"><span id="homeChannelsMeta">All in Guide</span></button>
+          </div>
+          <div id="homeChannelsGrid" class="rail-grid bb-channels-grid"></div>
+        </div>
+        <div id="homeContinueBlock" class="hidden bb-continue-block">
+          <div class="section-header bb-section-head">
+            <span class="section-title bb-section-title">Continue watching</span>
+            <button id="homeMoviesLink" class="bb-more-link" type="button"><span id="homeContinueMeta">All movies</span></button>
+          </div>
+          <div id="homeContinueGrid" class="movies-grid bb-continue-grid"></div>
+        </div>
         <div id="homeEventsBlock" class="hidden">
           <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title"><span class="live-dot"></span> Live Events</span>
+            <span class="section-title"><span class="live-dot"></span> Live events</span>
             <span id="homeEventsCount" class="section-meta"></span>
           </div>
           <div id="homeEventsGrid" class="rail-grid"></div>
@@ -170,8 +173,8 @@
 
         <div id="homeMoviesBlock" class="hidden">
           <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title">Featured Movies</span>
-            <span id="homeMoviesMeta" class="section-meta">VOD</span>
+            <span class="section-title">Movies</span>
+            <span id="homeMoviesMeta" class="section-meta"></span>
           </div>
           <div id="homeMoviesGrid" class="movies-grid"></div>
         </div>
@@ -196,9 +199,9 @@
           </div>
           <div class="dtv-epg-banner-actions">
             <div class="osd-btn-group">
-              <button id="epgReturnLiveBtn" class="btn-live-return hidden" type="button">● Return to Live</button>
-              <button id="epgWatchBtn" class="btn-primary" style="width:auto;padding:7px 16px;" type="button">▶ Watch Live</button>
-              <button id="epgBannerRemindBtn" class="btn-secondary hidden" type="button">🔔 Remind Me</button>
+              <button id="epgReturnLiveBtn" class="btn-live-return hidden" type="button">Back to live</button>
+              <button id="epgWatchBtn" class="btn-primary" style="width:auto;padding:7px 16px;" type="button">Watch live</button>
+              <button id="epgBannerRemindBtn" class="btn-secondary hidden" type="button">Remind me</button>
               <button id="epgBannerFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
               <button id="epgBannerMvBtn" class="btn-secondary" type="button">2-Up</button>
             </div>
@@ -237,14 +240,14 @@
       <section id="view-sports" class="view-section hidden">
         <div id="sportsOnNowBlock" class="hidden">
           <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title"><span class="live-dot"></span> On Now · Watch Live</span>
+            <span class="section-title"><span class="live-dot"></span> On now</span>
             <span id="sportsOnNowMeta" class="section-meta"></span>
           </div>
           <div id="sportsOnNowGrid" class="rail-grid"></div>
         </div>
         <div class="guide-toolbar">
           <div id="sportsLeagueTabs" class="cat-strip"></div>
-          <button id="refreshSportsBtn" class="btn-secondary" type="button">Refresh Scores</button>
+          <button id="refreshSportsBtn" class="btn-secondary" type="button">Refresh</button>
         </div>
         <div id="sportsGrid" class="sports-grid"></div>
       </section>
@@ -263,7 +266,7 @@
       <!-- RADIO VIEW -->
       <section id="view-radio" class="view-section hidden">
         <div class="section-header">
-          <span class="section-title">Live Radio</span>
+          <span class="section-title">Live radio</span>
           <span id="radioCountMeta" class="section-meta">0 Stations</span>
         </div>
         <div id="radioGrid" class="radio-grid"></div>
@@ -273,13 +276,13 @@
       <section id="view-weather" class="view-section hidden">
         <div id="weatherHero" class="weather-hero">
           <div>
-            <div id="weatherCity" class="home-weather-loc" style="font-size: 16px;">LOCAL WEATHER</div>
+            <div id="weatherCity" class="home-weather-loc" style="font-size: 16px;">Local weather</div>
             <div id="weatherBigTemp" class="weather-big-temp">--°</div>
             <div id="weatherBigCond" class="welcome-sub" style="font-size: 15px;">Loading conditions…</div>
           </div>
           <div class="weather-metrics">
             <div class="weather-metric">
-              <div class="weather-metric-label">Feels Like</div>
+              <div class="weather-metric-label">Feels like</div>
               <div id="weatherFeels" class="weather-metric-val">--°</div>
             </div>
             <div class="weather-metric">
@@ -294,7 +297,7 @@
         </div>
         <div>
           <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title">5-Day Forecast</span>
+            <span class="section-title">Next 5 days</span>
             <span class="section-meta">Open-Meteo</span>
           </div>
           <div id="weatherForecastGrid" class="forecast-grid"></div>
@@ -410,23 +413,22 @@
             </div>
             <div class="bb-osd-programme">
               <div class="bb-osd-prog-line">
-                <span id="osdProg" class="bb-osd-prog-title">Live Broadcast</span>
-              </div>
-              <div id="osdGroup" class="bb-osd-sub"></div>
-              <div class="bb-osd-progress-wrap">
-                <div class="bb-osd-progress-track"><div id="osdProgFill" class="bb-osd-progress-fill"></div></div>
+                <span id="osdProg" class="bb-osd-prog-title">Live now</span>
                 <span id="osdTimeLeft" class="bb-osd-time-left"></span>
               </div>
+              <div class="bb-osd-progress-track"><div id="osdProgFill" class="bb-osd-progress-fill"></div></div>
+              <div id="osdGroup" class="bb-osd-sub"></div>
             </div>
             <div class="bb-osd-right">
               <img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV" class="bb-osd-bug">
               <div id="osdClock" class="topbar-clock bb-osd-clock"></div>
+              <div id="osdDate" class="bb-osd-date"></div>
             </div>
           </div>
 
           <!-- 6 primary cells + More (1.52.2.20); extras live in the More row above the banner -->
           <div class="bb-osd-strip" role="toolbar" aria-label="Player controls">
-            <button id="osdGuideViewBtn" class="bb-osd-tab active" type="button" title="Browse Guide over live video">Guide</button>
+            <button id="osdGuideViewBtn" class="bb-osd-tab" type="button" title="Browse Guide over live video">Guide</button>
             <button id="osdPlayPauseBtn" class="bb-osd-tab" type="button">Pause</button>
             <div class="bb-osd-tab bb-osd-cc">
               <label for="osdCaptionSelect" class="bb-osd-cc-label">CC</label>
@@ -485,35 +487,39 @@
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 class="modal-title">GLZ TV Settings</h2>
+        <h2 class="modal-title">Settings</h2>
         <button id="closeSettingsBtn" class="btn-secondary" type="button">Close</button>
       </div>
       <div class="modal-body">
-        <div class="settings-group-label">Sync &amp; Data</div>
+        <div class="settings-group-label">Channels and guide</div>
         <div class="setting-row">
-          <span class="setting-row-name">Playlist, EPG &amp; Hub Settings</span>
-          <button id="refreshLineupBtn" class="btn-primary" style="width:auto;padding:7px 14px;" type="button">Refresh Playlist &amp; EPG</button>
+          <span class="setting-row-name">Channels, guide and settings</span>
+          <button id="refreshLineupBtn" class="btn-primary" style="width:auto;padding:7px 14px;" type="button">Refresh</button>
         </div>
 
         <div class="settings-group-label">Appearance</div>
-        <div id="hubSettingsLockBanner" class="setting-help hidden" style="color:#38bdf8;font-weight:600;">
+        <div id="hubSettingsLockBanner" class="setting-help hidden" style="color:var(--accent-soft);font-weight:600;">
           Managed &amp; locked by GLZ Hub — contact your administrator to change Appearance &amp; Ticker settings.
         </div>
         <div class="setting-row">
-          <span class="setting-row-name">Font <small class="setting-row-hint">this browser</small></span>
-          <button id="setFontBtn" class="setting-toggle on" type="button" title="Cycle the app font">Barlow</button>
+          <span class="setting-row-name">Theme <small class="setting-row-hint">this browser</small></span>
+          <button id="setLookBtn" class="setting-toggle on" type="button" title="Caribe is teal, Night is near black">Caribe</button>
         </div>
         <div class="setting-row">
-          <span class="setting-row-name">Holiday Theme</span>
+          <span class="setting-row-name">Font <small class="setting-row-hint">this browser</small></span>
+          <button id="setFontBtn" class="setting-toggle on" type="button" title="Cycle the app font">Red Hat Display</button>
+        </div>
+        <div class="setting-row">
+          <span class="setting-row-name">Holiday theme</span>
           <button id="setHolidayBtn" class="setting-toggle" type="button">OFF</button>
         </div>
         <div class="setting-row">
-          <span class="setting-row-name">Live Ticker</span>
+          <span class="setting-row-name">Ticker</span>
           <button id="setTickerBtn" class="setting-toggle" type="button">OFF</button>
         </div>
 
         <div id="tickerSubSettings" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
-          <div class="settings-group-label">Ticker Settings</div>
+          <div class="settings-group-label">Ticker</div>
           <div class="setting-row">
             <span class="setting-row-name">Show Sports</span>
             <button id="setShowSportsBtn" class="setting-toggle on" type="button">ON</button>
@@ -570,7 +576,7 @@
         </div>
       </div>
       <div class="modal-foot">
-        <button id="saveSettingsBtn" class="btn-primary" style="width:auto;padding:8px 18px;" type="button">Save &amp; Apply</button>
+        <button id="saveSettingsBtn" class="btn-primary" style="width:auto;padding:8px 18px;" type="button">Save</button>
       </div>
     </div>
   </div>
@@ -597,8 +603,8 @@
           <p id="epgSheetProgDesc" class="epg-sheet-prog-desc"></p>
         </div>
         <div class="epg-sheet-actions">
-          <button id="epgSheetWatchBtn" class="btn-primary" type="button">▶ Watch Live</button>
-          <button id="epgSheetRemindBtn" class="btn-secondary hidden" type="button">🔔 Remind Me</button>
+          <button id="epgSheetWatchBtn" class="btn-primary" type="button">Watch live</button>
+          <button id="epgSheetRemindBtn" class="btn-secondary hidden" type="button">Remind me</button>
           <button id="epgSheetFavBtn" class="btn-secondary" type="button">☆ Favorite</button>
           <button id="epgSheetMvBtn" class="btn-secondary" type="button">2-Up</button>
         </div>
@@ -661,6 +667,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.53.3.50"></script>
+  <script type="module" src="/tv/tv.js?v=1.53.3.55"></script>
 </body>
 </html>

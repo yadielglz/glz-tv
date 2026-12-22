@@ -1,11 +1,11 @@
 // GLZ Hub Service Worker
-const CACHE_NAME = "glzhub-v1.53.3.50";
+const CACHE_NAME = "glzhub-v1.53.3.55";
 const PRECACHE_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=1.53.3.50",
-  "/app.js?v=1.53.3.50",
-  "/live-tv.js?v=1.53.3.50",
+  "/styles.css?v=1.53.3.55",
+  "/app.js?v=1.53.3.55",
+  "/live-tv.js?v=1.53.3.55",
   "/manifest.json",
   "/assets/glzhub_icon_192.png",
   "/assets/glzhub_favicon.png"

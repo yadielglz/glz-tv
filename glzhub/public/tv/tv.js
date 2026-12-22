@@ -159,16 +159,17 @@ export async function geocodeLocation(raw, fetchFn = fetch) {
 // ── App font (1.52.1.70): same five choices as Android TV, saved per browser ──────────
 // display = condensed family (numbers, cells, labels); sans = body family.
 export const APP_FONTS = [
-  { id: "barlow", label: "Barlow", display: "Barlow Condensed", sans: "Inter", css: "" }, // default: what index.html already loads
+  { id: "barlow", label: "Barlow", display: "Barlow Condensed", sans: "Inter", css: "Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700" },
   { id: "archivo", label: "Archivo", display: "Archivo", displayStretch: "75%", sans: "Archivo", css: "Archivo:wdth,wght@75..100,400..800" },
   { id: "saira", label: "Saira", display: "Saira Condensed", sans: "Saira", css: "Saira+Condensed:wght@500;600;700;800&family=Saira:wght@400;500;600;700" },
   { id: "robotoflex", label: "Roboto Flex", display: "Roboto Flex", displayStretch: "75%", sans: "Roboto Flex", css: "Roboto+Flex:opsz,wdth,wght@8..144,75..100,400..800" },
-  { id: "redhat", label: "Red Hat Display", display: "Red Hat Display", sans: "Red Hat Display", css: "Red+Hat+Display:wght@400;500;600;700;800" }
+  { id: "redhat", label: "Red Hat Display", display: "Red Hat Display", sans: "Red Hat Display", css: "" } // default, as on Android TV: what index.html already loads
 ];
+const DEFAULT_FONT_ID = "redhat";
 const APP_FONT_KEY = "glz_tv_font";
 
 export function appFontById(id) {
-  return APP_FONTS.find((f) => f.id === id) || APP_FONTS[0];
+  return APP_FONTS.find((f) => f.id === (id || DEFAULT_FONT_ID)) || APP_FONTS.find((f) => f.id === DEFAULT_FONT_ID);
 }
 
 export function applyAppFont(id, doc = globalThis.document) {
@@ -178,7 +179,7 @@ export function applyAppFont(id, doc = globalThis.document) {
   root.setProperty("--font-display", `"${font.display}", system-ui, -apple-system, sans-serif`);
   root.setProperty("--font-sans", `"${font.sans}", system-ui, -apple-system, sans-serif`);
   root.setProperty("--font-display-stretch", font.displayStretch || "normal");
-  if (font.id !== "barlow" && !doc.getElementById(`appFont-${font.id}`)) {
+  if (font.css && !doc.getElementById(`appFont-${font.id}`)) {
     const link = doc.createElement("link");
     link.id = `appFont-${font.id}`;
     link.rel = "stylesheet";
@@ -189,7 +190,7 @@ export function applyAppFont(id, doc = globalThis.document) {
 }
 
 function loadAppFontId() {
-  try { return localStorage.getItem(APP_FONT_KEY) || "barlow"; } catch { return "barlow"; }
+  try { return localStorage.getItem(APP_FONT_KEY) || DEFAULT_FONT_ID; } catch { return DEFAULT_FONT_ID; }
 }
 
 function cycleAppFont() {
@@ -199,6 +200,31 @@ function cycleAppFont() {
   applyAppFont(next.id);
   const btn = document.getElementById("setFontBtn");
   if (btn) btn.textContent = next.label;
+}
+
+// ── Look: the same two as Android TV (GlzLook.kt), saved per browser ─────────────────
+export const APP_LOOKS = [
+  { id: "caribe", label: "Caribe", bar: "#0a2c2f" },
+  { id: "night", label: "Night", bar: "#17171a" }
+];
+const APP_LOOK_KEY = "glz_tv_look";
+
+export function applyAppLook(id, doc = globalThis.document) {
+  const look = APP_LOOKS.find((l) => l.id === id) || APP_LOOKS[0];
+  if (!doc?.documentElement) return look;
+  doc.documentElement.setAttribute("data-look", look.id);
+  doc.querySelector?.('meta[name="theme-color"]')?.setAttribute("content", look.bar);
+  return look;
+}
+
+function loadAppLookId() {
+  try { return localStorage.getItem(APP_LOOK_KEY) || APP_LOOKS[0].id; } catch { return APP_LOOKS[0].id; }
+}
+
+function toggleAppLook() {
+  const next = loadAppLookId() === "night" ? "caribe" : "night";
+  try { localStorage.setItem(APP_LOOK_KEY, next); } catch {}
+  document.getElementById("setLookBtn").textContent = applyAppLook(next).label;
 }
 
 export function canonicalChannelKey(ch) {
@@ -2074,6 +2100,7 @@ if (typeof document !== "undefined") {
     const text = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     $("topClock").textContent = text;
     $("osdClock").textContent = text;
+    $("osdDate").textContent = `${now.toLocaleDateString("en-US", { weekday: "short" })} ${now.getMonth() + 1}/${now.getDate()}`;
 
     // NYE Countdown Corner Bug (Dec 31 final 15 min OR Preview mode)
     const bug = $("nyeCornerBug");
@@ -2107,11 +2134,11 @@ if (typeof document !== "undefined") {
     const cond = weatherCondition(w.code);
     $("topWeather").innerHTML = `${weatherIconSvg(w.code, 18)}<span>${escapeHtml(String(w.temp))}°</span>`;
     $("topWeather").setAttribute("aria-label", `Weather: ${w.temp} degrees, ${cond}`);
-    $("homeWeatherLoc").textContent = state.prefs.showLocation ? w.location.toUpperCase() : "LOCAL WEATHER";
+    $("homeWeatherLoc").textContent = state.prefs.showLocation ? w.location : "Local weather";
     $("homeWeatherCond").textContent = `${glyph} ${cond} · Feels ${w.feelsLike}°`;
     $("homeWeatherTemp").textContent = `${w.temp}°`;
 
-    $("weatherCity").textContent = state.prefs.showLocation ? w.location.toUpperCase() : "LOCAL WEATHER";
+    $("weatherCity").textContent = state.prefs.showLocation ? w.location : "Local weather";
     $("weatherBigTemp").textContent = `${w.temp}°`;
     $("weatherBigCond").textContent = `${glyph} ${cond}`;
     $("weatherFeels").textContent = `${w.feelsLike}°`;
@@ -2150,8 +2177,8 @@ if (typeof document !== "undefined") {
       v.src = "/assets/glztv-ambient-wallpaper.mp4";
       v.play().catch(() => {});
     }
-    $("pipLiveBadge").textContent = "GLZ TV";
-    $("pipChNum").textContent = "LIVE BROADCAST";
+    $("pipLiveBadge").textContent = "GlzTV";
+    $("pipChNum").textContent = "Live TV";
     $("pipChName").textContent = state.guestName ? `Welcome, ${state.guestName}` : "GLZ TV Live";
     $("pipChProg").textContent = `${state.channels.length} HD Channels Ready · Click Watch Live`;
     $("pipChLogo").classList.add("hidden");
@@ -2159,16 +2186,16 @@ if (typeof document !== "undefined") {
     $("pipNextBtn").classList.add("hidden");
     $("pipMuteBtn").classList.add("hidden");
     $("pipFullBtn").textContent = "Watch live";
-    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = "GLZ TV";
+    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = "";
     if ($("homeHeroTitle")) $("homeHeroTitle").textContent = state.guestName ? `Welcome, ${state.guestName}` : "Welcome to GLZ TV";
-    if ($("homeHeroMeta")) $("homeHeroMeta").textContent = `${state.channels.length} HD Channels Ready · Live Broadcast`;
+    if ($("homeHeroMeta")) $("homeHeroMeta").textContent = `${state.channels.length} channels ready to watch`;
   }
 
   function setPipChannel(ch, autoplay = true) {
     state.pipChannel = ch;
     const v = $("homePipVideo");
     if (v) v.loop = false;
-    $("pipLiveBadge").textContent = "LIVE";
+    $("pipLiveBadge").textContent = "Live";
     $("pipPrevBtn").classList.remove("hidden");
     $("pipNextBtn").classList.remove("hidden");
     $("pipMuteBtn").classList.remove("hidden");
@@ -2192,13 +2219,13 @@ if (typeof document !== "undefined") {
     if (state.ambientHeroOnly) return;
     const ch = state.pipChannel;
     if (!ch) return;
-    $("navLiveLabel").textContent = `LIVE ${ch.channelNum || ch.title || ""}`.trim();
+    $("navLiveLabel").textContent = `Live ${ch.channelNum || ch.title || ""}`.trim();
     syncLiveTab();
     $("pipChNum").textContent = `CH ${ch.channelNum}`;
     $("pipChName").textContent = ch.title || "Live Channel";
     const prog = getCurrentProgram(ch);
     $("pipChProg").textContent = prog ? prog.title : (ch.group || "Live Broadcast");
-    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = ch.channelNum ? `ON NOW · CH ${ch.channelNum}` : "ON NOW";
+    if ($("homeOnNowEyebrow")) $("homeOnNowEyebrow").textContent = [ch.channelNum, ch.title].filter(Boolean).join(" ") || "On now";
     if ($("homeHeroTitle")) $("homeHeroTitle").textContent = prog?.title || ch.title || "GLZ TV Live";
     if ($("homeHeroMeta")) {
       const timeRange = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "Live";
@@ -2206,7 +2233,13 @@ if (typeof document !== "undefined") {
       const scorePart = match && match.away?.score !== "" && match.home?.score !== ""
         ? `${match.statusText}, ${match.away.abbr} ${match.away.score}–${match.home.score}`
         : "";
-      $("homeHeroMeta").textContent = [ch.title, timeRange, scorePart].filter(Boolean).join(" · ");
+      $("homeHeroMeta").textContent = [timeRange, scorePart].filter(Boolean).join(", ");
+    }
+    const art = $("homeHeroArt");
+    if (art) {
+      const src = prog?.icon || prog?.artwork || "";
+      if (src && art.getAttribute("src") !== src) art.src = src;
+      art.classList.toggle("hidden", !src);
     }
     const logo = $("pipChLogo");
     if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
@@ -2214,6 +2247,7 @@ if (typeof document !== "undefined") {
   }
 
   function renderHomeScores() {
+    renderHomeTiles();
     const list = $("homeScoresList");
     const leagueSel = $("homeLeagueFilter");
     const nextRow = $("homeNextScoreRow");
@@ -2242,7 +2276,7 @@ if (typeof document !== "undefined") {
 
     if (metaBadge) {
       if (liveGames.length > 0) {
-        metaBadge.textContent = `${liveGames.length} LIVE`;
+        metaBadge.textContent = `${liveGames.length} live`;
         metaBadge.classList.remove("hidden");
       } else {
         metaBadge.classList.add("hidden");
@@ -2250,7 +2284,7 @@ if (typeof document !== "undefined") {
     }
 
     const activeOrFinal = [...liveGames, ...finalGames];
-    const primary = activeOrFinal.length ? activeOrFinal.slice(0, 3) : upcomingGames.slice(0, 3);
+    const primary = activeOrFinal.length ? activeOrFinal.slice(0, 5) : upcomingGames.slice(0, 5);
     const nextGame = upcomingGames.find((u) => !primary.some((p) => p.id === u.id)) || null;
 
     if (!primary.length) {
@@ -2266,8 +2300,7 @@ if (typeof document !== "undefined") {
       const aLead = hasScores && aNum > hNum;
       const hLead = hasScores && hNum > aNum;
       const directCh = findDirectChannelForGame(g, state.channels);
-      const badgeTone = g.isLive ? "clock" : (g.isFinal ? "final" : "net");
-      const rightCh = directCh ? `CH ${escapeHtml(directCh.channelNum)} ▸` : (g.broadcast ? `${escapeHtml(g.broadcast)} ▸` : "");
+      const rightCh = directCh ? escapeHtml(directCh.channelNum) : escapeHtml(g.broadcast || "");
       return `
         <div class="mini-score-row bb-score-row" data-game-id="${escapeHtml(g.id)}" data-open-sports="${escapeHtml(g.league)}" data-direct-ch="${escapeHtml(directCh?.key || "")}">
           <div class="mini-score-teams bb-score-teams">
@@ -2278,7 +2311,7 @@ if (typeof document !== "undefined") {
             ${g.home.logo ? `<img class="team-logo-22" src="${escapeHtml(g.home.logo)}" alt="">` : ""}
           </div>
           <div class="bb-score-right">
-            ${g.statusText ? `<span class="tk-badge tk-badge-${badgeTone}">${escapeHtml(g.statusText)}</span>` : ""}
+            ${g.statusText ? `<span class="${g.isLive ? "is-live" : ""}">${escapeHtml(g.statusText)}</span>` : ""}
             ${rightCh ? `<span class="bb-score-ch">${rightCh}</span>` : ""}
           </div>
         </div>
@@ -2310,13 +2343,24 @@ if (typeof document !== "undefined") {
     }
   }
 
+  function renderHomeTiles() {
+    const live = state.games.filter((g) => g.isLive).length;
+    const count = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+    $("tileGuide").textContent = state.channels.length ? count(state.channels.length, "channel") : "Live TV";
+    $("tileSports").textContent = live ? `${live} live now` : "Scores and games";
+    $("tileMovies").textContent = count(state.movies.length, "title");
+    $("tileRadio").textContent = state.radioPlaying && state.radioStation ? state.radioStation.name : count(state.stations.length, "station");
+    document.querySelector('.home-tile[data-go="movies"]').classList.toggle("hidden", !state.movies.length);
+    document.querySelector('.home-tile[data-go="radio"]').classList.toggle("hidden", !state.stations.length);
+  }
+
   function renderHome() {
     renderHomeScores();
     updatePipHeader();
     const liveEvs = state.channels.filter((c) => c.isLiveEvent);
     $("homeEventsBlock").classList.toggle("hidden", !liveEvs.length);
     if (liveEvs.length) {
-      $("homeEventsCount").textContent = `${liveEvs.length} LIVE`;
+      $("homeEventsCount").textContent = `${liveEvs.length} live`;
       $("homeEventsGrid").innerHTML = liveEvs.slice(0, 8).map(renderChannelTile).join("");
     }
 
@@ -2337,12 +2381,12 @@ if (typeof document !== "undefined") {
         ${featuredRadio.logo_url ? `<img class="channel-logo-img" src="${escapeHtml(featuredRadio.logo_url)}" alt="">` : `<div class="bb-radio-mark">GLZ</div>`}
         <div class="channel-tile-body">
           <div class="channel-tile-name">900 ${escapeHtml(featuredRadio.name || "GLZ Radio")}</div>
-          <div class="channel-tile-group ${radioOnAir ? "is-on-air" : ""}">${escapeHtml(featuredRadio.genre || "Live Radio")}${radioOnAir ? " · On air" : ""}</div>
+          <div class="channel-tile-group ${radioOnAir ? "is-on-air" : ""}">${escapeHtml(featuredRadio.genre || "Live Radio")}${radioOnAir ? ", on air" : ""}</div>
         </div>
       </button>
     ` : "";
 
-    $("homeChannelsMeta").textContent = `All ${state.channels.length} in Guide ▸`;
+    $("homeChannelsMeta").textContent = `All ${state.channels.length} in Guide`;
     $("homeChannelsGrid").innerHTML = quick.map(renderChannelTile).join("") + radioTileHtml;
     bindChannelTileClicks($("view-home"));
     $("homeChannelsGrid").querySelector("[data-play-radio-home]")?.addEventListener("click", () => {
@@ -2359,7 +2403,7 @@ if (typeof document !== "undefined") {
       .slice(0, 3);
     $("homeContinueBlock")?.classList.toggle("hidden", !continueMovies.length);
     if (continueMovies.length && $("homeContinueGrid")) {
-      $("homeContinueMeta").textContent = `Movies ▸`;
+      $("homeContinueMeta").textContent = "All movies";
       $("homeContinueGrid").innerHTML = continueMovies.map(({ movie, progress }) => {
         const dur = Number(progress?.durationSec || movie.duration_sec || 0);
         const pos = Number(progress?.positionSec || 0);
@@ -2421,8 +2465,8 @@ if (typeof document !== "undefined") {
   function renderEpgBadgesHtml(badges) {
     if (!badges) return "";
     return [
-      badges.isLive ? `<span class="epg-pill is-live">LIVE</span>` : "",
-      badges.isNew ? `<span class="epg-pill is-new">NEW</span>` : "",
+      badges.isLive ? `<span class="epg-pill is-live">Live</span>` : "",
+      badges.isNew ? `<span class="epg-pill is-new">New</span>` : "",
       badges.quality ? `<span class="epg-pill is-hd">${escapeHtml(badges.quality)}</span>` : ""
     ].filter(Boolean).join("");
   }
@@ -2450,7 +2494,7 @@ if (typeof document !== "undefined") {
     }
 
     $("epgBannerCh").textContent = `CH ${ch.channelNum} · ${ch.title}`;
-    $("epgBannerTime").textContent = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "LIVE NOW";
+    $("epgBannerTime").textContent = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "Live now";
     const catEl = $("epgBannerCat");
     if (catEl) {
       catEl.textContent = badges.categoryLabel;
@@ -2542,7 +2586,7 @@ if (typeof document !== "undefined") {
       }
     }
 
-    const timeText = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "LIVE NOW";
+    const timeText = prog ? `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}` : "Live now";
     metaEl.innerHTML = `
       ${isAiring || !prog ? '<span class="live-dot"></span><span>ON NOW</span>' : "<span>UPCOMING</span>"}
       <span>·</span>
@@ -2749,7 +2793,7 @@ if (typeof document !== "undefined") {
           : 0;
         const timeRange = nowProg
           ? `${formatSlotTime(nowProg.start)} – ${formatSlotTime(nowProg.stop)}`
-          : "LIVE NOW";
+          : "Live now";
         const badges = getEpgBadges(nowProg, ch);
 
         return `
@@ -2775,7 +2819,7 @@ if (typeof document !== "undefined") {
             </div>
             ${nowProg ? `<div class="epg-card-progress"><div class="epg-card-progress-fill" style="width:${pct}%"></div></div>` : ""}
             <div class="epg-card-next" data-sheet-next="${escapeHtml(ch.key)}" role="button" tabindex="0">
-              <span class="epg-card-next-tag">NEXT</span>
+              <span class="epg-card-next-tag">Next</span>
               ${nextProg
                 ? `<span class="epg-card-next-time">${escapeHtml(formatSlotTime(nextProg.start))}</span>
                    <span class="epg-card-next-title">${escapeHtml(nextProg.title)}</span>`
@@ -2852,8 +2896,8 @@ if (typeof document !== "undefined") {
             const isSel = isSelectedCh && state.selectedGuideProg?.start === p.start && state.selectedGuideProg?.title === p.title;
             const badges = getEpgBadges(p, ch);
             const inlinePills = [
-              badges.isLive ? `<span class="epg-pill is-live">LIVE</span>` : "",
-              badges.isNew ? `<span class="epg-pill is-new">NEW</span>` : "",
+              badges.isLive ? `<span class="epg-pill is-live">Live</span>` : "",
+              badges.isNew ? `<span class="epg-pill is-new">New</span>` : "",
               badges.quality === "4K" ? `<span class="epg-pill is-hd">4K</span>` : ""
             ].filter(Boolean).join("");
             return `
@@ -2966,7 +3010,7 @@ if (typeof document !== "undefined") {
     ).slice(0, 8);
     $("sportsOnNowBlock").classList.toggle("hidden", !sportsChannels.length);
     if (sportsChannels.length) {
-      $("sportsOnNowMeta").textContent = `${sportsChannels.length} CHANNELS`;
+      $("sportsOnNowMeta").textContent = `${sportsChannels.length} ${sportsChannels.length === 1 ? "channel" : "channels"}`;
       $("sportsOnNowGrid").innerHTML = sportsChannels.map(renderChannelTile).join("");
       bindChannelTileClicks($("sportsOnNowGrid"));
     }
@@ -3281,7 +3325,7 @@ if (typeof document !== "undefined") {
 
   function renderMovies() {
     const catalog = groupMoviesCatalog(state.movies, state.vodProgress);
-    $("moviesCountMeta").textContent = `${state.movies.length} ${state.movies.length === 1 ? "TITLE" : "TITLES"}`;
+    $("moviesCountMeta").textContent = `${state.movies.length} ${state.movies.length === 1 ? "title" : "titles"}`;
 
     const heroEl = $("moviesHero");
     const railsEl = $("moviesRails");
@@ -3389,7 +3433,7 @@ if (typeof document !== "undefined") {
   }
 
   function renderRadio() {
-    $("radioCountMeta").textContent = `${state.stations.length} STATIONS`;
+    $("radioCountMeta").textContent = `${state.stations.length} ${state.stations.length === 1 ? "station" : "stations"}`;
     if (!state.stations.length) {
       $("radioGrid").innerHTML = `<div class="broadcast-panel welcome-sub">No radio stations configured in GLZ Hub.</div>`;
       return;
@@ -3749,20 +3793,21 @@ if (typeof document !== "undefined") {
   function updateOsdMeta() {
     const ch = state.focusedPane === "B" && state.paneBChannel ? state.paneBChannel : state.paneAChannel;
     if (!ch) return;
-    $("osdChNum").textContent = ch.isMovie ? "VOD" : String(ch.channelNum || "LIVE");
+    $("osdChNum").textContent = ch.isMovie ? "Movie" : String(ch.channelNum || "Live");
     $("osdTitle").textContent = ch.title || "GLZ TV";
     const prog = ch.isMovie ? null : getCurrentProgram(ch);
-    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? "Movie Stream" : "Live Broadcast");
+    $("osdProg").textContent = prog ? prog.title : (ch.isMovie ? "Movie" : "Live now");
     if (prog && prog.start && prog.stop && prog.stop > prog.start) {
       const nowMs = Date.now();
       const pct = Math.max(0, Math.min(100, Math.round(((nowMs - prog.start) / (prog.stop - prog.start)) * 100)));
       const minsLeft = Math.max(0, Math.floor((prog.stop - nowMs) / 60000));
       const leftText = minsLeft >= 60 ? `${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m left` : `${minsLeft}m left`;
-      $("osdGroup").textContent = [ `${formatSlotTime(prog.start)} – ${formatSlotTime(prog.stop)}`, ch.group ].filter(Boolean).join(", ");
+      const next = getChannelPrograms(ch).find((p) => p.start >= prog.stop);
+      $("osdGroup").innerHTML = `<span>${escapeHtml(`${formatSlotTime(prog.start)} to ${formatSlotTime(prog.stop)}`)}</span>${next ? `<span>Next: ${escapeHtml(next.title)}</span>` : ""}`;
       if ($("osdProgFill")) $("osdProgFill").style.width = `${pct}%`;
       if ($("osdTimeLeft")) $("osdTimeLeft").textContent = leftText;
     } else {
-      $("osdGroup").textContent = ch.group || (ch.isMovie ? "On Demand" : "Live");
+      $("osdGroup").textContent = ch.group || (ch.isMovie ? "On demand" : "Live");
       if ($("osdProgFill")) $("osdProgFill").style.width = "0%";
       if ($("osdTimeLeft")) $("osdTimeLeft").textContent = "";
     }
@@ -3852,7 +3897,7 @@ if (typeof document !== "undefined") {
 
     $("surferPrevName").textContent = prevCh ? `CH ${prevCh.channelNum} · ${prevCh.title}` : "--";
     $("surferNextName").textContent = nextCh ? `CH ${nextCh.channelNum} · ${nextCh.title}` : "--";
-    $("surferNum").textContent = `CH ${curCh.channelNum} · ${curCh.group || "LIVE"}`;
+    $("surferNum").textContent = `${curCh.channelNum}  ${curCh.group || "Live"}`;
     $("surferName").textContent = curCh.title;
     const prog = getCurrentProgram(curCh);
     $("surferProg").textContent = prog
@@ -4495,7 +4540,7 @@ if (typeof document !== "undefined") {
     const setToggle = (id, on, isLockable = false) => {
       const b = $(id);
       if (!b) return;
-      b.textContent = on ? "ON" : "OFF";
+      b.textContent = on ? "On" : "Off";
       b.classList.toggle("on", on);
       if (isLockable) {
         b.disabled = locked;
@@ -4504,6 +4549,7 @@ if (typeof document !== "undefined") {
       }
     };
     $("hubSettingsLockBanner")?.classList.toggle("hidden", !locked);
+    if ($("setLookBtn")) $("setLookBtn").textContent = applyAppLook(loadAppLookId()).label;
     const fontBtn = $("setFontBtn");
     if (fontBtn) fontBtn.textContent = appFontById(loadAppFontId()).label;
     setToggle("setHolidayBtn", state.prefs.holidayTheme, true);
@@ -4861,6 +4907,7 @@ if (typeof document !== "undefined") {
       state.prefs[key] = !state.prefs[key];
       syncSettingsModal();
     };
+    document.querySelectorAll(".home-tile").forEach((tile) => tile.addEventListener("click", () => switchTab(tile.dataset.go)));
     $("setHolidayBtn").addEventListener("click", () => togglePref("holidayTheme"));
     $("setTickerBtn").addEventListener("click", () => togglePref("tickerEnabled"));
     $("setShowSportsBtn").addEventListener("click", () => togglePref("showSports"));
@@ -4876,6 +4923,7 @@ if (typeof document !== "undefined") {
     });
     $("setShowNewsBtn")?.addEventListener("click", () => togglePref("showNews"));
     $("setFontBtn")?.addEventListener("click", cycleAppFont);
+    $("setLookBtn")?.addEventListener("click", toggleAppLook);
     $("previewNyeBtn").addEventListener("click", () => { state.nyePreview = !state.nyePreview; syncSettingsModal(); updateClockAndNye(); });
     $("runSpeedTestBtn").addEventListener("click", runConnectionSpeedTest);
     $("saveSettingsBtn").addEventListener("click", () => {
@@ -5240,6 +5288,7 @@ if (typeof document !== "undefined") {
   }
 
   async function init() {
+    applyAppLook(loadAppLookId());
     applyAppFont(loadAppFontId());
     loadLocalPrefs();
     bindEvents();

@@ -335,7 +335,8 @@ fun GoogleTvPlayerOsd(
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
         ) {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().background(DtvChrome.osdPanel)) {
+                Spacer(Modifier.height(12.dp))
                 OsdCellRow(
                     items = moreTabs,
                     requesters = moreRequesters,
@@ -454,7 +455,7 @@ private fun OsdCellRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(DtvChrome.osdPanel)
+            .then(if (downTarget == null) Modifier.background(DtvChrome.osdPanel) else Modifier)
             .padding(start = LocalTvViewport.current.safeHorizontal.coerceAtLeast(30.dp), end = LocalTvViewport.current.safeHorizontal.coerceAtLeast(30.dp), bottom = 11.dp)
             .height(if (compact) 38.dp else 42.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),

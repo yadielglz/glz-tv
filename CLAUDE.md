@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.3.50` (codename `caribe`)  
+**Current Version:** `v1.53.3.55` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -9,11 +9,14 @@
 - **`roku/`** — Roku BrightScript channel (`manifest`).
 - **`appletv/`** — tvOS SwiftUI app (`project.yml`, `Sources/App/AppState.swift`).
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
-- **`BLUEBIRD.md`** — Design spec for Web TV, GLZ Hub and the ticker (`bluebird`). Android TV moved to the `caribe` look below.
+- **`BLUEBIRD.md`** — Design spec for GLZ Hub and the ticker (`bluebird`). Android TV and Web TV use the `caribe` look below.
 
 ## 2. Recent Changes
 
-### Unreleased (after `v1.53.3.50`)
+### `v1.53.3.55`: Web TV gets the caribe look, `MainActivity` split up
+- **Web TV look:** same palettes and layout as Android TV. Colors are variables at the top of `tv.css` (`:root` is Caribe, `:root[data-look="night"]` is Night); use them, never a literal dark blue. Settings → Theme is per browser (`glz_tv_look`, `applyAppLook` in `tv.js`). Red Hat Display is the default font. Buttons that are already cream need the white focus ring (see "These are cream already" in `tv.css`), or the D-pad focus is invisible.
+- **`MainActivity.kt` split (no behavior change):** `player/VideoPlayer.kt`, `ui/screens/{ImmersivePlayerScreen,SettingsDialog,SportsBarKioskScreen,MoviePlaybackScreen}.kt`, `ui/components/LiveMiniPlayerOverlay.kt`, `PreferenceKeys.kt`, `AppSupport.kt`. Screens nothing could open were removed, "You" included: a saved or Hub-set start screen of "You" opens Apps (`startSection`).
+- **D-pad fixes:** the player's side menus hand focus to the panel they open (`keepDpadInside()`, not `exit = Cancel`, which blocks that). Sports Bar and the movie player start with something focused.
 - **Ticker:** no INFO section. Guest Wi-Fi and the property message are not on the ticker on Android TV or the web; Wi-Fi stays on Home and Profile (Android TV only).
 - **Player panel:** the GlzTV logo, clock and date are always at its right end, with or without the ticker below.
 

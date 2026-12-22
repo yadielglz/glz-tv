@@ -273,7 +273,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.53.3.50"), "index.html should bust CSS/JS caches for 1.53.3.50");
+  assert.ok(tvHtml.includes("?v=1.53.3.55"), "index.html should bust CSS/JS caches for 1.53.3.55");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -516,7 +516,7 @@ test("bluebird 1.52.1.20: normalizeViewerSettings supports showFlights & showNew
   }
 
   const tvCss = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8");
-  assert.ok(tvCss.includes(".player-osd.bb-player-osd { justify-content: flex-end; }"), "Web TV OSD should dock at bottom");
+  assert.ok(/\.player-osd\.bb-player-osd \{[^}]*justify-content: flex-end;/.test(tvCss), "Web TV OSD should dock at bottom");
   assert.ok(tvCss.includes(".bb-cell-btn"), "Web TV Home should style squared cell buttons");
   const epgPillStart = tvCss.indexOf(".epg-pill {");
   const epgPillBlock = tvCss.slice(epgPillStart, tvCss.indexOf("}", epgPillStart));
