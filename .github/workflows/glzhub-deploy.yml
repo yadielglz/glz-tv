@@ -39,8 +39,11 @@ jobs:
       - name: Syntax check frontend scripts
         run: node --check public/app.js && node --check public/live-tv.js && node --check public/sw.js
 
+      # Stack traces contain the bundled Worker as a data: URL (one line of over 100 KB). The runner takes
+      # 6-12 minutes per such line, so long lines are cut. "shell: bash" sets pipefail: failures still fail.
       - name: Run unit tests
-        run: npm test
+        shell: bash
+        run: npm test 2>&1 | cut -c1-1000
 
       - name: Deploy GlzHub to Cloudflare Workers
         env:
