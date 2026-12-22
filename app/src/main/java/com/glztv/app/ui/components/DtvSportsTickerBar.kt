@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -320,14 +321,16 @@ fun RoadShieldBadge(shield: RoadShield, heightDp: Dp = 26.dp) {
 @Composable
 private fun GreenRoadSign(label: String, heightDp: Dp) {
     val shape = RoundedCornerShape(4.dp)
+    val twoLine = label.length >= 9 && label.contains(' ')
     Box(
         modifier = Modifier
-            .height(heightDp)
+            .heightIn(min = heightDp, max = 34.dp)
+            .widthIn(max = 98.dp)
             .clip(shape)
             .background(Color(0xFF006B3F))
             .padding(2.dp)
             .border(1.dp, Color.White, RoundedCornerShape(3.dp))
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -335,12 +338,13 @@ private fun GreenRoadSign(label: String, heightDp: Dp) {
             color = Color.White,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = if (twoLine) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = 14.sp,
-                lineHeight = 14.sp,
-                letterSpacing = 0.6.sp,
+                fontSize = if (twoLine) 10.5.sp else 11.5.sp,
+                lineHeight = if (twoLine) 11.sp else 12.sp,
+                letterSpacing = 0.4.sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
             )
@@ -786,7 +790,8 @@ fun DtvSportsTickerBar(
             .height(TICKER_HEIGHT)
             .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
-        val hasRoadShield = tagThird is TagThird.Shield
+        val thirdShield = (tagThird as? TagThird.Shield)?.shield
+        val hasRoadShield = thirdShield != null && thirdShield.kind != "green"
         val isCompactTv = maxWidth < 960.dp
         val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.46f else 0.38f
         // Top hairline (festive gold when the Holiday Theme is on)
@@ -1341,7 +1346,7 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
         listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
     }
     val hasLine2 = incident.delayMinutes > 0 || incident.mph > 0
-    val line1Size = if (hasLine2) 14 else 17
+    val line1Size = if (hasLine2) 14 else 15
     Column(
         modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)

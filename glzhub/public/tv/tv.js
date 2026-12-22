@@ -4261,7 +4261,7 @@ if (typeof document !== "undefined") {
   function setTickerTag(root, category, sub, third, fourth = null) {
     const ribbons = root.querySelector(".tk-ribbons");
     if (ribbons) {
-      ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield));
+      ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield && third.shield.kind !== "green"));
       ribbons.classList.toggle("tk-has-more", Boolean(third || fourth));
     }
     setTickerSegment(root.querySelector(".tk-tag"), category ? `<span class="tk-cat">${escapeHtml(category)}</span>` : "");
