@@ -269,30 +269,8 @@ export function buildStreamPlaybackUrl(rawUrl, sessionToken, forceProxy = false)
 }
 
 
-/** Every ticker item stays up this long (no scrolling; long headlines are split into pages). */
+/** How long each item holds when the viewer prefers reduced motion (the ticker then steps instead of crawling). */
 export const TICKER_SLIDE_MS = 4000;
-const TICKER_MAX_PAGES = 3;
-
-/**
- * Splits a headline into pages that each fit on one line ("first part …", "… rest"), at most maxPages;
- * whatever still doesn't fit on the last page ends with "…" (CSS).
- */
-export function splitTickerPages(text, maxWidth, maxPages, width) {
-  if (!(maxWidth > 0) || width(text) <= maxWidth) return [text];
-  const words = String(text).split(" ").filter(Boolean);
-  const pages = [];
-  let i = 0;
-  while (i < words.length && pages.length < maxPages) {
-    const prefix = pages.length ? "… " : "";
-    if (pages.length === maxPages - 1) { pages.push(prefix + words.slice(i).join(" ")); break; }
-    let end = i + 1;
-    while (end < words.length && width(`${prefix}${words.slice(i, end + 1).join(" ")} …`) <= maxWidth) end++;
-    const last = end >= words.length;
-    pages.push(prefix + words.slice(i, end).join(" ") + (last ? "" : " …"));
-    i = end;
-  }
-  return pages;
-}
 
 /** Games per league section (Live / Final / Today / Upcoming) in one pass. */
 export const TICKER_GAMES_PER_SECTION = 6;
@@ -440,7 +418,7 @@ export function planTickerOrder({ urgent = [], live = [], sections = [], closing
 
 /**
  * One loop: urgent alerts → live games → news → weather → traffic → flights (live games return between
- * them) → the remaining scores. Each slide has at most two ribbons, see [tickerRibbons].
+ * them) → the remaining scores. Labels on the crawl: see tickerItemHead.
  */
 export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], siteInfo = null, options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
@@ -509,14 +487,13 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     weatherSlides.push({
       type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: hasWxAlert ? 5000 : TICKER_SLIDE_MS, weather,
       third: city ? { label: city } : null,
-      fourth: hasWxAlert ? { label: "ALERT", icon: "warning", tone: "major" } : null,
-      categoryIntroDetail: city
+      fourth: hasWxAlert ? { label: "ALERT", icon: "warning", tone: "major" } : null
     });
     const days = Array.isArray(weather.forecast) ? weather.forecast.slice(0, 5) : [];
     if (days.length) {
       weatherSlides.push({
         type: "weather_week", category: "WEATHER", sub: "5-DAY", durationMs: 7000, days,
-        third: null, fourth: null, categoryIntroDetail: city
+        third: null, fourth: null
       });
     }
   }
@@ -537,7 +514,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       traffic.push({
         type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES",
         durationMs: f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS, incident, stateCode,
-        third: third(incident, "TRAVEL TIMES"), fourth: f4, categoryIntroDetail: near
+        third: third(incident, "TRAVEL TIMES"), fourth: f4
       });
     });
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
@@ -547,7 +524,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       const dur = clear || incident.severity === "MINOR" ? 3500 : f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS;
       traffic.push({
         type: "traffic", category: "TRAFFIC", sub: subLabel, durationMs: dur, incident, stateCode,
-        third: clear ? null : third(incident, subLabel), fourth: f4, categoryIntroDetail: near
+        third: clear ? null : third(incident, subLabel), fourth: f4
       });
     });
   }
@@ -563,8 +540,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     const add = (flight, sub, detail) => flightSlides.push({
       type: "flight", category: "FLIGHTS", sub, durationMs: isAlert(flight) ? 5000 : TICKER_SLIDE_MS, flight,
       third: detail ? { label: detail } : null,
-      fourth: isAlert(flight) ? { label: "ALERT", icon: "warning", tone: "major" } : null,
-      categoryIntroDetail: near
+      fourth: isAlert(flight) ? { label: "ALERT", icon: "warning", tone: "major" } : null
     });
     pick(flights.filter((f) => f.kind === "overhead")).forEach((f) =>
       add(f, "OVERHEAD", [f.distanceMi > 0 ? `${f.distanceMi} MI` : "", f.bearing || ""].filter(Boolean).join(" ")));
@@ -580,8 +556,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
         items.forEach((game) => sports.push({
           type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
-          durationMs: section === "LIVE" ? 5000 : TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" },
-          categoryIntroDetail: "SCORES & SCHEDULE"
+          durationMs: section === "LIVE" ? 5000 : TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" }
         }));
       }
     }
@@ -606,21 +581,30 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   return slides;
 }
 
+/** Name on the pinned ribbon: the league for games, otherwise the category. */
+export function tickerSection(slide) {
+  return (slide?.type === "game" ? slide.sub : slide?.category) || "";
+}
+
 /**
- * The two ribbons next to the data: [NEWS|LOCAL], [NFL|LIVE], [TRAFFIC|(408)], [WEATHER|ALERT].
- * Everything else the slide knows belongs in the data line.
+ * What an item carries on the crawl besides its data: a section chip when the section changes, and a
+ * short label (LIVE, BREAKING, a road shield, the city, …) when the data doesn't already say it.
  */
-export function tickerRibbons(slide) {
-  if (!slide?.category) return { first: "", second: null };
+export function tickerItemHead(slide, prev = null) {
+  const section = tickerSection(slide);
+  const chip = section && section !== tickerSection(prev) ? section : "";
   const alert = { label: "ALERT", tone: "major" };
+  let label = slide.sub ? { label: slide.sub } : null;
   switch (slide.type) {
-    case "game": return { first: slide.sub, second: slide.third };
-    case "news": return { first: slide.category, second: slide.third ? { label: slide.third.label, tone: "major" } : { label: slide.sub } };
-    case "weather_now": return { first: slide.category, second: slide.fourth ? alert : slide.third || { label: slide.sub } };
-    case "flight": return { first: slide.category, second: slide.fourth ? alert : { label: slide.sub } };
-    case "traffic": return { first: slide.category, second: !slide.travel && slide.third ? slide.third : { label: slide.sub } };
-    default: return { first: slide.category, second: { label: slide.sub } };
+    case "game": label = slide.third?.live ? slide.third : null; break; // FINAL and start times are in the score line
+    case "news": label = slide.third ? { label: slide.third.label, tone: "major" } : label; break;
+    case "weather_now": label = slide.fourth ? alert : slide.third || null; break;
+    case "flight": label = slide.fourth ? alert : label; break;
+    case "traffic": label = !slide.travel && slide.third ? slide.third : label; break;
   }
+  // "LOCAL" or "TRAVEL TIMES" is said once per run, not on every item.
+  const repeats = !chip && prev?.sub === slide.sub && label?.label === slide.sub && ["news", "traffic"].includes(slide.type);
+  return { chip, label: repeats ? null : label };
 }
 
 const DAY_NAMES = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -1002,8 +986,7 @@ if (typeof document !== "undefined") {
     osdTimer: null,
     radioStation: null,
     radioPlaying: false,
-    tickerIndex: 0,
-    tickerTimer: null,
+    tickerFrame: 0,
     snowRaf: null,
     sleepMinutes: 0,
     sleepTimerId: null,
@@ -3997,7 +3980,7 @@ if (typeof document !== "undefined") {
   }
 
   // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
-  function currentTickerSlides() {
+  function currentTickerSlides(cycle = 0) {
     const trafficFresh = !(state.trafficUpdatedAtMs > 0 && Date.now() - state.trafficUpdatedAtMs > 30 * 60_000);
     return buildTickerSlides({
       games: state.games,
@@ -4007,7 +3990,7 @@ if (typeof document !== "undefined") {
       flights: state.flights,
       siteInfo: state.siteInfo,
       options: state.prefs,
-      cycle: state.tickerCycle || 0,
+      cycle,
       includePuertoRico: lineupHasPuertoRico(state.channels)
     });
   }
@@ -4071,7 +4054,7 @@ if (typeof document !== "undefined") {
       case "traffic": {
         const inc = slide.incident;
         const code = slide.stateCode || "";
-        const text = (value) => `<span class="tk-text tk-inline-shields" data-text="${escapeHtml(value)}">${inlineShieldsHtml(value, code)}</span>`;
+        const text = (value) => `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(value, code)}</span>`;
         if (slide.travel) {
           const level = inc.delayMinutes >= 10 ? "major" : inc.delayMinutes >= 4 ? "moderate" : "clear";
           return `${text(inc.route || inc.summary)}${sep}<span class="tk-travel tk-travel-${level}">${Number(inc.minutes)} MIN</span>` +
@@ -4173,13 +4156,11 @@ if (typeof document !== "undefined") {
     return null;
   }
 
-  const TICKER_CATEGORY_INTRO_MS = 1200;
-
   function tickerAccent(slide) {
     return slide.league ? (LEAGUE_ACCENTS[slide.league] || "#00a8e8") : (LEAGUE_ACCENTS[slide.category] || "#00a8e8");
   }
 
-  /** Builds the bar once: [logo │ clock · weather] [RIBBON 1] [RIBBON 2] [content]. The top bar has the logo and clock, so only the player shows them here. */
+  /** Builds the bar once: [logo │ clock · weather] [ribbon] over the crawl. The top bar has the logo and clock, so only the player shows them here. */
   function ensureTickerShell(container) {
     if (!container) return null;
     if (!state.prefs.tickerEnabled) { container.classList.add("hidden"); return null; }
@@ -4188,11 +4169,10 @@ if (typeof document !== "undefined") {
       container.innerHTML = `
         <div class="tk">
           <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
-          <div class="tk-ribbons">
-            <div class="tk-tag tk-seg"><span class="tk-cat"></span></div>
-            <div class="tk-lv tk-sub tk-seg"></div>
+          <div class="tk-body">
+            <div class="tk-tape"></div>
+            <div class="tk-ribbon"><div class="tk-tag"><span class="tk-cat"></span></div></div>
           </div>
-          <div class="tk-body"></div>
         </div>`;
     }
     const root = container.querySelector(".tk");
@@ -4204,173 +4184,114 @@ if (typeof document !== "undefined") {
     return root;
   }
 
-  /** Shows or hides one tag level; a changed value slides in from the right. */
-  function setTickerSegment(el, html) {
-    if (!el) return;
-    const value = html || "";
-    if (el.dataset.value === value) return;
-    el.dataset.value = value;
-    if (!value) { el.classList.remove("tk-show"); return; }
-    if (el.classList.contains("tk-show")) {
-      // Already showing (e.g. the next road shield): swap with a quick flip.
-      el.classList.remove("tk-swap");
-      void el.offsetWidth;
-      el.classList.add("tk-swap");
-      el.innerHTML = value;
-      return;
-    }
-    el.innerHTML = value;
-    void el.offsetWidth;
-    el.classList.add("tk-show");
+  function tickerLabelHtml(label) {
+    if (!label) return "";
+    if (label.shield) return shieldHtml(label.shield, 1.5);
+    if (label.live) return `<span class="tk-label tk-label-live"><span class="tk-third-dot"></span>${escapeHtml(label.label)}</span>`;
+    return label.tone === "major" ? tkBadge(label.label, "major") : `<span class="tk-label">${escapeHtml(label.label)}</span>`;
   }
 
-  function tickerRibbonHtml(ribbon) {
-    if (!ribbon) return "";
-    if (ribbon.shield) return shieldHtml(ribbon.shield, 1.5);
-    return ribbon.live
-      ? `<span class="tk-third-live"><span class="tk-third-dot"></span>${escapeHtml(ribbon.label)}</span>`
-      : `<span>${escapeHtml(ribbon.label)}</span>`;
-  }
+  /** Crawl state per bar: how far the tape has moved, and the items on it (oldest first). */
+  const tickerCrawls = new Map();
 
-  function setTickerTag(root, { first = "", second = null } = {}) {
-    setTickerSegment(root.querySelector(".tk-tag"), first ? `<span class="tk-cat">${escapeHtml(first)}</span>` : "");
-    const subEl = root.querySelector(".tk-sub");
-    subEl.classList.toggle("tk-tone-major", second?.tone === "major");
-    setTickerSegment(subEl, tickerRibbonHtml(second));
-  }
-
-  /** Swaps the content area. Intros leave to the left (into the tag); items rise in. */
-  function showTickerContent(root, html, kind, slide = null) {
-    const body = root.querySelector(".tk-body");
-    const old = body.querySelector(".tk-item:not(.tk-leave)");
-    const oldKind = old?.dataset.kind || "";
-    if (old) {
-      old.classList.add("tk-leave", oldKind === "intro" ? "tk-leave-left" : "tk-leave-up");
-      setTimeout(() => old.remove(), 600);
-    }
-    const item = document.createElement("div");
-    item.dataset.kind = kind;
-    item.className = `tk-item ${oldKind === "intro" ? "tk-enter-rise" : kind === "intro" ? "tk-enter-right" : "tk-enter-up"}`;
-    item.innerHTML = kind === "intro" ? html : `<div class="tk-scroll"><div class="tk-track">${html}</div></div>`;
-    body.appendChild(item);
-    if (kind === "intro" || !slide) return 0;
-
+  function appendTickerItem(crawl) {
+    const slides = currentTickerSlides(crawl.cycle);
+    if (!slides.length) return false;
+    if (crawl.index >= slides.length) { crawl.index = 0; crawl.cycle++; }
+    const slide = slides[crawl.index++];
+    const { chip, label } = tickerItemHead(slide, crawl.lastSlide);
+    crawl.lastSlide = slide;
+    const el = document.createElement("div");
+    el.className = `tk-item${slide.type === "brand" ? " tk-item-brand" : ""}`;
+    el.style.setProperty("--tk-accent", tickerAccent(slide));
+    el.innerHTML = `${chip ? `<span class="tk-chip"><span>${escapeHtml(chip)}</span></span>` : slide.category ? '<span class="tk-slash"></span>' : ""}` +
+      `<div class="tk-track">${tickerLabelHtml(label)}${tickerBodyHtml(slide)}</div>`;
     const click = tickerClickAction(slide);
-    if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
-    let duration = slide.durationMs || TICKER_SLIDE_MS;
-    // Measure the content area with the ribbons fully open (they may still be animating).
-    const probe = root.cloneNode(true);
-    probe.classList.add("tk-measure");
-    probe.style.cssText += `;position:absolute;left:0;top:0;width:${root.clientWidth}px;visibility:hidden;pointer-events:none`;
-    probe.querySelectorAll(".tk-item").forEach((el) => el.remove());
-    root.parentElement.appendChild(probe);
-    const bodyWidth = probe.querySelector(".tk-body").clientWidth;
-    probe.remove();
-    const fitWidth = bodyWidth - 24;
-    // Text that doesn't fit on the line splits into 2–3 pages that slide up.
-    const textEl = item.querySelector(".tk-text");
-    if (textEl) {
-      const track = item.querySelector(".tk-track");
-      const ctx = (showTickerContent._ctx ||= document.createElement("canvas").getContext("2d"));
-      const cs = getComputedStyle(textEl);
-      ctx.font = cs.font;
-      const spacing = parseFloat(cs.letterSpacing) || 0;
-      const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
-      const siblings = [...track.children].filter((el) => el !== textEl).reduce((sum, el) => sum + el.offsetWidth + gap, 0);
-      const avail = Math.max(120, fitWidth - 4 - siblings);
-      const shields = slide.type === "traffic";
-      const plainText = textEl.dataset.text || textEl.textContent.trim();
-      const measureText = (s) => ctx.measureText(s).width + spacing * s.length +
-        (shields ? (s.match(/\b(?:I-\d{1,3}|(?:US|SR|CR)[ -]\d{1,4})\b/g) || []).length * 14 : 0);
-      const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, measureText);
-      if (pages.length > 1) {
-        const pageHtml = (page) => (shields ? inlineShieldsHtml(page, slide.stateCode || "") : escapeHtml(page));
-        textEl.innerHTML = pageHtml(pages[0]);
-        const run = state.tickerRun;
-        pages.slice(1).forEach((page, n) => setTimeout(() => {
-          if (run !== state.tickerRun || !item.isConnected) return;
-          const current = item.querySelector(".tk-text");
-          if (!current) return;
-          const next = document.createElement("span");
-          next.className = `tk-text tk-page-in${shields ? " tk-inline-shields" : ""}`;
-          next.innerHTML = pageHtml(page);
-          current.replaceWith(next);
-        }, (n + 1) * duration));
-        duration *= pages.length;
-      }
-    }
-    // Anything still too wide gets smaller type, then scales down.
-    const trackEl = item.querySelector(".tk-track");
-    if (trackEl && fitWidth > 0 && trackEl.scrollWidth > fitWidth) {
-      trackEl.classList.add("tk-compact");
-      if (trackEl.scrollWidth > fitWidth) {
-        const ratio = Math.max(0.72, fitWidth / trackEl.scrollWidth);
-        trackEl.style.maxWidth = "none";
-        trackEl.style.transform = `scale(${ratio.toFixed(3)})`;
-      }
-    }
-    return duration;
+    if (click) { el.classList.add("tk-clickable"); el.addEventListener("click", click); }
+    crawl.tape.appendChild(el);
+    crawl.items.push({ el, slide });
+    return true;
   }
 
-  function tickerCategoryIntroHtml(slide) {
-    return `<div class="tk-intro-card"><span class="tk-intro-bar"></span><span class="tk-intro-cat">${escapeHtml(slide.category)}</span>${slide.categoryIntroDetail ? `<span class="tk-intro-detail">${escapeHtml(slide.categoryIntroDetail)}</span>` : ""}</div>`;
+  /** The pinned ribbon takes the name and color of the item passing under it. */
+  function setTickerRibbon(crawl, slide) {
+    const name = tickerSection(slide);
+    crawl.root.style.setProperty("--tk-accent", tickerAccent(slide));
+    if (crawl.ribbonName === name) return;
+    crawl.ribbonName = name;
+    const tag = crawl.root.querySelector(".tk-tag");
+    const from = tag.offsetWidth;
+    tag.innerHTML = name ? `<span class="tk-cat">${escapeHtml(name)}</span>` : "";
+    tag.classList.toggle("tk-empty", !name);
+    crawl.ribbonWidth = tag.offsetWidth;
+    if (from && tag.animate) tag.animate([{ width: `${from}px` }, { width: `${crawl.ribbonWidth}px` }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 
-  /** New data (scores, weather, news) doesn't interrupt the slide on screen; it shows from the next slide. */
+  function stepTicker(crawl, now) {
+    const width = crawl.body.clientWidth;
+    if (!width) { crawl.last = 0; return; } // the bar isn't on screen
+    if (!crawl.started) { crawl.started = true; crawl.scroll = crawl.reduced ? -crawl.ribbonWidth - 16 : -width * 0.4; }
+    const dt = crawl.last ? Math.min(100, now - crawl.last) : 0;
+    crawl.last = now;
+    if (crawl.reduced) {
+      // Reduced motion: hold, then jump to the next item (or the rest of a long one).
+      crawl.held = (crawl.held || 0) + dt;
+      if (crawl.held >= TICKER_SLIDE_MS && crawl.items.length > 1) {
+        crawl.held = 0;
+        const room = width - crawl.ribbonWidth;
+        const next = crawl.items.find(({ el }) => el.offsetLeft > crawl.scroll + crawl.ribbonWidth + 17);
+        const to = next ? next.el.offsetLeft - crawl.ribbonWidth - 16 : crawl.scroll + room * 0.8;
+        crawl.scroll = Math.min(to, crawl.scroll + room * 0.8);
+      }
+    } else {
+      crawl.scroll += (crawl.speed * dt) / 1000;
+    }
+    while (crawl.items.length > 1) {
+      const next = crawl.items[1].el.offsetLeft;
+      if (next > crawl.scroll) break;
+      crawl.items.shift().el.remove();
+      crawl.scroll -= next;
+    }
+    for (let n = 0; n < 12 && crawl.tape.offsetWidth - crawl.scroll < width + 240; n++) if (!appendTickerItem(crawl)) break;
+    crawl.tape.style.transform = `translate3d(${-crawl.scroll}px, 0, 0)`;
+    const edge = crawl.scroll + crawl.ribbonWidth;
+    const current = crawl.items.find(({ el }) => el.offsetLeft + el.offsetWidth > edge) || crawl.items[0];
+    if (current && !(crawl.current && crawl.items.indexOf(crawl.current) > crawl.items.indexOf(current))) {
+      crawl.current = current;
+      setTickerRibbon(crawl, current.slide);
+    }
+    // Clock and weather in the brand block.
+    if (now - (crawl.brandAt || 0) > 10_000) { crawl.brandAt = now; ensureTickerShell(crawl.container); }
+  }
+
+  /** New data (scores, weather, news) doesn't disturb what's on screen; it rides in with the next items. */
   function ensureTickerRunning() {
-    const running = Boolean(state.tickerTimer) && ["mainTickerBar", "playerTickerBar"].every((id) => $(id)?.querySelector(".tk") || $(id)?.classList.contains("hidden"));
-    if (!running) restartTicker();
+    if (!state.tickerFrame) restartTicker();
   }
 
-  /**
-   * Plays one slide in both bars. A new category gets a short centered intro that slides left into the
-   * ribbon; everything else (new league, the next item) changes in place.
-   */
+  /** Starts the crawl in both bars from the top: items move right to left under the pinned ribbon. */
   function restartTicker() {
-    clearTimeout(state.tickerTimer);
-    state.tickerTimer = null;
-    const run = (state.tickerRun = (state.tickerRun || 0) + 1);
-    const slides = state.prefs.tickerEnabled ? currentTickerSlides() : [];
-    const roots = [ensureTickerShell($("mainTickerBar")), ensureTickerShell($("playerTickerBar"))].filter(Boolean);
-    if (!state.prefs.tickerEnabled || !slides.length || !roots.length) return;
-    const slide = slides[state.tickerIndex % slides.length];
-    roots.forEach((root) => root.style.setProperty("--tk-accent", tickerAccent(slide)));
-
-    const steps = [];
-    if (slide.category && !slide.quick && slide.category !== state.tickerCategory) {
-      steps.push(() => roots.forEach((r) => { setTickerTag(r); showTickerContent(r, tickerCategoryIntroHtml(slide), "intro"); }));
-      steps.push(TICKER_CATEGORY_INTRO_MS);
-    }
-    state.tickerCategory = slide.category;
-
-    const advance = () => {
-      if (run !== state.tickerRun) return;
-      const next = (state.tickerIndex % Math.max(1, slides.length)) + 1;
-      if (next >= slides.length) {
-        state.tickerIndex = 0;
-        state.tickerCycle = (state.tickerCycle || 0) + 1;
-      } else {
-        state.tickerIndex = next;
-      }
-      restartTicker();
-    };
-    const showData = () => {
-      if (run !== state.tickerRun) return;
-      const durations = roots.map((r) => {
-        setTickerTag(r, tickerRibbons(slide));
-        return showTickerContent(r, tickerBodyHtml(slide), "data", slide);
+    cancelAnimationFrame(state.tickerFrame);
+    state.tickerFrame = 0;
+    tickerCrawls.clear();
+    for (const id of ["mainTickerBar", "playerTickerBar"]) {
+      const container = $(id);
+      const root = ensureTickerShell(container);
+      if (!root) continue;
+      const tape = root.querySelector(".tk-tape");
+      tape.innerHTML = "";
+      tickerCrawls.set(id, {
+        container, root, tape, body: root.querySelector(".tk-body"), items: [], index: 0, cycle: 0, scroll: 0, last: 0, ribbonWidth: 0,
+        reduced: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+        speed: parseFloat(getComputedStyle(root).getPropertyValue("--tk-speed")) || 120
       });
-      state.tickerTimer = setTimeout(advance, Math.max(...durations, 2000));
+    }
+    if (!tickerCrawls.size) return;
+    const frame = (now) => {
+      state.tickerFrame = requestAnimationFrame(frame);
+      tickerCrawls.forEach((crawl) => stepTicker(crawl, now));
     };
-    // Run the intro steps in order (functions run, numbers wait), then the data.
-    const runStep = (k) => {
-      if (run !== state.tickerRun) return;
-      if (k >= steps.length) { showData(); return; }
-      const step = steps[k];
-      if (typeof step === "number") state.tickerTimer = setTimeout(() => runStep(k + 1), step);
-      else { step(); runStep(k + 1); }
-    };
-    runStep(0);
+    state.tickerFrame = requestAnimationFrame(frame);
   }
 
   // ── Holiday Theme Snowfall ─────────────────────────────────────────────────

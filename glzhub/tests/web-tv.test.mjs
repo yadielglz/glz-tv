@@ -6,8 +6,8 @@ import {
   filterGuideChannels,
   buildTickerSlides,
   isBreakingHeadline,
-  tickerRibbons,
-  splitTickerPages,
+  tickerItemHead,
+  tickerSection,
   parseRoadShield,
   roadSignFor,
   roadDisplayName,
@@ -129,7 +129,6 @@ test("ticker order: live games first and between sections, news (local 4, nation
   assert.equal(week.length, 1, "the 5-day forecast is one slide");
   assert.equal(week[0].days.length, 1);
   assert.equal(slides.find((s) => s.type === "traffic").third.shield.kind, "fl-toll");
-  assert.equal(slides.find((s) => s.type === "traffic").categoryIntroDetail, "NEAR ORLANDO");
 
   const noPr = buildTickerSlides({ headlines, includePuertoRico: false, options: { showSports: false, showWeather: false, showTraffic: false } });
   assert.ok(!noPr.some((s) => s.sub === "PUERTO RICO"), "PR news only when the lineup has PR channels");
@@ -268,7 +267,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.53.1.10"), "index.html should bust CSS/JS caches for 1.53.1.10");
+  assert.ok(tvHtml.includes("?v=1.53.1.11"), "index.html should bust CSS/JS caches for 1.53.1.11");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -432,15 +431,17 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   assert.equal(seen.size, games.length);
 });
 
-test("long headlines split into up to 3 pages that each fit", () => {
-  const width = (t) => t.length * 10; // 10px per character
-  const title = "Orange County commissioners approve new SunRail stop near Disney Springs after a long debate";
-  assert.deepEqual(splitTickerPages("Short one", 500, 3, width), ["Short one"]);
-  const pages = splitTickerPages(title, 400, 3, width);
-  assert.ok(pages.length >= 2 && pages.length <= 3);
-  assert.ok(pages.slice(0, -1).every((p) => width(p) <= 400 && p.endsWith(" …")));
-  assert.ok(pages.slice(1).every((p) => p.startsWith("… ")));
-  assert.equal(pages.join(" ").replace(/ … … /g, " ").replace(/ …$/, ""), title);
+test("crawl: a chip when the section changes, a label only when the data doesn't already say it", () => {
+  const news = (sub, third = null) => ({ type: "news", category: "NEWS", sub, third });
+  const game = (sub, live) => ({ type: "game", category: "SPORTS", sub, third: { label: live ? "LIVE" : "FINAL", live } });
+  const local = news("LOCAL");
+  assert.deepEqual(tickerItemHead(local, null), { chip: "NEWS", label: { label: "LOCAL" } });
+  assert.deepEqual(tickerItemHead(local, local), { chip: "", label: null }, "LOCAL is said once per run");
+  assert.deepEqual(tickerItemHead(news("NATIONAL"), local), { chip: "", label: { label: "NATIONAL" } });
+  assert.deepEqual(tickerItemHead(news("LOCAL", { label: "BREAKING" }), local).label, { label: "BREAKING", tone: "major" });
+  assert.deepEqual(tickerItemHead(game("NBA", false), game("NFL", true)), { chip: "NBA", label: null }, "FINAL is shown once, in the score line");
+  assert.equal(tickerItemHead(game("NBA", true), game("NBA", true)).label.live, true);
+  assert.deepEqual(tickerItemHead({ type: "brand", category: "", sub: "" }), { chip: "", label: null });
 });
 
 test("flight slides: one overhead and one airport-board flight per loop, alerts first, after traffic and before the closing scores", () => {
@@ -460,7 +461,6 @@ test("flight slides: one overhead and one airport-board flight per loop, alerts 
   assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES"]);
   const dal = slides.find((s) => s.flight?.flight === "DAL1452");
   assert.equal(dal.third.label, "6 MI NE");
-  assert.equal(dal.categoryIntroDetail, "NEAR HAINES CITY");
   const second = buildTickerSlides({ games, weather, trafficIncidents, flights, cycle: 1 }).filter((s) => s.type === "flight");
   assert.deepEqual(second.map((s) => s.flight.flight), ["JBU9", "AA 55"], "the next loop shows the next flights");
   assert.equal(second[0].third.label, "2 MI");
@@ -527,7 +527,7 @@ test("1.53: only real alerts are tagged BREAKING", () => {
   }
 });
 
-test("1.53: every ticker slide has at most two ribbons", () => {
+test("1.53: one pinned ribbon; items carry their own label on the crawl", () => {
   const slides = buildTickerSlides({
     games: [{ id: "a", league: "NFL", away: { abbr: "BUF", score: "24" }, home: { abbr: "MIA", score: "17" }, isLive: true }],
     weather: { location: "Orlando, FL", temp: 78, code: 1, forecast: [{ date: "2026-12-23", code: 1, high: 80, low: 60 }] },
@@ -538,8 +538,8 @@ test("1.53: every ticker slide has at most two ribbons", () => {
     headlines: [{ scope: "local", title: "City approves plan" }, { scope: "national", title: "BREAKING: Big story" }],
     flights: [{ kind: "overhead", flight: "DL1", distanceMi: 3 }]
   });
-  const label = ({ first, second }) => `${first}|${second?.shield ? second.shield.num : second?.label}`;
-  assert.deepEqual([...new Set(slides.map((s) => label(tickerRibbons(s))))], [
+  const label = (s) => { const l = tickerItemHead(s).label; return `${tickerSection(s)}|${l?.shield ? l.shield.num : l?.label}`; };
+  assert.deepEqual([...new Set(slides.map(label))], [
     "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|TRAVEL TIMES", "TRAFFIC|408", "FLIGHTS|OVERHEAD"
   ]);
 });
