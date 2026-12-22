@@ -1236,27 +1236,25 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
         TickerDataText("No active incidents", DtvChrome.SecondaryText)
         return
     }
-    val (label, color) = when (incident.severity) {
-        "MAJOR" -> "MAJOR" to Color(0xFFDC2626)
-        "MINOR" -> "MINOR" to Color(0xFFFCD34D)
-        else -> "MODERATE" to AMBER
-    }
-    TickerBadge(label, color)
     val road = incident.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }
+    fun cleanSummary(raw: String): String {
+        var s = raw.trim().replace(Regex("^(?:Major|Moderate|Minor)\\s+", RegexOption.IGNORE_CASE), "")
+        if (road != null) {
+            val esc = Regex.escape(road).replace("-", "[ -]?")
+            s = s.replace(Regex("^$esc\\b\\s*", RegexOption.IGNORE_CASE), "")
+        }
+        return s.trim().ifEmpty { raw.trim() }
+    }
     val detailText = when {
-        incident.event.isBlank() -> incident.summary
+        incident.event.isBlank() -> cleanSummary(incident.summary)
         incident.at.isNotBlank() && incident.toPlace.isNotBlank() -> "${incident.at} → ${incident.toPlace}"
-        incident.at.isNotBlank() -> if (road != null) "@ ${incident.at}" else incident.at
-        else -> ""
+        incident.at.isNotBlank() -> "@ ${incident.at}"
+        else -> cleanSummary(incident.summary)
     }
     if (incident.event.isNotBlank()) {
         TickerDataText("${incident.event}:", Color.White, FontWeight.Bold)
-        if (road != null) {
-            val shield = parseRoadShield(road, stateCode)
-            if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(road))
-        }
-        if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
     }
+    if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
     if (detailText.isNotBlank()) {
         val measurer = rememberTextMeasurer()
         val style = TextStyle(color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,

@@ -3989,19 +3989,20 @@ if (typeof document !== "undefined") {
             (inc.delayMinutes > 0 ? tkBadge(`+${Number(inc.delayMinutes)} MIN`, inc.delayMinutes >= 10 ? "major" : "moderate") : tkBadge("NO DELAY", "ok"));
         }
         if (inc.severity === "CLEAR") return `${tkBadge("CLEAR", "okfill")}<span class="tk-muted">No active incidents</span>`;
-        const sev = inc.severity === "MAJOR" ? "major" : inc.severity === "MINOR" ? "minor" : "moderate";
-        const sevWord = { major: "Major", moderate: "Moderate", minor: "Minor" }[sev];
-        // Older Hub without the short fields: severity + its summary line.
-        if (!inc.event) return `${tkBadge(sevWord.toUpperCase(), sev)}<span class="tk-text tk-inline-shields">${inlineShieldsHtml(inc.summary, code)}</span>`;
-        // "Major Stop: [I-4] W @ [US 27] | +9 MIN | 20 MPH", or "[I-4] W  [US 27] → [SR 429]" when it spans two points
-        const hasRoad = inc.road && inc.road !== "LOCAL ROADS";
-        const roadShield = hasRoad ? parseRoadShield(inc.road, code) : null;
-        const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `${hasRoad ? "@ " : ""}${inc.at}` : "";
-        return `${tkBadge(sevWord.toUpperCase(), sev)}<span class="tk-strong">${escapeHtml(inc.event)}:</span>` +
-          `<span class="tk-text tk-inline-shields">` +
-          (hasRoad ? (roadShield ? shieldHtml(roadShield) : escapeHtml(tickerRouteText(inc.road))) : "") +
-          (inc.direction ? `<span class="tk-dir">${escapeHtml(inc.direction)}</span>` : "") +
-          (place ? inlineShieldsHtml(place, code) : "") + `</span>` +
+        // Strip redundant leading severity/road prefix when falling back to summary
+        const cleanSummary = (raw) => {
+          let s = String(raw || "").trim().replace(/^(?:Major|Moderate|Minor)\s+/i, "");
+          if (inc.road && inc.road !== "LOCAL ROADS") {
+            const esc = inc.road.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/-/g, "[ -]?");
+            s = s.replace(new RegExp(`^${esc}\\b\\s*`, "i"), "");
+          }
+          return s.trim() || String(raw || "").trim();
+        };
+        if (!inc.event) return `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(cleanSummary(inc.summary), code)}</span>`;
+        const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `@ ${inc.at}` : "";
+        const detail = [inc.direction, place].filter(Boolean).join(" ") || cleanSummary(inc.summary);
+        return `<span class="tk-strong">${escapeHtml(inc.event)}:</span>` +
+          `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(detail, code)}</span>` +
           (inc.delayMinutes > 0 ? `${sep}${tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate")}` : "") +
           (inc.mph > 0 ? `<span class="tk-unit">${Number(inc.mph)} MPH</span>` : "");
       }
