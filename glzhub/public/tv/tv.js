@@ -4328,7 +4328,7 @@ if (typeof document !== "undefined") {
         const extraWidth = 0; // travel times and traffic meta now sit on line 2
         const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 24 - 12 - extraWidth);
         const measureText = (t) => {
-          const shieldBonus = slide.type === "traffic" ? ((t.match(ROUTE_IN_TEXT) || []).length * 14) : 0;
+          const shieldBonus = slide.type === "traffic" ? ((t.match(/\b(?:I-\d{1,3}|(?:US|SR|CR)[ -]\d{1,4})\b/g) || []).length * 14) : 0;
           return ctx.measureText(t).width + spacing * t.length + shieldBonus;
         };
         const hasLine2 = Boolean(item.querySelector(".tk-traffic-line2, .tk-line2"));
