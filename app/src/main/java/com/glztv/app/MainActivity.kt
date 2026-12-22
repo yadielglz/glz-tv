@@ -1898,9 +1898,6 @@ internal fun TvScreen(
                 activeTab = activeTab,
                 nowMillis = topBarNow,
                 weather = weather,
-                guestLabel = guestName.trim()
-                    .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
-                    ?: guestExperience.propertyName.ifBlank { "Viewer" },
                 hasUpdate = availableUpdate != null,
                 updateReady = updateReady,
                 showMoviesTab = managedMovies.isNotEmpty(),
@@ -1943,11 +1940,7 @@ internal fun TvScreen(
                     }
                 },
                 onOpenUpdate = { showUpdateModal = true },
-                onOpenWelcome = { showYouModal = true },
                 onOpenSettings = { showSettings = true },
-                networkLabel = lastSpeedTestResult?.takeIf { it.isSuccess }?.let {
-                    "${String.format(Locale.US, "%.0f", it.speedMbps)} Mbps"
-                } ?: networkInfo?.connection?.takeIf { it.isNotBlank() },
                 livePipPillFocusRequester = livePipPillFocusRequester
             )
         }
@@ -2186,6 +2179,10 @@ internal fun TvScreen(
                 AppsScreen(
                     entertainmentApps = managedEntertainmentApps,
                     isFamilyChannel = isFamilyChannel,
+                    onOpenRadio = {
+                        playerActive = false
+                        section = AppSection.Radio
+                    },
                     onLaunchApp = { app ->
                         stopLiveStream()
                         if (radioPlaying) toggleRadioPlayPause()
@@ -2290,7 +2287,6 @@ internal fun TvScreen(
                     onOpenApps = { playerActive = false; section = AppSection.Apps },
                     onOpenWeather = { playerActive = false; section = AppSection.Weather },
                     onOpenSettings = { showSettings = true },
-                    onOpenWelcome = { showYouModal = true },
                     onLaunchApp = { app ->
                         stopLiveStream()
                         if (radioPlaying) toggleRadioPlayPause()
@@ -2359,6 +2355,7 @@ internal fun TvScreen(
                         },
                     isFamilyChannel = isFamilyChannel,
                     hasUpdate = availableUpdate != null,
+                    updateReady = updateReady,
                     onOpenUpdate = { showUpdateModal = true },
                     radioPlaying = radioPlaying,
                     radioPlaybackState = radioState,
@@ -2550,6 +2547,13 @@ internal fun TvScreen(
             onOpenSetupWizard = {
                 showSettings = false
                 showFirstRunSetup = true
+            },
+            profileLabel = guestName.trim()
+                .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
+                ?: guestExperience.propertyName.ifBlank { "Viewer" },
+            onOpenProfile = {
+                showSettings = false
+                showYouModal = true
             },
             onSyncNow = { progress -> syncEverythingNow(progress) },
             onCheckForUpdate = { checkForAppUpdate() },
@@ -6829,6 +6833,8 @@ private fun SettingsDialog(
     hubManagedWeatherLocation: String? = null,
     onOpenSpeedTest: () -> Unit,
     onOpenSetupWizard: () -> Unit = {},
+    profileLabel: String = "",
+    onOpenProfile: () -> Unit = {},
     onSyncNow: suspend ((Int, String) -> Unit) -> String,
     onCheckForUpdate: suspend () -> String,
     onBeginHubEnrollment: suspend () -> String,
@@ -7022,14 +7028,25 @@ private fun SettingsDialog(
                         ProtectedSourceField(connectionLabelValue, { connectionLabelValue = it }, "Connection Label", "Example: Home Fiber or Living Room Wi-Fi")
                         ProtectedSourceField(ispNameValue, { ispNameValue = it }, "ISP or Network Name", "Example: GLZ Fiber or Charter Spectrum")
                     } else {
+                        // The viewer name used to be in the top bar.
+                        val showProfile = !isMobileSettings && profileLabel.isNotBlank()
+                        if (showProfile) {
+                            SettingsActionRow(
+                                name = profileLabel,
+                                valueText = if (appLanguageValue == "es") "Perfil e información del lugar" else "Profile & property info",
+                                onClick = onOpenProfile,
+                                first = true,
+                                focusRequester = initialFocus
+                            )
+                        }
                         SettingsLabel(strings.sectionAppearance.uppercase())
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Tema Navideño" else "Holiday Theme",
                             valueText = onOff(holidayThemeEnabled, appLanguageValue),
                             onPrev = { onToggleHolidayTheme() },
                             onNext = { onToggleHolidayTheme() },
-                            first = true,
-                            focusRequester = initialFocus
+                            first = !showProfile,
+                            focusRequester = if (showProfile) null else initialFocus
                         )
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Barra en Vivo" else "Live Ticker",

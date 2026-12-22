@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -80,6 +81,7 @@ fun AppsScreen(
     entertainmentApps: List<EntertainmentApp>,
     isFamilyChannel: Boolean,
     onLaunchApp: (EntertainmentApp) -> Unit,
+    onOpenRadio: () -> Unit,
     topBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -187,6 +189,14 @@ fun AppsScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // GLZ Radio lives here (it used to be a top-bar tab). It takes focus only when there are no apps.
+                item(key = "apps-glz-radio") {
+                    val noApps = if (showInstalled) visibleInstalled.isEmpty() else entertainmentApps.isEmpty()
+                    GlzRadioCard(
+                        modifier = if (noApps) Modifier.focusRequester(firstFocus) else Modifier,
+                        onClick = onOpenRadio
+                    )
+                }
                 if (showInstalled) {
                     itemsIndexed(visibleInstalled, key = { _, app -> "apps-inst-${app.packageName}" }) { index, app ->
                         DtvAppsInstalledCard(
@@ -225,6 +235,48 @@ fun AppsScreen(
                 onDismiss = { contextMenuApp = null }
             )
         }
+    }
+}
+
+@Composable
+private fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(104.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF14663A))
+            .border(
+                width = if (isFocused) 2.5.dp else 1.dp,
+                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
+                shape = RoundedCornerShape(6.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onKeyEvent { keyEvent ->
+                val code = keyEvent.nativeKeyEvent.keyCode
+                val isSelect = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (isSelect && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    onClick()
+                    true
+                } else false
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+    ) {
+        Icon(Icons.Default.Radio, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+        Text(
+            text = "GLZ Radio",
+            color = Color.White,
+            fontSize = 17.sp,
+            fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 

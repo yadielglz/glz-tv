@@ -160,7 +160,6 @@ fun DtvTopCommandBar(
     activeTab: DtvNavTab,
     nowMillis: Long,
     weather: WeatherInfo?,
-    guestLabel: String,
     hasUpdate: Boolean = false,
     /** The update is downloaded: the chip reads "Restart to update". */
     updateReady: Boolean = false,
@@ -168,9 +167,7 @@ fun DtvTopCommandBar(
     sportsBarKioskEnabled: Boolean = false,
     onSelectTab: (DtvNavTab) -> Unit,
     onOpenUpdate: () -> Unit = {},
-    onOpenWelcome: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    networkLabel: String? = null,
     livePipPillFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
@@ -225,20 +222,19 @@ fun DtvTopCommandBar(
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider))
 
+                // Radio opens from Apps (and Home's Radio tile), Weather from the temperature on the right.
                 val navTabs = buildList {
                     add(DtvNavTab.Home)
                     add(DtvNavTab.Guide)
                     add(DtvNavTab.Sports)
-                    add(DtvNavTab.Apps)
                     if (showMoviesTab) add(DtvNavTab.Movies)
-                    add(DtvNavTab.Radio)
-                    add(DtvNavTab.Weather)
+                    add(DtvNavTab.Apps)
                     if (sportsBarKioskEnabled) add(DtvNavTab.SportsBar)
                 }
                 navTabs.forEach { tab ->
                     DtvTopBarTab(
                         label = tab.label,
-                        active = tab == activeTab,
+                        active = tab == activeTab || (tab == DtvNavTab.Apps && activeTab == DtvNavTab.Radio),
                         compact = viewport.isCompactHeight,
                         onClick = { onSelectTab(tab) }
                     )
@@ -258,7 +254,7 @@ fun DtvTopCommandBar(
                 }
             }
 
-            // Right: broadcast telemetry (Update · Network · Weather · Clock · Name · Settings)
+            // Right: Update (only when there is one) · Weather · Clock · Settings
             Row(
                 modifier = Modifier.fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -279,48 +275,30 @@ fun DtvTopCommandBar(
                     }
                 }
 
-                if (!networkLabel.isNullOrBlank()) {
-                    Text(
-                        text = networkLabel,
-                        color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 11.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                }
-
-                if (weather != null) {
-                    DtvTopStatusChip(
-                        label = "${weather.temperature}°",
-                        onClick = { onSelectTab(DtvNavTab.Weather) }
-                    ) {
-                        com.glztv.app.ui.components.DtvWeatherIcon(
-                            weatherCode = weather.weatherCode,
-                            size = 15.dp,
-                            isNight = com.glztv.app.ui.components.isLocalNight(nowMillis),
-                            contentDescription = "Weather"
-                        )
+                DtvTopStatusChip(
+                    label = weather?.let { "${it.temperature}°" } ?: DtvNavTab.Weather.label,
+                    active = activeTab == DtvNavTab.Weather,
+                    onClick = { onSelectTab(DtvNavTab.Weather) },
+                    leadingIcon = weather?.let { w ->
+                        {
+                            com.glztv.app.ui.components.DtvWeatherIcon(
+                                weatherCode = w.weatherCode,
+                                size = 17.dp,
+                                isNight = com.glztv.app.ui.components.isLocalNight(nowMillis),
+                                contentDescription = "Weather"
+                            )
+                        }
                     }
-                }
+                )
 
                 Text(
                     text = formatDtvCompactTime(nowMillis),
                     color = DtvChrome.PrimaryText,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
-
-                if (guestLabel.isNotBlank()) {
-                    DtvTopStatusChip(
-                        label = guestLabel.take(14),
-                        onClick = onOpenWelcome
-                    )
-                }
 
                 DtvTopStatusChip(
                     label = null,
@@ -330,7 +308,7 @@ fun DtvTopCommandBar(
                         Icons.Default.Settings,
                         contentDescription = "Settings",
                         tint = DtvChrome.PrimaryText,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -398,13 +376,14 @@ private fun DtvTopBarTab(
 private fun DtvTopStatusChip(
     label: String?,
     accent: Boolean = false,
+    active: Boolean = false,
     onClick: () -> Unit,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val bg = when {
-        isFocused -> Color.Black
+        isFocused || active -> Color.Black
         accent -> DtvChrome.ElectricBlue
         else -> Color.Transparent
     }
@@ -413,10 +392,10 @@ private fun DtvTopStatusChip(
             .fillMaxHeight()
             .background(bg)
             .drawBehind {
-                if (isFocused) {
+                if (isFocused || active) {
                     val barH = 3.dp.toPx()
                     drawRect(
-                        color = DtvChrome.ElectricBlue,
+                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.72f),
                         topLeft = Offset(0f, size.height - barH),
                         size = Size(size.width, barH)
                     )
@@ -450,7 +429,7 @@ private fun DtvTopStatusChip(
             Text(
                 text = label,
                 color = if (isFocused || accent) Color.White else DtvChrome.PrimaryText,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = if (isFocused || accent) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
             )

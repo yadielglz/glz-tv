@@ -100,7 +100,7 @@ private sealed interface HomeChannelTile {
  *
  * - Top Bar: Shared [DtvTopCommandBar] with squared active/focus tabs and LIVE channel tab.
  * - Hero Bar: Left `ON NOW · CH XXX` eyebrow, condensed show title, metadata/live score line,
- *   and squared blue-bar cell buttons (`Watch live` | `Guide` | `Multi-View`). Right framed 16:9
+ *   and squared blue-bar cell buttons (`Watch live` | `Multi-View`). Right framed 16:9
  *   `LIVE PREVIEW` window with red `LIVE` badge (no gradient obscuring scorebugs), or local Weather.
  * - Lower 2-Column Dashboard:
  *   - Left Column (44%): `LIVE SCORES` with red live-count badge, league dropdown, single-row
@@ -138,7 +138,6 @@ fun GoogleTvHomeScreen(
     onOpenApps: () -> Unit = {},
     onOpenWeather: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenWelcome: () -> Unit = {},
     onLaunchApp: (EntertainmentApp) -> Unit,
     sportsBarKioskEnabled: Boolean = false,
     onStartSportsBarKiosk: () -> Unit = {},
@@ -146,6 +145,7 @@ fun GoogleTvHomeScreen(
     propertyVideoBackdrop: (@Composable () -> Unit)? = null,
     isFamilyChannel: Boolean = false,
     hasUpdate: Boolean = false,
+    updateReady: Boolean = false,
     onOpenUpdate: () -> Unit = {},
     radioPlaying: Boolean = false,
     radioPlaybackState: RadioPlaybackState? = null,
@@ -250,10 +250,8 @@ fun GoogleTvHomeScreen(
             activeTab = DtvNavTab.Home,
             nowMillis = now,
             weather = weather,
-            guestLabel = guestName.trim()
-                .takeIf { it.isNotEmpty() && !it.equals("Guest", ignoreCase = true) && !it.equals("Viewer", ignoreCase = true) }
-                ?: experience.propertyName.ifBlank { "Viewer" },
             hasUpdate = hasUpdate,
+            updateReady = updateReady,
             showMoviesTab = movies.isNotEmpty(),
             sportsBarKioskEnabled = sportsBarKioskEnabled,
             onSelectTab = { tab ->
@@ -269,7 +267,6 @@ fun GoogleTvHomeScreen(
                 }
             },
             onOpenUpdate = onOpenUpdate,
-            onOpenWelcome = onOpenWelcome,
             onOpenSettings = onOpenSettings,
             livePipPillFocusRequester = livePipPillFocusRequester
         )
@@ -456,11 +453,6 @@ fun GoogleTvHomeScreen(
                                 onClick = { onWatchChannel(quickWatchChannel) }
                             )
                         }
-                        DtvCellButton(
-                            label = "Guide",
-                            compact = compactHero,
-                            onClick = onOpenGuide
-                        )
                     }
                 } else if (showPreviewVideo && active != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(if (compactHero) 3.dp else 5.dp)) {
@@ -528,11 +520,6 @@ fun GoogleTvHomeScreen(
                             onClick = { onWatchChannel(active) }
                         )
                         DtvCellButton(
-                            label = "Guide",
-                            compact = compactHero,
-                            onClick = onOpenGuide
-                        )
-                        DtvCellButton(
                             label = "Multi-View",
                             compact = compactHero,
                             onClick = onOpenMultiView
@@ -588,11 +575,6 @@ fun GoogleTvHomeScreen(
                             compact = compactHero,
                             modifier = Modifier.focusRequester(watchLiveFocus),
                             onClick = { quickWatchChannel?.let(onWatchChannel) ?: onOpenGuide() }
-                        )
-                        DtvCellButton(
-                            label = "Guide",
-                            compact = compactHero,
-                            onClick = onOpenGuide
                         )
                         DtvCellButton(
                             label = "Multi-View",
@@ -959,7 +941,8 @@ fun GoogleTvHomeScreen(
                 weather = weather,
                 trafficIncidents = trafficIncidents,
                 headlines = headlines,
-                options = tickerOptions
+                options = tickerOptions,
+                showBrand = false // the top bar already has the logo, clock and weather
             )
         }
     }
