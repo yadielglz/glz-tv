@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.1.10` (codename `bluebird`)  
+**Current Version:** `v1.53.1.11` (codename `bluebird`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,10 +13,15 @@
 
 ## 2. Recent Changes
 
+### `v1.53.1.11`: the ticker is a crawl
+- **One tape:** items move right to left at a constant speed under one pinned ribbon that shows the section of the item passing beneath it. No paging, no slide-up, no intros. Android: `TickerTape.kt` (positions, unit-tested) + `TickerCrawl` in `DtvSportsTickerBar.kt`. Web: `stepTicker` in `tv.js`; speed is `--tk-speed` (px/s) in `tv.css`.
+- **On the tape:** a colored chip where the section changes, a slanted bar between items of the same section, and a label (LIVE, BREAKING, city, road shield) only when the data doesn't already say it (`tickerItemHead` / `TickerSlide.label`).
+- **Reduced motion (web):** steps from item to item instead of crawling.
+
 ### `v1.53.1.10`: slimmer top bar, simpler ticker
 - **Top bar (Android TV):** Home, Guide, Sports, Movies, Apps (+ Sports Bar when enabled). Weather opens from the temperature, Radio from Apps or Home's Radio tile, and the viewer name is the first row in Settings. The `LIVE` tab stays on every screen because it is the D-pad way into the mini player. **Web TV:** Home, Guide, Sports, Movies, Radio (no Apps screen there); `LIVE` is hidden on Home only.
 - **Ticker order:** urgent alerts → live games → news → weather → traffic → flights, with two live games between sections → remaining scores. The rules live in `planTickerOrder` (`tv.js`) and `TickerPlan.kt`; keep both in step.
-- **Ticker layout:** one data line and at most two ribbons (`tickerRibbons` in `tv.js`, `firstRibbon`/`secondRibbon` on Android). One 5-day slide, at most two flights per loop. The logo/clock block shows only where there is no top bar.
+- **Ticker layout:** one data line. One 5-day slide, at most two flights per loop. The logo/clock block shows only where there is no top bar.
 - **`BREAKING`:** only real alerts match (`isBreakingHeadline`), so words like "restaurant alert" don't.
 - **Guest Wi-Fi:** shown on Android TVs only; `/api/v1/web/bootstrap` no longer returns it.
 
