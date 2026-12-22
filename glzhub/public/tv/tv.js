@@ -4114,43 +4114,51 @@ if (typeof document !== "undefined") {
         const logoHtml = f.airlineLogo
           ? `<img class="tk-logo tk-airline-logo" src="${escapeHtml(f.airlineLogo)}" alt="${escapeHtml(f.airline || f.airlineIata || "")}" loading="lazy" onerror="this.style.display='none'">`
           : "";
-        const showAirline = f.airline && !(f.kind === "overhead" && (f.origin || f.destination));
         const gaBadge = f.isPrivate && !f.airline ? tkBadge("GA", "final") : "";
         const emgBadge = f.emergency ? tkBadge(`SQUAWK ${f.squawk || "7700"}`, "major") : "";
-        let html = `<span class="tk-plane" aria-hidden="true">${plane}</span>${logoHtml}<span class="tk-flight">${escapeHtml(f.flight)}</span>` +
-          gaBadge +
-          (showAirline ? `<span class="tk-muted">${escapeHtml(f.airline)}</span>` : "") +
-          emgBadge;
+        const line1Parts = [`<span class="tk-plane" aria-hidden="true">${plane}</span>${logoHtml}<span class="tk-flight">${escapeHtml(f.flight)}</span>${gaBadge}${emgBadge}`];
+        const line2Parts = [];
+
         if (f.kind === "overhead") {
           if (f.origin || f.destination) {
-            const destLabel = f.destinationCity ? `<span class="tk-strong">${escapeHtml(f.destinationCity)}</span>` : "";
-            html += `${sep}${f.origin ? tkBadge(f.origin, "code") : ""}<span class="tk-muted">→</span>${destLabel}${f.destination ? tkBadge(f.destination, "code") : ""}`;
+            const route = [
+              f.origin ? tkBadge(f.origin, "code") : "",
+              `<span class="tk-muted">→</span>`,
+              f.destination ? tkBadge(f.destination, "code") : "",
+              f.destinationCity ? `<span class="tk-strong">${escapeHtml(f.destinationCity)}</span>` : ""
+            ].filter(Boolean).join(" ");
+            line1Parts.push(route);
           }
-          if (f.aircraft) html += `${sep}<span class="tk-muted">${escapeHtml(f.aircraft)}</span>`;
+          if (f.airline) line2Parts.push(`<span class="tk-muted">${escapeHtml(f.airline)}</span>`);
+          if (f.aircraft) line2Parts.push(`<span class="tk-muted">${escapeHtml(f.aircraft)}</span>`);
           if (f.altitudeFt > 0) {
-            html += `${sep}<span class="tk-strong">${Number(f.altitudeFt).toLocaleString("en-US")} ft</span>` +
-              (f.trend && f.trend !== "LEVEL" ? tkBadge(f.trend, "teal") : "");
+            line2Parts.push(`<span class="tk-strong">${Number(f.altitudeFt).toLocaleString("en-US")} ft</span>` +
+              (f.trend && f.trend !== "LEVEL" ? tkBadge(f.trend, "teal") : ""));
           }
-          return html;
-        }
-        const departure = f.kind === "departure";
-        const city = departure ? f.destinationCity : f.originCity;
-        const code = departure ? f.destination : f.origin;
-        if (isFaa) {
-          html += `${sep}` + (city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "");
         } else {
-          html += `<span class="tk-muted">${departure ? "→" : "from"}</span>` +
-            (city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "") +
-            (code ? tkBadge(code, "code") : "") +
-            (f.gate ? `${sep}<span class="tk-muted">Gate ${escapeHtml(f.gate)}</span>` : "");
+          const departure = f.kind === "departure";
+          const city = departure ? f.destinationCity : f.originCity;
+          const code = departure ? f.destination : f.origin;
+          if (isFaa) {
+            if (city) line1Parts.push(`<span class="tk-strong">${escapeHtml(city)}</span>`);
+          } else if (city || code) {
+            const dir = `<span class="tk-muted">${departure ? "→" : "from"}</span>`;
+            const dest = [city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "", code ? tkBadge(code, "code") : ""].filter(Boolean).join(" ");
+            line1Parts.push(`${dir} ${dest}`);
+          }
+          if (f.status) {
+            const st = String(f.status);
+            const tone = st === "ON TIME" ? "okfill" : st === "BOARDING" ? "board" : (st === "CANCELED" || st === "DIVERTED" || st === "GROUND STOP" || st === "CLOSED") ? "major"
+              : st.startsWith("DELAYED") ? "moderate" : (st === "LANDED" || st === "DEPARTED" || st === "APPROACHING") ? "teal" : "final";
+            line2Parts.push(tkBadge(st, tone));
+          }
+          if (f.airline && !isFaa) line2Parts.push(`<span class="tk-muted">${escapeHtml(f.airline)}</span>`);
+          if (f.gate && !isFaa) line2Parts.push(`<span class="tk-muted">Gate ${escapeHtml(f.gate)}</span>`);
         }
-        if (f.status) {
-          const st = String(f.status);
-          const tone = st === "ON TIME" ? "okfill" : st === "BOARDING" ? "board" : (st === "CANCELED" || st === "DIVERTED" || st === "GROUND STOP" || st === "CLOSED") ? "major"
-            : st.startsWith("DELAYED") ? "moderate" : (st === "LANDED" || st === "DEPARTED" || st === "APPROACHING") ? "teal" : "final";
-          html += `${sep}${tkBadge(st, tone)}`;
-        }
-        return html;
+
+        const line1Html = `<div class="tk-line1">${line1Parts.join('<span class="tk-sep"></span>')}</div>`;
+        const line2Html = line2Parts.length ? `<div class="tk-line2">${line2Parts.join('<span class="tk-sep"></span>')}</div>` : "";
+        return `<div class="tk-stack">${line1Html}${line2Html}</div>`;
       }
       default:
         return "";
@@ -4257,10 +4265,10 @@ if (typeof document !== "undefined") {
     if (ribbons) ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield));
     setTickerSegment(root.querySelector(".tk-tag"), category ? `<span class="tk-cat">${escapeHtml(category)}</span>` : "");
     const subEl = root.querySelector(".tk-sub");
-    if (subEl) subEl.classList.toggle("tk-two-line", Boolean(sub && sub.length > 10 && sub.includes(" ")));
+    if (subEl) subEl.classList.toggle("tk-two-line", Boolean(sub && sub.length >= 8 && sub.includes(" ")));
     setTickerSegment(subEl, sub ? escapeHtml(sub) : "");
     const thirdEl = root.querySelector(".tk-third");
-    if (thirdEl) thirdEl.classList.toggle("tk-two-line", Boolean(third?.label && !third.shield && third.label.length > 10 && third.label.includes(" ")));
+    if (thirdEl) thirdEl.classList.toggle("tk-two-line", Boolean(third?.label && !third.shield && third.label.length >= 8 && third.label.includes(" ")));
     setTickerSegment(thirdEl, tickerThirdHtml(third));
     const fourthEl = root.querySelector(".tk-fourth");
     if (fourthEl) {
@@ -4308,27 +4316,46 @@ if (typeof document !== "undefined") {
         probe.remove();
         const plainText = slide.type === "news" ? slide.headline.title : (textEl.textContent || "").trim();
         const extraWidth = (slide.type === "traffic" && slide.travel) ? Math.max(0, track.scrollWidth - textEl.scrollWidth) : 0;
-        const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 36 - 12 - extraWidth);
-        const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
-        if (pages.length > 1) {
-          if (slide.type === "news") textEl.textContent = pages[0];
-          else textEl.innerHTML = inlineShieldsHtml(pages[0], slide.stateCode || "");
-          const run = state.tickerRun;
-          pages.slice(1).forEach((page, n) => setTimeout(() => {
-            if (run !== state.tickerRun || !item.isConnected) return;
-            const curContainer = textEl.parentElement;
-            if (!curContainer || !curContainer.isConnected) return;
-            const oldText = curContainer.querySelector(".tk-text:not(.tk-page-out)");
-            oldText?.classList.add("tk-page-out");
-            setTimeout(() => oldText?.remove(), 420);
-            const next = document.createElement("span");
-            next.className = `tk-text tk-page-in${slide.type === "traffic" ? " tk-inline-shields" : ""}`;
-            if (slide.type === "news") next.textContent = page;
-            else next.innerHTML = inlineShieldsHtml(page, slide.stateCode || "");
-            curContainer.appendChild(next);
-          }, (n + 1) * duration));
-          duration *= pages.length;
+        const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 24 - 12 - extraWidth);
+        const measureText = (t) => {
+          const shieldBonus = slide.type === "traffic" ? ((t.match(ROUTE_IN_TEXT) || []).length * 14) : 0;
+          return ctx.measureText(t).width + spacing * t.length + shieldBonus;
+        };
+        const hasLine2 = Boolean(item.querySelector(".tk-traffic-line2"));
+        if (slide.type === "traffic" && !slide.travel && !hasLine2 && measureText(plainText) > avail && measureText(plainText) <= avail * 1.85) {
+          textEl.parentElement.classList.add("tk-wrap-2");
+          textEl.parentElement.style.maxWidth = `${avail}px`;
+        } else {
+          const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, measureText);
+          if (pages.length > 1) {
+            if (slide.type === "news") textEl.textContent = pages[0];
+            else textEl.innerHTML = inlineShieldsHtml(pages[0], slide.stateCode || "");
+            const run = state.tickerRun;
+            pages.slice(1).forEach((page, n) => setTimeout(() => {
+              if (run !== state.tickerRun || !item.isConnected) return;
+              const curContainer = textEl.parentElement;
+              if (!curContainer || !curContainer.isConnected) return;
+              const oldText = curContainer.querySelector(".tk-text:not(.tk-page-out)");
+              oldText?.classList.add("tk-page-out");
+              setTimeout(() => oldText?.remove(), 420);
+              const next = document.createElement("span");
+              next.className = `tk-text tk-page-in${slide.type === "traffic" ? " tk-inline-shields" : ""}`;
+              if (slide.type === "news") next.textContent = page;
+              else next.innerHTML = inlineShieldsHtml(page, slide.stateCode || "");
+              curContainer.appendChild(next);
+            }, (n + 1) * duration));
+            duration *= pages.length;
+          }
         }
+      }
+    }
+    const scrollerEl = item.querySelector(".tk-scroll");
+    const trackEl = item.querySelector(".tk-track");
+    if (scrollerEl && trackEl && scrollerEl.clientWidth > 0 && trackEl.scrollWidth > scrollerEl.clientWidth) {
+      trackEl.classList.add("tk-compact");
+      if (trackEl.scrollWidth > scrollerEl.clientWidth) {
+        const ratio = Math.max(0.72, (scrollerEl.clientWidth - 4) / trackEl.scrollWidth);
+        trackEl.style.transform = `scale(${ratio.toFixed(3)})`;
       }
     }
     return duration;

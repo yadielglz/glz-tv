@@ -787,7 +787,7 @@ fun DtvSportsTickerBar(
             .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
         val hasRoadShield = tagThird is TagThird.Shield
-        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.48f else 0.42f
+        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.44f else 0.36f
         // Top hairline (festive gold when the Holiday Theme is on)
         Box(
             Modifier
@@ -921,19 +921,19 @@ private fun TagChip(level: Int, accent: Color, customColor: Color? = null, conte
 
 @Composable
 private fun TagText(text: String, color: Color = Color.White, allowTwoLines: Boolean = false) {
-    val twoLine = allowTwoLines && text.length > 10 && text.contains(' ')
+    val twoLine = allowTwoLines && text.length >= 8 && text.contains(' ')
     Text(
         text = text,
         color = color,
-        fontSize = if (twoLine) 12.5.sp else 15.sp,
-        lineHeight = if (twoLine) 13.sp else 17.sp,
+        fontSize = if (twoLine) 12.sp else 14.sp,
+        lineHeight = if (twoLine) 12.5.sp else 16.sp,
         fontFamily = BarlowCondensedFontFamily,
         fontWeight = FontWeight.Black,
-        letterSpacing = if (twoLine) 0.6.sp else 1.0.sp,
+        letterSpacing = if (twoLine) 0.5.sp else 0.8.sp,
         textAlign = TextAlign.Center,
         maxLines = if (twoLine) 2 else 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (twoLine) Modifier.widthIn(max = 112.dp) else Modifier
+        modifier = if (twoLine) Modifier.widthIn(max = 104.dp) else Modifier
     )
 }
 
@@ -1346,8 +1346,9 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 val maxWidth = constraints.maxWidth
                 val pages = remember(combinedText, maxWidth, line1Size) {
-                    splitIntoPages(combinedText, maxWidth, MAX_NEWS_PAGES) {
-                        measurer.measure(it, style, maxLines = 1, softWrap = false).size.width
+                    splitIntoPages(combinedText, maxWidth, MAX_NEWS_PAGES) { candidate ->
+                        val shieldBonus = ROUTE_IN_TEXT.findAll(candidate).count() * 28
+                        measurer.measure(candidate, style, maxLines = 1, softWrap = false).size.width + shieldBonus
                     }
                 }
                 LaunchedEffect(key, pages.size) { onPages(pages.size) }
@@ -1424,8 +1425,12 @@ private fun TickerWeatherDay(day: ForecastDay) {
 }
 
 /**
- * Overhead: "[plane] DAL1452 Delta | [ATL] → [MCO] | A321 | 12,400 ft [DESCENDING]"
- * Board: "[takeoff] B6 1123 JetBlue → San Juan [SJU] | Gate 34 | [ON TIME]"
+ * Overhead:
+ *   Line 1: "[plane] [logo] DAL1452 | [ATL] → [MCO] Orlando"
+ *   Line 2: "Delta | A321 | 12,400 ft [DESCENDING]"
+ * Board:
+ *   Line 1: "[takeoff] [logo] B6 1123 → San Juan [SJU]"
+ *   Line 2: "[ON TIME] | JetBlue | Gate 34"
  */
 @Composable
 private fun TickerFlightData(flight: TickerFlight) {
@@ -1434,68 +1439,102 @@ private fun TickerFlightData(flight: TickerFlight) {
         "arrival" -> Icons.Filled.FlightLand
         else -> Icons.Filled.Flight
     }
-    Icon(icon, contentDescription = null, tint = FLIGHT_TEAL, modifier = Modifier.size(22.dp))
-    if (flight.airlineLogo.isNotBlank()) {
-        AsyncImage(
-            model = flight.airlineLogo,
-            contentDescription = flight.airline.ifBlank { flight.airlineIata },
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .size(20.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.94f))
-                .padding(1.dp)
-        )
-    }
-    TickerDataText(flight.flight, Color.White, FontWeight.ExtraBold, 18)
-    if (flight.isPrivate && flight.airline.isBlank()) {
-        TickerBadge("GA", Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
-    }
-    if (flight.emergency) {
-        TickerBadge("SQUAWK ${flight.squawk.ifBlank { "7700" }}", Color(0xFFDC2626))
-    }
-    // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
-    val hasRoute = flight.origin.isNotBlank() || flight.destination.isNotBlank()
-    if (flight.airline.isNotBlank() && !(flight.kind == "overhead" && hasRoute)) TickerDataText(flight.airline, DtvChrome.SecondaryText)
-    if (flight.kind == "overhead") {
-        if (flight.origin.isNotBlank() || flight.destination.isNotBlank()) {
-            TickerDataDivider()
-            if (flight.origin.isNotBlank()) TickerBadge(flight.origin, BADGE_OUTLINE, TickerBadgeStyle.Outline)
-            TickerDataText("→", DtvChrome.MutedText)
-            if (flight.destinationCity.isNotBlank()) TickerDataText(flight.destinationCity, Color.White, FontWeight.Bold)
-            if (flight.destination.isNotBlank()) TickerBadge(flight.destination, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+    val isFaa = flight.airline == "FAA NAS"
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.Start
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = FLIGHT_TEAL, modifier = Modifier.size(16.dp))
+            if (flight.airlineLogo.isNotBlank()) {
+                AsyncImage(
+                    model = flight.airlineLogo,
+                    contentDescription = flight.airline.ifBlank { flight.airlineIata },
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White.copy(alpha = 0.94f))
+                        .padding(1.dp)
+                )
+            }
+            TickerDataText(flight.flight, Color.White, FontWeight.ExtraBold, 14)
+            if (flight.isPrivate && flight.airline.isBlank()) {
+                TickerBadge("GA", Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
+            }
+            if (flight.emergency) {
+                TickerBadge("SQUAWK ${flight.squawk.ifBlank { "7700" }}", Color(0xFFDC2626))
+            }
+            if (flight.kind == "overhead") {
+                if (flight.origin.isNotBlank() || flight.destination.isNotBlank()) {
+                    TickerDataDivider()
+                    if (flight.origin.isNotBlank()) TickerBadge(flight.origin, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+                    TickerDataText("→", DtvChrome.MutedText, size = 14)
+                    if (flight.destination.isNotBlank()) TickerBadge(flight.destination, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+                    if (flight.destinationCity.isNotBlank()) TickerDataText(flight.destinationCity, Color.White, FontWeight.Bold, 14)
+                }
+            } else {
+                val departure = flight.kind == "departure"
+                val city = if (departure) flight.destinationCity else flight.originCity
+                val code = if (departure) flight.destination else flight.origin
+                if (isFaa) {
+                    if (city.isNotBlank()) {
+                        TickerDataDivider()
+                        TickerDataText(city, Color.White, FontWeight.Bold, 14)
+                    }
+                } else if (city.isNotBlank() || code.isNotBlank()) {
+                    TickerDataText(if (departure) "→" else "from", DtvChrome.MutedText, size = 14)
+                    if (city.isNotBlank()) TickerDataText(city, Color.White, FontWeight.Bold, 14)
+                    if (code.isNotBlank()) TickerBadge(code, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+                }
+            }
         }
-        if (flight.aircraft.isNotBlank()) {
-            TickerDataDivider()
-            TickerDataText(flight.aircraft, DtvChrome.SecondaryText)
+        val hasOverheadMeta = flight.kind == "overhead" && (flight.airline.isNotBlank() || flight.aircraft.isNotBlank() || flight.altitudeFt > 0)
+        val hasBoardMeta = flight.kind != "overhead" && (flight.status.isNotBlank() || (flight.airline.isNotBlank() && !isFaa) || (flight.gate.isNotBlank() && !isFaa))
+        if (hasOverheadMeta || hasBoardMeta) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                if (flight.kind == "overhead") {
+                    var needDiv = false
+                    if (flight.airline.isNotBlank()) {
+                        TickerDataText(flight.airline, DtvChrome.SecondaryText, size = 12)
+                        needDiv = true
+                    }
+                    if (flight.aircraft.isNotBlank()) {
+                        if (needDiv) TickerDataDivider()
+                        TickerDataText(flight.aircraft, DtvChrome.SecondaryText, size = 12)
+                        needDiv = true
+                    }
+                    if (flight.altitudeFt > 0) {
+                        if (needDiv) TickerDataDivider()
+                        TickerDataText(String.format(Locale.US, "%,d ft", flight.altitudeFt), Color.White, FontWeight.ExtraBold, 12)
+                        if (flight.trend.isNotBlank() && flight.trend != "LEVEL") {
+                            TickerBadge(flight.trend, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
+                        }
+                    }
+                } else {
+                    var needDiv = false
+                    if (flight.status.isNotBlank()) {
+                        FlightStatusBadge(flight.status)
+                        needDiv = true
+                    }
+                    if (flight.airline.isNotBlank() && !isFaa) {
+                        if (needDiv) TickerDataDivider()
+                        TickerDataText(flight.airline, DtvChrome.SecondaryText, size = 12)
+                        needDiv = true
+                    }
+                    if (flight.gate.isNotBlank() && !isFaa) {
+                        if (needDiv) TickerDataDivider()
+                        TickerDataText("Gate ${flight.gate}", DtvChrome.SecondaryText, size = 12)
+                    }
+                }
+            }
         }
-        if (flight.altitudeFt > 0) {
-            TickerDataDivider()
-            TickerDataText(String.format(Locale.US, "%,d ft", flight.altitudeFt), Color.White, FontWeight.ExtraBold)
-            if (flight.trend.isNotBlank() && flight.trend != "LEVEL") TickerBadge(flight.trend, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
-        }
-        return
-    }
-    val departure = flight.kind == "departure"
-    val city = if (departure) flight.destinationCity else flight.originCity
-    val code = if (departure) flight.destination else flight.origin
-    if (flight.airline == "FAA NAS") {
-        if (city.isNotBlank()) {
-            TickerDataDivider()
-            TickerDataText(city, Color.White, FontWeight.Bold)
-        }
-    } else {
-        TickerDataText(if (departure) "→" else "from", DtvChrome.MutedText)
-        if (city.isNotBlank()) TickerDataText(city, Color.White, FontWeight.Bold)
-        if (code.isNotBlank()) TickerBadge(code, BADGE_OUTLINE, TickerBadgeStyle.Outline)
-        if (flight.gate.isNotBlank()) {
-            TickerDataDivider()
-            TickerDataText("Gate ${flight.gate}", DtvChrome.SecondaryText)
-        }
-    }
-    if (flight.status.isNotBlank()) {
-        TickerDataDivider()
-        FlightStatusBadge(flight.status)
     }
 }
 

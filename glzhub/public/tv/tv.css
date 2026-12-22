@@ -1483,14 +1483,14 @@ img {
 .tk-clock { color: #fff; font-variant-numeric: tabular-nums; }
 .tk-wx { color: #8fd3ff; }
 
-.tk-ribbons { display: flex; align-items: stretch; height: 100%; flex-shrink: 0; max-width: 42%; overflow: hidden; }
-.tk-ribbons.tk-has-shield { max-width: 48%; }
+.tk-ribbons { display: flex; align-items: stretch; height: 100%; flex-shrink: 0; max-width: 36%; overflow: hidden; }
+.tk-ribbons.tk-has-shield { max-width: 44%; }
 .tk-tag {
   position: relative;
   overflow: hidden;
   display: flex;
   align-items: center;
-  padding: 0 16px 0 10px;
+  padding: 0 14px 0 9px;
   background: var(--tk-accent);
   clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
   flex-shrink: 0;
@@ -1503,7 +1503,7 @@ img {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(0, 0, 0, 0.12));
   pointer-events: none;
 }
-.tk-cat { font-size: 15px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; }
+.tk-cat { font-size: 14px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 
 /* Tag levels slide in from the right and open up (category, then sub, then third, then fourth) */
 .tk-seg {
@@ -1521,40 +1521,45 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
   white-space: nowrap;
   overflow: hidden;
   margin-left: -12px;
-  padding: 0 15px 0 19px;
+  padding: 0 14px 0 17px;
   clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
   background: color-mix(in srgb, var(--tk-accent) 76%, #000);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: #fff;
 }
 .tk-lv.tk-two-line {
   white-space: normal;
-  line-height: 1.05;
+  line-height: 1.04;
   text-align: center;
-  font-size: 12px;
-  max-width: 112px;
-  padding: 2px 14px 2px 18px;
+  font-size: 11.5px;
+  max-width: 104px;
+  padding: 2px 13px 2px 17px;
 }
 .tk-lv::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.14)); pointer-events: none; }
 .tk-third.tk-lv { background: color-mix(in srgb, var(--tk-accent) 56%, #000); }
-.tk-fourth.tk-lv { background: #334155; font-size: 12.5px; letter-spacing: 0.05em; padding: 0 14px 0 18px; }
+.tk-fourth.tk-lv { background: #334155; font-size: 12px; letter-spacing: 0.04em; padding: 0 13px 0 17px; }
 .tk-fourth.tk-tone-major { background: #dc2626; color: #fff; }
 .tk-fourth.tk-tone-moderate { background: #d97706; color: #fff; }
 .tk-fourth.tk-tone-minor { background: #475569; color: #e2e8f0; }
-.tk-fourth-icon { width: 14px; height: 14px; flex-shrink: 0; display: block; }
-.tk-traffic-stack { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
-.tk-traffic-line1 { position: relative; display: flex; align-items: center; gap: 6px; font-size: 13.5px; line-height: 1.15; font-weight: 700; min-width: 0; }
-.tk-traffic-line2 { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.1; }
-.tk-traffic-line2 .tk-badge { height: 17px; font-size: 11px; padding: 0 6px; }
-.tk-traffic-line2 .tk-unit { font-size: 12px; color: rgba(255, 255, 255, 0.85); }
+.tk-fourth-icon { width: 13px; height: 13px; flex-shrink: 0; display: block; }
+.tk-traffic-stack, .tk-stack { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+.tk-traffic-line1, .tk-line1 { position: relative; display: flex; align-items: center; gap: 6px; font-size: 13.5px; line-height: 1.15; font-weight: 700; min-width: 0; }
+.tk-traffic-line1.tk-wrap-2 { white-space: normal; }
+.tk-traffic-line1.tk-wrap-2 .tk-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.15; }
+.tk-traffic-line2, .tk-line2 { display: flex; align-items: center; gap: 7px; font-size: 12px; line-height: 1.1; }
+.tk-traffic-line2 .tk-badge, .tk-line2 .tk-badge { height: 17px; font-size: 11px; padding: 0 6px; }
+.tk-traffic-line2 .tk-unit, .tk-line2 .tk-unit { font-size: 12px; color: rgba(255, 255, 255, 0.85); }
+.tk-line1 .tk-logo { height: 16px; width: auto; }
+.tk-line1 .tk-flight { font-size: 14px; }
+.tk-line1 .tk-badge { height: 18px; font-size: 11px; padding: 0 6px; }
 .tk-lv.tk-seg:not(.tk-show) { padding: 0; margin-left: 0; }
 .tk-seg { transition: max-width 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), padding 0.6s cubic-bezier(0.22, 1, 0.36, 1), margin 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
 .tk-third-live { color: #ff5a4e; }
@@ -1595,16 +1600,19 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 18px;
+  padding: 0 12px;
 }
 .tk-item { gap: 0; }
 .tk-scroll { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .tk-item.tk-marquee .tk-scroll, .tk-item.tk-has-fixed .tk-scroll { justify-content: flex-start; }
-.tk-item.tk-has-fixed { padding-right: 18px; }
+.tk-item.tk-has-fixed { padding-right: 12px; }
 .tk-fixed { flex: none; display: inline-flex; align-items: center; gap: 8px; padding-right: 12px; white-space: nowrap; font-size: 17px; }
 .tk-fixed-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.18); margin-left: 4px; }
 .tk-tag.tk-tag-hidden { display: none; }
-.tk-track { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
+.tk-track { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 16px; font-weight: 600; letter-spacing: 0.02em; transform-origin: center center; }
+.tk-track.tk-compact { gap: 6px; font-size: 14px; }
+.tk-track.tk-compact .tk-badge { height: 19px; font-size: 11px; padding: 0 6px; }
+.tk-track.tk-compact .tk-wx-big { font-size: 17px; }
 .tk-item.tk-enter-up { animation: tk-rise-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .tk-item.tk-enter-rise { animation: tk-rise-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both; }
 .tk-item.tk-enter-right { animation: tk-slide-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) both; }
