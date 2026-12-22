@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,8 +30,33 @@ import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.formatDtvCompactTime
 
-/** How far ahead the Mini EPG shows programmes. */
-const val MINI_EPG_WINDOW_MS = 2L * 60 * 60 * 1000
+private const val MINI_EPG_SLOT_MS = 30L * 60 * 1000
+private const val MINI_EPG_SLOTS = 4
+
+/** The Mini EPG starts on the :00 or :30 before now, so what's on now always has a full column. */
+internal fun miniEpgStart(nowMillis: Long): Long = nowMillis - Math.floorMod(nowMillis, MINI_EPG_SLOT_MS)
+
+/** A run of half-hour columns showing one programme, or no guide data when [programme] is null. */
+internal data class MiniEpgCell(val programme: Programme?, val slots: Int)
+
+/**
+ * Fits programmes to half-hour columns: each column shows the programme that fills most of it, except the
+ * current column, which always shows what's on now. Odd start times (11:50) keep their real time in the label.
+ */
+internal fun miniEpgCells(programmes: List<Programme>, nowMillis: Long): List<MiniEpgCell> {
+    val start = miniEpgStart(nowMillis)
+    val cells = mutableListOf<MiniEpgCell>()
+    repeat(MINI_EPG_SLOTS) { slot ->
+        val from = start + slot * MINI_EPG_SLOT_MS
+        fun overlap(p: Programme) = minOf(p.endMillis, from + MINI_EPG_SLOT_MS) - maxOf(p.startMillis, from)
+        val onNow = if (slot == 0) programmes.lastOrNull { nowMillis >= it.startMillis && nowMillis < it.endMillis } else null
+        val shown = onNow ?: programmes.filter { it.endMillis > nowMillis && overlap(it) > 0 }.maxByOrNull(::overlap)
+        val last = cells.lastOrNull()
+        if (last != null && last.programme == shown) cells[cells.lastIndex] = last.copy(slots = last.slots + 1)
+        else cells += MiniEpgCell(shown, 1)
+    }
+    return cells
+}
 
 // 1.52.1.60 flat Mini EPG: same surfaces and focus language as the bluebird OSD.
 private val MiniEpgSurface = Color(0xF20A0D13)
@@ -41,7 +67,8 @@ private val MiniEpgSelectedNowCell = Color(0xFF0E1C2E)
 
 /**
  * Mini EPG opened with UP/DOWN (or CH+/CH-) while watching: a channel surfer that shows three
- * stacked channels (previous, selected, next), each with what's on now and the next 2 hours.
+ * stacked channels (previous, selected, next), each with what's on now and the next 2 hours in
+ * half-hour columns.
  * UP/DOWN surf, staying on a channel tunes to it when the countdown runs out, OK tunes right
  * away, BACK closes. Flat, full width, docked to the bottom edge.
  */
@@ -57,7 +84,7 @@ fun DtvMiniEpgBar(
     /** 1 → 0 over the dwell time; the selected channel is tuned when it reaches 0. */
     countdownProgress: Float = 1f
 ) {
-    val windowEnd = nowMillis + MINI_EPG_WINDOW_MS
+    val windowStart = miniEpgStart(nowMillis)
     val switching = !(selected.id == tunedChannel.id && selected.streamUrl == tunedChannel.streamUrl)
     Column(
         modifier = modifier
@@ -81,33 +108,48 @@ fun DtvMiniEpgBar(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 8.dp),
+                .padding(top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "GUIDE",
-                color = DtvChrome.ElectricBlueSoft,
-                fontSize = 14.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp,
-                modifier = Modifier.width(CHANNEL_COLUMN_WIDTH)
-            )
-            Text(
-                text = "${formatDtvCompactTime(nowMillis)} – ${formatDtvCompactTime(windowEnd)}",
-                color = DtvChrome.SecondaryText,
-                fontSize = 14.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = if (switching) "▲▼ Surf    OK Watch now    Back Close" else "▲▼ Surf    Back Close",
-                color = DtvChrome.MutedText,
-                fontSize = 13.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                Modifier
+                    .width(EDGE_WIDTH + CHANNEL_COLUMN_WIDTH)
+                    .padding(start = EDGE_WIDTH + 28.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "GUIDE",
+                    color = DtvChrome.ElectricBlueSoft,
+                    fontSize = 14.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (switching) "▲▼ Surf   OK Watch" else "▲▼ Surf   Back Close",
+                    color = DtvChrome.MutedText,
+                    fontSize = 13.sp,
+                    fontFamily = BarlowCondensedFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+            // One time per half-hour column, lined up with the cells below.
+            Row(Modifier.weight(1f).padding(start = 1.dp, end = GRID_END_PADDING)) {
+                repeat(MINI_EPG_SLOTS) { slot ->
+                    Text(
+                        text = formatDtvCompactTime(windowStart + slot * MINI_EPG_SLOT_MS),
+                        color = if (slot == 0) Color.White else DtvChrome.SecondaryText,
+                        fontSize = 14.sp,
+                        fontFamily = BarlowCondensedFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp)
+                    )
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MiniEpgDivider))
         listOfNotNull(
@@ -120,8 +162,7 @@ fun DtvMiniEpgBar(
                 isSelected = isSelected,
                 isTuned = channel.id == tunedChannel.id && channel.streamUrl == tunedChannel.streamUrl,
                 guide = guide,
-                nowMillis = nowMillis,
-                windowEnd = windowEnd
+                nowMillis = nowMillis
             )
             Box(Modifier.fillMaxWidth().height(1.dp).background(MiniEpgDivider))
         }
@@ -129,7 +170,9 @@ fun DtvMiniEpgBar(
     }
 }
 
-private val CHANNEL_COLUMN_WIDTH = 260.dp
+private val EDGE_WIDTH = 4.dp
+private val CHANNEL_COLUMN_WIDTH = 280.dp
+private val GRID_END_PADDING = 32.dp
 
 @Composable
 private fun MiniEpgRow(
@@ -137,13 +180,10 @@ private fun MiniEpgRow(
     isSelected: Boolean,
     isTuned: Boolean,
     guide: EpgGuide,
-    nowMillis: Long,
-    windowEnd: Long
+    nowMillis: Long
 ) {
-    val programmes = remember(channel.id, channel.streamUrl, guide, nowMillis / 60_000L) {
-        guide.forChannel(channel)
-            .filter { it.endMillis > nowMillis && it.startMillis < windowEnd }
-            .sortedBy { it.startMillis }
+    val cells = remember(channel.id, channel.streamUrl, guide, nowMillis / 60_000L) {
+        miniEpgCells(guide.forChannel(channel), nowMillis)
     }
     Row(
         modifier = Modifier
@@ -155,7 +195,7 @@ private fun MiniEpgRow(
         // Selected row: 4 dp blue edge, the OSD's focus bar turned on its side.
         Box(
             Modifier
-                .width(4.dp)
+                .width(EDGE_WIDTH)
                 .fillMaxHeight()
                 .background(if (isSelected) DtvChrome.ElectricBlue else Color.Transparent)
         )
@@ -174,7 +214,9 @@ private fun MiniEpgRow(
                 fontFamily = BarlowCondensedFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                modifier = Modifier.width(40.dp)
+                softWrap = false,
+                // A minimum, not a fixed width: wide fonts and long numbers must never lose a digit.
+                modifier = Modifier.widthIn(min = 48.dp)
             )
             GoogleTvChannelLogo(
                 channel = channel,
@@ -207,33 +249,28 @@ private fun MiniEpgRow(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(end = 32.dp)
+                .padding(end = GRID_END_PADDING)
         ) {
-            if (programmes.isEmpty()) {
-                MiniEpgBlock(
-                    title = channel.eventTitle.takeIf { it.isNotBlank() } ?: "No guide information",
-                    timeLabel = "",
-                    isNow = true,
-                    isSelected = isSelected,
-                    progress = null,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                programmes.forEachIndexed { index, prog ->
-                    val clippedStart = maxOf(prog.startMillis, nowMillis)
-                    val clippedEnd = minOf(prog.endMillis, windowEnd)
-                    val share = ((clippedEnd - clippedStart).toFloat() / MINI_EPG_WINDOW_MS).coerceAtLeast(0.06f)
-                    val isNow = prog.startMillis <= nowMillis
-                    if (index > 0) {
-                        Box(Modifier.width(1.dp).fillMaxHeight().background(MiniEpgDivider))
-                    }
+            cells.forEachIndexed { index, (prog, slots) ->
+                val isNow = if (prog == null) cells.size == 1 else nowMillis >= prog.startMillis && nowMillis < prog.endMillis
+                // The divider sits inside the cell, so columns line up in every row and with the times above.
+                Row(Modifier.weight(slots.toFloat()).fillMaxHeight()) {
+                    if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(MiniEpgDivider))
                     MiniEpgBlock(
-                        title = prog.title.ifBlank { "Untitled" },
-                        timeLabel = if (isNow) "Until ${formatDtvCompactTime(prog.endMillis)}" else formatDtvCompactTime(prog.startMillis),
+                        title = when {
+                            prog != null -> prog.title.ifBlank { "Untitled" }
+                            cells.size == 1 -> channel.eventTitle.ifBlank { "No guide information" }
+                            else -> "No guide information"
+                        },
+                        timeLabel = when {
+                            prog == null -> ""
+                            isNow -> "Now · until ${formatDtvCompactTime(prog.endMillis)}"
+                            else -> formatDtvCompactTime(prog.startMillis)
+                        },
                         isNow = isNow,
                         isSelected = isSelected,
-                        progress = if (isNow) progressOf(prog, nowMillis) else null,
-                        modifier = Modifier.weight(share)
+                        progress = if (isNow && prog != null) progressOf(prog, nowMillis) else null,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }

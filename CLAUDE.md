@@ -13,6 +13,10 @@
 
 ## 2. Recent Changes
 
+### After `v1.53.3.25`: Mini EPG on a half-hour grid (Android TV)
+- Opens on the :00/:30 before now with four half-hour columns and their times above. `miniEpgCells` (`DtvMiniEpgBar.kt`, unit-tested) gives each column to the programme that fills most of it, and the first always to what's on now; labels keep the real times.
+- Channel numbers have a minimum width, not a fixed one: the app fonts differ in width and a fixed 40 dp cut `1204` to `120`.
+
 ### `v1.53.3.15` – `v1.53.3.25`: the ticker is a crawl
 - **One tape:** items move right to left at a constant speed under one pinned ribbon that shows the section of the item passing beneath it. No paging, no slide-up, no intros. Android: `TickerTape.kt` (positions, unit-tested) + `TickerCrawl` in `DtvSportsTickerBar.kt`. Web: `stepTicker` in `tv.js`; speed is `--tk-speed` (px/s) in `tv.css`.
 - **On the tape:** a colored chip where the section changes, a slanted bar between items of the same section, and a label (LIVE, BREAKING, city, road shield) only when the data doesn't already say it (`tickerItemHead` / `TickerSlide.label`).
