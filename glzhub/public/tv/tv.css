@@ -21,7 +21,7 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --topbar-h: 56px;
-  --ticker-h: 48px; /* 2-line ticker breathing room */
+  --ticker-h: 48px;
   --radius-sm: 2px;
   --radius-md: 4px;
 }
@@ -661,7 +661,7 @@ img {
   cursor: pointer;
 }
 
-.mini-score-row:last-child {
+.mini-score-row:last-child:not(.bb-score-row) {
   border-bottom: none;
   padding-bottom: 0;
 }
@@ -1483,11 +1483,7 @@ img {
 .tk-clock { color: #fff; font-variant-numeric: tabular-nums; }
 .tk-wx { color: #8fd3ff; }
 
-.tk-ribbons { display: flex; align-items: stretch; height: 100%; flex-shrink: 0; max-width: 38%; overflow: hidden; }
-.tk-ribbons.tk-has-shield { max-width: 46%; }
-.tk-ribbons.tk-has-more .tk-sub { font-size: 11.5px; letter-spacing: 0.03em; padding: 0 12px 0 16px; }
-.tk-ribbons.tk-has-more .tk-sub.tk-two-line { font-size: 10.5px; }
-.tk-lv.tk-compact-city { font-size: 11.5px; letter-spacing: 0.03em; padding: 0 12px 0 16px; }
+.tk-ribbons { display: flex; align-items: stretch; height: 100%; flex-shrink: 0; max-width: 46%; overflow: hidden; }
 .tk-tag {
   position: relative;
   overflow: hidden;
@@ -1538,46 +1534,8 @@ img {
   text-transform: uppercase;
   color: #fff;
 }
-.tk-lv.tk-two-line {
-  white-space: normal;
-  line-height: 1.04;
-  text-align: center;
-  font-size: 11.5px;
-  max-width: 104px;
-  padding: 2px 13px 2px 17px;
-}
 .tk-lv::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.14)); pointer-events: none; }
-.tk-third.tk-lv { background: color-mix(in srgb, var(--tk-accent) 56%, #000); }
-.tk-fourth.tk-lv { background: #334155; font-size: 12px; letter-spacing: 0.04em; padding: 0 13px 0 17px; }
-.tk-fourth.tk-tone-major { background: #dc2626; color: #fff; }
-.tk-fourth.tk-tone-moderate { background: #d97706; color: #fff; }
-.tk-fourth.tk-tone-minor { background: #475569; color: #e2e8f0; }
-.tk-fourth-icon { width: 13px; height: 13px; flex-shrink: 0; display: block; }
-.tk-traffic-stack, .tk-stack { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; max-height: 100%; }
-.tk-traffic-line1, .tk-line1 { position: relative; display: flex; align-items: center; gap: 5px; font-size: 13.5px; line-height: 1.15; font-weight: 700; min-width: 0; }
-.tk-traffic-line1 .tk-inline-shields { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
-.tk-traffic-line1.tk-wrap-2, .tk-line1.tk-wrap-2 { white-space: normal; }
-.tk-traffic-line1.tk-wrap-2 .tk-text, .tk-line1.tk-wrap-2 .tk-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.15; text-align: center; }
-.tk-traffic-line2, .tk-line2 { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 11.5px; line-height: 1.1; }
-.tk-traffic-line2 .tk-badge, .tk-line2 .tk-badge { height: 16px; font-size: 10.5px; padding: 0 6px; }
-.tk-traffic-line2 .tk-unit, .tk-line2 .tk-unit { font-size: 11.5px; color: rgba(255, 255, 255, 0.85); }
-.tk-line1 .tk-logo { height: 16px; width: auto; }
-.tk-line1 .tk-flight { font-size: 14px; }
-.tk-line1 .tk-badge { height: 17px; font-size: 10.5px; padding: 0 5px; }
-.tk-line1 .tk-wx-big { font-size: 16px; }
-.tk-line1 svg.tk-wx-ico { width: 17px; height: 17px; }
-.tk-line2 .tk-travel { font-size: 13px; }
-@media (max-width: 1366px) {
-  .tk-brand { gap: 7px; padding: 0 10px 0 9px; }
-  .tk-brand-logo { height: 15px; }
-  .tk-brand-info { gap: 6px; font-size: 13.5px; }
-  .tk-cat { font-size: 13px; }
-  .tk-lv { font-size: 12px; padding: 0 12px 0 15px; }
-  .tk-ribbons.tk-has-more .tk-sub, .tk-lv.tk-compact-city { font-size: 10.5px; padding: 0 10px 0 15px; }
-  .tk-fourth.tk-lv { font-size: 11px; padding: 0 11px 0 15px; }
-  .tk-traffic-line1, .tk-line1 { font-size: 12.5px; }
-  .tk-traffic-line2, .tk-line2 { font-size: 11px; }
-}
+.tk-lv.tk-tone-major { background: #dc2626; color: #fff; }
 .tk-lv.tk-seg:not(.tk-show) { padding: 0; margin-left: 0; }
 .tk-seg { transition: max-width 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), padding 0.6s cubic-bezier(0.22, 1, 0.36, 1), margin 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
 .tk-third-live { color: #ff5a4e; }
@@ -1743,7 +1701,7 @@ img {
 }
 
 @media (max-width: 480px) {
-  .tk-brand-logo, .tk-sub, .tk-intro-detail { display: none; }
+  .tk-brand-logo, .tk-intro-detail { display: none; }
   .tk-brand { padding: 0 10px; }
 }
 
@@ -1751,9 +1709,6 @@ img {
   .tk-brand-info .tk-wx, .tk-brand-sep { display: none; }
   .tk-league-sub { display: none; }
   .tk-brand-logo { height: 14px; }
-  .tk-cat { font-size: 13px; }
-  .tk-sub { font-size: 11px; }
-  .tk-track { font-size: 14px; gap: 8px; }
   .tk-tag { padding-left: 10px; padding-right: 18px; }
 }
 
@@ -2040,8 +1995,7 @@ img {
     gap: 8px;
   }
   .topbar-status,
-  .nav-tabs,
-  #openMultiViewBtn {
+  .nav-tabs {
     display: none;
   }
   .stage {
@@ -3660,9 +3614,6 @@ body.dpad-mode :focus,
 }
 
 @media (max-width: 900px) {
-  .topbar-weather {
-    display: none;
-  }
   .topbar-status {
     padding: 0 8px;
   }
@@ -5024,3 +4975,38 @@ body.dpad-mode .bb-osd-tab:focus {
   outline: none !important;
   box-shadow: inset 0 -3.5px 0 var(--dtv-blue, #1990ff) !important;
 }
+
+/* ── 1.53: one large ticker line, two ribbons, slimmer top bar ───────────────────────────────── */
+.tk { --tk-fs: 18px; }
+.tk-cat { font-size: calc(var(--tk-fs) * 0.86); }
+.tk-lv { font-size: calc(var(--tk-fs) * 0.8); }
+.tk-track, .tk-track.tk-compact { font-size: var(--tk-fs); gap: 0.5em; }
+.tk-track.tk-compact { font-size: calc(var(--tk-fs) * 0.86); }
+.tk-track .tk-team, .tk-track .tk-flight, .tk-track .tk-strong { font-size: 1em; }
+.tk-track .tk-score, .tk-track .tk-wx-big { font-size: 1.16em; }
+.tk-track .tk-travel { font-size: 1.05em; }
+.tk-track .tk-badge, .tk-track.tk-compact .tk-badge { height: 1.65em; font-size: 0.78em; padding: 0 0.5em; }
+.tk-track .tk-logo { width: 1.3em; height: 1.3em; }
+.tk-track .tk-wx-icon { width: 1.2em; height: 1.2em; }
+.tk-track .tk-sep { height: 0.9em; margin: 0 0.15em; }
+.tk-day { gap: 0.35em; padding: 0 0.7em; }
+@media (min-width: 1600px) {
+  :root { --ticker-h: 56px; }
+  .tk { --tk-fs: 23px; }
+  .tk-brand-info { font-size: 20px; }
+}
+@media (max-width: 720px) {
+  .tk { --tk-fs: 15px; }
+  .tk-day:nth-child(n + 3), .tk-day .tk-wx-icon { display: none; }
+  .tk-day { padding: 0 0.4em; }
+  .tk-day:nth-child(2) { border-right: 0; }
+}
+/* The top bar already has the logo, clock and weather; phones hide those, so the ticker keeps them there. */
+@media (min-width: 721px) {
+  #mainTickerBar .tk-brand { display: none; }
+}
+.topbar-weather { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; background: transparent; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.topbar-weather:hover, .topbar-weather:focus-visible, .topbar-weather.active { background: #000; box-shadow: inset 0 -3px 0 var(--dtv-blue); }
+.topbar-status { font-size: 16px; }
+.topbar-clock { font-family: inherit; font-size: inherit; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.topbar-gear { width: 38px; padding: 0; background: transparent; border-color: transparent; }

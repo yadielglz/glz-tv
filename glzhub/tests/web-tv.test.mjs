@@ -5,6 +5,8 @@ import {
   resolveEffectiveLocation,
   filterGuideChannels,
   buildTickerSlides,
+  isBreakingHeadline,
+  tickerRibbons,
   splitTickerPages,
   parseRoadShield,
   roadSignFor,
@@ -77,7 +79,7 @@ test("buildStreamPlaybackUrl auto-proxies http:// streams and preserves direct h
   assert.ok(httpsForced.startsWith("/api/v1/web/stream?token=tok_abc&u="));
 });
 
-test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, then sports in league order", () => {
+test("ticker order: live games first and between sections, news (local 4, national 4, PR 3), weather, traffic, then the other scores", () => {
   const mk = (scope, n, lang = "en") => Array.from({ length: n }, (_, i) => ({ title: `${scope} story ${i}`, source: "S", scope, lang }));
   const headlines = [...mk("local", 6), ...mk("national", 6), ...mk("pr", 5, "es")];
   const games = [
@@ -90,7 +92,7 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
 
   const slides = buildTickerSlides({ games, weather, trafficIncidents, headlines, includePuertoRico: true });
   const tags = slides.map((s) => `${s.category}|${s.sub}`);
-  assert.equal(tags[0], "|");
+  assert.equal(tags[0], "SPORTS|NHL", "a live game opens the loop");
   assert.equal(tags.filter((t) => t === "NEWS|LOCAL").length, 4);
   assert.equal(tags.filter((t) => t === "NEWS|NATIONAL").length, 4);
   assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 3);
@@ -98,12 +100,12 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.ok(firstIdx("NEWS|LOCAL") < firstIdx("NEWS|NATIONAL"));
   assert.ok(firstIdx("NEWS|PUERTO RICO") < firstIdx("WEATHER|NOW"));
   assert.ok(firstIdx("WEATHER|5-DAY") < firstIdx("TRAFFIC|"));
-  assert.ok(firstIdx("TRAFFIC|") < firstIdx("SPORTS|"));
-  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NFL", "NBA", "NHL"]);
-  // Three tag levels: [SPORTS | NHL | LIVE], [NEWS | LOCAL | source], [WEATHER | 5-DAY | day], [TRAFFIC | area | shield]
+  // The live game comes back between news/weather and weather/traffic; the finished and later games close the loop.
+  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NHL", "NHL", "NHL", "NFL", "NBA"]);
+  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => Boolean(s.quick)), [false, true, true, false, false]);
+  assert.ok(!slides.some((s) => s.type === "brand"), "no logo slide when there is something to show");
   const nhl = slides.find((s) => s.type === "game" && s.league === "NHL");
   assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
-  assert.equal(nhl.subIntro, "NHL HOCKEY");
   assert.equal(slides.find((s) => s.type === "news").third, null);
   const breakingNews = buildTickerSlides({
     headlines: [{ title: "BREAKING: Tornado warning in Tampa", source: "WFLA", scope: "local" }],
@@ -114,17 +116,18 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.equal(breakingNews.find((s) => s.type === "news").third.label, "BREAKING");
   assert.equal(breakingNews.find((s) => s.type === "weather_now").fourth.label, "ALERT");
   assert.equal(breakingNews.find((s) => s.type === "traffic").fourth.label, "CRASH");
-  assert.equal(breakingNews[1].priority, true, "urgent alert surfaces right after GLZ TV LIVE");
+  assert.deepEqual(breakingNews.slice(0, 2).map((s) => [s.type, s.priority]), [["news", true], ["weather_now", true]], "alerts open the loop");
+  assert.equal(breakingNews.filter((s) => s.type === "news").length, 1, "an alert is moved, not repeated");
   const wifiSlides = buildTickerSlides({
     siteInfo: { wifiName: "GLZ-Guest", wifiInstructions: "pass123", welcomeMessage: "Live TV, Movies, Sports & Radio." },
     options: { showSports: false, showNews: false, showWeather: false, showTraffic: false, showFlights: false }
   });
-  assert.equal(wifiSlides.some((s) => s.type === "notice" && s.sub === "WI-FI" && s.notice.wifiName === "GLZ-Guest"), true);
+  assert.equal(wifiSlides.some((s) => JSON.stringify(s).includes("pass123")), false, "the guest Wi-Fi password never shows on the web");
   assert.equal(wifiSlides.some((s) => s.type === "notice" && s.sub === "NOTICE"), false, "default welcome message is skipped");
-  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs >= 3500 && s.durationMs <= 5000), "dynamic slide pacing");
-  const day = slides.find((s) => s.type === "weather_day");
-  assert.equal(day.sub, "5-DAY");
-  assert.equal(day.third.label, "SATURDAY");
+  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs >= 3500 && s.durationMs <= (s.type === "weather_week" ? 7000 : 5000)), "dynamic slide pacing");
+  const week = slides.filter((s) => s.sub === "5-DAY");
+  assert.equal(week.length, 1, "the 5-day forecast is one slide");
+  assert.equal(week[0].days.length, 1);
   assert.equal(slides.find((s) => s.type === "traffic").third.shield.kind, "fl-toll");
   assert.equal(slides.find((s) => s.type === "traffic").categoryIntroDetail, "NEAR ORLANDO");
 
@@ -265,7 +268,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.52.2.35"), "index.html should bust CSS/JS caches for 1.52.2.35");
+  assert.ok(tvHtml.includes("?v=1.53.1.10"), "index.html should bust CSS/JS caches for 1.53.1.10");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");
@@ -416,7 +419,7 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   const pass = (cycle) => buildTickerSlides({ games, weather, trafficIncidents, options: {}, cycle });
 
   const first = pass(0);
-  const gameSlides = first.filter((s) => s.type === "game");
+  const gameSlides = first.filter((s) => s.type === "game" && !s.quick); // quick = a live game shown again between sections
   assert.ok(gameSlides.length <= 18, "at most 6 games per league per pass");
   assert.ok(first.some((s) => s.category === "WEATHER"), "weather is in every pass");
   assert.ok(first.some((s) => s.type === "traffic"), "traffic is in every pass");
@@ -440,7 +443,7 @@ test("long headlines split into up to 3 pages that each fit", () => {
   assert.equal(pages.join(" ").replace(/ … … /g, " ").replace(/ …$/, ""), title);
 });
 
-test("bluebird: flight slides come after traffic and before sports, overhead then the airport board", () => {
+test("flight slides: one overhead and one airport-board flight per loop, alerts first, after traffic and before the closing scores", () => {
   const flights = [
     { kind: "overhead", flight: "DAL1452", distanceMi: 6, bearing: "NE", origin: "ATL", destination: "MCO", altitudeFt: 12400, trend: "DESCENDING" },
     { kind: "overhead", flight: "JBU9", distanceMi: 2, bearing: "" },
@@ -454,12 +457,15 @@ test("bluebird: flight slides come after traffic and before sports, overhead the
   const tags = slides.map((s) => `${s.category}|${s.sub}`);
   const first = (p) => tags.findIndex((t) => t.startsWith(p));
   assert.ok(first("TRAFFIC|") < first("FLIGHTS|"));
-  assert.ok(first("FLIGHTS|") < first("SPORTS|"));
-  assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES", "FLIGHTS|MCO ARRIVALS"]);
+  assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES"]);
   const dal = slides.find((s) => s.flight?.flight === "DAL1452");
   assert.equal(dal.third.label, "6 MI NE");
   assert.equal(dal.categoryIntroDetail, "NEAR HAINES CITY");
-  assert.equal(slides.find((s) => s.flight?.flight === "JBU9").third.label, "2 MI");
+  const second = buildTickerSlides({ games, weather, trafficIncidents, flights, cycle: 1 }).filter((s) => s.type === "flight");
+  assert.deepEqual(second.map((s) => s.flight.flight), ["JBU9", "AA 55"], "the next loop shows the next flights");
+  assert.equal(second[0].third.label, "2 MI");
+  const stop = buildTickerSlides({ games, flights: [...flights, { kind: "departure", flight: "MCO", airport: "MCO", airline: "FAA NAS", status: "GROUND STOP" }] });
+  assert.equal(stop[0].flight.status, "GROUND STOP", "a ground stop opens the loop");
   assert.equal(slides.find((s) => s.flight?.flight === "B6 1123").third.label, "3:45 PM");
   const off = buildTickerSlides({ games, weather, trafficIncidents, flights, options: { showFlights: false } });
   assert.equal(off.filter((s) => s.category === "FLIGHTS").length, 0, "Show Flights off hides the section");
@@ -512,3 +518,37 @@ test("bluebird 1.52.1.20: normalizeViewerSettings supports showFlights & showNew
   assert.ok(epgPillBlock.includes("4px"), ".epg-pill should use 4px radius");
 });
 
+test("1.53: only real alerts are tagged BREAKING", () => {
+  for (const title of ["BREAKING: Tornado warning in Tampa", "Breaking news: bridge closed", "Hurricane warning issued for Miami", "Amber Alert issued in Orange County", "Governor declares state of emergency", "Mandatory evacuations begin in Lee County"]) {
+    assert.equal(isBreakingHeadline(title), true, title);
+  }
+  for (const title of ["New restaurant alert: 5 spots to try", "Warning signs of a slowing economy", "Retired hurricane hunter honored", "Hurricanes beat Panthers 4-2", "Breaking down the Magic's big win", "Emergency room wait times drop", ""]) {
+    assert.equal(isBreakingHeadline(title), false, title);
+  }
+});
+
+test("1.53: every ticker slide has at most two ribbons", () => {
+  const slides = buildTickerSlides({
+    games: [{ id: "a", league: "NFL", away: { abbr: "BUF", score: "24" }, home: { abbr: "MIA", score: "17" }, isLive: true }],
+    weather: { location: "Orlando, FL", temp: 78, code: 1, forecast: [{ date: "2026-12-23", code: 1, high: 80, low: 60 }] },
+    trafficIncidents: [
+      { road: "SR-408", area: "Orlando", event: "Crash", severity: "MAJOR", summary: "Crash" },
+      { road: "I-4", kind: "travel", route: "US-27 → Disney", minutes: 25, delayMinutes: 5 }
+    ],
+    headlines: [{ scope: "local", title: "City approves plan" }, { scope: "national", title: "BREAKING: Big story" }],
+    flights: [{ kind: "overhead", flight: "DL1", distanceMi: 3 }]
+  });
+  const label = ({ first, second }) => `${first}|${second?.shield ? second.shield.num : second?.label}`;
+  assert.deepEqual([...new Set(slides.map((s) => label(tickerRibbons(s))))], [
+    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|TRAVEL TIMES", "TRAFFIC|408", "FLIGHTS|OVERHEAD"
+  ]);
+});
+
+test("1.53: slim Web TV top bar and no guest Wi-Fi in the viewer bootstrap", () => {
+  const html = readFileSync(new URL("../public/tv/index.html", import.meta.url), "utf8");
+  const bar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf("</header>"));
+  assert.deepEqual([...bar.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]), ["home", "guide", "sports", "movies", "radio"]);
+  assert.match(bar, /<button id="topWeather"/);
+  const worker = readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8");
+  assert.ok(!/wifi_instructions|wifiInstructions/.test(worker), "the Wi-Fi password is not sent to web viewers");
+});

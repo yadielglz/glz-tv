@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=1.52.2.35">
+  <link rel="stylesheet" href="/tv/tv.css?v=1.53.1.10">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -60,18 +60,16 @@
           <button class="nav-tab" data-tab="sports">Sports</button>
           <button class="nav-tab" data-tab="movies" id="tabMovies">Movies</button>
           <button class="nav-tab" data-tab="radio" id="tabRadio">Radio</button>
-          <button class="nav-tab" data-tab="weather">Weather</button>
           <button class="nav-tab nav-live-tab hidden" id="navLiveTab" type="button" title="Watch the live channel"><span class="nav-live-dot" aria-hidden="true"></span><span id="navLiveLabel">LIVE</span></button>
           <span id="navIndicator" class="nav-indicator" aria-hidden="true"></span>
         </nav>
       </div>
       <div class="topbar-right">
         <div class="topbar-status">
-          <span id="topWeather" class="topbar-weather">--°</span>
+          <button id="topWeather" class="topbar-weather" type="button" title="Weather" aria-label="Weather">--°</button>
           <span id="topClock" class="topbar-clock">--:--</span>
         </div>
-        <button id="openMultiViewBtn" class="icon-btn" title="2-Screen Multi-View">Multi-View</button>
-        <button id="openSettingsBtn" class="icon-btn" title="Settings &amp; Ticker">Settings</button>
+        <button id="openSettingsBtn" class="icon-btn topbar-gear" type="button" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
     </header>
 
@@ -85,7 +83,6 @@
             <div id="homeHeroMeta" class="bb-hero-meta">Direct from GLZ Hub · Live Broadcast</div>
             <div class="bb-hero-actions">
               <button id="pipFullBtn" class="bb-cell-btn active" type="button" title="Watch Fullscreen">Watch live</button>
-              <button id="homeGuideBtn" class="bb-cell-btn" type="button" title="Open Guide">Guide</button>
               <button id="homeMultiViewBtn" class="bb-cell-btn" type="button" title="Open 2-Screen Multi-View">Multi-View</button>
             </div>
             <div class="bb-hero-hidden-meta" aria-hidden="true">
@@ -664,6 +661,6 @@
     <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=1.52.2.35"></script>
+  <script type="module" src="/tv/tv.js?v=1.53.1.10"></script>
 </body>
 </html>
