@@ -514,26 +514,29 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     const stateCode = weather?.stateCode || locationStateCode(weather?.location || "");
     const near = city ? `NEAR ${city}` : "LOCAL ROADS";
     const isTravel = (x) => x?.kind === "travel" && Number(x.minutes) > 0;
-    const third = (x) => {
+    const third = (x, subLabel) => {
       const shield = roadSignFor(x.road, stateCode);
-      return shield ? { shield } : (x.road && x.road !== "LOCAL ROADS" ? { label: x.road } : null);
+      if (shield && shield.kind !== "green") return { shield };
+      const lbl = shield?.label || (x.road && x.road !== "LOCAL ROADS" ? x.road : "");
+      if (!lbl || lbl.trim().toUpperCase() === String(subLabel || "").trim().toUpperCase()) return null;
+      return shield ? { shield } : { label: lbl };
     };
     trafficIncidents.filter(isTravel).forEach((incident) => {
       const f4 = trafficFourth(incident);
       slides.push({
         type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES",
         durationMs: f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS, incident, stateCode,
-        third: third(incident), fourth: f4, categoryIntroDetail: near
+        third: third(incident, "TRAVEL TIMES"), fourth: f4, categoryIntroDetail: near
       });
     });
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
       const clear = incident.severity === "CLEAR";
-      const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
+      const subLabel = clear ? (city || "LOCAL ROADS") : (String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS");
       const f4 = clear ? null : trafficFourth(incident);
       const dur = clear || incident.severity === "MINOR" ? 3500 : f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS;
       slides.push({
-        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: dur, incident, stateCode,
-        third: clear ? null : third(incident), fourth: f4, categoryIntroDetail: near
+        type: "traffic", category: "TRAFFIC", sub: subLabel, durationMs: dur, incident, stateCode,
+        third: clear ? null : third(incident, subLabel), fourth: f4, categoryIntroDetail: near
       });
     });
   }
@@ -4067,13 +4070,19 @@ if (typeof document !== "undefined") {
           }
           return s.trim() || String(raw || "").trim();
         };
-        if (!inc.event) return `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(cleanSummary(inc.summary), code)}</span>`;
-        const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `@ ${inc.at}` : "";
-        const detail = [inc.direction, place].filter(Boolean).join(" ") || cleanSummary(inc.summary);
-        return `<span class="tk-strong">${escapeHtml(inc.event)}:</span>` +
-          `<span class="tk-text tk-inline-shields">${inlineShieldsHtml(detail, code)}</span>` +
-          (inc.delayMinutes > 0 ? `${sep}${tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate")}` : "") +
-          (inc.mph > 0 ? `<span class="tk-unit">${Number(inc.mph)} MPH</span>` : "");
+        let line1Text;
+        if (!inc.event) {
+          line1Text = cleanSummary(inc.summary);
+        } else {
+          const place = inc.at && inc.toPlace ? `${inc.at} → ${inc.toPlace}` : inc.at ? `@ ${inc.at}` : "";
+          const detail = [inc.direction, place].filter(Boolean).join(" ") || cleanSummary(inc.summary);
+          line1Text = detail ? `${inc.event}: ${detail}` : inc.event;
+        }
+        const metaParts = [];
+        if (inc.delayMinutes > 0) metaParts.push(tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate"));
+        if (inc.mph > 0) metaParts.push(`<span class="tk-unit">${Number(inc.mph)} MPH</span>`);
+        const line2Html = metaParts.length ? `<div class="tk-traffic-line2">${metaParts.join("")}</div>` : "";
+        return `<div class="tk-traffic-stack"><div class="tk-traffic-line1"><span class="tk-text tk-inline-shields">${inlineShieldsHtml(line1Text, code)}</span></div>${line2Html}</div>`;
       }
       case "game": {
         const g = slide.game;
@@ -4298,7 +4307,7 @@ if (typeof document !== "undefined") {
         const bodyWidth = probe.querySelector(".tk-body").clientWidth;
         probe.remove();
         const plainText = slide.type === "news" ? slide.headline.title : (textEl.textContent || "").trim();
-        const extraWidth = slide.type === "traffic" ? Math.max(0, track.scrollWidth - textEl.scrollWidth) : 0;
+        const extraWidth = (slide.type === "traffic" && slide.travel) ? Math.max(0, track.scrollWidth - textEl.scrollWidth) : 0;
         const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 36 - 12 - extraWidth);
         const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
         if (pages.length > 1) {
@@ -4307,15 +4316,16 @@ if (typeof document !== "undefined") {
           const run = state.tickerRun;
           pages.slice(1).forEach((page, n) => setTimeout(() => {
             if (run !== state.tickerRun || !item.isConnected) return;
-            const curTrack = item.querySelector(".tk-track");
-            const oldText = curTrack.querySelector(".tk-text:not(.tk-page-out)");
+            const curContainer = textEl.parentElement;
+            if (!curContainer || !curContainer.isConnected) return;
+            const oldText = curContainer.querySelector(".tk-text:not(.tk-page-out)");
             oldText?.classList.add("tk-page-out");
             setTimeout(() => oldText?.remove(), 420);
             const next = document.createElement("span");
             next.className = `tk-text tk-page-in${slide.type === "traffic" ? " tk-inline-shields" : ""}`;
             if (slide.type === "news") next.textContent = page;
             else next.innerHTML = inlineShieldsHtml(page, slide.stateCode || "");
-            curTrack.appendChild(next);
+            curContainer.appendChild(next);
           }, (n + 1) * duration));
           duration *= pages.length;
         }

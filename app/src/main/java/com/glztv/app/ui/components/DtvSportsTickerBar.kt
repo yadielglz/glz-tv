@@ -33,6 +33,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.RowScope
@@ -581,7 +582,7 @@ private fun buildTickerSlides(
                     else -> SLIDE_MS
                 }
                 add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
-                    if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
+                    if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode, area),
                     accent, dur, TickerSlideContent.Traffic(incident), categoryIntroDetail = near, fourth = iFourth))
             }
         }
@@ -648,9 +649,18 @@ private fun buildTickerSlides(
 
 private val LIVE_RED = Color(0xFFFF3B30)
 
-private fun trafficThird(item: TrafficIncident, stateCode: String): TagThird? =
-    roadSignFor(item.road, stateCode)?.let { TagThird.Shield(it) }
-        ?: item.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }?.let { TagThird.Label(it) }
+private fun trafficThird(item: TrafficIncident, stateCode: String, subLabel: String = ""): TagThird? {
+    val shield = roadSignFor(item.road, stateCode)
+    if (shield != null) {
+        if (shield.kind == "green" && subLabel.isNotBlank() && shield.number.equals(subLabel.trim(), ignoreCase = true)) {
+            return null
+        }
+        return TagThird.Shield(shield)
+    }
+    val raw = item.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" } ?: return null
+    if (subLabel.isNotBlank() && raw.trim().equals(subLabel.trim(), ignoreCase = true)) return null
+    return TagThird.Label(raw)
+}
 
 private fun fullDayLabel(rawDate: String): String = runCatching {
     val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(rawDate) ?: return@runCatching rawDate.uppercase(Locale.US)
@@ -776,7 +786,8 @@ fun DtvSportsTickerBar(
             .height(TICKER_HEIGHT)
             .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
-        val maxRibbonWidth = maxWidth * 0.50f
+        val hasRoadShield = tagThird is TagThird.Shield
+        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.48f else 0.42f
         // Top hairline (festive gold when the Holiday Theme is on)
         Box(
             Modifier
@@ -814,8 +825,7 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 2. Tag: [CATEGORY][SUB][THIRD][FOURTH] — capped at 50% of bar width unless a Road Shield is shown
-            val hasRoadShield = tagThird is TagThird.Shield
+            // 2. Tag: [CATEGORY][SUB][THIRD][FOURTH] — capped at 42% (48% with Road Shield)
             TickerTag(
                 category = tagCategory,
                 sub = tagSub,
@@ -904,7 +914,7 @@ private fun TagChip(level: Int, accent: Color, customColor: Color? = null, conte
             .fillMaxHeight()
             .clip(if (level == 0) TagShape else TagLevelShape)
             .background(bgBrush)
-            .padding(start = if (level == 0) 12.dp else 22.dp, end = 18.dp),
+            .padding(start = if (level == 0) 10.dp else 18.dp, end = 14.dp),
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -1223,18 +1233,18 @@ private val ROUTE_IN_TEXT = Regex("\\b(?:I-\\d{1,3}|(?:US|SR|CR)[ -]\\d{1,4})\\b
 
 /** Text with route numbers (I-4, US 27, SR 482, CR 557) drawn as road shields in line. */
 @Composable
-private fun RouteText(text: String, stateCode: String, color: Color = Color.White, weight: FontWeight = FontWeight.SemiBold) {
+private fun RouteText(text: String, stateCode: String, color: Color = Color.White, weight: FontWeight = FontWeight.SemiBold, size: Int = 17) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         var last = 0
         for (m in ROUTE_IN_TEXT.findAll(text)) {
             val before = text.substring(last, m.range.first).trim()
-            if (before.isNotEmpty()) TickerDataText(before, color, weight)
+            if (before.isNotEmpty()) TickerDataText(before, color, weight, size)
             val shield = parseRoadShield(m.value.replace(' ', '-'), stateCode)
-            if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(m.value), color, weight)
+            if (shield != null) RoadShieldBadge(shield, heightDp = if (size <= 15) 18.dp else 22.dp) else TickerDataText(tickerRouteText(m.value), color, weight, size)
             last = m.range.last + 1
         }
         val rest = text.substring(last).trim()
-        if (rest.isNotEmpty()) TickerDataText(rest, color, weight)
+        if (rest.isNotEmpty()) TickerDataText(rest, color, weight, size)
     }
 }
 
@@ -1312,47 +1322,69 @@ private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPa
         incident.at.isNotBlank() -> "@ ${incident.at}"
         else -> cleanSummary(incident.summary)
     }
-    if (incident.event.isNotBlank()) {
-        TickerDataText("${incident.event}:", Color.White, FontWeight.Bold)
+    val combinedText = if (incident.event.isNotBlank()) {
+        val detail = listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
+        if (detail.isNotBlank()) "${incident.event}: $detail" else incident.event
+    } else {
+        listOf(incident.direction, detailText).filter { it.isNotBlank() }.joinToString(" ")
     }
-    if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
-    if (detailText.isNotBlank()) {
-        val measurer = rememberTextMeasurer()
-        val style = TextStyle(color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
-        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            val maxWidth = constraints.maxWidth
-            val pages = remember(detailText, maxWidth) {
-                splitIntoPages(detailText, maxWidth, MAX_NEWS_PAGES) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
-            }
-            LaunchedEffect(key, pages.size) { onPages(pages.size) }
-            var page by remember(key) { mutableIntStateOf(0) }
-            LaunchedEffect(key, pages) {
-                page = 0
-                repeat(pages.size - 1) {
-                    delay(SLIDE_MS)
-                    page++
+    val hasLine2 = incident.delayMinutes > 0 || incident.mph > 0
+    val line1Size = if (hasLine2) 14 else 17
+    Column(
+        modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+    ) {
+        if (combinedText.isNotBlank()) {
+            val measurer = rememberTextMeasurer()
+            val style = TextStyle(
+                color = Color.White,
+                fontSize = line1Size.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                val maxWidth = constraints.maxWidth
+                val pages = remember(combinedText, maxWidth, line1Size) {
+                    splitIntoPages(combinedText, maxWidth, MAX_NEWS_PAGES) {
+                        measurer.measure(it, style, maxLines = 1, softWrap = false).size.width
+                    }
+                }
+                LaunchedEffect(key, pages.size) { onPages(pages.size) }
+                var page by remember(key) { mutableIntStateOf(0) }
+                LaunchedEffect(key, pages) {
+                    page = 0
+                    repeat(pages.size - 1) {
+                        delay(SLIDE_MS)
+                        page++
+                    }
+                }
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        (slideInVertically(tween(480, easing = TickerEase)) { it } + fadeIn(tween(360))) togetherWith
+                            (slideOutVertically(tween(400, easing = TickerEase)) { -it } + fadeOut(tween(300)))
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                    label = "ticker_traffic_page"
+                ) { p ->
+                    RouteText(pages.getOrElse(p) { "" }, stateCode, weight = FontWeight.Bold, size = line1Size)
                 }
             }
-            AnimatedContent(
-                targetState = page,
-                transitionSpec = {
-                    (slideInVertically(tween(480, easing = TickerEase)) { it } + fadeIn(tween(360))) togetherWith
-                        (slideOutVertically(tween(400, easing = TickerEase)) { -it } + fadeOut(tween(300)))
-                },
-                contentAlignment = Alignment.CenterStart,
-                label = "ticker_traffic_page"
-            ) { p ->
-                RouteText(pages.getOrElse(p) { "" }, stateCode)
+        }
+        if (hasLine2) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (incident.delayMinutes > 0) {
+                    TickerBadge("+${incident.delayMinutes} MIN", AMBER)
+                }
+                if (incident.mph > 0) {
+                    TickerDataText("${incident.mph} MPH", DtvChrome.SecondaryText, FontWeight.Black, 12)
+                }
             }
         }
-    }
-    if (incident.delayMinutes > 0) {
-        TickerDataDivider()
-        TickerBadge("+${incident.delayMinutes} MIN", AMBER)
-    }
-    if (incident.mph > 0) {
-        TickerDataText("${incident.mph} MPH", Color.White, FontWeight.Black)
     }
 }
 
