@@ -20,6 +20,7 @@
    - `scripts/build-master-epg.mjs`: `parseXmltvStampMs` now handles `[+-]HH:MM`, `[+-]HH`, `Z`, `UTC`, `GMT`, and `compactProgrammeXml` normalizes every `<programme>` `start`/`stop` to canonical `YYYYMMDDHHmmss +0000` UTC.
    - `glzhub/public/tv/tv.js`: Fixed `parseXmltvDate` (previously `[+-]\d{4}` failed on colon offsets like `-05:00` and fell back to `Z`). Also syncs `state.siteTimeZone` from Open-Meteo (`timezone=auto`) and passes it to `formatSlotTime()`.
    - `app/src/main/java/com/glztv/app/ui/theme/DirecTvChrome.kt` & `WeatherRepository.kt`: Added `GlzTimeZoneSync` so `formatDtvCompactTime()` never caches a stale startup `TimeZone.getDefault()` and automatically aligns with the site's Open-Meteo `timezone` when available.
+   - `glzhub/src/index.ts`: `performAutoEpgPublishSweep` now automatically calls `pushDevicesForOwner(env, ownerId)` for every owner whose guide was published or relinked, bumping `config_version` and `force_refresh_token` so TVs pull fresh guides without manual "Sync All".
 
 ## 3. Version Bump Checklist
 When bumping `1.52.x.y`, update all of these together:

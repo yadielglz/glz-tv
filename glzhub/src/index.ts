@@ -613,14 +613,17 @@ async function listDevices(request: Request, env: Env): Promise<Response> {
   return json({ devices: sanitized });
 }
 
-async function syncAllDevices(request: Request, env: Env): Promise<Response> {
-  const user = await adminUser(request, env);
+async function pushDevicesForOwner(
+  env: Env,
+  ownerId: string,
+  onlineMessage = "Waiting for TV sync"
+): Promise<{ syncedCount: number; onlineCount: number; totalDevices: number }> {
   const devices = await supabaseJson(
     env,
-    `/rest/v1/devices?owner_id=eq.${user.id}&select=id,config_version,last_seen_at`
+    `/rest/v1/devices?owner_id=eq.${encodeURIComponent(ownerId)}&select=id,config_version,last_seen_at`
   ) as Record<string, unknown>[];
   if (!Array.isArray(devices) || devices.length === 0) {
-    return json({ ok: true, syncedCount: 0, onlineCount: 0, totalDevices: 0 });
+    return { syncedCount: 0, onlineCount: 0, totalDevices: 0 };
   }
   const token = crypto.randomUUID();
   const pushedAt = new Date().toISOString();
@@ -629,19 +632,25 @@ async function syncAllDevices(request: Request, env: Env): Promise<Response> {
   await Promise.all(devices.map((device) => {
     const isOnline = device.last_seen_at && new Date(String(device.last_seen_at)).getTime() > tenMinutesAgo;
     if (isOnline) onlineCount++;
-    return supabaseJson(env, `/rest/v1/devices?id=eq.${encodeURIComponent(String(device.id))}&owner_id=eq.${user.id}`, {
+    return supabaseJson(env, `/rest/v1/devices?id=eq.${encodeURIComponent(String(device.id))}&owner_id=eq.${encodeURIComponent(ownerId)}`, {
       method: "PATCH",
       body: JSON.stringify({
         config_version: Number(device.config_version || 0) + 1,
         force_refresh_token: token,
         sync_status: "queued",
         sync_progress: 0,
-        sync_message: isOnline ? "Waiting for TV sync" : "Queued (TV offline)",
+        sync_message: isOnline ? onlineMessage : "Queued (TV offline)",
         sync_updated_at: pushedAt
       })
     });
   }));
-  return json({ ok: true, syncedCount: devices.length, onlineCount, totalDevices: devices.length });
+  return { syncedCount: devices.length, onlineCount, totalDevices: devices.length };
+}
+
+async function syncAllDevices(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const result = await pushDevicesForOwner(env, user.id);
+  return json({ ok: true, ...result });
 }
 
 async function updateDevice(request: Request, env: Env, deviceId: string): Promise<Response> {
@@ -4833,6 +4842,7 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
     }));
     if (!due.length) return;
 
+    const publishedOwnerIds = new Set<string>();
     for (const candidate of due) {
       if (Date.now() - sweepStart > AUTO_EPG_SWEEP_BUDGET_MS) {
         console.log(JSON.stringify({ event: "auto_epg_sweep_budget_reached", remaining: candidate.playlist.id }));
@@ -4847,6 +4857,7 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
           `/rest/v1/playlists?id=eq.${encodeURIComponent(playlist.id)}&owner_id=eq.${encodeURIComponent(playlist.owner_id)}`,
           { method: "PATCH", body: JSON.stringify({ epg_url: publicUrl, is_published: true }) }
         ).catch(() => undefined);
+        publishedOwnerIds.add(playlist.owner_id);
         console.log(JSON.stringify({
           event: "auto_epg_sweep_relinked",
           playlistId: playlist.id,
@@ -4874,6 +4885,7 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
             refresh_attempted_at: new Date().toISOString()
           });
         }
+        publishedOwnerIds.add(playlist.owner_id);
         console.log(JSON.stringify({
           event: "auto_epg_sweep_published",
           playlistId: playlist.id,
@@ -4899,6 +4911,25 @@ async function performAutoEpgPublishSweep(env: Env, origin = "https://glzhub.glz
           failureCount: previousFailures + 1,
           nextRetryInMs: epgRetryBackoffMs(previousFailures + 1),
           error: message
+        }));
+      }
+    }
+
+    for (const ownerId of publishedOwnerIds) {
+      const pushed = await pushDevicesForOwner(env, ownerId, "Auto EPG sync queued").catch((err) => {
+        console.error(JSON.stringify({
+          event: "auto_epg_device_push_failed",
+          ownerId,
+          error: err instanceof Error ? err.message : String(err)
+        }));
+        return null;
+      });
+      if (pushed && pushed.syncedCount > 0) {
+        console.log(JSON.stringify({
+          event: "auto_epg_sweep_devices_pushed",
+          ownerId,
+          syncedCount: pushed.syncedCount,
+          onlineCount: pushed.onlineCount
         }));
       }
     }
