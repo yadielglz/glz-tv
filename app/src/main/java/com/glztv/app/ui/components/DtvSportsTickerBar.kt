@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.PlatformTextStyle
@@ -353,6 +354,21 @@ private data class TickerSlide(
 ) {
     val section: String get() = if (content is TickerSlideContent.Game) sub else category
 
+    /** Second part of the ribbon: [NFL|LIVE], [NEWS|LOCAL], [TRAFFIC|TRAVEL TIMES], [WEATHER|ORLANDO]. */
+    val subsection: TagThird.Label?
+        get() {
+            val alert = TagThird.Label("ALERT", Color.White, ALERT_RED)
+            val subLabel = sub.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) }
+            return when (content) {
+                is TickerSlideContent.Intro -> null
+                is TickerSlideContent.Game -> third as? TagThird.Label
+                is TickerSlideContent.News -> if (third != null) TagThird.Label("BREAKING", Color.White, ALERT_RED) else subLabel
+                is TickerSlideContent.WeatherNow -> if (fourth != null) alert else third as? TagThird.Label ?: subLabel
+                is TickerSlideContent.Flight -> if (fourth != null) alert else subLabel
+                else -> subLabel
+            }
+        }
+
     fun label(previous: TickerSlide?): TagThird? {
         val subLabel = sub.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) }
         val alert = TagThird.Label("ALERT", Color.White, ALERT_RED)
@@ -626,9 +642,12 @@ private fun trafficThird(item: TrafficIncident, stateCode: String, subLabel: Str
 
 // ── Ticker bar ────────────────────────────────────────────────────────────────────────────────
 
+/** How far the ribbon's right edge leans, as a share of its height. */
+private const val RIBBON_SLANT = 0.32f
+
 /** Category tag with a slanted right edge. */
 private val TagShape = GenericShape { size, _ ->
-    val slant = size.height * 0.32f
+    val slant = size.height * RIBBON_SLANT
     moveTo(0f, 0f)
     lineTo(size.width, 0f)
     lineTo(size.width - slant, size.height)
@@ -736,7 +755,7 @@ fun DtvSportsTickerBar(
                     Modifier.align(Alignment.CenterEnd).width(40.dp).fillMaxHeight()
                         .background(Brush.horizontalGradient(listOf(Color(0x00080D15), Color(0xFF080D15))))
                 )
-                TickerRibbon(tape.current?.value?.section.orEmpty(), accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
+                TickerRibbon(tape.current?.value?.section.orEmpty(), tape.current?.value?.subsection, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
             }
         }
     }
@@ -834,37 +853,59 @@ private fun TickerTapeItem(slide: TickerSlide, previous: TickerSlide?) {
     }
 }
 
-/** The pinned ribbon: one solid piece in the section's color, with the section's name. The crawl passes under it. */
+/**
+ * The pinned ribbon: the section, then its sub-section in a darker shade. The crawl passes under it.
+ * The second part starts underneath the first, so there is never a gap between them.
+ */
 @Composable
-private fun TickerRibbon(section: String, accent: Color, modifier: Modifier = Modifier) {
+private fun TickerRibbon(section: String, subsection: TagThird.Label?, accent: Color, modifier: Modifier = Modifier) {
     if (section.isEmpty()) return
-    Row(Modifier.fillMaxHeight()) {
-        Box(
-            modifier
-                .fillMaxHeight()
-                .drawBehind {
-                    // Soft shadow on the crawl.
-                    val start = size.width - size.height * 0.32f
-                    drawRect(
-                        Brush.horizontalGradient(listOf(Color(0xB3000000), Color.Transparent), startX = start, endX = size.width + 10.dp.toPx()),
-                        topLeft = Offset(start, 0f),
-                        size = Size(size.width + 10.dp.toPx() - start, size.height)
-                    )
+    val overlap = TICKER_HEIGHT * RIBBON_SLANT + 8.dp
+    Row(
+        modifier
+            .fillMaxHeight()
+            .drawBehind {
+                // Soft shadow on the crawl.
+                val start = size.width - size.height * RIBBON_SLANT
+                val end = size.width + 10.dp.toPx()
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color(0xB3000000), Color.Transparent), startX = start, endX = end),
+                    topLeft = Offset(start, 0f),
+                    size = Size(end - start, size.height)
+                )
+            },
+        horizontalArrangement = Arrangement.spacedBy(-overlap)
+    ) {
+        RibbonPart(accent, Modifier.zIndex(1f), start = 14.dp, value = section) { TagText(it, size = 18) }
+        if (subsection != null) {
+            RibbonPart(subsection.background ?: accent.shade(0.62f), start = overlap + 10.dp, value = subsection) { sub ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sub.color == LIVE_RED) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5A4E)))
+                    Box(Modifier.widthIn(max = 190.dp)) { TagText(sub.text, size = 16) }
                 }
-                .clip(TagShape)
-                .background(Brush.verticalGradient(listOf(accent, accent.shade(0.8f))))
-                .padding(start = 14.dp, end = 28.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            AnimatedContent(
-                targetState = section,
-                transitionSpec = {
-                    (slideInHorizontally(tween(420, easing = TickerEase)) { it / 2 } + fadeIn(tween(300))) togetherWith fadeOut(tween(160))
-                },
-                contentAlignment = Alignment.CenterStart,
-                label = "ticker_ribbon"
-            ) { TagText(it, size = 18) }
+            }
         }
+    }
+}
+
+@Composable
+private fun <T> RibbonPart(color: Color, modifier: Modifier = Modifier, start: Dp, value: T, content: @Composable (T) -> Unit) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clip(TagShape)
+            .background(Brush.verticalGradient(listOf(color, color.shade(0.8f))))
+            .padding(start = start, end = 26.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (slideInHorizontally(tween(420, easing = TickerEase)) { it / 2 } + fadeIn(tween(300))) togetherWith fadeOut(tween(160))
+            },
+            contentAlignment = Alignment.CenterStart,
+            label = "ticker_ribbon"
+        ) { content(it) }
     }
 }
 

@@ -586,6 +586,15 @@ export function tickerSection(slide) {
   return (slide?.type === "game" ? slide.sub : slide?.category) || "";
 }
 
+/** Second part of the pinned ribbon: [NFL|LIVE], [NEWS|LOCAL], [TRAFFIC|TRAVEL TIMES], [WEATHER|ORLANDO]. */
+export function tickerSubsection(slide) {
+  if (!slide?.category) return null;
+  if (slide.type === "news" && slide.third) return { label: slide.third.label, tone: "major" };
+  if ((slide.type === "weather_now" || slide.type === "flight") && slide.fourth) return { label: "ALERT", tone: "major" };
+  if (slide.type === "game" || slide.type === "weather_now") return slide.third || { label: slide.sub };
+  return slide.sub ? { label: slide.sub } : null;
+}
+
 /**
  * What an item carries on the crawl besides its data: a section chip when the section changes, and a
  * short label (LIVE, BREAKING, a road shield, the city, …) when the data doesn't already say it.
@@ -4171,7 +4180,7 @@ if (typeof document !== "undefined") {
           <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
           <div class="tk-body">
             <div class="tk-tape"></div>
-            <div class="tk-ribbon"><div class="tk-tag"><span class="tk-cat"></span></div></div>
+            <div class="tk-ribbon"><div class="tk-tag tk-empty"></div><div class="tk-tag tk-tag-sub tk-empty"></div></div>
           </div>
         </div>`;
     }
@@ -4213,18 +4222,25 @@ if (typeof document !== "undefined") {
     return true;
   }
 
-  /** The pinned ribbon takes the name and color of the item passing under it. */
+  function setRibbonPart(tag, html) {
+    if (tag.dataset.value === html) return;
+    tag.dataset.value = html;
+    const from = tag.offsetWidth;
+    tag.innerHTML = html;
+    tag.classList.toggle("tk-empty", !html);
+    if (from && html && tag.animate) tag.animate([{ width: `${from}px` }, { width: `${tag.offsetWidth}px` }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }
+
+  /** The pinned ribbon takes the section, sub-section and color of the item passing under it. */
   function setTickerRibbon(crawl, slide) {
     const name = tickerSection(slide);
+    const second = tickerSubsection(slide);
     crawl.root.style.setProperty("--tk-accent", tickerAccent(slide));
-    if (crawl.ribbonName === name) return;
-    crawl.ribbonName = name;
-    const tag = crawl.root.querySelector(".tk-tag");
-    const from = tag.offsetWidth;
-    tag.innerHTML = name ? `<span class="tk-cat">${escapeHtml(name)}</span>` : "";
-    tag.classList.toggle("tk-empty", !name);
-    crawl.ribbonWidth = tag.offsetWidth;
-    if (from && tag.animate) tag.animate([{ width: `${from}px` }, { width: `${crawl.ribbonWidth}px` }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    const [tag, subTag] = crawl.root.querySelectorAll(".tk-tag");
+    setRibbonPart(tag, name ? `<span class="tk-cat">${escapeHtml(name)}</span>` : "");
+    subTag.classList.toggle("tk-tag-major", second?.tone === "major");
+    setRibbonPart(subTag, second ? `<span class="tk-cat">${second.live ? '<span class="tk-third-dot"></span>' : ""}${escapeHtml(second.label)}</span>` : "");
+    crawl.ribbonWidth = tag.parentElement.offsetWidth;
   }
 
   function stepTicker(crawl, now) {

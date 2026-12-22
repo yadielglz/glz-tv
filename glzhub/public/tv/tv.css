@@ -1526,9 +1526,14 @@ img {
 .tk-chip > span { transform: skewX(15deg); }
 .tk-label { display: inline-flex; align-items: center; gap: 0.35em; color: color-mix(in srgb, var(--tk-accent) 62%, #fff); font-size: 0.86em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .tk-label-live { color: #fff; }
-.tk-ribbon { position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; filter: drop-shadow(5px 0 7px rgba(0, 0, 0, 0.7)); }
+.tk-ribbon { display: flex; position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; filter: drop-shadow(5px 0 7px rgba(0, 0, 0, 0.7)); }
 .tk-tag { position: relative; box-sizing: border-box; height: 100%; display: flex; align-items: center; overflow: hidden; padding: 0 30px 0 14px; white-space: nowrap; background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.16)) var(--tk-accent); clip-path: polygon(0 0, 100% 0, calc(100% - 15px) 100%, 0 100%); }
-.tk-tag.tk-empty { padding: 0; }
+/* The second part starts underneath the first, so there is never a gap between them. */
+.tk-tag:first-child { z-index: 1; }
+.tk-tag-sub { margin-left: -24px; padding-left: 36px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.18)) color-mix(in srgb, var(--tk-accent) 62%, #05080d); }
+.tk-tag-sub.tk-tag-major { background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.16)) #dc2626; }
+.tk-tag-sub .tk-cat { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(var(--tk-fs) * 0.8); }
+.tk-tag.tk-empty { padding: 0; margin: 0; }
 .tk-cat { font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; animation: tk-cat-in 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes tk-cat-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .tk-item.tk-clickable { cursor: pointer; }
@@ -4903,6 +4908,7 @@ body.dpad-mode .bb-osd-tab:focus {
 }
 @media (max-width: 720px) {
   .tk { --tk-fs: 15px; --tk-speed: 90; }
+  .tk-tag-sub { display: none; }
 }
 /* The top bar already has the logo, clock and weather; phones hide those, so the ticker keeps them there. */
 @media (min-width: 721px) {

@@ -100,7 +100,7 @@ Non-scrollable 2-band layout on Android TV (`GoogleTvHomeScreen.kt`) and matchin
 ## 5. Ticker (`48 dp` strip; `56 px` on 1080p Web TV)
 
 - **Order:** urgent alerts → live games (up to 6) → `NEWS` (Local 4, National 4, PR 3 when the lineup has PR channels) → `WEATHER` (now + one 5-day slide) → `TRAFFIC` (travel times, incidents with OpenStreetMap Americana shields) → `FLIGHTS` (one overhead via `adsb.lol` + `adsbdb`, one airport board item via FAA NAS / `adsb.lol` / optional `AeroDataBox`) → remaining `SPORTS`. Two live games come back between sections.
-- **One pinned ribbon**, a solid block with a slanted right edge, named after the section passing under it (`NFL`, `NEWS`, `WEATHER`). On the tape, a slanted chip marks a section change and a slanted bar separates items.
+- **One pinned ribbon** in two parts: the section, then its sub-section in a darker shade tucked under it (`NFL│LIVE`, `NEWS│LOCAL`, `TRAFFIC│TRAVEL TIMES`, `WEATHER│5-DAY`; red for `BREAKING` and `ALERT`). It follows the item passing beneath it. On the tape, a slanted chip marks a section change and a slanted bar separates items.
 - **One data line** at `18 sp` (`23 px` at 1080p on the web). Drop details before shrinking type.
 - **Brand block** (logo, clock, weather) only where there is no top bar, i.e. over fullscreen video.
 - **Motion:** a constant right-to-left crawl (`90 dp/s`; `180 px/s` at 1080p on the web). Nothing pages or slides up.

@@ -8,6 +8,7 @@ import {
   isBreakingHeadline,
   tickerItemHead,
   tickerSection,
+  tickerSubsection,
   parseRoadShield,
   roadSignFor,
   roadDisplayName,
@@ -542,6 +543,17 @@ test("1.53: one pinned ribbon; items carry their own label on the crawl", () => 
   assert.deepEqual([...new Set(slides.map(label))], [
     "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|TRAVEL TIMES", "TRAFFIC|408", "FLIGHTS|OVERHEAD"
   ]);
+});
+
+test("the pinned ribbon names the section and its sub-section", () => {
+  const ribbon = (slide) => { const s = tickerSubsection(slide); return [tickerSection(slide), s?.label, s?.tone].filter(Boolean).join("|"); };
+  assert.equal(ribbon({ type: "game", category: "SPORTS", sub: "NBA", third: { label: "FINAL" } }), "NBA|FINAL");
+  assert.equal(ribbon({ type: "news", category: "NEWS", sub: "LOCAL", third: null }), "NEWS|LOCAL");
+  assert.equal(ribbon({ type: "news", category: "NEWS", sub: "LOCAL", third: { label: "BREAKING" } }), "NEWS|BREAKING|major");
+  assert.equal(ribbon({ type: "traffic", category: "TRAFFIC", sub: "TRAVEL TIMES", third: { shield: {} } }), "TRAFFIC|TRAVEL TIMES");
+  assert.equal(ribbon({ type: "weather_now", category: "WEATHER", sub: "NOW", third: { label: "ORLANDO" } }), "WEATHER|ORLANDO");
+  assert.equal(ribbon({ type: "flight", category: "FLIGHTS", sub: "OVERHEAD", fourth: { label: "ALERT" } }), "FLIGHTS|ALERT|major");
+  assert.equal(tickerSubsection({ type: "brand", category: "", sub: "" }), null);
 });
 
 test("1.53: slim Web TV top bar and no guest Wi-Fi in the viewer bootstrap", () => {
