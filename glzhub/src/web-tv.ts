@@ -1609,18 +1609,35 @@ export function parseAeroDataBoxBoard(payload: any, airport: string, nowMs = Dat
   return out;
 }
 
+/** Nearest airports in AIRPORT_COORDS within maxMiles of (lat, lon), closest first. */
+export function nearestAirports(lat: number, lon: number, maxMiles = 120): string[] {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return [];
+  const hits: { code: string; miles: number }[] = [];
+  for (const [code, [apLat, apLon]] of Object.entries(AIRPORT_COORDS)) {
+    const { miles } = distanceAndBearing(lat, lon, apLat, apLon);
+    if (miles <= maxMiles) hits.push({ code, miles });
+  }
+  hits.sort((a, b) => a.miles - b.miles);
+  return hits.map((h) => h.code);
+}
+
 /**
  * FAA NAS Status (https://nasstatus.faa.gov/api/airport-events) → notable ground stops,
  * ground delay programs, arrival/departure delays, and closures (100% free, no API key).
+ * Always scoped to `focusAirport` or airports within 120 mi of `(lat, lon)` so distant hubs
+ * like SEA/YYC never leak into unrelated locations (e.g. 33896 in Central Florida).
  */
-export function parseFaaAirportEvents(payload: any, focusAirport = ""): TickerFlight[] {
+export function parseFaaAirportEvents(payload: any, focusAirport = "", lat = 0, lon = 0): TickerFlight[] {
   const list: any[] = Array.isArray(payload) ? payload : Array.isArray(payload?.events) ? payload.events : [];
   const focus = String(focusAirport || "").trim().toUpperCase();
+  const nearby = !focus ? new Set(nearestAirports(lat, lon, 120)) : null;
+  if (!focus && (!nearby || nearby.size === 0)) return [];
   const out: TickerFlight[] = [];
   for (const ev of list) {
     const code = String(ev?.airportId ?? "").trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(code)) continue;
     if (focus && code !== focus) continue;
+    if (nearby && !nearby.has(code)) continue;
     const city = String(ev?.airportLongName ?? "").split(",")[0]?.trim() || code;
     if (ev?.airportClosure) {
       out.push({ kind: "departure", flight: code, airline: "FAA NAS", airport: code, destination: code, destinationCity: city, status: "CLOSED" });
@@ -1649,15 +1666,19 @@ export function parseFaaAirportEvents(payload: any, focusAirport = ""): TickerFl
   return out.slice(0, focus ? 4 : 3);
 }
 
-/** Free FAA NAS Status for the configured airport (or top national notable delays when no airport is set). */
-export async function fetchFaaAirportStatuses(focusAirport = ""): Promise<TickerFlight[]> {
+/** Free FAA NAS Status scoped to the configured airport or airports within 120 mi of (lat, lon). */
+export async function fetchFaaAirportStatuses(focusAirport = "", lat = 0, lon = 0): Promise<TickerFlight[]> {
   const iata = String(focusAirport || "").trim().toUpperCase();
-  return cachedJson(`flights-faa:v1:${iata || "NAS"}`, 300, async () => {
+  const scopeKey = /^[A-Z]{3}$/.test(iata)
+    ? iata
+    : (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? `${lat.toFixed(1)},${lon.toFixed(1)}` : "NONE");
+  if (scopeKey === "NONE") return [];
+  return cachedJson(`flights-faa:v2:${scopeKey}`, 300, async () => {
     const res = await fetch("https://nasstatus.faa.gov/api/airport-events", {
       headers: { accept: "application/json" }, signal: feedTimeout(4000)
     }).catch(() => null);
     if (!res || !res.ok) return [];
-    return parseFaaAirportEvents(await res.json().catch(() => ([])), iata);
+    return parseFaaAirportEvents(await res.json().catch(() => ([])), iata, lat, lon);
   }, (v) => (v.length ? 300 : 180));
 }
 
@@ -1685,11 +1706,12 @@ export async function fetchFreeAirportBoard(airport: string): Promise<TickerFlig
   }, (v) => (v.length ? 120 : 60));
 }
 
-/** Airport board for an IATA code: FAA NAS notable statuses + AeroDataBox (if keyed) or free adsb.lol airport activity. */
-export async function fetchAirportBoard(env: any, airport: string): Promise<TickerFlight[]> {
-  const iata = String(airport || "").trim().toUpperCase();
+/** Airport board for an IATA code (or nearest local airport within 65 mi): FAA NAS + AeroDataBox or free adsb.lol. */
+export async function fetchAirportBoard(env: any, airport: string, lat = 0, lon = 0): Promise<TickerFlight[]> {
+  const explicitIata = String(airport || "").trim().toUpperCase();
+  const iata = /^[A-Z]{3}$/.test(explicitIata) ? explicitIata : (nearestAirports(lat, lon, 65)[0] || "");
   const key = String(env?.AERODATABOX_API_KEY || "").trim();
-  const faaPromise = fetchFaaAirportStatuses(/^[A-Z]{3}$/.test(iata) ? iata : "").catch(() => [] as TickerFlight[]);
+  const faaPromise = fetchFaaAirportStatuses(explicitIata, lat, lon).catch(() => [] as TickerFlight[]);
   if (!/^[A-Z]{3}$/.test(iata)) return faaPromise;
   if (!key) {
     const [faa, freeBoard] = await Promise.all([faaPromise, fetchFreeAirportBoard(iata).catch(() => [] as TickerFlight[])]);
@@ -1720,7 +1742,7 @@ export async function fetchTickerFlights(env: any, lat: number, lon: number, set
   if (!settings.enabled) return [];
   const [overhead, board] = await Promise.all([
     fetchOverheadFlights(lat, lon, settings.radiusNm).catch(() => [] as TickerFlight[]),
-    fetchAirportBoard(env, settings.airport).catch(() => [] as TickerFlight[])
+    fetchAirportBoard(env, settings.airport, lat, lon).catch(() => [] as TickerFlight[])
   ]);
   return [...overhead, ...board];
 }

@@ -441,6 +441,23 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   // Intro has no tag: the content is just "GLZ TV  LIVE".
   const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: TICKER_SLIDE_MS }];
 
+  const isNewsBreaking = (title) => /\b(breaking|urgent|alert|warning|evacuat|tornado|hurricane|amber alert|silver alert|emergency)\b/i.test(String(title || ""));
+  const trafficFourth = (inc) => {
+    if (!inc || inc.severity === "CLEAR") return null;
+    if (inc.kind === "travel") {
+      const d = Number(inc.delayMinutes || 0);
+      if (d >= 10) return { label: "HEAVY", icon: "traffic", tone: "major" };
+      if (d >= 4) return { label: "DELAY", icon: "warning", tone: "moderate" };
+      return null;
+    }
+    const hay = `${inc.event || ""} ${inc.summary || ""}`;
+    if (/\b(crash|accident|collision|wreck)\b/i.test(hay)) return { label: "CRASH", icon: "crash", tone: "major" };
+    if (/\b(closed|closure|roadwork|construction)\b/i.test(hay)) return { label: "CLOSED", icon: "closed", tone: "major" };
+    if (inc.severity === "MAJOR") return { label: "MAJOR", icon: "warning", tone: "major" };
+    if (inc.severity === "MODERATE") return { label: "HEAVY", icon: "traffic", tone: "moderate" };
+    return { label: "MINOR", icon: "warning", tone: "minor" };
+  };
+
   if (opts.showNews && Array.isArray(headlines)) {
     const sections = [
       ["local", "LOCAL"],
@@ -451,20 +468,26 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
       items.forEach((headline) => slides.push({
         type: "news", category: "NEWS", sub, durationMs: TICKER_SLIDE_MS, headline,
-        third: headline.source ? { label: String(headline.source).toUpperCase() } : null,
+        third: isNewsBreaking(headline.title) ? { label: "BREAKING", live: true } : null,
+        fourth: null,
         subIntro: sub === "PUERTO RICO" ? "PUERTO RICO" : `${sub} NEWS`
       }));
     }
   }
 
   if (opts.showWeather && weather) {
+    const hasWxAlert = (Array.isArray(weather.alerts) && weather.alerts.length > 0)
+      || [95, 96, 99].includes(Number(weather.code))
+      || Number(weather.windMph || 0) >= 35;
     slides.push({
       type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: TICKER_SLIDE_MS, weather,
-      third: city ? { label: city } : null, categoryIntroDetail: city, subIntro: "CURRENT CONDITIONS"
+      third: city ? { label: city } : null,
+      fourth: hasWxAlert ? { label: "ALERT", icon: "warning", tone: "major" } : null,
+      categoryIntroDetail: city, subIntro: "CURRENT CONDITIONS"
     });
     (Array.isArray(weather.forecast) ? weather.forecast.slice(0, 5) : []).forEach((day) => slides.push({
       type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: TICKER_SLIDE_MS, day,
-      third: { label: fullDayName(day) }, subIntro: "5-DAY FORECAST"
+      third: { label: fullDayName(day) }, fourth: null, subIntro: "5-DAY FORECAST"
     }));
   }
 
@@ -478,7 +501,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     };
     trafficIncidents.filter(isTravel).forEach((incident) => slides.push({
       type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: TICKER_SLIDE_MS, incident, stateCode,
-      third: third(incident), categoryIntroDetail: near
+      third: third(incident), fourth: trafficFourth(incident), categoryIntroDetail: near
     }));
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
       const clear = incident.severity === "CLEAR";
@@ -486,7 +509,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
       slides.push({
         type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: TICKER_SLIDE_MS, incident, stateCode,
-        third: clear ? null : third(incident), categoryIntroDetail: near
+        third: clear ? null : third(incident), fourth: clear ? null : trafficFourth(incident), categoryIntroDetail: near
       });
     });
   }
@@ -1872,6 +1895,15 @@ if (typeof document !== "undefined") {
         precip: Math.round(daily.precipitation_probability_max?.[i + 1] ?? 0)
       }));
 
+      const nwsAlertsPromise = fetch(
+        `https://api.weather.gov/alerts/active?point=${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`,
+        { headers: { accept: "application/geo+json" } }
+      ).then((r) => (r.ok ? r.json() : null)).then((d) => {
+        const feats = Array.isArray(d?.features) ? d.features : [];
+        return [...new Set(feats.map((f) => String(f?.properties?.event || "").trim()).filter(Boolean))].slice(0, 3);
+      }).catch(() => []);
+
+      const alerts = await nwsAlertsPromise;
       state.weather = {
         location: place.name || loc,
         // State/territory for road shields: from the configured location ("Orlando, FL") or the geocoder.
@@ -1883,7 +1915,8 @@ if (typeof document !== "undefined") {
         humidity: Math.round(cur.relative_humidity_2m ?? 0),
         windMph: Math.round(cur.wind_speed_10m ?? 0),
         code: cur.weather_code ?? 1,
-        forecast
+        forecast,
+        alerts
       };
 
       updateWeatherUI();
@@ -3935,7 +3968,9 @@ if (typeof document !== "undefined") {
         return `<span class="tk-text">${escapeHtml(slide.headline.title)}</span>`;
       case "weather_now": {
         const w = slide.weather;
-        return `${weatherIconSvg(w.code)}<span class="tk-wx-big">${w.temp}°</span><span class="tk-strong">${escapeHtml(weatherCondition(w.code))}</span>` +
+        const alertBadge = Array.isArray(w.alerts) && w.alerts.length
+          ? `${tkBadge(w.alerts[0].toUpperCase(), "major")}${sep}` : "";
+        return `${alertBadge}${weatherIconSvg(w.code)}<span class="tk-wx-big">${w.temp}°</span><span class="tk-strong">${escapeHtml(weatherCondition(w.code))}</span>` +
           `${sep}<span class="tk-muted">Feels ${w.feelsLike}°</span>` +
           (w.humidity ? `${sep}<span class="tk-muted">Humidity ${w.humidity}%</span>` : "") +
           (w.windMph ? `${sep}<span class="tk-muted">Wind ${w.windMph} mph</span>` : "");
@@ -4069,9 +4104,12 @@ if (typeof document !== "undefined") {
       container.innerHTML = `
         <div class="tk">
           <div class="tk-brand"><img class="tk-brand-logo" src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-brand-sep"></span><span class="tk-brand-info"></span></div>
-          <div class="tk-tag tk-seg"><span class="tk-cat"></span></div>
-          <div class="tk-lv tk-sub tk-seg"></div>
-          <div class="tk-lv tk-third tk-seg"></div>
+          <div class="tk-ribbons">
+            <div class="tk-tag tk-seg"><span class="tk-cat"></span></div>
+            <div class="tk-lv tk-sub tk-seg"></div>
+            <div class="tk-lv tk-third tk-seg"></div>
+            <div class="tk-lv tk-fourth tk-seg"></div>
+          </div>
           <div class="tk-body"></div>
         </div>`;
     }
@@ -4112,10 +4150,40 @@ if (typeof document !== "undefined") {
       : `<span>${escapeHtml(third.label)}</span>`;
   }
 
-  function setTickerTag(root, category, sub, third) {
+  function tickerFourthIconSvg(icon) {
+    switch (icon) {
+      case "crash":
+        return `<svg class="tk-fourth-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5zm7-9l2 2h-4l2-2z"/></svg>`;
+      case "traffic":
+        return `<svg class="tk-fourth-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 10h-3V8.86c1.72-.45 3-2 3-3.86h-3V4c0-.55-.45-1-1-1H8c-.55 0-1 .45-1 1v1H4c0 1.86 1.28 3.41 3 3.86V10H4c0 1.86 1.28 3.41 3 3.86V15H4c0 1.86 1.28 3.41 3 3.86V20c0 .55.45 1 1 1h8c.55 0 1-.45 1-1v-1.14c1.72-.45 3-2 3-3.86h-3v-1.14c1.72-.45 3-2 3-3.86zm-8 9c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2z"/></svg>`;
+      case "closed":
+        return `<svg class="tk-fourth-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 11H7v-2h10v2z"/></svg>`;
+      default:
+        return `<svg class="tk-fourth-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>`;
+    }
+  }
+
+  function tickerFourthHtml(fourth) {
+    if (!fourth || !fourth.label) return "";
+    return `${tickerFourthIconSvg(fourth.icon)}<span>${escapeHtml(fourth.label)}</span>`;
+  }
+
+  function setTickerTag(root, category, sub, third, fourth = null) {
+    const ribbons = root.querySelector(".tk-ribbons");
+    if (ribbons) ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield));
     setTickerSegment(root.querySelector(".tk-tag"), category ? `<span class="tk-cat">${escapeHtml(category)}</span>` : "");
-    setTickerSegment(root.querySelector(".tk-sub"), sub ? escapeHtml(sub) : "");
-    setTickerSegment(root.querySelector(".tk-third"), tickerThirdHtml(third));
+    const subEl = root.querySelector(".tk-sub");
+    if (subEl) subEl.classList.toggle("tk-two-line", Boolean(sub && sub.length > 10 && sub.includes(" ")));
+    setTickerSegment(subEl, sub ? escapeHtml(sub) : "");
+    const thirdEl = root.querySelector(".tk-third");
+    if (thirdEl) thirdEl.classList.toggle("tk-two-line", Boolean(third?.label && !third.shield && third.label.length > 10 && third.label.includes(" ")));
+    setTickerSegment(thirdEl, tickerThirdHtml(third));
+    const fourthEl = root.querySelector(".tk-fourth");
+    if (fourthEl) {
+      fourthEl.classList.remove("tk-tone-major", "tk-tone-moderate", "tk-tone-minor");
+      if (fourth?.tone) fourthEl.classList.add(`tk-tone-${fourth.tone}`);
+    }
+    setTickerSegment(fourthEl, tickerFourthHtml(fourth));
   }
 
   /** Swaps the content area. Intros leave to the left (into the tag); items rise in. */
@@ -4137,40 +4205,45 @@ if (typeof document !== "undefined") {
     const click = tickerClickAction(slide);
     if (click) { item.classList.add("tk-clickable"); item.addEventListener("click", click); }
     let duration = slide.durationMs || TICKER_SLIDE_MS;
-    // A headline that doesn't fit is split into 2–3 pages, 4 s each, sliding up like the items do.
-    if (slide.type === "news") {
+    // Headlines or long traffic details that don't fit split into 2–3 pages, 4 s each, sliding up.
+    if (slide.type === "news" || slide.type === "traffic") {
       const textEl = item.querySelector(".tk-text");
       const scroller = item.querySelector(".tk-scroll");
-      const ctx = (showTickerContent._ctx ||= document.createElement("canvas").getContext("2d"));
-      const cs = getComputedStyle(textEl);
-      ctx.font = cs.font;
-      const spacing = parseFloat(cs.letterSpacing) || 0; // canvas doesn't count letter-spacing
-      // The tag levels may still be opening, so measure the text's room on a hidden copy of the bar with
-      // the animations off (that's the width it will have once they're open).
-      const probe = root.cloneNode(true);
-      probe.classList.add("tk-measure");
-      probe.style.cssText += `;position:absolute;left:0;top:0;width:${root.clientWidth}px;visibility:hidden;pointer-events:none`;
-      probe.querySelectorAll(".tk-item").forEach((el) => el.remove());
-      root.parentElement.appendChild(probe);
-      const bodyWidth = probe.querySelector(".tk-body").clientWidth;
-      probe.remove();
-      const avail = (bodyWidth || scroller.clientWidth) - 36 - 12; // item padding + a little slack
-      const pages = splitTickerPages(slide.headline.title, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
-      if (pages.length > 1) {
-        textEl.textContent = pages[0];
-        const run = state.tickerRun;
-        pages.slice(1).forEach((page, n) => setTimeout(() => {
-          if (run !== state.tickerRun || !item.isConnected) return;
-          const track = item.querySelector(".tk-track");
-          const old = track.querySelector(".tk-text:not(.tk-page-out)");
-          old?.classList.add("tk-page-out");
-          setTimeout(() => old?.remove(), 420);
-          const next = document.createElement("span");
-          next.className = "tk-text tk-page-in";
-          next.textContent = page;
-          track.appendChild(next);
-        }, (n + 1) * duration));
-        duration *= pages.length;
+      const track = item.querySelector(".tk-track");
+      if (textEl && scroller && track) {
+        const ctx = (showTickerContent._ctx ||= document.createElement("canvas").getContext("2d"));
+        const cs = getComputedStyle(textEl);
+        ctx.font = cs.font;
+        const spacing = parseFloat(cs.letterSpacing) || 0;
+        const probe = root.cloneNode(true);
+        probe.classList.add("tk-measure");
+        probe.style.cssText += `;position:absolute;left:0;top:0;width:${root.clientWidth}px;visibility:hidden;pointer-events:none`;
+        probe.querySelectorAll(".tk-item").forEach((el) => el.remove());
+        root.parentElement.appendChild(probe);
+        const bodyWidth = probe.querySelector(".tk-body").clientWidth;
+        probe.remove();
+        const plainText = slide.type === "news" ? slide.headline.title : (textEl.textContent || "").trim();
+        const extraWidth = slide.type === "traffic" ? Math.max(0, track.scrollWidth - textEl.scrollWidth) : 0;
+        const avail = Math.max(120, (bodyWidth || scroller.clientWidth) - 36 - 12 - extraWidth);
+        const pages = splitTickerPages(plainText, avail, TICKER_MAX_PAGES, (t) => ctx.measureText(t).width + spacing * t.length);
+        if (pages.length > 1) {
+          if (slide.type === "news") textEl.textContent = pages[0];
+          else textEl.innerHTML = inlineShieldsHtml(pages[0], slide.stateCode || "");
+          const run = state.tickerRun;
+          pages.slice(1).forEach((page, n) => setTimeout(() => {
+            if (run !== state.tickerRun || !item.isConnected) return;
+            const curTrack = item.querySelector(".tk-track");
+            const oldText = curTrack.querySelector(".tk-text:not(.tk-page-out)");
+            oldText?.classList.add("tk-page-out");
+            setTimeout(() => oldText?.remove(), 420);
+            const next = document.createElement("span");
+            next.className = `tk-text tk-page-in${slide.type === "traffic" ? " tk-inline-shields" : ""}`;
+            if (slide.type === "news") next.textContent = page;
+            else next.innerHTML = inlineShieldsHtml(page, slide.stateCode || "");
+            curTrack.appendChild(next);
+          }, (n + 1) * duration));
+          duration *= pages.length;
+        }
       }
     }
     return duration;
@@ -4207,16 +4280,16 @@ if (typeof document !== "undefined") {
     const shown = state.tickerTag || { category: "", sub: "" };
     const steps = [];
     if (!slide.category) {
-      steps.push(() => roots.forEach((r) => setTickerTag(r, "", "", null)));
+      steps.push(() => roots.forEach((r) => setTickerTag(r, "", "", null, null)));
     } else {
       const catChanged = slide.category !== shown.category;
       const subChanged = catChanged || slide.sub !== shown.sub;
       if (catChanged) {
-        steps.push(() => roots.forEach((r) => { setTickerTag(r, "", "", null); showTickerContent(r, tickerCategoryIntroHtml(slide), "intro"); }));
+        steps.push(() => roots.forEach((r) => { setTickerTag(r, "", "", null, null); showTickerContent(r, tickerCategoryIntroHtml(slide), "intro"); }));
         steps.push(TICKER_CATEGORY_INTRO_MS);
       }
       if (subChanged && slide.sub) {
-        steps.push(() => roots.forEach((r) => { setTickerTag(r, slide.category, "", null); showTickerContent(r, tickerSubIntroHtml(slide), "intro"); }));
+        steps.push(() => roots.forEach((r) => { setTickerTag(r, slide.category, "", null, null); showTickerContent(r, tickerSubIntroHtml(slide), "intro"); }));
         steps.push(TICKER_SUB_INTRO_MS);
       }
     }
@@ -4236,7 +4309,7 @@ if (typeof document !== "undefined") {
     const showData = () => {
       if (run !== state.tickerRun) return;
       const durations = roots.map((r) => {
-        if (slide.category) setTickerTag(r, slide.category, slide.sub, slide.third);
+        if (slide.category) setTickerTag(r, slide.category, slide.sub, slide.third, slide.fourth);
         return showTickerContent(r, tickerBodyHtml(slide), "data", slide);
       });
       state.tickerTimer = setTimeout(advance, Math.max(...durations, 2000));

@@ -101,6 +101,25 @@ class WeatherRepository(client: OkHttpClient) {
         val windDir = windDegreeToDirection(windDegrees)
         val currentUv = if (uvMax != null && uvMax.length() > 0) uvMax.optDouble(0, 0.0) else 0.0
 
+        val activeAlerts = runCatching {
+            val alertsJson = fetchTextWithFallback(
+                "https://api.weather.gov/alerts/active?point=${String.format(java.util.Locale.US, "%.4f,%.4f", latitude, longitude)}"
+            )
+            val features = JSONObject(alertsJson).optJSONArray("features")
+            buildList {
+                if (features != null) {
+                    for (i in 0 until minOf(3, features.length())) {
+                        val event = features.optJSONObject(i)
+                            ?.optJSONObject("properties")
+                            ?.optString("event", "")
+                            ?.trim()
+                            .orEmpty()
+                        if (event.isNotEmpty() && !contains(event)) add(event)
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+
         return WeatherInfo(
             temperature = current.getDouble("temperature_2m").toInt(),
             weatherCode = current.getInt("weather_code"),
@@ -114,7 +133,8 @@ class WeatherRepository(client: OkHttpClient) {
             pressureHpa = current.optDouble("surface_pressure", 1013.25).toInt(),
             hourly = hourlyList,
             latitude = latitude,
-            longitude = longitude
+            longitude = longitude,
+            alerts = activeAlerts
         )
     }
 

@@ -256,21 +256,26 @@ test("board time labels use 12-hour local time", () => {
   assert.equal(boardTimeLabel(""), "");
 });
 
-test("FAA NAS parser extracts ground stops, delays, and closures", () => {
+test("FAA NAS parser extracts ground stops, delays, and closures scoped to location", () => {
   const { parseFaaAirportEvents } = webTv;
-  const events = parseFaaAirportEvents([
+  const sample = [
+    { airportId: "SEA", airportLongName: "Seattle-Tacoma, WA", groundStop: { impactingCondition: "Snow" } },
+    { airportId: "YYC", airportLongName: "Calgary, AB", departureDelay: { reason: "Deicing", averageDelay: 35 } },
     { airportId: "TPA", airportLongName: "Tampa International, FL", groundDelay: { impactingCondition: "Thunderstorms", avgDelay: 42 } },
     { airportId: "EWR", airportLongName: "Newark Liberty, NJ", groundStop: { impactingCondition: "Low Ceilings" } }
-  ]);
-  assert.equal(events.length, 2);
-  assert.equal(events[0].flight, "TPA");
-  assert.equal(events[0].status, "DELAYED 42M");
-  assert.equal(events[1].flight, "EWR");
-  assert.equal(events[1].status, "GROUND STOP");
-  assert.equal(parseFaaAirportEvents([
-    { airportId: "TPA", airportLongName: "Tampa International, FL", groundDelay: { impactingCondition: "Weather", avgDelay: 30 } },
-    { airportId: "EWR", airportLongName: "Newark Liberty, NJ", groundStop: { impactingCondition: "Wind" } }
-  ], "TPA").length, 1);
+  ];
+  // 33896 (Central FL: 28.23, -81.64) should only pull nearby TPA, never SEA or YYC
+  const flEvents = parseFaaAirportEvents(sample, "", 28.23, -81.64);
+  assert.equal(flEvents.length, 1);
+  assert.equal(flEvents[0].flight, "TPA");
+  assert.equal(flEvents[0].status, "DELAYED 42M");
+  // Explicit airport filter
+  const ewrEvents = parseFaaAirportEvents(sample, "EWR");
+  assert.equal(ewrEvents.length, 1);
+  assert.equal(ewrEvents[0].flight, "EWR");
+  assert.equal(ewrEvents[0].status, "GROUND STOP");
+  // No airport and no coords -> empty (never random distant hubs)
+  assert.equal(parseFaaAirportEvents(sample, "", 0, 0).length, 0);
 });
 
 test("flights feed: free FAA NAS + adsb.lol airport board without a key, nothing when flights off", async () => {

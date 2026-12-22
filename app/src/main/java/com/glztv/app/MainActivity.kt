@@ -4469,9 +4469,10 @@ private fun ImmersivePlayerScreen(
         // Mini EPG (UP/DOWN or CH+/CH-): previous / selected / next channel, now + next 2 hours
         AnimatedVisibility(
             visible = drawer == PlayerDrawer.None && !showOsd && miniEpgIndex != null,
-            // 1.52.1.60: flat, full-width, docked to the bottom edge like the OSD (the ticker hides while it's open).
+            // 1.52.2.20: flat, full-width, docked above the ticker when ticker is enabled.
             modifier = Modifier
-                .align(Alignment.BottomCenter),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (sportsTickerEnabled) 44.dp else 0.dp),
             enter = fadeIn(animationSpec = tween(150)) + slideInVertically(animationSpec = tween(150)) { it / 2 },
             exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(animationSpec = tween(200)) { it / 2 }
         ) {
@@ -5478,11 +5479,10 @@ private fun ImmersivePlayerScreen(
                 )
             }
 
-            // Optional ESPN BottomLine-style Live Sports Score Ticker (off by default, toggleable in Sports or Stream Options)
+            // Optional ESPN BottomLine-style Live Sports Score Ticker (stays visible even when MiniGuide is open)
             AnimatedVisibility(
                 visible = sportsTickerEnabled &&
-                    drawer == PlayerDrawer.None &&
-                    miniEpgIndex == null,
+                    drawer == PlayerDrawer.None,
                 enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it },
                 exit = fadeOut(animationSpec = tween(180)) + slideOutVertically(animationSpec = tween(180)) { it }
             ) {

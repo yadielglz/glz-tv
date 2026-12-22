@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.52.2.10` (codename `bluebird`)  
+**Current Version:** `v1.52.2.20` (codename `bluebird`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -11,7 +11,7 @@
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
 - **`BLUEBIRD.md`** — Canonical design & architecture spec for the `1.52.x` (`bluebird`) visual grammar.
 
-## 2. Recent Changes (`v1.52.2.10`)
+## 2. Recent Changes (`v1.52.2.20`)
 1. **Flights Ticker (Zero-Key Open Source + Airline Logos):**
    - **Overhead:** `adsb.lol` + `adsbdb.com` (free, no key).
    - **Notable Airport Statuses & Board:** Added free **FAA NAS Status** (`https://nasstatus.faa.gov/api/airport-events`) for Ground Stops, Ground Delay Programs, Departure/Arrival Delays, and Closures, plus free **`adsb.lol` airport departures/arrivals** (`fetchFreeAirportBoard` around known IATA coordinates in `AIRPORT_COORDS`) when `AERODATABOX_API_KEY` is unset. `AeroDataBox` remains supported when `AERODATABOX_API_KEY` is configured.

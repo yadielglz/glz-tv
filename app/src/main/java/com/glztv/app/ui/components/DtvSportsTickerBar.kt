@@ -61,9 +61,13 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CarCrash
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.FlightLand
 import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Traffic
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -356,10 +360,12 @@ private sealed interface TickerSlideContent {
     data class Flight(val flight: TickerFlight) : TickerSlideContent
 }
 
+private data class TagFourth(val label: String, val icon: String, val color: Color)
+
 /**
- * One ticker item: [CATEGORY | SUB | THIRD] data. When the category changes it gets a centered intro
+ * One ticker item: [CATEGORY | SUB | THIRD | FOURTH] data. When the category changes it gets a centered intro
  * ([categoryIntro] + [categoryIntroDetail]) that slides left into the tag; a new sub-category gets a
- * quick centered intro ([subIntro]) that slides in after it; then the third level and the data appear.
+ * quick centered intro ([subIntro]) that slides in after it; then the third/fourth levels and the data appear.
  */
 private data class TickerSlide(
     val category: String,
@@ -369,7 +375,8 @@ private data class TickerSlide(
     val durationMs: Long,
     val content: TickerSlideContent,
     val categoryIntroDetail: String = "",
-    val subIntro: String = sub
+    val subIntro: String = sub,
+    val fourth: TagFourth? = null
 )
 
 /** Sports in broadcast order; anything not listed follows in the order the feed returns it. */
@@ -497,9 +504,11 @@ private fun buildTickerSlides(
             add(Triple("national", "NATIONAL", NATIONAL_HEADLINES_PER_PASS))
             if (context.includePuertoRico) add(Triple("pr", "PUERTO RICO", PR_HEADLINES_PER_PASS))
         }
+        val breakingRegex = Regex("\\b(breaking|urgent|alert|warning|evacuat|tornado|hurricane|amber alert|silver alert|emergency)\\b", RegexOption.IGNORE_CASE)
         for ((scope, sub, perPass) in sections) {
             headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass).forEach { h ->
-                add(TickerSlide("NEWS", sub, h.source.takeIf { it.isNotBlank() }?.let { TagThird.Label(it.uppercase(Locale.US)) },
+                val isBreaking = breakingRegex.containsMatchIn(h.title)
+                add(TickerSlide("NEWS", sub, if (isBreaking) TagThird.Label("BREAKING", LIVE_RED) else null,
                     categoryAccentColor("NEWS"), SLIDE_MS, TickerSlideContent.News(h),
                     subIntro = if (sub == "PUERTO RICO") "PUERTO RICO" else "$sub NEWS"))
             }
@@ -508,8 +517,10 @@ private fun buildTickerSlides(
 
     if (options.showWeather && weather != null) {
         val accent = categoryAccentColor("WEATHER")
+        val hasWxAlert = weather.alerts.isNotEmpty() || weather.weatherCode in listOf(95, 96, 99) || weather.windSpeedMph >= 35
+        val wxFourth = if (hasWxAlert) TagFourth("ALERT", "warning", Color(0xFFDC2626)) else null
         add(TickerSlide("WEATHER", "NOW", city?.let { TagThird.Label(it) }, accent, SLIDE_MS, TickerSlideContent.WeatherNow(weather),
-            categoryIntroDetail = city.orEmpty(), subIntro = "CURRENT CONDITIONS"))
+            categoryIntroDetail = city.orEmpty(), subIntro = "CURRENT CONDITIONS", fourth = wxFourth))
         val days = if (weather.forecast.size >= 6) weather.forecast.drop(1).take(5) else weather.forecast.take(5)
         days.forEach { day ->
             add(TickerSlide("WEATHER", "5-DAY", TagThird.Label(fullDayLabel(day.date)), accent, SLIDE_MS,
@@ -522,15 +533,31 @@ private fun buildTickerSlides(
         val near = city?.let { "NEAR $it" } ?: "LOCAL ROADS"
         val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
         travel.forEach { item ->
+            val tFourth = when {
+                item.delayMinutes >= 10 -> TagFourth("HEAVY", "traffic", Color(0xFFDC2626))
+                item.delayMinutes >= 4 -> TagFourth("DELAY", "warning", Color(0xFFD97706))
+                else -> null
+            }
             add(TickerSlide("TRAFFIC", "TRAVEL TIMES", trafficThird(item, context.stateCode), accent, SLIDE_MS,
-                TickerSlideContent.Traffic(item), categoryIntroDetail = near))
+                TickerSlideContent.Traffic(item), categoryIntroDetail = near, fourth = tFourth))
         }
         incidents.forEach { incident ->
             // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
             val area = incident.area.trim().uppercase(Locale.US).ifBlank { city ?: "LOCAL ROADS" }
+            val hay = "${incident.event} ${incident.summary}"
+            val iFourth = when {
+                incident.severity == "CLEAR" -> null
+                Regex("\\b(crash|accident|collision|wreck)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
+                    TagFourth("CRASH", "crash", Color(0xFFDC2626))
+                Regex("\\b(closed|closure|roadwork|construction)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
+                    TagFourth("CLOSED", "closed", Color(0xFFDC2626))
+                incident.severity == "MAJOR" -> TagFourth("MAJOR", "warning", Color(0xFFDC2626))
+                incident.severity == "MODERATE" -> TagFourth("HEAVY", "traffic", Color(0xFFD97706))
+                else -> TagFourth("MINOR", "warning", Color(0xFF475569))
+            }
             add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
                 if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
-                accent, SLIDE_MS, TickerSlideContent.Traffic(incident), categoryIntroDetail = near))
+                accent, SLIDE_MS, TickerSlideContent.Traffic(incident), categoryIntroDetail = near, fourth = iFourth))
         }
     }
 
@@ -649,6 +676,7 @@ fun DtvSportsTickerBar(
     var tagCategory by remember { mutableStateOf("") }
     var tagSub by remember { mutableStateOf("") }
     var tagThird by remember { mutableStateOf<TagThird?>(null) }
+    var tagFourth by remember { mutableStateOf<TagFourth?>(null) }
     var content by remember { mutableStateOf(TickerContentState(TickerStage.Data, -1, currentSlide)) }
 
 
@@ -656,26 +684,27 @@ fun DtvSportsTickerBar(
         val slide = latestSlides.getOrNull(safeIndex) ?: return@LaunchedEffect
         val key = safeIndex + cycle * 10_000
         if (slide.category.isEmpty()) {
-            tagCategory = ""; tagSub = ""; tagThird = null
+            tagCategory = ""; tagSub = ""; tagThird = null; tagFourth = null
         } else {
             val categoryChanged = slide.category != tagCategory
             val subChanged = categoryChanged || slide.sub != tagSub
             if (categoryChanged) {
                 // 1. Category intro, centered; then it slides left into the tag.
-                tagThird = null; tagSub = ""; tagCategory = ""
+                tagFourth = null; tagThird = null; tagSub = ""; tagCategory = ""
                 content = TickerContentState(TickerStage.CategoryIntro, key, slide)
                 delay(CATEGORY_INTRO_MS)
                 tagCategory = slide.category
             }
             if (subChanged && slide.sub.isNotBlank()) {
                 // 2. Sub-category intro, centered; then it slides left to join the category.
-                tagThird = null; tagSub = ""
+                tagFourth = null; tagThird = null; tagSub = ""
                 content = TickerContentState(TickerStage.SubIntro, key, slide)
                 delay(SUB_INTRO_MS)
                 tagSub = slide.sub
             }
-            // 3. Third level (source / state / day / road shield) with the data.
+            // 3. Third & fourth levels (alert / day / road shield) with the data.
             tagThird = slide.third
+            tagFourth = slide.fourth
         }
         content = TickerContentState(TickerStage.Data, key, slide)
 
@@ -696,12 +725,13 @@ fun DtvSportsTickerBar(
     val holidayEnabled = LocalHolidayThemeEnabled.current
     val accent by animateColorAsState(currentSlide.accent, tween(500, easing = TickerEase), label = "ticker_accent")
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(TICKER_HEIGHT)
             .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
+        val maxRibbonWidth = maxWidth * 0.50f
         // Top hairline (festive gold when the Holiday Theme is on)
         Box(
             Modifier
@@ -739,8 +769,16 @@ fun DtvSportsTickerBar(
                 }
             }
 
-            // 2. Tag: [CATEGORY] [SUB │ THIRD]
-            TickerTag(category = tagCategory, sub = tagSub, third = tagThird, accent = accent)
+            // 2. Tag: [CATEGORY][SUB][THIRD][FOURTH] — capped at 50% of bar width unless a Road Shield is shown
+            val hasRoadShield = tagThird is TagThird.Shield
+            TickerTag(
+                category = tagCategory,
+                sub = tagSub,
+                third = tagThird,
+                fourth = tagFourth,
+                accent = accent,
+                modifier = if (hasRoadShield) Modifier else Modifier.widthIn(max = maxRibbonWidth)
+            )
 
             // 3. Content: intro cards, then the item's data
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -810,21 +848,38 @@ private fun tagBrush(accent: Color, level: Int): Brush {
 
 /** One tag level: same font, weight and spacing as the category, on its own shade of the accent. */
 @Composable
-private fun TagChip(level: Int, accent: Color, content: @Composable () -> Unit) {
+private fun TagChip(level: Int, accent: Color, customColor: Color? = null, content: @Composable () -> Unit) {
+    val bgBrush = if (customColor != null) {
+        Brush.verticalGradient(listOf(customColor, customColor.shade(0.82f)))
+    } else {
+        tagBrush(accent, level)
+    }
     Box(
         Modifier
             .fillMaxHeight()
             .clip(if (level == 0) TagShape else TagLevelShape)
-            .background(tagBrush(accent, level))
-            .padding(start = if (level == 0) 12.dp else 24.dp, end = 20.dp),
+            .background(bgBrush)
+            .padding(start = if (level == 0) 12.dp else 22.dp, end = 18.dp),
         contentAlignment = Alignment.Center
     ) { content() }
 }
 
 @Composable
-private fun TagText(text: String, color: Color = Color.White) {
-    Text(text, color = color, fontSize = 16.sp, fontFamily = BarlowCondensedFontFamily,
-        fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
+private fun TagText(text: String, color: Color = Color.White, allowTwoLines: Boolean = false) {
+    val twoLine = allowTwoLines && text.length > 10 && text.contains(' ')
+    Text(
+        text = text,
+        color = color,
+        fontSize = if (twoLine) 12.5.sp else 15.sp,
+        lineHeight = if (twoLine) 13.sp else 17.sp,
+        fontFamily = BarlowCondensedFontFamily,
+        fontWeight = FontWeight.Black,
+        letterSpacing = if (twoLine) 0.6.sp else 1.0.sp,
+        textAlign = TextAlign.Center,
+        maxLines = if (twoLine) 2 else 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = if (twoLine) Modifier.widthIn(max = 112.dp) else Modifier
+    )
 }
 
 /**
@@ -833,7 +888,13 @@ private fun TagText(text: String, color: Color = Color.White) {
  * so their slanted edge meets the one before (the offset is outside the clip, so nothing gets cut).
  */
 @Composable
-private fun <T : Any> TagLevelSlot(level: Int, value: T?, accent: Color, content: @Composable (T) -> Unit) {
+private fun <T : Any> TagLevelSlot(
+    level: Int,
+    value: T?,
+    accent: Color,
+    customColor: ((T) -> Color?)? = null,
+    content: @Composable (T) -> Unit
+) {
     // Keeps the last value so the level can close smoothly after it's cleared.
     val last = remember { arrayOfNulls<Any>(1) }
     if (value != null) last[0] = value
@@ -845,7 +906,7 @@ private fun <T : Any> TagLevelSlot(level: Int, value: T?, accent: Color, content
         exit = shrinkHorizontally(tween(360, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220))
     ) {
         val current = shown ?: return@AnimatedVisibility
-        TagChip(level, accent) {
+        TagChip(level, accent, customColor?.invoke(current)) {
             AnimatedContent(
                 targetState = current,
                 transitionSpec = {
@@ -859,12 +920,19 @@ private fun <T : Any> TagLevelSlot(level: Int, value: T?, accent: Color, content
     }
 }
 
-/** [CATEGORY][SUB][THIRD]: one chevron strip in the accent color, darker per level. */
+/** [CATEGORY][SUB][THIRD][FOURTH]: one chevron strip in the accent color, darker per level. */
 @Composable
-private fun TickerTag(category: String, sub: String, third: TagThird?, accent: Color) {
-    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+private fun TickerTag(
+    category: String,
+    sub: String,
+    third: TagThird?,
+    fourth: TagFourth?,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier.fillMaxHeight().clipToBounds(), verticalAlignment = Alignment.CenterVertically) {
         TagLevelSlot(0, category.ifEmpty { null }, accent) { TagText(it) }
-        TagLevelSlot(1, sub.ifEmpty { null }, accent) { TagText(it) }
+        TagLevelSlot(1, sub.ifEmpty { null }, accent) { TagText(it, allowTwoLines = true) }
         TagLevelSlot(2, third, accent) { t ->
             when (t) {
                 is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 22.dp)
@@ -875,8 +943,20 @@ private fun TickerTag(category: String, sub: String, third: TagThird?, accent: C
                         TagText(t.text)
                     }
                 } else {
-                    TagText(t.text, t.color)
+                    TagText(t.text, t.color, allowTwoLines = true)
                 }
+            }
+        }
+        TagLevelSlot(3, fourth, accent, customColor = { it.color }) { f ->
+            val icon = when (f.icon) {
+                "crash" -> Icons.Filled.CarCrash
+                "traffic" -> Icons.Filled.Traffic
+                "closed" -> Icons.Filled.Block
+                else -> Icons.Filled.Warning
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                TagText(f.label)
             }
         }
     }
@@ -970,7 +1050,7 @@ private fun RowScope.TickerSlideBody(slide: TickerSlide, key: Int, onPages: (Int
         is TickerSlideContent.News -> TickerNewsItem(content.headline, key, onPages)
         is TickerSlideContent.WeatherNow -> TickerWeatherNow(content.weather)
         is TickerSlideContent.WeatherDay -> TickerWeatherDay(content.day)
-        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident)
+        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, key, onPages)
         is TickerSlideContent.Game -> TickerGameItem(game = content.game)
         is TickerSlideContent.Flight -> TickerFlightData(content.flight)
     }
@@ -1133,7 +1213,7 @@ private val FLIGHT_TEAL = Color(0xFF5EEAD4)
  * points), "[US 27] → Disney | 25 MIN | [+5 MIN]" for travel times, "Roads clear" when there's nothing.
  */
 @Composable
-private fun TickerTrafficData(incident: TrafficIncident) {
+private fun RowScope.TickerTrafficData(incident: TrafficIncident, key: Int, onPages: (Int) -> Unit) {
     val stateCode = LocalTickerContext.current.stateCode
     if (incident.isTravelTime) {
         val color = when {
@@ -1162,21 +1242,51 @@ private fun TickerTrafficData(incident: TrafficIncident) {
         else -> "MODERATE" to AMBER
     }
     TickerBadge(label, color)
-    if (incident.event.isBlank()) {
-        // Older Hub without the short fields: severity + its summary line.
-        RouteText(incident.summary, stateCode)
-        return
-    }
-    TickerDataText("${incident.event}:", Color.White, FontWeight.Bold)
     val road = incident.road.takeIf { it.isNotBlank() && it != "LOCAL ROADS" }
-    if (road != null) {
-        val shield = parseRoadShield(road, stateCode)
-        if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(road))
+    val detailText = when {
+        incident.event.isBlank() -> incident.summary
+        incident.at.isNotBlank() && incident.toPlace.isNotBlank() -> "${incident.at} → ${incident.toPlace}"
+        incident.at.isNotBlank() -> if (road != null) "@ ${incident.at}" else incident.at
+        else -> ""
     }
-    if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
-    when {
-        incident.at.isNotBlank() && incident.toPlace.isNotBlank() -> RouteText("${incident.at} → ${incident.toPlace}", stateCode)
-        incident.at.isNotBlank() -> RouteText(if (road != null) "@ ${incident.at}" else incident.at, stateCode)
+    if (incident.event.isNotBlank()) {
+        TickerDataText("${incident.event}:", Color.White, FontWeight.Bold)
+        if (road != null) {
+            val shield = parseRoadShield(road, stateCode)
+            if (shield != null) RoadShieldBadge(shield, heightDp = 22.dp) else TickerDataText(tickerRouteText(road))
+        }
+        if (incident.direction.isNotBlank()) TickerDataText(incident.direction, Color.White, FontWeight.Bold)
+    }
+    if (detailText.isNotBlank()) {
+        val measurer = rememberTextMeasurer()
+        val style = TextStyle(color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
+            fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            val maxWidth = constraints.maxWidth
+            val pages = remember(detailText, maxWidth) {
+                splitIntoPages(detailText, maxWidth, MAX_NEWS_PAGES) { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
+            }
+            LaunchedEffect(key, pages.size) { onPages(pages.size) }
+            var page by remember(key) { mutableIntStateOf(0) }
+            LaunchedEffect(key, pages) {
+                page = 0
+                repeat(pages.size - 1) {
+                    delay(SLIDE_MS)
+                    page++
+                }
+            }
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    (slideInVertically(tween(480, easing = TickerEase)) { it } + fadeIn(tween(360))) togetherWith
+                        (slideOutVertically(tween(400, easing = TickerEase)) { -it } + fadeOut(tween(300)))
+                },
+                contentAlignment = Alignment.CenterStart,
+                label = "ticker_traffic_page"
+            ) { p ->
+                RouteText(pages.getOrElse(p) { "" }, stateCode)
+            }
+        }
     }
     if (incident.delayMinutes > 0) {
         TickerDataDivider()
@@ -1190,6 +1300,10 @@ private fun TickerTrafficData(incident: TrafficIncident) {
 /** "[icon] 78°  Mostly Clear | Feels 81° | Humidity 60% | Wind 8 mph NE" */
 @Composable
 private fun TickerWeatherNow(weather: WeatherInfo) {
+    if (weather.alerts.isNotEmpty()) {
+        TickerBadge(weather.alerts.first().uppercase(Locale.US), Color(0xFFDC2626))
+        TickerDataDivider()
+    }
     DtvWeatherIcon(weatherCode = weather.weatherCode, size = 22.dp)
     TickerDataText("${weather.temperature}°", Color.White, FontWeight.Black, 21)
     TickerDataText(weatherConditionLabel(weather.weatherCode), Color.White, FontWeight.Bold)

@@ -104,7 +104,16 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   const nhl = slides.find((s) => s.type === "game" && s.league === "NHL");
   assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
   assert.equal(nhl.subIntro, "NHL HOCKEY");
-  assert.equal(slides.find((s) => s.type === "news").third.label, "S");
+  assert.equal(slides.find((s) => s.type === "news").third, null);
+  const breakingNews = buildTickerSlides({
+    headlines: [{ title: "BREAKING: Tornado warning in Tampa", source: "WFLA", scope: "local" }],
+    weather: { location: "Tampa, FL", temp: 72, code: 95, alerts: ["Tornado Warning"], forecast: [] },
+    trafficIncidents: [{ road: "I-4", summary: "Crash on I-4", event: "Crash", severity: "MAJOR" }],
+    options: { showSports: false, showFlights: false }
+  });
+  assert.equal(breakingNews.find((s) => s.type === "news").third.label, "BREAKING");
+  assert.equal(breakingNews.find((s) => s.type === "weather_now").fourth.label, "ALERT");
+  assert.equal(breakingNews.find((s) => s.type === "traffic").fourth.label, "CRASH");
   assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs === 4000), "every item stays up 4 s");
   const day = slides.find((s) => s.type === "weather_day");
   assert.equal(day.sub, "5-DAY");
@@ -249,7 +258,7 @@ test("v1.51.2.10 adaptive EPG cards, bottom sheet, SVG mobile nav, cloud sync UI
   assert.ok(tvHtml.includes('id="epgDetailSheet"'), "index.html should include EPG detail bottom sheet");
   assert.ok(tvHtml.includes('id="navIndicator"'), "index.html should include animated desktop nav indicator");
   assert.ok(tvHtml.includes("mob-tab-ico"), "index.html should include inline SVG icons in mobile bottom nav");
-  assert.ok(tvHtml.includes("?v=1.52.2.10"), "index.html should bust CSS/JS caches for 1.52.2.10");
+  assert.ok(tvHtml.includes("?v=1.52.2.20"), "index.html should bust CSS/JS caches for 1.52.2.20");
   assert.ok(tvHtml.includes('id="homeContinueBlock"'), "index.html should include Continue Watching home rail");
   assert.ok(tvHtml.includes('id="reminderBanner"'), "index.html should include live Show Reminder banner");
   assert.ok(tvHtml.includes('id="epgBannerRemindBtn"'), "index.html should include EPG banner Remind Me toggle");

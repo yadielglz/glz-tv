@@ -15,7 +15,8 @@ data class WeatherInfo(
     val pressureHpa: Int = 1013,
     val hourly: List<HourlyForecast> = emptyList(),
     val latitude: Double = 0.0,
-    val longitude: Double = 0.0
+    val longitude: Double = 0.0,
+    val alerts: List<String> = emptyList()
 )
 
 data class TrafficIncident(
