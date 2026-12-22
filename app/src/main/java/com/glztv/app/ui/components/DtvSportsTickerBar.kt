@@ -128,7 +128,7 @@ private val MARQUEE_VELOCITY = 45.dp
 private val CONTENT_EDGE_PADDING = 16.dp
 
 /** bluebird: 44 dp (was 40) so sports can use the same type scale as everything else. */
-private val TICKER_HEIGHT = 44.dp
+private val TICKER_HEIGHT = 48.dp
 
 /** Up to [max] items, starting further along on each [cycle] so every item gets its turn. */
 private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {

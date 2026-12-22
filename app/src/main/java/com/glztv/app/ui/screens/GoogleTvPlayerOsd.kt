@@ -446,29 +446,20 @@ fun GoogleTvPlayerOsd(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // bluebird: shared LIVE badge in front of the title (live TV is always live).
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DtvBadge(
-                            text = "LIVE",
-                            color = Color(0xFFDC2626),
-                            height = if (viewport.isCompactHeight) 20.dp else 22.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = displayTitle,
-                            color = DtvPrimaryText,
-                            fontSize = if (viewport.isCompactHeight) 21.sp else 25.sp,
-                            fontWeight = FontWeight.Normal,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .weight(1f)
-                                .basicMarquee(
-                                    iterations = Int.MAX_VALUE,
-                                    initialDelayMillis = 1200,
-                                    velocity = 36.dp
-                                )
-                        )
-                    }
+                    Text(
+                        text = displayTitle,
+                        color = DtvPrimaryText,
+                        fontSize = if (viewport.isCompactHeight) 21.sp else 25.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1200,
+                                velocity = 36.dp
+                            )
+                    )
                     Text(
                         text = subtitleText,
                         color = DtvSecondaryText,

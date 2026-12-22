@@ -3699,7 +3699,6 @@ if (typeof document !== "undefined") {
       if ($("osdProgFill")) $("osdProgFill").style.width = "0%";
       if ($("osdTimeLeft")) $("osdTimeLeft").textContent = "";
     }
-    $("osdLiveDot").classList.toggle("hidden", Boolean(ch.isMovie));
     const logo = $("osdLogo");
     if (ch.logo) { logo.src = ch.logo; logo.classList.remove("hidden"); }
     else logo.classList.add("hidden");

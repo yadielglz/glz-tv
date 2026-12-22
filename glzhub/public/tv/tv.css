@@ -21,7 +21,7 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --topbar-h: 56px;
-  --ticker-h: 44px; /* bluebird: 44 (was 40) */
+  --ticker-h: 48px; /* 2-line ticker breathing room */
   --radius-sm: 2px;
   --radius-md: 4px;
 }
@@ -2631,7 +2631,7 @@ body.dpad-mode :focus,
   position: absolute;
   left: 24px;
   right: 24px;
-  bottom: 44px;
+  bottom: var(--ticker-h);
   z-index: 22;
   background: linear-gradient(180deg, rgba(12, 22, 38, 0.96) 0%, rgba(6, 11, 20, 0.98) 100%);
   border: 1px solid rgba(0, 168, 232, 0.55);
