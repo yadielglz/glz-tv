@@ -3987,7 +3987,7 @@ if (typeof document !== "undefined") {
   }
 
   /** Text with route numbers (I-4, US-27, SR-482, CR-557) drawn as shields in line. */
-  function inlineShieldsHtml(text, stateCode = "") {
+  function inlineShieldsHtml(text, stateCode = "", scale = 0.9) {
     const re = /\b(?:I-\d{1,3}|(?:US|SR|CR)[ -]\d{1,4})\b/g;
     let out = "";
     let last = 0;
@@ -3995,16 +3995,15 @@ if (typeof document !== "undefined") {
     for (const m of text.matchAll(re)) {
       out += escapeHtml(text.slice(last, m.index));
       const shield = parseRoadShield(m[0].replace(" ", "-"), stateCode);
-      out += shield ? shieldHtml(shield) : escapeHtml(m[0]);
+      out += shield ? shieldHtml(shield, scale) : escapeHtml(m[0]);
       last = m.index + m[0].length;
     }
     return out + escapeHtml(String(text || "").slice(last));
   }
 
-  function shieldHtml(shield) {
+  function shieldHtml(shield, scale = 1.35) {
     if (!shield) return "";
     if (shield.kind === "green") return `<span class="tk-green-sign">${escapeHtml(shield.label)}</span>`;
-    const scale = 1.4;
     const [l, r, t, b] = shield.pad;
     const box = `left:${(l / shield.w) * 100}%;right:${(r / shield.w) * 100}%;top:${(t / shield.h) * 100}%;bottom:${(b / shield.h) * 100}%;color:${shield.color}`;
     const art = shield.src
@@ -4015,7 +4014,7 @@ if (typeof document !== "undefined") {
     const boxW = (shield.w - l - r) * scale;
     const boxH = (shield.h - t - b) * scale;
     const fontPx = Math.min(boxH * 1.05, (boxW / Math.max(1, digits)) * 1.75).toFixed(1);
-    return `<span class="tk-shield tk-shield-${escapeHtml(shield.kind)}" style="width:${shield.w * scale}px;height:${shield.h * scale}px" title="${escapeHtml(shield.num)}">${art}<span class="tk-shield-num" style="${box};font-size:${fontPx}px">${escapeHtml(shield.num)}</span></span>`;
+    return `<span class="tk-shield tk-shield-${escapeHtml(shield.kind)}" style="width:${(shield.w * scale).toFixed(1)}px;height:${(shield.h * scale).toFixed(1)}px" title="${escapeHtml(shield.num)}">${art}<span class="tk-shield-num" style="${box};font-size:${fontPx}px">${escapeHtml(shield.num)}</span></span>`;
   }
 
   /** "US-27" → "US 27" (I-4 stays). */
@@ -4262,10 +4261,16 @@ if (typeof document !== "undefined") {
 
   function setTickerTag(root, category, sub, third, fourth = null) {
     const ribbons = root.querySelector(".tk-ribbons");
-    if (ribbons) ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield));
+    if (ribbons) {
+      ribbons.classList.toggle("tk-has-shield", Boolean(third?.shield));
+      ribbons.classList.toggle("tk-has-more", Boolean(third || fourth));
+    }
     setTickerSegment(root.querySelector(".tk-tag"), category ? `<span class="tk-cat">${escapeHtml(category)}</span>` : "");
     const subEl = root.querySelector(".tk-sub");
-    if (subEl) subEl.classList.toggle("tk-two-line", Boolean(sub && sub.length >= 8 && sub.includes(" ")));
+    if (subEl) {
+      subEl.classList.toggle("tk-two-line", Boolean(sub && sub.length >= 8 && sub.includes(" ")));
+      subEl.classList.toggle("tk-compact-city", Boolean(sub && sub.length >= 8 && !sub.includes(" ") && (third || fourth)));
+    }
     setTickerSegment(subEl, sub ? escapeHtml(sub) : "");
     const thirdEl = root.querySelector(".tk-third");
     if (thirdEl) thirdEl.classList.toggle("tk-two-line", Boolean(third?.label && !third.shield && third.label.length >= 8 && third.label.includes(" ")));

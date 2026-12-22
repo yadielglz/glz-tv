@@ -787,7 +787,8 @@ fun DtvSportsTickerBar(
             .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
     ) {
         val hasRoadShield = tagThird is TagThird.Shield
-        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.44f else 0.36f
+        val isCompactTv = maxWidth < 960.dp
+        val maxRibbonWidth = maxWidth * if (hasRoadShield) 0.46f else 0.38f
         // Top hairline (festive gold when the Holiday Theme is on)
         Box(
             Modifier
@@ -801,26 +802,26 @@ fun DtvSportsTickerBar(
                 modifier = Modifier
                     .fillMaxHeight()
                     .background(Brush.verticalGradient(listOf(Color(0xFF111A29), Color(0xFF0A111C))))
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = if (isCompactTv) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactTv) 7.dp else 9.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.glztv_logo_horizontal),
                     contentDescription = "GLZ TV",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.height(18.dp)
+                    modifier = Modifier.height(if (isCompactTv) 15.dp else 18.dp)
                 )
-                Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.16f)))
+                Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.16f)))
                 if (options.showTime) {
-                    Text(clockText, color = Color.White, fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily,
+                    Text(clockText, color = Color.White, fontSize = if (isCompactTv) 15.sp else 17.sp, fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
                 }
                 if (options.showWeather && weather != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        DtvWeatherIcon(weatherCode = weather.weatherCode, size = 18.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DtvWeatherIcon(weatherCode = weather.weatherCode, size = if (isCompactTv) 16.dp else 18.dp)
                         Text("${weather.temperature}°", color = Color(0xFF8FD3FF),
-                            fontSize = 17.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                            fontSize = if (isCompactTv) 15.sp else 17.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -920,33 +921,40 @@ private fun TagChip(level: Int, accent: Color, customColor: Color? = null, conte
 }
 
 @Composable
-private fun TagText(text: String, color: Color = Color.White, allowTwoLines: Boolean = false) {
+private fun TagText(text: String, color: Color = Color.White, allowTwoLines: Boolean = false, compact: Boolean = false) {
     val twoLine = allowTwoLines && text.length >= 8 && text.contains(' ')
+    val baseSize = when {
+        twoLine && compact -> 11.sp
+        twoLine -> 12.sp
+        compact && text.length >= 7 -> 11.5.sp
+        else -> 14.sp
+    }
     Text(
         text = text,
         color = color,
-        fontSize = if (twoLine) 12.sp else 14.sp,
-        lineHeight = if (twoLine) 12.5.sp else 16.sp,
+        fontSize = baseSize,
+        lineHeight = if (twoLine) 11.5.sp else 15.sp,
         fontFamily = BarlowCondensedFontFamily,
         fontWeight = FontWeight.Black,
-        letterSpacing = if (twoLine) 0.5.sp else 0.8.sp,
+        letterSpacing = if (twoLine || compact) 0.4.sp else 0.8.sp,
         textAlign = TextAlign.Center,
         maxLines = if (twoLine) 2 else 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (twoLine) Modifier.widthIn(max = 104.dp) else Modifier
+        modifier = if (twoLine) Modifier.widthIn(max = 98.dp) else Modifier
     )
 }
 
 /**
  * One level of the tag. It opens to the right when it gets a value and closes when it's cleared; a new
- * value while it's open slides up in place. Levels after the first sit [TAG_SLANT] further left per level
- * so their slanted edge meets the one before (the offset is outside the clip, so nothing gets cut).
+ * value while it's open slides up in place. Levels after the first sit [TAG_SLANT] further left per
+ * visible level so their slanted edge meets the one before without overlapping earlier levels.
  */
 @Composable
 private fun <T : Any> TagLevelSlot(
     level: Int,
     value: T?,
     accent: Color,
+    visualIndex: Int = level,
     customColor: ((T) -> Color?)? = null,
     content: @Composable (T) -> Unit
 ) {
@@ -956,7 +964,7 @@ private fun <T : Any> TagLevelSlot(
     @Suppress("UNCHECKED_CAST") val shown = last[0] as T?
     AnimatedVisibility(
         visible = value != null,
-        modifier = if (level > 0) Modifier.offset(x = -TAG_SLANT * level) else Modifier,
+        modifier = if (visualIndex > 0) Modifier.offset(x = -TAG_SLANT * visualIndex) else Modifier,
         enter = expandHorizontally(tween(480, easing = TickerEase), expandFrom = Alignment.Start) + fadeIn(tween(320)),
         exit = shrinkHorizontally(tween(360, easing = TickerEase), shrinkTowards = Alignment.Start) + fadeOut(tween(220))
     ) {
@@ -985,12 +993,16 @@ private fun TickerTag(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
+    val slot1 = if (category.isNotEmpty()) 1 else 0
+    val slot2 = slot1 + (if (sub.isNotEmpty()) 1 else 0)
+    val slot3 = slot2 + (if (third != null) 1 else 0)
+    val hasMoreAfterSub = third != null || fourth != null
     Row(modifier.fillMaxHeight().clipToBounds(), verticalAlignment = Alignment.CenterVertically) {
-        TagLevelSlot(0, category.ifEmpty { null }, accent) { TagText(it) }
-        TagLevelSlot(1, sub.ifEmpty { null }, accent) { TagText(it, allowTwoLines = true) }
-        TagLevelSlot(2, third, accent) { t ->
+        TagLevelSlot(0, category.ifEmpty { null }, accent, visualIndex = 0) { TagText(it) }
+        TagLevelSlot(1, sub.ifEmpty { null }, accent, visualIndex = slot1) { TagText(it, allowTwoLines = true, compact = hasMoreAfterSub) }
+        TagLevelSlot(2, third, accent, visualIndex = slot2) { t ->
             when (t) {
-                is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 22.dp)
+                is TagThird.Shield -> RoadShieldBadge(t.shield, heightDp = 21.dp)
                 is TagThird.Label -> if (t.color == LIVE_RED) {
                     // bluebird: white "LIVE" with a red dot (red text on the green tag was hard to read).
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -998,11 +1010,11 @@ private fun TickerTag(
                         TagText(t.text)
                     }
                 } else {
-                    TagText(t.text, t.color, allowTwoLines = true)
+                    TagText(t.text, t.color, allowTwoLines = true, compact = fourth != null)
                 }
             }
         }
-        TagLevelSlot(3, fourth, accent, customColor = { it.color }) { f ->
+        TagLevelSlot(3, fourth, accent, visualIndex = slot3, customColor = { it.color }) { f ->
             val icon = when (f.icon) {
                 "crash" -> Icons.Filled.CarCrash
                 "traffic" -> Icons.Filled.Traffic
@@ -1010,8 +1022,8 @@ private fun TickerTag(
                 else -> Icons.Filled.Warning
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                TagText(f.label)
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                TagText(f.label, compact = true)
             }
         }
     }
@@ -1240,7 +1252,7 @@ private fun RouteText(text: String, stateCode: String, color: Color = Color.Whit
             val before = text.substring(last, m.range.first).trim()
             if (before.isNotEmpty()) TickerDataText(before, color, weight, size)
             val shield = parseRoadShield(m.value.replace(' ', '-'), stateCode)
-            if (shield != null) RoadShieldBadge(shield, heightDp = if (size <= 15) 18.dp else 22.dp) else TickerDataText(tickerRouteText(m.value), color, weight, size)
+            if (shield != null) RoadShieldBadge(shield, heightDp = if (size <= 15) 16.dp else 22.dp) else TickerDataText(tickerRouteText(m.value), color, weight, size)
             last = m.range.last + 1
         }
         val rest = text.substring(last).trim()
