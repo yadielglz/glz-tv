@@ -101,13 +101,34 @@ enum class DtvNavTab(val label: String) {
     SportsBar("Sports Bar")
 }
 
+object GlzTimeZoneSync {
+    @Volatile
+    var siteTimeZoneId: String? = null
+
+    fun activeTimeZone(): java.util.TimeZone {
+        val id = siteTimeZoneId?.trim()
+        if (!id.isNullOrEmpty()) {
+            val tz = java.util.TimeZone.getTimeZone(id)
+            if (tz.id == id) return tz
+        }
+        return java.util.TimeZone.getDefault()
+    }
+}
+
 private val dtvHourMinFmt = SimpleDateFormat("h:mm", Locale.getDefault())
 private val dtvAmPmFmt = SimpleDateFormat("a", Locale.getDefault())
 
 fun formatDtvCompactTime(millis: Long): String {
     val date = Date(millis)
-    val hm = synchronized(dtvHourMinFmt) { dtvHourMinFmt.format(date) }
-    val suffix = synchronized(dtvAmPmFmt) { dtvAmPmFmt.format(date) }
+    val tz = GlzTimeZoneSync.activeTimeZone()
+    val hm = synchronized(dtvHourMinFmt) {
+        dtvHourMinFmt.timeZone = tz
+        dtvHourMinFmt.format(date)
+    }
+    val suffix = synchronized(dtvAmPmFmt) {
+        dtvAmPmFmt.timeZone = tz
+        dtvAmPmFmt.format(date)
+    }
         .lowercase(Locale.getDefault())
         .firstOrNull()
         ?.toString()

@@ -686,10 +686,16 @@ function shortDay(dateStr) {
 }
 
 function parseXmltvDate(raw) {
-  const m = String(raw || "").match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/);
+  const m = String(raw || "").trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)?/i);
   if (!m) return 0;
-  const tz = m[7] ? `${m[7].slice(0, 3)}:${m[7].slice(3)}` : "Z";
-  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${tz}`;
+  const sec = m[6] || "00";
+  const rawTz = (m[7] || "").trim().toUpperCase();
+  let tz = "Z";
+  if (rawTz && rawTz !== "Z" && rawTz !== "UTC" && rawTz !== "GMT") {
+    const clean = rawTz.replace(":", "");
+    tz = clean.length >= 5 ? `${clean.slice(0, 3)}:${clean.slice(3, 5)}` : `${clean.slice(0, 3)}:00`;
+  }
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${sec}${tz}`;
   const t = Date.parse(iso);
   return Number.isFinite(t) ? t : 0;
 }
@@ -1851,6 +1857,9 @@ if (typeof document !== "undefined") {
         `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=6`
       );
       const w = await wRes.json();
+      if (typeof w.timezone === "string" && w.timezone.trim()) {
+        state.siteTimeZone = w.timezone.trim();
+      }
       const cur = w.current || {};
       const daily = w.daily || {};
       const times = daily.time || [];
@@ -2240,7 +2249,13 @@ if (typeof document !== "undefined") {
   }
 
   function formatSlotTime(ms) {
-    return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const opts = { hour: "numeric", minute: "2-digit" };
+    if (state.siteTimeZone) {
+      try {
+        return new Date(ms).toLocaleTimeString([], { ...opts, timeZone: state.siteTimeZone });
+      } catch {}
+    }
+    return new Date(ms).toLocaleTimeString([], opts);
   }
 
   function renderEpgBadgesHtml(badges) {
@@ -3980,9 +3995,13 @@ if (typeof document !== "undefined") {
       case "flight": {
         const f = slide.flight;
         const plane = f.kind === "departure" ? "↗" : f.kind === "arrival" ? "↘" : "✈";
+        const isFaa = f.airline === "FAA NAS";
+        const logoHtml = f.airlineLogo
+          ? `<img class="tk-logo tk-airline-logo" src="${escapeHtml(f.airlineLogo)}" alt="${escapeHtml(f.airline || f.airlineIata || "")}" loading="lazy" onerror="this.style.display='none'">`
+          : "";
         // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
         const showAirline = f.airline && !(f.kind === "overhead" && (f.origin || f.destination));
-        let html = `<span class="tk-plane" aria-hidden="true">${plane}</span><span class="tk-flight">${escapeHtml(f.flight)}</span>` +
+        let html = `<span class="tk-plane" aria-hidden="true">${plane}</span>${logoHtml}<span class="tk-flight">${escapeHtml(f.flight)}</span>` +
           (showAirline ? `<span class="tk-muted">${escapeHtml(f.airline)}</span>` : "");
         if (f.kind === "overhead") {
           if (f.origin || f.destination) {
@@ -3998,14 +4017,18 @@ if (typeof document !== "undefined") {
         const departure = f.kind === "departure";
         const city = departure ? f.destinationCity : f.originCity;
         const code = departure ? f.destination : f.origin;
-        html += `<span class="tk-muted">${departure ? "→" : "from"}</span>` +
-          (city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "") +
-          (code ? tkBadge(code, "code") : "") +
-          (f.gate ? `${sep}<span class="tk-muted">Gate ${escapeHtml(f.gate)}</span>` : "");
+        if (isFaa) {
+          html += `${sep}` + (city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "");
+        } else {
+          html += `<span class="tk-muted">${departure ? "→" : "from"}</span>` +
+            (city ? `<span class="tk-strong">${escapeHtml(city)}</span>` : "") +
+            (code ? tkBadge(code, "code") : "") +
+            (f.gate ? `${sep}<span class="tk-muted">Gate ${escapeHtml(f.gate)}</span>` : "");
+        }
         if (f.status) {
           const st = String(f.status);
-          const tone = st === "ON TIME" ? "okfill" : st === "BOARDING" ? "board" : (st === "CANCELED" || st === "DIVERTED") ? "major"
-            : st.startsWith("DELAYED") ? "moderate" : (st === "LANDED" || st === "DEPARTED") ? "teal" : "final";
+          const tone = st === "ON TIME" ? "okfill" : st === "BOARDING" ? "board" : (st === "CANCELED" || st === "DIVERTED" || st === "GROUND STOP" || st === "CLOSED") ? "major"
+            : st.startsWith("DELAYED") ? "moderate" : (st === "LANDED" || st === "DEPARTED" || st === "APPROACHING") ? "teal" : "final";
           html += `${sep}${tkBadge(st, tone)}`;
         }
         return html;

@@ -207,16 +207,24 @@ test("distance and bearing are in statute miles and 8-point compass", () => {
   assert.equal(bearing, "N");
 });
 
-test("adsbdb routes give airline, IATA codes and cities", () => {
+test("adsbdb routes give airline, IATA codes, logos and cities", () => {
   const route = parseAdsbdbRoute({ response: { flightroute: {
-    callsign: "DAL1452", airline: { name: "Delta Air Lines" },
+    callsign: "DAL1452", airline: { name: "Delta Air Lines", iata: "DL" },
     origin: { iata_code: "ATL", municipality: "Atlanta" }, destination: { iata_code: "MCO", municipality: "Orlando" }
   } } });
-  assert.deepEqual(route, { airline: "Delta Air Lines", origin: "ATL", originCity: "Atlanta", destination: "MCO", destinationCity: "Orlando" });
+  assert.deepEqual(route, {
+    airline: "Delta Air Lines",
+    airlineIata: "DL",
+    airlineLogo: "https://www.gstatic.com/flights/airline_logos/70px/DL.png",
+    origin: "ATL",
+    originCity: "Atlanta",
+    destination: "MCO",
+    destinationCity: "Orlando"
+  });
   assert.equal(parseAdsbdbRoute({ response: "unknown callsign" }), null);
 });
 
-test("airport board: departures then arrivals, soonest first, with status labels", () => {
+test("airport board: departures then arrivals, soonest first, with status labels and logos", () => {
   const board = parseAeroDataBoxBoard({
     departures: [
       { number: "B6 1123", status: "Expected", airline: { name: "JetBlue" }, aircraft: { model: "Airbus A320" },
@@ -237,6 +245,8 @@ test("airport board: departures then arrivals, soonest first, with status labels
   assert.equal(jbu.destination, "SJU");
   assert.equal(jbu.destinationCity, "San Juan");
   assert.equal(jbu.gate, "34");
+  assert.equal(jbu.airlineIata, "B6");
+  assert.equal(jbu.airlineLogo, "https://www.gstatic.com/flights/airline_logos/70px/B6.png");
   assert.equal(board.find((f) => f.flight === "AA 55").origin, "MIA");
 });
 
@@ -246,18 +256,47 @@ test("board time labels use 12-hour local time", () => {
   assert.equal(boardTimeLabel(""), "");
 });
 
-test("flights feed: no airport board without a key, nothing when the location turns flights off", async () => {
+test("FAA NAS parser extracts ground stops, delays, and closures", () => {
+  const { parseFaaAirportEvents } = webTv;
+  const events = parseFaaAirportEvents([
+    { airportId: "TPA", airportLongName: "Tampa International, FL", groundDelay: { impactingCondition: "Thunderstorms", avgDelay: 42 } },
+    { airportId: "EWR", airportLongName: "Newark Liberty, NJ", groundStop: { impactingCondition: "Low Ceilings" } }
+  ]);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].flight, "TPA");
+  assert.equal(events[0].status, "DELAYED 42M");
+  assert.equal(events[1].flight, "EWR");
+  assert.equal(events[1].status, "GROUND STOP");
+  assert.equal(parseFaaAirportEvents([
+    { airportId: "TPA", airportLongName: "Tampa International, FL", groundDelay: { impactingCondition: "Weather", avgDelay: 30 } },
+    { airportId: "EWR", airportLongName: "Newark Liberty, NJ", groundStop: { impactingCondition: "Wind" } }
+  ], "TPA").length, 1);
+});
+
+test("flights feed: free FAA NAS + adsb.lol airport board without a key, nothing when flights off", async () => {
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(String(url));
-    if (String(url).includes("adsb.lol")) return new Response(JSON.stringify({ ac: [{ flight: "AAL9", alt_baro: 9000, lat: 28.2, lon: -81.6 }] }));
+    if (String(url).includes("nasstatus.faa.gov")) {
+      return new Response(JSON.stringify([
+        { airportId: "MCO", airportLongName: "Orlando International, FL", departureDelay: { reason: "Volume", averageDelay: 25 } }
+      ]));
+    }
+    if (String(url).includes("adsb.lol")) {
+      return new Response(JSON.stringify({ ac: [
+        { flight: "AAL9", alt_baro: 9000, baro_rate: 1200, lat: 28.2, lon: -81.6 },
+        { flight: "DAL10", alt_baro: 4000, baro_rate: -900, lat: 28.4, lon: -81.3 }
+      ] }));
+    }
     if (String(url).includes("adsbdb")) return new Response(JSON.stringify({ response: "unknown callsign" }));
     return new Response("{}", { status: 500 });
   };
-  assert.deepEqual(await fetchAirportBoard({}, "MCO"), []);
   assert.deepEqual(await fetchTickerFlights({}, 28.1, -81.6, { enabled: false, airport: "MCO", radiusNm: 15 }), []);
   const flights = await fetchTickerFlights({}, 28.1, -81.6, { enabled: true, airport: "MCO", radiusNm: 15 });
-  assert.deepEqual(flights.map((f) => f.flight), ["AAL9"]);
+  assert.ok(flights.some((f) => f.kind === "overhead" && f.flight === "AAL9" && f.airlineIata === "AA"));
+  assert.ok(flights.some((f) => f.airline === "FAA NAS" && f.flight === "MCO" && f.status === "DELAYED 25M"));
+  assert.ok(flights.some((f) => f.kind === "departure" && f.airport === "MCO" && f.status === "DEPARTED"));
+  assert.ok(flights.some((f) => f.kind === "arrival" && f.airport === "MCO" && f.status === "APPROACHING"));
   assert.ok(!calls.some((u) => u.includes("aerodatabox")), "no AeroDataBox call without AERODATABOX_API_KEY");
   assert.ok(calls.some((u) => u.includes("/dist/15")), "uses the location's radius");
 });

@@ -1230,6 +1230,18 @@ private fun TickerFlightData(flight: TickerFlight) {
         else -> Icons.Filled.Flight
     }
     Icon(icon, contentDescription = null, tint = FLIGHT_TEAL, modifier = Modifier.size(22.dp))
+    if (flight.airlineLogo.isNotBlank()) {
+        AsyncImage(
+            model = flight.airlineLogo,
+            contentDescription = flight.airline.ifBlank { flight.airlineIata },
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White.copy(alpha = 0.94f))
+                .padding(1.dp)
+        )
+    }
     TickerDataText(flight.flight, Color.White, FontWeight.ExtraBold, 18)
     // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
     val hasRoute = flight.origin.isNotBlank() || flight.destination.isNotBlank()
@@ -1255,12 +1267,19 @@ private fun TickerFlightData(flight: TickerFlight) {
     val departure = flight.kind == "departure"
     val city = if (departure) flight.destinationCity else flight.originCity
     val code = if (departure) flight.destination else flight.origin
-    TickerDataText(if (departure) "→" else "from", DtvChrome.MutedText)
-    if (city.isNotBlank()) TickerDataText(city, Color.White, FontWeight.Bold)
-    if (code.isNotBlank()) TickerBadge(code, BADGE_OUTLINE, TickerBadgeStyle.Outline)
-    if (flight.gate.isNotBlank()) {
-        TickerDataDivider()
-        TickerDataText("Gate ${flight.gate}", DtvChrome.SecondaryText)
+    if (flight.airline == "FAA NAS") {
+        if (city.isNotBlank()) {
+            TickerDataDivider()
+            TickerDataText(city, Color.White, FontWeight.Bold)
+        }
+    } else {
+        TickerDataText(if (departure) "→" else "from", DtvChrome.MutedText)
+        if (city.isNotBlank()) TickerDataText(city, Color.White, FontWeight.Bold)
+        if (code.isNotBlank()) TickerBadge(code, BADGE_OUTLINE, TickerBadgeStyle.Outline)
+        if (flight.gate.isNotBlank()) {
+            TickerDataDivider()
+            TickerDataText("Gate ${flight.gate}", DtvChrome.SecondaryText)
+        }
     }
     if (flight.status.isNotBlank()) {
         TickerDataDivider()
@@ -1273,9 +1292,9 @@ private fun FlightStatusBadge(status: String) {
     when {
         status == "ON TIME" -> TickerBadge(status, GREEN_OK)
         status == "BOARDING" -> TickerBadge(status, DtvChrome.ElectricBlue)
-        status == "CANCELED" || status == "DIVERTED" -> TickerBadge(status, Color(0xFFDC2626))
+        status == "CANCELED" || status == "DIVERTED" || status == "GROUND STOP" || status == "CLOSED" -> TickerBadge(status, Color(0xFFDC2626))
         status.startsWith("DELAYED") -> TickerBadge(status, AMBER)
-        status == "LANDED" || status == "DEPARTED" -> TickerBadge(status, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
+        status == "LANDED" || status == "DEPARTED" || status == "APPROACHING" -> TickerBadge(status, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
         else -> TickerBadge(status, Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
     }
 }

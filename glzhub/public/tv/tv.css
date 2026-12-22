@@ -4625,6 +4625,7 @@ body.live-backdrop-active .epg-card {
 .tk-badge-teal { background: rgba(20, 184, 166, 0.16); color: #5eead4; }
 .tk-badge-board { background: #1990ff; color: #fff; }
 .tk-plane { color: #5eead4; font-size: 19px; line-height: 1; }
+.tk-airline-logo { width: 20px; height: 20px; object-fit: contain; border-radius: 3px; background: rgba(255, 255, 255, 0.94); padding: 1px; flex-shrink: 0; }
 .tk-flight { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: 0.02em; }
 
 /* Top bar tabs: full-height cells; active = black + blue bar (no pills anywhere) */

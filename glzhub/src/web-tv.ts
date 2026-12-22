@@ -1365,15 +1365,17 @@ export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): 
 // Two kinds of ticker items:
 //  • "overhead": the nearest airborne aircraft around the TV's location, from the adsb.lol community
 //    ADS-B network (free, no key), with the route looked up from adsbdb.com by callsign.
-//  • "departure" / "arrival": the airport board for the location's chosen airport, from AeroDataBox.
-//    Only runs when AERODATABOX_API_KEY is set, since that API is paid past its free tier.
+//  • "departure" / "arrival": notable FAA NAS airport statuses (free, no key) plus live airport
+//    departures/arrivals from adsb.lol around the configured airport (or AeroDataBox when keyed).
 // Everything is cached at the Hub so every TV at one location shares one upstream request.
 
 export interface TickerFlight {
   kind: "overhead" | "departure" | "arrival";
-  /** Callsign ("DAL1452") for overhead, flight number ("B6 1123") for the airport board. */
+  /** Callsign ("DAL1452") for overhead, flight number ("B6 1123") or airport code ("TPA") for board/status. */
   flight: string;
   airline?: string;
+  airlineIata?: string;
+  airlineLogo?: string;
   origin?: string;
   originCity?: string;
   destination?: string;
@@ -1393,6 +1395,59 @@ export interface TickerFlight {
 const OVERHEAD_LIMIT = 4;
 const BOARD_LIMIT = 6;
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/** Common ICAO 3-letter callsign prefix → 2-letter IATA code for airline logo lookup. */
+const ICAO_TO_IATA: Record<string, string> = {
+  AAL: "AA", DAL: "DL", UAL: "UA", SWA: "WN", JBU: "B6", NKS: "NK", FFT: "F9",
+  ASA: "AS", HAL: "HA", SCX: "SY", AAY: "G4", MXY: "MX", MXP: "MX", SKW: "OO",
+  RPA: "YX", ENY: "MQ", EDV: "9E", PDT: "PT", PSA: "OH", ASH: "YV", JIA: "OH",
+  QXE: "QX", FDX: "FX", UPS: "5X", ATN: "8C", GTI: "5Y", ACA: "AC", WJA: "WS",
+  ROU: "RV", TSC: "TS", FLE: "F8", AMX: "AM", VOI: "Y4", VIV: "VB", AVA: "AV",
+  CMP: "CM", LPE: "LP", LAN: "LA", TAM: "JJ", AZU: "AD", GLO: "G3", BAW: "BA",
+  VIR: "VS", AFR: "AF", KLM: "KL", DLH: "LH", SWR: "LX", AUA: "OS", IBE: "IB",
+  EIN: "EI", SAS: "SK", FIN: "AY", TAP: "TP", ITY: "AZ", LOT: "LO", THY: "TK",
+  UAE: "EK", ETD: "EY", QTR: "QR", SVA: "SV", ELY: "LY", ETH: "ET", RAM: "AT",
+  ANA: "NH", JAL: "JL", KAL: "KE", AAR: "OZ", CPA: "CX", SIA: "SQ", EVA: "BR",
+  CAL: "CI", QFA: "QF", ANZ: "NZ", AIC: "AI", BWA: "BW", CAY: "KX", BAH: "UP"
+};
+
+/** Major US, PR & Caribbean airport coordinates for free adsb.lol airport activity when no AeroDataBox key is set. */
+const AIRPORT_COORDS: Record<string, [number, number]> = {
+  TPA: [27.9755, -82.5332], PIE: [27.9102, -82.6874], SRQ: [27.3954, -82.5544],
+  MCO: [28.4312, -81.3081], SFB: [28.7776, -81.2375], DAB: [29.1799, -81.0581],
+  MIA: [25.7959, -80.2870], FLL: [26.0726, -80.1527], PBI: [26.6832, -80.0956],
+  RSW: [26.5362, -81.7552], JAX: [30.4941, -81.6879], TLH: [30.3965, -84.3503],
+  SJU: [18.4394, -66.0018], BQN: [18.4949, -67.1294], PSE: [18.0083, -66.5630],
+  ATL: [33.6407, -84.4277], CLT: [35.2140, -80.9431], RDU: [35.8801, -78.7880],
+  JFK: [40.6413, -73.7781], LGA: [40.7769, -73.8740], EWR: [40.6895, -74.1745],
+  BOS: [42.3656, -71.0096], PHL: [39.8744, -75.2424], DCA: [38.8512, -77.0402],
+  IAD: [38.9531, -77.4565], BWI: [39.1774, -76.6684], ORD: [41.9742, -87.9073],
+  MDW: [41.7868, -87.7522], DTW: [42.2162, -83.3554], MSP: [44.8848, -93.2223],
+  DFW: [32.8998, -97.0403], DAL: [32.8471, -96.8518], IAH: [29.9902, -95.3368],
+  HOU: [29.6454, -95.2789], AUS: [30.1975, -97.6664], DEN: [39.8561, -104.6737],
+  SLC: [40.7899, -111.9791], PHX: [33.4373, -112.0078], LAS: [36.0840, -115.1537],
+  LAX: [33.9416, -118.4085], SFO: [37.6213, -122.3790], SAN: [32.7338, -117.1933],
+  SEA: [47.4502, -122.3088], PDX: [45.5898, -122.5951], BNA: [36.1263, -86.6774],
+  MSY: [29.9934, -90.2580], STL: [38.7487, -90.3700], MCI: [39.2976, -94.7139],
+  HNL: [21.3187, -157.9225]
+};
+
+export function airlineLogoUrl(iata?: string): string | undefined {
+  const code = String(iata || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2}$/.test(code)) return undefined;
+  return `https://www.gstatic.com/flights/airline_logos/70px/${code}.png`;
+}
+
+export function resolveAirlineIata(flightOrIcao?: string, iataHint?: string): string | undefined {
+  const hint = String(iataHint || "").trim().toUpperCase();
+  if (/^[A-Z0-9]{2}$/.test(hint)) return hint;
+  const raw = String(flightOrIcao || "").trim().toUpperCase();
+  const spaceIata = /^([A-Z0-9]{2})\s+\d+/.exec(raw);
+  if (spaceIata) return spaceIata[1];
+  const icaoPrefix = /^([A-Z]{3})\d*/.exec(raw);
+  if (icaoPrefix && ICAO_TO_IATA[icaoPrefix[1]]) return ICAO_TO_IATA[icaoPrefix[1]];
+  return undefined;
+}
 
 /** Distance in statute miles and compass bearing from (lat1, lon1) to (lat2, lon2). */
 export function distanceAndBearing(lat1: number, lon1: number, lat2: number, lon2: number): { miles: number; bearing: string } {
@@ -1421,9 +1476,13 @@ export function parseAdsbAircraft(payload: any, lat: number, lon: number, limit 
     if (typeof ac?.lat !== "number" || typeof ac?.lon !== "number") continue;
     const { miles, bearing } = distanceAndBearing(lat, lon, ac.lat, ac.lon);
     const rate = typeof ac?.baro_rate === "number" ? ac.baro_rate : typeof ac?.geom_rate === "number" ? ac.geom_rate : 0;
+    const airlineIata = resolveAirlineIata(callsign);
+    const airlineLogo = airlineLogoUrl(airlineIata);
     flights.push({
       kind: "overhead",
       flight: callsign,
+      ...(airlineIata ? { airlineIata } : {}),
+      ...(airlineLogo ? { airlineLogo } : {}),
       aircraft: typeof ac?.t === "string" ? ac.t.trim() : undefined,
       altitudeFt: Math.round(alt / 100) * 100,
       trend: rate > 500 ? "CLIMBING" : rate < -500 ? "DESCENDING" : "LEVEL",
@@ -1435,14 +1494,18 @@ export function parseAdsbAircraft(payload: any, lat: number, lon: number, limit 
   return flights.slice(0, limit);
 }
 
-/** adsbdb /v0/callsign response → airline and route (IATA codes and cities); null when unknown. */
-export function parseAdsbdbRoute(payload: any): Pick<TickerFlight, "airline" | "origin" | "originCity" | "destination" | "destinationCity"> | null {
+/** adsbdb /v0/callsign response → airline, IATA code, logo, and route (IATA codes and cities); null when unknown. */
+export function parseAdsbdbRoute(payload: any): Pick<TickerFlight, "airline" | "airlineIata" | "airlineLogo" | "origin" | "originCity" | "destination" | "destinationCity"> | null {
   const route = payload?.response?.flightroute;
   if (!route || typeof route !== "object") return null;
   const code = (ap: any) => String(ap?.iata_code || ap?.icao_code || "").trim().toUpperCase() || undefined;
   const city = (ap: any) => String(ap?.municipality || ap?.name || "").trim() || undefined;
+  const airlineIata = resolveAirlineIata(route?.callsign, route?.airline?.iata);
+  const airlineLogo = airlineLogoUrl(airlineIata);
   return {
     airline: String(route?.airline?.name || "").trim() || undefined,
+    ...(airlineIata ? { airlineIata } : {}),
+    ...(airlineLogo ? { airlineLogo } : {}),
     origin: code(route.origin),
     originCity: city(route.origin),
     destination: code(route.destination),
@@ -1520,10 +1583,15 @@ export function parseAeroDataBoxBoard(payload: any, airport: string, nowMs = Dat
       const revised = mv?.revisedTime?.local ?? mv?.revisedTimeLocal;
       const when = Date.parse(String(mv?.scheduledTime?.utc ?? "").replace(" ", "T").replace(/Z?$/, "Z"));
       const other = mv?.airport ?? {};
+      const flightNum = String(row?.number ?? "").trim();
+      const airlineIata = resolveAirlineIata(flightNum, row?.airline?.iata);
+      const airlineLogo = airlineLogoUrl(airlineIata);
       const f: TickerFlight = {
         kind,
-        flight: String(row?.number ?? "").trim(),
+        flight: flightNum,
         airline: String(row?.airline?.name ?? "").trim() || undefined,
+        ...(airlineIata ? { airlineIata } : {}),
+        ...(airlineLogo ? { airlineLogo } : {}),
         aircraft: String(row?.aircraft?.model ?? "").trim() || undefined,
         time: boardTimeLabel(revised ?? scheduled),
         gate: String(mv?.gate ?? "").trim() || undefined,
@@ -1541,13 +1609,94 @@ export function parseAeroDataBoxBoard(payload: any, airport: string, nowMs = Dat
   return out;
 }
 
-/** Airport board for an IATA code; needs AERODATABOX_API_KEY. Cached 15 minutes per airport. */
-export async function fetchAirportBoard(env: any, airport: string): Promise<TickerFlight[]> {
-  const key = String(env?.AERODATABOX_API_KEY || "").trim();
+/**
+ * FAA NAS Status (https://nasstatus.faa.gov/api/airport-events) → notable ground stops,
+ * ground delay programs, arrival/departure delays, and closures (100% free, no API key).
+ */
+export function parseFaaAirportEvents(payload: any, focusAirport = ""): TickerFlight[] {
+  const list: any[] = Array.isArray(payload) ? payload : Array.isArray(payload?.events) ? payload.events : [];
+  const focus = String(focusAirport || "").trim().toUpperCase();
+  const out: TickerFlight[] = [];
+  for (const ev of list) {
+    const code = String(ev?.airportId ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) continue;
+    if (focus && code !== focus) continue;
+    const city = String(ev?.airportLongName ?? "").split(",")[0]?.trim() || code;
+    if (ev?.airportClosure) {
+      out.push({ kind: "departure", flight: code, airline: "FAA NAS", airport: code, destination: code, destinationCity: city, status: "CLOSED" });
+      continue;
+    }
+    if (ev?.groundStop) {
+      const reason = String(ev.groundStop?.impactingCondition ?? "").trim();
+      out.push({ kind: "departure", flight: code, airline: "FAA NAS", airport: code, destination: code, destinationCity: reason ? `${city} (${reason})` : city, status: "GROUND STOP" });
+    }
+    if (ev?.groundDelay) {
+      const mins = Math.round(Number(ev.groundDelay?.avgDelay ?? 0));
+      const reason = String(ev.groundDelay?.impactingCondition ?? "").trim();
+      out.push({ kind: "arrival", flight: code, airline: "FAA NAS", airport: code, origin: code, originCity: reason ? `${city} (${reason})` : city, status: mins > 0 ? `DELAYED ${mins}M` : "DELAYED" });
+    }
+    if (ev?.departureDelay) {
+      const mins = Math.round(Number(ev.departureDelay?.averageDelay ?? 0));
+      const reason = String(ev.departureDelay?.reason ?? "").trim();
+      out.push({ kind: "departure", flight: code, airline: "FAA NAS", airport: code, destination: code, destinationCity: reason ? `${city} (${reason})` : city, status: mins > 0 ? `DELAYED ${mins}M` : "DELAYED" });
+    }
+    if (ev?.arrivalDelay) {
+      const mins = Math.round(Number(ev.arrivalDelay?.averageDelay ?? 0));
+      const reason = String(ev.arrivalDelay?.reason ?? "").trim();
+      out.push({ kind: "arrival", flight: code, airline: "FAA NAS", airport: code, origin: code, originCity: reason ? `${city} (${reason})` : city, status: mins > 0 ? `DELAYED ${mins}M` : "DELAYED" });
+    }
+  }
+  return out.slice(0, focus ? 4 : 3);
+}
+
+/** Free FAA NAS Status for the configured airport (or top national notable delays when no airport is set). */
+export async function fetchFaaAirportStatuses(focusAirport = ""): Promise<TickerFlight[]> {
+  const iata = String(focusAirport || "").trim().toUpperCase();
+  return cachedJson(`flights-faa:v1:${iata || "NAS"}`, 300, async () => {
+    const res = await fetch("https://nasstatus.faa.gov/api/airport-events", {
+      headers: { accept: "application/json" }, signal: feedTimeout(4000)
+    }).catch(() => null);
+    if (!res || !res.ok) return [];
+    return parseFaaAirportEvents(await res.json().catch(() => ([])), iata);
+  }, (v) => (v.length ? 300 : 180));
+}
+
+/** Free live airport departures & arrivals via adsb.lol around a known airport when AERODATABOX_API_KEY is unset. */
+export async function fetchFreeAirportBoard(airport: string): Promise<TickerFlight[]> {
   const iata = String(airport || "").trim().toUpperCase();
-  if (!key || !/^[A-Z]{3}$/.test(iata)) return [];
+  const coords = AIRPORT_COORDS[iata];
+  if (!coords) return [];
+  return cachedJson(`flights-free-board:v1:${iata}`, 120, async () => {
+    const [lat, lon] = coords;
+    const res = await fetch(`https://api.adsb.lol/v2/lat/${lat.toFixed(4)}/lon/${lon.toFixed(4)}/dist/12`, {
+      headers: { accept: "application/json" }, signal: feedTimeout(5000)
+    }).catch(() => null);
+    if (!res || !res.ok) return [];
+    const list = parseAdsbAircraft(await res.json().catch(() => ({})), lat, lon, 24)
+      .filter((f) => (f.altitudeFt ?? 0) > 0 && (f.altitudeFt ?? 0) <= 10000 && (f.trend === "CLIMBING" || f.trend === "DESCENDING"));
+    const deps = list.filter((f) => f.trend === "CLIMBING").slice(0, 3).map((f): TickerFlight => ({ ...f, kind: "departure", airport: iata, status: "DEPARTED" }));
+    const arrs = list.filter((f) => f.trend === "DESCENDING").slice(0, 3).map((f): TickerFlight => ({ ...f, kind: "arrival", airport: iata, status: "APPROACHING" }));
+    const combined = [...deps, ...arrs];
+    await Promise.all(combined.map(async (f) => {
+      const route = await flightRoute(f.flight).catch(() => null);
+      if (route) Object.assign(f, Object.fromEntries(Object.entries(route).filter(([, v]) => v !== undefined)));
+    }));
+    return combined;
+  }, (v) => (v.length ? 120 : 60));
+}
+
+/** Airport board for an IATA code: FAA NAS notable statuses + AeroDataBox (if keyed) or free adsb.lol airport activity. */
+export async function fetchAirportBoard(env: any, airport: string): Promise<TickerFlight[]> {
+  const iata = String(airport || "").trim().toUpperCase();
+  const key = String(env?.AERODATABOX_API_KEY || "").trim();
+  const faaPromise = fetchFaaAirportStatuses(/^[A-Z]{3}$/.test(iata) ? iata : "").catch(() => [] as TickerFlight[]);
+  if (!/^[A-Z]{3}$/.test(iata)) return faaPromise;
+  if (!key) {
+    const [faa, freeBoard] = await Promise.all([faaPromise, fetchFreeAirportBoard(iata).catch(() => [] as TickerFlight[])]);
+    return [...faa, ...freeBoard];
+  }
   const host = String(env?.AERODATABOX_HOST || "aerodatabox.p.rapidapi.com").trim();
-  return cachedJson(`flights-board:v1:${iata}`, 900, async () => {
+  const adbPromise = cachedJson(`flights-board:v1:${iata}`, 900, async () => {
     const url = `https://${host}/flights/airports/iata/${iata}?offsetMinutes=-30&durationMinutes=180&withLeg=false` +
       "&direction=Both&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false";
     const res = await fetch(url, {
@@ -1560,6 +1709,8 @@ export async function fetchAirportBoard(env: any, airport: string): Promise<Tick
     }
     return parseAeroDataBoxBoard(await res.json().catch(() => ({})), iata);
   }, (v) => (v.length ? 900 : 300));
+  const [faa, adb] = await Promise.all([faaPromise, adbPromise]);
+  return [...faa, ...adb];
 }
 
 /** Site flight settings → what the ticker shows. Missing settings mean overhead only, 15 nm. */

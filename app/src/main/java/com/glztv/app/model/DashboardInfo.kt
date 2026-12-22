@@ -54,6 +54,8 @@ data class TickerFlight(
     val kind: String,
     val flight: String,
     val airline: String = "",
+    val airlineIata: String = "",
+    val airlineLogo: String = "",
     val origin: String = "",
     val originCity: String = "",
     val destination: String = "",

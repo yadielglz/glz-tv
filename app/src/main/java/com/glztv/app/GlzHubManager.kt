@@ -403,6 +403,8 @@ object GlzHubManager {
                                 kind = kind,
                                 flight = flight,
                                 airline = item.optString("airline", ""),
+                                airlineIata = item.optString("airlineIata", ""),
+                                airlineLogo = item.optString("airlineLogo", ""),
                                 origin = item.optString("origin", ""),
                                 originCity = item.optString("originCity", ""),
                                 destination = item.optString("destination", ""),

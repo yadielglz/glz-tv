@@ -547,12 +547,22 @@ function fastExtractDisplayNames(block) {
 }
 
 function parseXmltvStampMs(raw) {
-  const m = String(raw || "").trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2})(\d{2}))?/);
+  const m = String(raw || "").trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?(?:\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?))?/i);
   if (!m) return 0;
-  const baseUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-  if (!m[7]) return baseUtc;
-  const sign = m[7] === "-" ? -1 : 1;
-  return baseUtc - sign * (+m[8] * 60 + +m[9]) * 60_000;
+  const baseUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  const tzRaw = (m[7] || "").trim().toUpperCase();
+  if (!tzRaw || tzRaw === "Z" || tzRaw === "UTC" || tzRaw === "GMT") return baseUtc;
+  const sign = tzRaw.startsWith("-") ? -1 : 1;
+  const digits = tzRaw.slice(1).replace(":", "");
+  const offHours = Number(digits.slice(0, 2)) || 0;
+  const offMins = digits.length >= 4 ? (Number(digits.slice(2, 4)) || 0) : 0;
+  return baseUtc - sign * (offHours * 60 + offMins) * 60_000;
+}
+
+function formatXmltvUtc(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())} +0000`;
 }
 
 function escapeXml(str) {
@@ -607,9 +617,13 @@ function extractFirstTagText(block, tagName) {
 export function compactProgrammeXml(rawBlock, channelId) {
   const openEnd = rawBlock.indexOf(">");
   if (openEnd === -1) return "";
-  const start = sanitizeXmlText(fastExtractAttr(rawBlock, 0, openEnd, "start"));
-  const stop = sanitizeXmlText(fastExtractAttr(rawBlock, 0, openEnd, "stop"));
-  if (!start || !stop) return "";
+  const rawStart = fastExtractAttr(rawBlock, 0, openEnd, "start");
+  const rawStop = fastExtractAttr(rawBlock, 0, openEnd, "stop");
+  const startMs = parseXmltvStampMs(rawStart);
+  const stopMs = parseXmltvStampMs(rawStop);
+  if (!startMs || !stopMs || stopMs <= startMs) return "";
+  const start = formatXmltvUtc(startMs);
+  const stop = formatXmltvUtc(stopMs);
   const title = sanitizeXmlText(extractFirstTagText(rawBlock, "title"));
   if (!title) return "";
   const subTitle = sanitizeXmlText(extractFirstTagText(rawBlock, "sub-title"));

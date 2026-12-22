@@ -99,7 +99,7 @@ Non-scrollable 2-band layout on Android TV (`GoogleTvHomeScreen.kt`) and matchin
 
 ## 5. Ticker v2 (`44 dp` Strip)
 
-- **Slide Order:** `GLZ TV LIVE` intro → `NEWS` (Local 4, National 4, PR 3 when lineup has PR channels) → `WEATHER` (Now + 5-day) → `TRAFFIC` (Travel Times + Incidents with OpenStreetMap Americana road shields) → **`FLIGHTS`** (Overhead ADS-B via `adsb.lol` + `adsbdb`, then optional airport board via `AeroDataBox`) → `SPORTS` (broadcast league order, `LIVE` / `FINAL` / `TODAY` / `UPCOMING`).
+- **Slide Order:** `GLZ TV LIVE` intro → `NEWS` (Local 4, National 4, PR 3 when lineup has PR channels) → `WEATHER` (Now + 5-day) → `TRAFFIC` (Travel Times + Incidents with OpenStreetMap Americana road shields) → **`FLIGHTS`** (Overhead ADS-B via `adsb.lol` + `adsbdb`, notable FAA NAS delays/ground stops via `nasstatus.faa.gov`, live airport departures/arrivals via `adsb.lol` or optional `AeroDataBox`, and airline logos via `gstatic` IATA icons) → `SPORTS` (broadcast league order, `LIVE` / `FINAL` / `TODAY` / `UPCOMING`).
 - **Motion:** 4-second vertical slide-up paging (`splitIntoPages` / `splitTickerPages`, up to 3 pages for long headlines) with zero horizontal marquee jitter. Staged chevron tag intros (`[CATEGORY] ⟩ [SUB] ⟩ [THIRD]`).
 - **Line-art weather icons:** Consistent SVG/vector icons across TVs and browsers instead of platform emoji.
 

@@ -36,6 +36,10 @@ class WeatherRepository(client: OkHttpClient) {
                 "&wind_speed_unit=mph&temperature_unit=fahrenheit&forecast_days=6&timezone=auto"
         )
         val forecast = JSONObject(forecastJson)
+        val tzId = forecast.optString("timezone", "").trim()
+        if (tzId.isNotEmpty()) {
+            com.glztv.app.ui.theme.GlzTimeZoneSync.siteTimeZoneId = tzId
+        }
         val current = forecast.getJSONObject("current")
         val daily = forecast.getJSONObject("daily")
         val dates = daily.getJSONArray("time")
