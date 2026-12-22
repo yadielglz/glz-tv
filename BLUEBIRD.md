@@ -1,4 +1,4 @@
-# Bluebird Design System (`1.52.x`)
+# Bluebird Design System (`1.52.x`–`1.53.x`)
 
 **Codename:** `bluebird` (`BuildConfig.CODENAME` on Android)  
 **Introduced:** `v1.52.1.10` (Ticker v2, top-bar `LIVE` tab, OSD `LIVE` badge & time left)  
@@ -87,9 +87,9 @@ In Live TV fullscreen playback, overlays stack flush at the bottom of the screen
 
 Non-scrollable 2-band layout on Android TV (`GoogleTvHomeScreen.kt`) and matching responsive layout on Web TV (`#view-home`):
 
-- **Top Bar:** Shared `DtvTopCommandBar` with squared active/focus cells and the `• LIVE XXX` tab (no floating PiP pill).
+- **Top Bar:** Shared `DtvTopCommandBar` with squared active/focus cells: Home, Guide, Sports, Movies, Apps, then the `• LIVE XXX` tab while a channel plays in the mini player. Right side: Update (only when there is one), temperature (opens Weather), clock, Settings.
 - **Band 1 — Hero:**
-  - **Left:** `ON NOW · CH XXX` eyebrow (`#4DA8FF`), bold condensed show title (enriched cleanly via `SportsChannelMatcher.findMatchingGameForChannel`), metadata line (`Channel · Time – Time · Clock, Score`), and squared `DtvCellButton` actions: **`Watch live` | `Guide` | `Multi-View`**.
+  - **Left:** `ON NOW · CH XXX` eyebrow (`#4DA8FF`), bold condensed show title (enriched cleanly via `SportsChannelMatcher.findMatchingGameForChannel`), metadata line (`Channel · Time – Time · Clock, Score`), and squared `DtvCellButton` actions: **`Watch live` | `Multi-View`**.
   - **Right:** Framed `16:9` **`LIVE PREVIEW`** video card with corner `LIVE` badge (no horizontal gradient fade obscuring sports scorebugs), clickable/focusable to enter fullscreen Live TV. Falls back to Property Backdrop + local Weather when no preview channel is active or Radio is playing.
 - **Band 2 — 2-Column Lower Deck (`44%` / `56%`):**
   - **Left (`LIVE SCORES`):** Header with red `N LIVE` badge + bordered league filter dropdown (`All leagues ▾` across broadcast-ordered leagues). Up to 3 single-row score cards (`[Logo] AWAY 24 – 17 HOME [Logo]` | `[Q3 8:42]` `CH 206 ▸`) plus a compact **`Next:`** upcoming game footer row.
@@ -97,10 +97,13 @@ Non-scrollable 2-band layout on Android TV (`GoogleTvHomeScreen.kt`) and matchin
 
 ---
 
-## 5. Ticker v2 (`44 dp` Strip)
+## 5. Ticker (`48 dp` strip; `56 px` on 1080p Web TV)
 
-- **Slide Order:** `GLZ TV LIVE` intro → `NEWS` (Local 4, National 4, PR 3 when lineup has PR channels) → `WEATHER` (Now + 5-day) → `TRAFFIC` (Travel Times + Incidents with OpenStreetMap Americana road shields) → **`FLIGHTS`** (Overhead ADS-B via `adsb.lol` + `adsbdb`, notable FAA NAS delays/ground stops via `nasstatus.faa.gov`, live airport departures/arrivals via `adsb.lol` or optional `AeroDataBox`, and airline logos via `gstatic` IATA icons) → `SPORTS` (broadcast league order, `LIVE` / `FINAL` / `TODAY` / `UPCOMING`).
-- **Motion:** 4-second vertical slide-up paging (`splitIntoPages` / `splitTickerPages`, up to 3 pages for long headlines) with zero horizontal marquee jitter. Staged chevron tag intros (`[CATEGORY] ⟩ [SUB] ⟩ [THIRD]`).
+- **Order:** urgent alerts → live games (up to 6) → `NEWS` (Local 4, National 4, PR 3 when the lineup has PR channels) → `WEATHER` (now + one 5-day slide) → `TRAFFIC` (travel times, incidents with OpenStreetMap Americana shields) → `FLIGHTS` (one overhead via `adsb.lol` + `adsbdb`, one airport board item via FAA NAS / `adsb.lol` / optional `AeroDataBox`) → remaining `SPORTS`. Two live games come back between sections.
+- **Two ribbons at most:** `[NFL][LIVE]`, `[NEWS][LOCAL]`, `[TRAFFIC][shield]`, `[WEATHER][ALERT]`. Anything else goes in the data line, once.
+- **One data line** at `18 sp` (`23 px` at 1080p on the web). Drop details before shrinking type.
+- **Brand block** (logo, clock, weather) only where there is no top bar, i.e. over fullscreen video.
+- **Motion:** 4-second vertical slide-up paging (up to 3 pages for long text), no marquee. A new category gets one 1.2 s intro; live games between sections get none.
 - **Line-art weather icons:** Consistent SVG/vector icons across TVs and browsers instead of platform emoji.
 
 ### Settings & Hub Controls

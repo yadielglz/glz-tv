@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.52.2.20` (codename `bluebird`)  
+**Current Version:** `v1.53.1.10` (codename `bluebird`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -9,9 +9,18 @@
 - **`roku/`** — Roku BrightScript channel (`manifest`).
 - **`appletv/`** — tvOS SwiftUI app (`project.yml`, `Sources/App/AppState.swift`).
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
-- **`BLUEBIRD.md`** — Canonical design & architecture spec for the `1.52.x` (`bluebird`) visual grammar.
+- **`BLUEBIRD.md`** — Canonical design & architecture spec for the `1.52.x`–`1.53.x` (`bluebird`) visual grammar.
 
-## 2. Recent Changes (`v1.52.2.20`)
+## 2. Recent Changes
+
+### `v1.53.1.10`: slimmer top bar, simpler ticker
+- **Top bar (Android TV):** Home, Guide, Sports, Movies, Apps (+ Sports Bar when enabled). Weather opens from the temperature, Radio from Apps or Home's Radio tile, and the viewer name is the first row in Settings. The `LIVE` tab stays on every screen because it is the D-pad way into the mini player. **Web TV:** Home, Guide, Sports, Movies, Radio (no Apps screen there); `LIVE` is hidden on Home only.
+- **Ticker order:** urgent alerts → live games → news → weather → traffic → flights, with two live games between sections → remaining scores. The rules live in `planTickerOrder` (`tv.js`) and `TickerPlan.kt`; keep both in step.
+- **Ticker layout:** one data line and at most two ribbons (`tickerRibbons` in `tv.js`, `firstRibbon`/`secondRibbon` on Android). One 5-day slide, at most two flights per loop. The logo/clock block shows only where there is no top bar.
+- **`BREAKING`:** only real alerts match (`isBreakingHeadline`), so words like "restaurant alert" don't.
+- **Guest Wi-Fi:** shown on Android TVs only; `/api/v1/web/bootstrap` no longer returns it.
+
+### `v1.52.2.20`
 1. **Flights Ticker (Zero-Key Open Source + Airline Logos):**
    - **Overhead:** `adsb.lol` + `adsbdb.com` (free, no key).
    - **Notable Airport Statuses & Board:** Added free **FAA NAS Status** (`https://nasstatus.faa.gov/api/airport-events`) for Ground Stops, Ground Delay Programs, Departure/Arrival Delays, and Closures, plus free **`adsb.lol` airport departures/arrivals** (`fetchFreeAirportBoard` around known IATA coordinates in `AIRPORT_COORDS`) when `AERODATABOX_API_KEY` is unset. `AeroDataBox` remains supported when `AERODATABOX_API_KEY` is configured.
@@ -23,13 +32,14 @@
    - `glzhub/src/index.ts`: `performAutoEpgPublishSweep` now automatically calls `pushDevicesForOwner(env, ownerId)` for every owner whose guide was published or relinked, bumping `config_version` and `force_refresh_token` so TVs pull fresh guides without manual "Sync All".
 
 ## 3. Version Bump Checklist
-When bumping `1.52.x.y`, update all of these together:
+When bumping the version, update all of these together:
 - `app/build.gradle` (`versionCode` integer + `versionName`)
-- `roku/manifest` (`glz_version`)
-- `appletv/project.yml` (`MARKETING_VERSION`) and `appletv/Sources/App/AppState.swift`
+- `roku/manifest` (`glz_version`, `minor_version`, `build_version`)
+- `appletv/project.yml` (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`) and `appletv/Sources/App/AppState.swift`
 - `glzhub/public/index.html`, `glzhub/public/app.js`, `glzhub/public/sw.js` (`CACHE_NAME` + asset URLs), `glzhub/public/tv/index.html` (`?v=...`)
 - `glzhub/tests/web-tv.test.mjs` (cache-busting assertion)
-- `README.md`
+- `README.md` and the version at the top of this file
+- `versionCode` = major×100000 + minor×1000 + patch×100 + build (same formula as `android-release.yml`)
 
 ## 4. Verification Commands
 - **GLZ Hub & Web TV:** `cd glzhub && npm test && npm run check`

@@ -11,11 +11,11 @@ android {
         applicationId "glz.tv.app"
         minSdk 24
         targetSdk 36
-        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(152235)
-        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.52.2.35")
+        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(153110)
+        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.1.10")
         def isMobileBuild = providers.gradleProperty("mobileBuild").map { it.toBoolean() }.getOrElse(false)
         buildConfigField "boolean", "IS_MOBILE", isMobileBuild.toString()
-        // Internal codename for the 1.52 look (ticker v2, OSD, top bar).
+        // Internal codename for the 1.52+ look (ticker v2, OSD, top bar).
         buildConfigField "String", "CODENAME", "\"bluebird\""
     }
 
