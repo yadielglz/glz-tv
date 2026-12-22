@@ -1,5 +1,7 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.components.focusRing
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -150,7 +152,7 @@ fun MultiViewScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF07090D))
+            .background(DtvChrome.ScreenBg)
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -210,8 +212,8 @@ fun MultiViewScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 panes.forEachIndexed { index, paneChannel ->
                     val isFocused = activePane == index
@@ -220,71 +222,30 @@ fun MultiViewScreen(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
+                                .focusRing(isFocused, GlzLooks.palette.radius)
+                                .clip(RoundedCornerShape(GlzLooks.palette.radius))
                                 .background(Color.Black)
-                                .border(
-                                    width = if (isFocused) 2.5.dp else 1.dp,
-                                    color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                                    shape = RoundedCornerShape(4.dp)
-                                )
                                 .clickable {
                                     if (activePane == index) onExpand(paneChannel) else activePane = index
                                 }
                         ) {
                             videoPaneSlot(paneChannel, isFocused, Modifier.fillMaxSize())
 
-                            // Compact top-left DirecTV audio badge with animated equalizer bars on focused pane
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
-                                    .padding(10.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xCC0A0D13))
-                                    .border(
-                                        1.dp,
-                                        if (isFocused) DtvChrome.ElectricBlue.copy(alpha = 0.85f) else DtvChrome.Divider,
-                                        RoundedCornerShape(3.dp)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(12.dp)
+                                    .clip(RoundedCornerShape(GlzLooks.palette.radius))
+                                    .background(DtvChrome.osdPanel)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (isFocused) {
-                                    AnimatedEqualizerBars(
-                                        active = true,
-                                        color = DtvChrome.ElectricBlueSoft,
-                                        height = 11.dp
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(DtvChrome.MutedText)
-                                    )
-                                }
-                                if (paneChannel.number.isNotBlank()) {
-                                    Text(
-                                        text = paneChannel.number,
-                                        color = DtvChrome.ElectricBlueSoft,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                if (isFocused) AnimatedEqualizerBars(active = true, color = DtvChrome.ElectricBlueSoft, height = 12.dp)
                                 Text(
-                                    text = paneChannel.name,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isFocused) "AUDIO" else "MUTED",
-                                    color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.5.sp
+                                    if (isFocused) "Sound on" else "Muted",
+                                    color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -292,132 +253,39 @@ fun MultiViewScreen(
                 }
             }
 
-            // GLZ TV DirecTV-style Bottom Bar
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(DtvChrome.ElectricBlue)
-            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(66.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF151A22), Color(0xFF0A0D12))
-                        )
-                    )
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                        contentDescription = "GLZ TV",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.height(24.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(DtvChrome.ElectricBlue.copy(alpha = 0.22f))
-                            .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                panes.forEachIndexed { index, paneChannel ->
+                    val isFocused = activePane == index
+                    val prog = remember(paneChannel.id, guide, now) { guide.nowProgrammeForChannel(paneChannel, now) }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                            .background(if (isFocused) DtvChrome.CellFill else DtvChrome.CardFill)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "MULTI-VIEW",
-                            color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
+                            prog?.title?.takeIf { it.isNotBlank() } ?: paneChannel.eventTitle?.takeIf { it.isNotBlank() } ?: paneChannel.name,
+                            color = DtvChrome.PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            listOf(paneChannel.number, paneChannel.name).filter { it.isNotBlank() }.joinToString(" "),
+                            color = if (isFocused) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                            fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    panes.forEachIndexed { index, paneChannel ->
-                        val isFocused = activePane == index
-                        val prog = remember(paneChannel.id, guide, now) {
-                            guide.nowProgrammeForChannel(paneChannel, now)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isFocused) Color(0xFF142132) else Color(0xFF11151C))
-                                .border(
-                                    1.dp,
-                                    if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                                    RoundedCornerShape(4.dp)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            GoogleTvChannelLogo(
-                                channel = paneChannel,
-                                size = 30.dp,
-                                guide = guide,
-                                shape = RoundedCornerShape(3.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (paneChannel.number.isNotBlank()) {
-                                        Text(
-                                            text = paneChannel.number,
-                                            color = DtvChrome.ElectricBlueSoft,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Text(
-                                        text = paneChannel.name,
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = prog?.title?.takeIf { it.isNotBlank() }
-                                        ?: paneChannel.eventTitle?.takeIf { it.isNotBlank() }
-                                        ?: "Live Broadcast",
-                                    color = DtvChrome.SecondaryText,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = clockFmt.format(Date(now)),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "◀▶ Audio  ·  ▲▼ Swap Ch  ·  OK Fullscreen  ·  BACK Exit",
-                        color = DtvChrome.MutedText,
-                        fontSize = 10.sp
-                    )
-                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Left or right moves the sound. Up or down changes the channel. OK opens it full screen.",
+                    color = DtvChrome.SecondaryText, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f)
+                )
+                Text(clockFmt.format(Date(now)), color = DtvChrome.PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -426,7 +294,7 @@ fun MultiViewScreen(
             visible = surfChannel != null,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 76.dp, start = 28.dp, end = 28.dp),
+                .padding(bottom = 116.dp, start = 28.dp, end = 28.dp),
             enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
         ) {
@@ -434,9 +302,8 @@ fun MultiViewScreen(
             val prog = remember(preview.id, guide, now) { guide.nowProgrammeForChannel(preview, now) }
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xF00B1018))
-                    .border(1.5.dp, DtvChrome.ElectricBlue, RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                    .background(DtvChrome.CellFill)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -444,16 +311,15 @@ fun MultiViewScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = if (activePane == 0) "LEFT PANE" else "RIGHT PANE",
+                        text = if (activePane == 0) "Left side" else "Right side",
                         color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     GoogleTvChannelLogo(preview, 32.dp, guide, shape = RoundedCornerShape(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${preview.number.ifBlank { "LIVE" }}  ${preview.name}",
+                            text = "${preview.number.ifBlank { "" }}  ${preview.name}",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
@@ -469,9 +335,9 @@ fun MultiViewScreen(
                         )
                     }
                     Text(
-                        text = "OK Swap  ·  BACK Cancel",
-                        color = DtvChrome.MutedText,
-                        fontSize = 11.sp
+                        text = "OK to switch, Back to cancel",
+                        color = DtvChrome.SecondaryText,
+                        fontSize = 14.sp
                     )
                 }
                 Box(

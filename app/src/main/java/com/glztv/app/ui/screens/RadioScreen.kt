@@ -1,5 +1,10 @@
 package com.glztv.app.ui.screens
 
+import androidx.compose.ui.unit.Dp
+import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.components.tvPressable
+import com.glztv.app.ui.components.focusRing
+import com.glztv.app.ui.components.LookChip
 import android.view.KeyEvent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -194,7 +199,6 @@ fun RadioScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(deckHeight)
-                .background(DtvChrome.BannerGradient)
         ) {
             Row(
                 modifier = Modifier
@@ -209,42 +213,15 @@ fun RadioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (viewport.isCompactHeight) 74.dp else 88.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFF12161E))
-                            .border(
-                                width = 1.dp,
-                                color = if (playbackState.isPlaying) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                                shape = RoundedCornerShape(4.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!activeStation?.logoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = activeStation?.logoUrl,
-                                contentDescription = activeStation?.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                Icons.Default.Radio,
-                                contentDescription = null,
-                                tint = DtvChrome.ElectricBlue,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
+                    RadioArt(activeStation?.logoUrl, activeStation?.name, if (viewport.isCompactHeight) 78.dp else 88.dp)
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val statusLabel = when (playbackState.status) {
-                            RadioPlaybackStatus.Playing -> "ON AIR"
-                            RadioPlaybackStatus.Buffering, RadioPlaybackStatus.Reconnecting -> "CONNECTING..."
-                            RadioPlaybackStatus.Paused -> "PAUSED"
-                            RadioPlaybackStatus.Error -> "STREAM ERROR"
-                            RadioPlaybackStatus.Idle -> if (loading) "LOADING CATALOG..." else "${filteredStations.size} STATIONS READY"
+                            RadioPlaybackStatus.Playing -> "Playing now"
+                            RadioPlaybackStatus.Buffering, RadioPlaybackStatus.Reconnecting -> "Connecting"
+                            RadioPlaybackStatus.Paused -> "Paused"
+                            RadioPlaybackStatus.Error -> "Can't play this station"
+                            RadioPlaybackStatus.Idle -> if (loading) "Loading stations" else "${filteredStations.size} stations"
                         }
                         val sleepSecs = playbackState.sleepTimerRemainingSec ?: 0
                         Row(
@@ -253,35 +230,34 @@ fun RadioScreen(
                         ) {
                             Text(
                                 text = statusLabel,
-                                color = if (playbackState.status == RadioPlaybackStatus.Error) DtvChrome.LiveRed else DtvChrome.ElectricBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
+                                color = if (playbackState.status == RadioPlaybackStatus.Error) DtvChrome.LiveRed else DtvChrome.ElectricBlueSoft,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                             if (activeStation != null && activeStation.bitrateKbps > 0) {
                                 Text(
-                                    text = "·  ${activeStation.bitrateKbps} KBPS",
+                                    text = "${activeStation.bitrateKbps} kbps",
                                     color = DtvChrome.MutedText,
-                                    fontSize = 10.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                             if (sleepSecs > 0) {
                                 val mins = (sleepSecs + 59) / 60
                                 Text(
-                                    text = "·  SLEEP ${mins}m",
+                                    text = "Sleep in ${mins}m",
                                     color = DtvChrome.Gold,
-                                    fontSize = 10.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
                         Text(
-                            text = activeStation?.name ?: "Select a Radio Station",
+                            text = activeStation?.name ?: "Pick a station",
                             color = Color.White,
-                            fontSize = if (viewport.isCompactHeight) 20.sp else 23.sp,
-                            fontWeight = FontWeight.Normal,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -296,7 +272,7 @@ fun RadioScreen(
                         Text(
                             text = sub,
                             color = DtvChrome.SecondaryText,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -310,7 +286,7 @@ fun RadioScreen(
                 ) {
                     DtvRadioTransportButton(
                         icon = Icons.Default.SkipPrevious,
-                        label = null,
+                        label = null, description = "Previous station",
                         onClick = onPreviousStation
                     )
                     DtvRadioTransportButton(
@@ -325,21 +301,20 @@ fun RadioScreen(
                     )
                     DtvRadioTransportButton(
                         icon = Icons.Default.SkipNext,
-                        label = null,
+                        label = null, description = "Next station",
                         onClick = onNextStation
                     )
                     DtvRadioTransportButton(
                         icon = Icons.Default.Stop,
-                        label = null,
+                        label = null, description = "Stop",
                         onClick = onStop
                     )
                     if (activeStation != null) {
                         val isFav = RadioPlayerController.stationKey(activeStation) in favoriteStationKeys
                         DtvRadioTransportButton(
                             icon = if (isFav) Icons.Default.Star else Icons.Outlined.StarOutline,
-                            label = null,
+                            label = null, description = "Favorite",
                             active = isFav,
-                            activeColor = DtvChrome.Gold,
                             onClick = { onToggleFavorite(activeStation) }
                         )
                     }
@@ -352,14 +327,6 @@ fun RadioScreen(
                     )
                 }
             }
-
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(DtvChrome.Divider)
-            )
         }
 
         // 4. Broadcast Station Grid
@@ -420,125 +387,46 @@ private fun DtvRadioStationTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-
+    var focused by remember { mutableStateOf(false) }
+    val radius = GlzLooks.palette.cardRadius
     Row(
-        modifier = modifier
+        modifier
             .fillMaxWidth()
-            .height(68.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(
-                when {
-                    isFocused -> Color.Black
-                    isSelected -> DtvChrome.ElectricBlue.copy(alpha = 0.14f)
-                    else -> Color(0xFF12161D)
-                }
-            )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = when {
-                    isFocused -> DtvChrome.ElectricBlue
-                    isSelected -> DtvChrome.ElectricBlue.copy(alpha = 0.6f)
-                    else -> DtvChrome.CardBorder
-                },
-                shape = RoundedCornerShape(3.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        verticalAlignment = Alignment.CenterVertically
+            .height(72.dp)
+            .focusRing(focused, radius)
+            .clip(RoundedCornerShape(radius))
+            .background(if (focused) DtvChrome.FocusFill else if (isSelected) DtvChrome.CellFill else DtvChrome.CardFill)
+            .tvPressable({ focused = it }, onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (isFocused || isSelected) {
-            Box(
-                Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(DtvChrome.ElectricBlue)
+        RadioArt(station.logoUrl, station.name, 48.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                station.name, color = if (isSelected) DtvChrome.ElectricBlueSoft else DtvChrome.PrimaryText,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            val sub = if (isActive) "Playing now" else station.genre
+            if (sub.isNotBlank()) Text(sub, color = DtvChrome.SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFF1A1F28)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!station.logoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = station.logoUrl,
-                        contentDescription = station.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.Radio,
-                        contentDescription = null,
-                        tint = DtvChrome.ElectricBlue,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = station.name,
-                    color = if (isFocused || isSelected) Color.White else DtvChrome.PrimaryText,
-                    fontSize = 14.sp,
-                    fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildList {
-                        if (station.genre.isNotBlank()) add(station.genre)
-                        if (station.bitrateKbps > 0) add("${station.bitrateKbps}k")
-                    }.joinToString(" · "),
-                    color = DtvChrome.SecondaryText,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (isActive) {
-                Text(
-                    text = "ON AIR",
-                    color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            } else if (isFavorite) {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = null,
-                    tint = DtvChrome.Gold,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
+        if (isActive) {
+            com.glztv.app.ui.components.AnimatedEqualizerBars(active = true, color = DtvChrome.ElectricBlueSoft, height = 16.dp)
+        } else if (isFavorite) {
+            Icon(Icons.Default.Star, "Favorite", tint = DtvChrome.Gold, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/** Station logo, or a radio icon on the look's color. */
+@Composable
+internal fun RadioArt(logoUrl: String?, name: String?, size: Dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(GlzLooks.palette.radius)).background(DtvChrome.FocusFill),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!logoUrl.isNullOrBlank()) AsyncImage(logoUrl, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Default.Radio, null, tint = DtvChrome.ElectricBlueSoft, modifier = Modifier.size(size * 0.45f))
     }
 }
 
@@ -546,79 +434,14 @@ private fun DtvRadioStationTile(
 private fun DtvRadioTransportButton(
     icon: ImageVector,
     label: String?,
+    description: String? = label,
     active: Boolean = false,
-    activeColor: Color = DtvChrome.ElectricBlue,
     compact: Boolean = false,
     onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(
-                when {
-                    isFocused -> Color.Black
-                    active -> activeColor.copy(alpha = 0.22f)
-                    else -> Color(0xFF171B22)
-                }
-            )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = when {
-                    isFocused -> DtvChrome.ElectricBlue
-                    active -> activeColor
-                    else -> DtvChrome.Divider
-                },
-                shape = RoundedCornerShape(3.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(
-                horizontal = if (label == null) 10.dp else if (compact) 10.dp else 13.dp,
-                vertical = if (compact) 5.dp else 8.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = when {
-                isFocused -> Color.White
-                active -> activeColor
-                else -> DtvChrome.PrimaryText
-            },
-            modifier = Modifier.size(if (compact) 14.dp else 17.dp)
-        )
-        if (label != null) {
-            Text(
-                text = label,
-                color = if (isFocused) Color.White else DtvChrome.PrimaryText,
-                fontSize = if (compact) 11.sp else 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-    }
-}
+) = LookChip(
+    label = label, onClick = onClick, icon = icon, selected = active,
+    height = if (compact) 34.dp else 42.dp, fontSize = 15.sp, contentDescription = description
+)
 
 @Composable
 fun AudioSpectrumVisualizer(

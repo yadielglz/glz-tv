@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -96,6 +97,7 @@ fun AppContextMenuDialog(
     ) {
         Surface(
             modifier = Modifier
+                .keepDpadInside()
                 .width(460.dp)
                 .onKeyEvent { event ->
                     val native = event.nativeKeyEvent
@@ -113,9 +115,8 @@ fun AppContextMenuDialog(
                 }
                 .clickable(enabled = false) {}, // prevent click-through
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF141923),
-            tonalElevation = 12.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+            color = DtvChrome.CardFill,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -182,9 +183,9 @@ fun AppContextMenuDialog(
                                 color = Color.White.copy(alpha = 0.12f)
                             ) {
                                 Text(
-                                    text = "SYSTEM APP",
-                                    color = Color.LightGray,
-                                    fontSize = 9.sp,
+                                    text = "System app",
+                                    color = DtvChrome.SecondaryText,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -193,17 +194,17 @@ fun AppContextMenuDialog(
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
 
                 // Actions List
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ContextMenuActionItem(
                         icon = Icons.Default.PlayArrow,
-                        title = "Open App",
-                        subtitle = "Launch application",
+                        title = "Open",
+                        subtitle = "Start this app",
                         focusRequester = initialFocus,
                         isSafeClick = { isSafeClick() && receivedKeyDownInDialog },
                         onClick = {
@@ -215,8 +216,8 @@ fun AppContextMenuDialog(
                     ContextMenuActionItem(
                         icon = if (app.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                         iconTint = if (app.isFavorite) GoogleTvTokens.StarGold else Color.White,
-                        title = if (app.isFavorite) "Remove from Favorites" else "Pin to Favorites",
-                        subtitle = if (app.isFavorite) "Unpin from home favorite apps" else "Keep at the front of home screen",
+                        title = if (app.isFavorite) "Remove from favorites" else "Add to favorites",
+                        subtitle = if (app.isFavorite) "Take it off the front of the list" else "Keep it at the front of the list",
                         isSafeClick = { isSafeClick() },
                         onClick = {
                             onToggleFavorite()
@@ -226,8 +227,8 @@ fun AppContextMenuDialog(
 
                     ContextMenuActionItem(
                         icon = Icons.Default.Info,
-                        title = "App Info & Permissions",
-                        subtitle = "Storage, permissions, notifications & cache",
+                        title = "App info",
+                        subtitle = "Storage, permissions and notifications",
                         isSafeClick = { isSafeClick() },
                         onClick = {
                             onDismiss()
@@ -237,8 +238,8 @@ fun AppContextMenuDialog(
 
                     ContextMenuActionItem(
                         icon = if (app.isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        title = if (app.isHidden) "Show on Home" else "Hide from Home",
-                        subtitle = if (app.isHidden) "Unhide this app on the home screen" else "Hide this app from the launcher view",
+                        title = if (app.isHidden) "Show in Apps" else "Hide from Apps",
+                        subtitle = if (app.isHidden) "List this app again" else "Stop listing this app",
                         isSafeClick = { isSafeClick() },
                         onClick = {
                             onToggleHide()
@@ -250,8 +251,8 @@ fun AppContextMenuDialog(
                         ContextMenuActionItem(
                             icon = Icons.Default.Delete,
                             iconTint = Color(0xFFFF5252),
-                            title = "Uninstall App",
-                            subtitle = "Remove this application from the device",
+                            title = "Uninstall",
+                            subtitle = "Remove this app from the TV",
                             isSafeClick = { isSafeClick() },
                             onClick = {
                                 onDismiss()
@@ -261,7 +262,7 @@ fun AppContextMenuDialog(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
 
                 // Close Button
                 var isCloseFocused by remember { mutableStateOf(false) }
@@ -276,8 +277,8 @@ fun AppContextMenuDialog(
                             onFocusChange = { isCloseFocused = it }
                         ),
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isCloseFocused) Color.White else Color.White.copy(alpha = 0.08f),
-                    contentColor = if (isCloseFocused) Color.Black else Color.White
+                    color = if (isCloseFocused) DtvChrome.ElectricBlue else DtvChrome.CellFill,
+                    contentColor = if (isCloseFocused) DtvChrome.OnAccent else Color.White
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -285,7 +286,7 @@ fun AppContextMenuDialog(
                     ) {
                         Text(
                             text = "Close",
-                            fontSize = 14.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -322,25 +323,25 @@ private fun ContextMenuActionItem(
                 onFocusChange = { isFocused = it }
             ),
         shape = RoundedCornerShape(12.dp),
-        color = if (isFocused) Color.White else Color(0xFF1E2533),
-        contentColor = if (isFocused) Color.Black else Color.White
+        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CellFill,
+        contentColor = if (isFocused) DtvChrome.OnAccent else Color.White
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (isFocused) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.08f),
+                color = if (isFocused) DtvChrome.OnAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.08f),
                 modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (isFocused) (if (iconTint != Color.White) iconTint else Color.Black) else iconTint,
+                        tint = if (isFocused) DtvChrome.OnAccent else iconTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -351,14 +352,14 @@ private fun ContextMenuActionItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = if (isFocused) Color.Black else Color.White,
-                    fontSize = 14.sp,
+                    color = if (isFocused) DtvChrome.OnAccent else Color.White,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = subtitle,
-                    color = if (isFocused) Color.Black.copy(alpha = 0.7f) else GoogleTvTokens.TextSecondary,
-                    fontSize = 11.sp,
+                    color = if (isFocused) DtvChrome.OnAccent.copy(alpha = 0.7f) else GoogleTvTokens.TextSecondary,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

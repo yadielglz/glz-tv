@@ -1,5 +1,12 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.data.SportsTeam
+import com.glztv.app.ui.theme.DtvSectionHeader
+import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.components.tvPressable
+import com.glztv.app.ui.components.focusRing
+import com.glztv.app.ui.components.LookTag
+import com.glztv.app.ui.components.LookChip
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,12 +114,13 @@ fun SportsScreen(
             addAll(leagues)
         }
     }
-    val filteredGames = remember(games, selectedFilter) {
+    // Live games you can watch on a channel here come first.
+    val filteredGames = remember(games, selectedFilter, channels, guide, now) {
         when (selectedFilter) {
             SPORTS_ALL -> games
             SPORTS_LIVE -> games.filter { it.isLive }
             else -> games.filter { it.league == selectedFilter }
-        }
+        }.sortedBy { g -> if (g.isLive && SportsChannelMatcher.findDirectChannel(g, channels, guide, now) != null) 0 else 1 }
     }
 
     val sportsChannels = remember(channels, guide, now) {
@@ -143,20 +151,9 @@ fun SportsScreen(
             selectedItem = selectedFilter,
             onSelect = { selectedFilter = it },
             trailing = {
-                val liveCount = games.count { it.isLive }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (loading) "UPDATING…" else "$liveCount LIVE · ${games.size} TODAY",
-                        color = DtvChrome.SecondaryText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
-                    )
-                    SportsTickerToggleChip(enabled = tickerEnabled, onClick = onToggleTicker)
-                    SportsRefreshChip(onClick = onRefresh)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LookChip(if (tickerEnabled) "Ticker on" else "Ticker off", onToggleTicker, selected = tickerEnabled, height = 34.dp, fontSize = 14.sp)
+                    LookChip(if (loading) "Updating" else "Refresh", onRefresh, icon = Icons.Default.Refresh, height = 34.dp, fontSize = 14.sp)
                 }
             }
         )
@@ -176,118 +173,13 @@ fun SportsScreen(
                 )
             }
         } else {
-            // Pin currently LIVE directly-tunable games in a crisp "ON NOW" strip above the grid
-            val liveTunable = remember(games, channels, guide, now) {
-                games.filter { it.isLive }
-                    .mapNotNull { g ->
-                        val ch = SportsChannelMatcher.findDirectChannel(g, channels, guide, now)
-                        if (ch != null) g to ch else null
-                    }
-                    .take(6)
-            }
-            if (liveTunable.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0B1018))
-                        .padding(top = 8.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = horizontalPad),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        com.glztv.app.ui.components.PulsingLiveDot(color = DtvChrome.LiveRed, size = 6.dp)
-                        Text(
-                            text = "ON NOW · WATCH LIVE",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.0.sp
-                        )
-                    }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontalPad),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        itemsIndexed(liveTunable, key = { idx, pair -> "on-now-$idx-${pair.first.id}" }) { _, (game, ch) ->
-                            var focused by remember { mutableStateOf(false) }
-                            val awayInt = game.awayTeam.score.toIntOrNull()
-                            val homeInt = game.homeTeam.score.toIntOrNull()
-                            val awayLead = awayInt != null && homeInt != null && awayInt > homeInt
-                            val homeLead = awayInt != null && homeInt != null && homeInt > awayInt
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (focused) Color(0xFF14243B) else Color(0xFF111722))
-                                    .border(
-                                        width = if (focused) 2.dp else 1.dp,
-                                        color = if (focused) DtvChrome.ElectricBlue else DtvChrome.LiveRed.copy(alpha = 0.55f),
-                                        shape = RoundedCornerShape(2.dp)
-                                    )
-                                    .onFocusChanged { focused = it.isFocused }
-                                    .clickable { onWatchChannel(ch) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${game.awayTeam.abbreviation} ",
-                                    color = if (awayLead) Color.White else DtvChrome.SecondaryText,
-                                    fontSize = 13.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = game.awayTeam.score.ifBlank { "0" },
-                                    color = if (awayLead) Color(0xFFFFD43B) else DtvChrome.SecondaryText,
-                                    fontSize = 14.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Black
-                                )
-                                Text(
-                                    text = "—",
-                                    color = DtvChrome.MutedText,
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    text = game.homeTeam.score.ifBlank { "0" },
-                                    color = if (homeLead) Color(0xFFFFD43B) else DtvChrome.SecondaryText,
-                                    fontSize = 14.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Black
-                                )
-                                Text(
-                                    text = " ${game.homeTeam.abbreviation}",
-                                    color = if (homeLead) Color.White else DtvChrome.SecondaryText,
-                                    fontSize = 13.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.16f)))
-                                Text(
-                                    text = "▶ CH ${ch.number.ifBlank { ch.callSign.ifBlank { ch.name } }}",
-                                    color = if (focused) Color.White else DtvChrome.ElectricBlueSoft,
-                                    fontSize = 11.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-            }
-
             val cols = if (viewport.widthDp >= 1080.dp) 3 else 2
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -298,7 +190,6 @@ fun SportsScreen(
                     DtvSportsTabScoreboardCard(
                         game = game,
                         directChannel = directChannel,
-                        guide = guide,
                         modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
                         onClick = { directChannel?.let(onWatchChannel) }
                     )
@@ -307,31 +198,13 @@ fun SportsScreen(
         }
 
         if (sportsChannels.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0E121A))
-                    .padding(top = 8.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "DIRECT SPORTS CHANNELS",
-                    color = DtvChrome.MutedText,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp,
-                    modifier = Modifier.padding(horizontal = horizontalPad)
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = horizontalPad),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DtvSectionHeader("Sports channels", horizontalPad = horizontalPad)
+                LazyRow(contentPadding = PaddingValues(horizontal = horizontalPad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(sportsChannels, key = { idx, ch -> "quick-sp-$idx-${ch.id}-${ch.number}" }) { _, ch ->
-                        QuickSportsChannelChip(
-                            channel = ch,
-                            guide = guide,
-                            onClick = { onWatchChannel(ch) }
+                        LookChip(
+                            listOf(ch.number, ch.callSign.ifBlank { ch.name }).filter { it.isNotBlank() }.joinToString("  "),
+                            { onWatchChannel(ch) }, height = 38.dp, fontSize = 15.sp
                         )
                     }
                 }
@@ -340,392 +213,68 @@ fun SportsScreen(
     }
 }
 
+/** One game: status and channel on top, the two teams with their scores below. */
 @Composable
 private fun DtvSportsTabScoreboardCard(
     game: SportsGame,
     directChannel: Channel?,
-    guide: EpgGuide,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val awayInt = game.awayTeam.score.toIntOrNull()
-    val homeInt = game.homeTeam.score.toIntOrNull()
-    val awayLeading = !game.isUpcoming && ((awayInt != null && homeInt != null && awayInt > homeInt) || game.awayTeam.winner)
-    val homeLeading = !game.isUpcoming && ((awayInt != null && homeInt != null && homeInt > awayInt) || game.homeTeam.winner)
-    val awayColor = when {
-        game.isUpcoming || awayLeading || !homeLeading -> Color.White
-        else -> DtvChrome.MutedText
-    }
-    val homeColor = when {
-        game.isUpcoming || homeLeading || !awayLeading -> Color.White
-        else -> DtvChrome.MutedText
-    }
-
-    val accentColor = when {
-        isFocused -> DtvChrome.ElectricBlue
-        game.isLive -> DtvChrome.LiveRed
-        else -> DtvChrome.CardBorder
-    }
-    val focusScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isFocused) 1.02f else 1.0f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.72f,
-            stiffness = 450f
-        ),
-        label = "sports_card_scale"
-    )
-
-    Row(
-        modifier = modifier
+    var focused by remember { mutableStateOf(false) }
+    val away = game.awayTeam.score.toIntOrNull()
+    val home = game.homeTeam.score.toIntOrNull()
+    val awayLeads = !game.isUpcoming && ((away != null && home != null && away > home) || game.awayTeam.winner)
+    val homeLeads = !game.isUpcoming && ((away != null && home != null && home > away) || game.homeTeam.winner)
+    val radius = GlzLooks.palette.cardRadius
+    Column(
+        modifier
             .fillMaxWidth()
-            .height(114.dp)
-            .graphicsLayer {
-                scaleX = focusScale
-                scaleY = focusScale
-            }
-            .clip(RoundedCornerShape(2.dp))
-            .background(if (isFocused) Color(0xFF0E1622) else Color.Transparent)
-            .then(if (!isFocused) Modifier.background(DtvChrome.CardGradient) else Modifier)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(2.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .height(126.dp)
+            .focusRing(focused, radius)
+            .clip(RoundedCornerShape(radius))
+            .background(if (focused) DtvChrome.FocusFill else if (game.isLive) DtvChrome.CellFill else DtvChrome.CardFill)
+            .tvPressable({ focused = it }, onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(accentColor))
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Flush pill-free dark broadcast top strip: League + Clock left | Direct Channel right
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0C1018))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = game.subLeague,
-                        color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 11.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
-                    )
-                    if (game.isLive) {
-                        DtvBadge(
-                            text = game.clockPeriodLabel,
-                            color = DtvChrome.ElectricBlue,
-                            style = DtvBadgeStyle.Tint,
-                            textColor = DtvChrome.ElectricBlueSoft,
-                            height = 20.dp
-                        )
-                    } else if (game.isFinal) {
-                        DtvBadge(
-                            text = game.clockPeriodLabel,
-                            color = Color.White,
-                            style = DtvBadgeStyle.Tint,
-                            textColor = Color(0xFFD0D7E2),
-                            height = 20.dp
-                        )
-                    } else if (game.clockPeriodLabel.isNotBlank()) {
-                        DtvBadge(
-                            text = game.clockPeriodLabel,
-                            color = Color(0xFF4A525E),
-                            style = DtvBadgeStyle.Outline,
-                            height = 20.dp
-                        )
-                    }
-                }
-                if (directChannel != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        GoogleTvChannelLogo(channel = directChannel, size = 14.dp, guide = guide, shape = RoundedCornerShape(2.dp))
-                        Text(
-                            text = buildString {
-                                append("▶ ")
-                                if (directChannel.number.isNotBlank()) append("CH ${directChannel.number} · ")
-                                append(directChannel.callSign.ifBlank { directChannel.name })
-                            },
-                            color = if (isFocused) Color.White else DtvChrome.ElectricBlueSoft,
-                            fontSize = 10.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    Text(
-                        text = game.primaryBroadcast.takeIf { it.isNotBlank() }?.let { "TV: $it" } ?: "SCOREBOARD",
-                        color = DtvChrome.MutedText,
-                        fontSize = 10.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Crisp 1dp hairline divider
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-
-            // 2-Row Broadcast Box Score with bigger 30dp logos & Yellow lead/winning tabular scores
-            val tabular = TextStyle(fontFeatureSettings = "tnum")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceEvenly
-            ) {
-                // Away Team Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (game.awayTeam.logoUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = game.awayTeam.logoUrl,
-                                contentDescription = game.awayTeam.abbreviation,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                        Text(
-                            text = game.awayTeam.rankedShortName,
-                            color = awayColor,
-                            fontSize = 16.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = if (awayLeading || game.isUpcoming) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (!game.isUpcoming) {
-                        Text(
-                            text = game.awayTeam.score.ifBlank { "0" },
-                            color = if (awayLeading) Color(0xFFFFD43B) else awayColor,
-                            fontSize = 21.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = if (awayLeading) FontWeight.Black else FontWeight.SemiBold,
-                            style = tabular,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
-
-                // Home Team Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (game.homeTeam.logoUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = game.homeTeam.logoUrl,
-                                contentDescription = game.homeTeam.abbreviation,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                        Text(
-                            text = game.homeTeam.rankedShortName,
-                            color = homeColor,
-                            fontSize = 16.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = if (homeLeading || game.isUpcoming) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (!game.isUpcoming) {
-                        Text(
-                            text = game.homeTeam.score.ifBlank { "0" },
-                            color = if (homeLeading) Color(0xFFFFD43B) else homeColor,
-                            fontSize = 21.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = if (homeLeading) FontWeight.Black else FontWeight.SemiBold,
-                            style = tabular,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SportsTickerToggleChip(enabled: Boolean, onClick: () -> Unit) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(
-                when {
-                    isFocused -> DtvChrome.ElectricBlue
-                    enabled -> DtvChrome.ElectricBlue.copy(alpha = 0.25f)
-                    else -> Color(0xFF1A202B)
-                }
-            )
-            .border(
-                1.dp,
-                when {
-                    isFocused -> Color.White
-                    enabled -> DtvChrome.ElectricBlue
-                    else -> DtvChrome.Divider
-                },
-                RoundedCornerShape(3.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(if (enabled) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText)
-        )
-        Text(
-            text = if (enabled) "TICKER ON" else "TICKER OFF",
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp
-        )
-    }
-}
-
-@Composable
-private fun QuickSportsChannelChip(
-    channel: Channel,
-    guide: EpgGuide,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isFocused) Color.Black else Color(0xFF151A22))
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.Divider,
-                shape = RoundedCornerShape(4.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        GoogleTvChannelLogo(channel = channel, size = 20.dp, guide = guide, shape = RoundedCornerShape(2.dp))
-        if (channel.number.isNotBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (game.isLive) LookTag("Live", fontSize = 12.sp)
             Text(
-                text = channel.number,
-                color = DtvChrome.ElectricBlueSoft,
-                fontSize = 11.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold
+                listOf(game.subLeague, game.clockPeriodLabel).filter { it.isNotBlank() }.joinToString(", "),
+                color = DtvChrome.PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (directChannel != null) {
+                    listOf(directChannel.number, directChannel.callSign.ifBlank { directChannel.name }).filter { it.isNotBlank() }.joinToString(" ")
+                } else if (game.primaryBroadcast.isNotBlank()) "on ${game.primaryBroadcast}" else "",
+                color = if (directChannel != null) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                fontSize = 14.sp, fontWeight = if (directChannel != null) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1
             )
         }
-        Text(
-            text = channel.callSign.ifBlank { channel.name },
-            color = if (isFocused) Color.White else DtvChrome.PrimaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        SportsTeamRow(game.awayTeam, game.isUpcoming, awayLeads, dim = homeLeads)
+        SportsTeamRow(game.homeTeam, game.isUpcoming, homeLeads, dim = awayLeads)
     }
 }
 
 @Composable
-private fun SportsRefreshChip(onClick: () -> Unit) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (isFocused) DtvChrome.ElectricBlue else Color(0xFF1A202B))
-            .border(1.dp, if (isFocused) Color.White else DtvChrome.Divider, RoundedCornerShape(3.dp))
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(Icons.Default.Refresh, contentDescription = "Refresh Scores", tint = Color.White, modifier = Modifier.size(12.dp))
-        Text("REFRESH", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+private fun SportsTeamRow(team: SportsTeam, upcoming: Boolean, leads: Boolean, dim: Boolean) {
+    val color = if (dim) DtvChrome.SecondaryText else DtvChrome.PrimaryText
+    val weight = if (leads || upcoming) FontWeight.Bold else FontWeight.Medium
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (team.logoUrl.isNotBlank()) {
+            AsyncImage(team.logoUrl, team.abbreviation, Modifier.size(30.dp), contentScale = ContentScale.Fit)
+        }
+        Text(
+            team.rankedShortName, color = color, fontSize = 18.sp, fontWeight = weight,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+        )
+        if (!upcoming) {
+            Text(
+                team.score.ifBlank { "0" }, color = if (leads) DtvChrome.Gold else color, fontSize = 23.sp, fontWeight = weight,
+                style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1
+            )
+        }
     }
 }

@@ -1,5 +1,11 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.sentenceCase
+import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.components.tvPressable
+import com.glztv.app.ui.components.focusRing
+import com.glztv.app.ui.components.LookProgress
+import com.glztv.app.ui.components.LookChip
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -224,7 +230,7 @@ fun MoviesScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "No Movies Available",
+                        text = "No movies yet",
                         color = DtvChrome.PrimaryText,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium
@@ -238,7 +244,7 @@ fun MoviesScreen(
             }
         } else {
             // Cinematic Full-Bleed Featured Hero Spotlight
-            val heroHeight = if (viewport.isCompactHeight) 186.dp else 224.dp
+            val heroHeight = if (viewport.isCompactHeight) 204.dp else 236.dp
             CinematicHeroSpotlight(
                 target = displaySpotlight,
                 vodProgress = vodProgress,
@@ -560,7 +566,7 @@ private fun CinematicHeroSpotlight(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .background(Color(0xFF070A10))
+            .background(DtvChrome.ScreenBg)
             .clipToBounds()
     ) {
         // Full-bleed backdrop artwork
@@ -580,11 +586,11 @@ private fun CinematicHeroSpotlight(
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.00f to Color(0xFA06080B),
-                            0.36f to Color(0xEB06080B),
-                            0.62f to Color(0xA606080B),
-                            0.84f to Color(0x3D06080B),
-                            1.00f to Color(0x1F06080B)
+                            0.00f to DtvChrome.ScreenBg.copy(alpha = 0.98f),
+                            0.36f to DtvChrome.ScreenBg.copy(alpha = 0.92f),
+                            0.62f to DtvChrome.ScreenBg.copy(alpha = 0.65f),
+                            0.84f to DtvChrome.ScreenBg.copy(alpha = 0.24f),
+                            1.00f to DtvChrome.ScreenBg.copy(alpha = 0.12f)
                         )
                     )
                 )
@@ -596,7 +602,7 @@ private fun CinematicHeroSpotlight(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.00f to Color(0x3806080B),
+                            0.00f to DtvChrome.ScreenBg.copy(alpha = 0.22f),
                             0.55f to Color.Transparent,
                             1.00f to DtvChrome.ScreenBg
                         )
@@ -614,53 +620,33 @@ private fun CinematicHeroSpotlight(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)) {
                 Text(
-                    text = eyebrow,
+                    text = eyebrow.sentenceCase(),
                     color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = title,
                     color = Color.White,
-                    fontSize = if (compact) 23.sp else 28.sp,
+                    fontSize = if (compact) 30.sp else 34.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Metadata Pills Row (Year · Runtime · Series Badge · Genres · CC)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (seriesBadge != null) {
-                        MovieMetaPill(
-                            text = seriesBadge,
-                            accent = true
-                        )
-                    }
-                    releaseYear?.let { year ->
-                        MovieMetaPill(text = year.toString())
-                    }
-                    runtimeMinutes?.takeIf { it > 0 }?.let { mins ->
-                        MovieMetaPill(text = formatRuntimeMinutes(mins))
-                    }
-                    genres.take(3).forEach { genre ->
-                        MovieMetaPill(text = genre)
-                    }
-                    if (hasCc) {
-                        MovieMetaPill(text = "CC")
-                    }
-                }
+                MovieFacts(
+                    listOfNotNull(
+                        seriesBadge, releaseYear?.toString(), runtimeMinutes?.takeIf { it > 0 }?.let(::formatRuntimeMinutes),
+                        *genres.take(3).toTypedArray(), "CC".takeIf { hasCc }
+                    )
+                )
 
                 if (description.isNotBlank()) {
                     Text(
                         text = description,
                         color = DtvChrome.PrimaryText.copy(alpha = 0.86f),
-                        fontSize = if (compact) 12.sp else 13.sp,
-                        lineHeight = if (compact) 17.sp else 18.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
                         maxLines = if (compact) 2 else 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -677,9 +663,9 @@ private fun CinematicHeroSpotlight(
                         val movie = target.movie
                         DtvActionButton(
                             label = if (progressEntry != null) {
-                                "Resume · ${GlzHubManager.formatResumeTime(progressEntry.positionSec)}"
+                                "Resume at ${GlzHubManager.formatResumeTime(progressEntry.positionSec)}"
                             } else {
-                                "Play Movie"
+                                "Play"
                             },
                             primary = true,
                             showPlayIcon = true,
@@ -697,7 +683,7 @@ private fun CinematicHeroSpotlight(
                     is MoviesSpotlightTarget.Series -> {
                         val group = target.group
                         DtvActionButton(
-                            label = "Browse Episodes",
+                            label = "See episodes",
                             primary = true,
                             showPlayIcon = true,
                             onClick = { onOpenSeries(group) }
@@ -708,7 +694,7 @@ private fun CinematicHeroSpotlight(
                                 "S${it.seasonNumber}E${it.episodeNumber}"
                             } ?: "Episode"
                             DtvActionButton(
-                                label = "Resume $epCode · ${GlzHubManager.formatResumeTime(progressEntry.positionSec)}",
+                                label = "Resume $epCode at ${GlzHubManager.formatResumeTime(progressEntry.positionSec)}",
                                 primary = false,
                                 showPlayIcon = false,
                                 onClick = { onWatchMovie(resumeEpisode) }
@@ -737,44 +723,17 @@ private fun CinematicHeroSpotlight(
             }
         }
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .align(Alignment.BottomCenter)
-                .background(DtvChrome.Divider.copy(alpha = 0.7f))
-        )
     }
 }
 
+/** Year, runtime, genres… as one plain line. */
 @Composable
-private fun MovieMetaPill(
-    text: String,
-    accent: Boolean = false
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(
-                if (accent) DtvChrome.ElectricBlue.copy(alpha = 0.22f)
-                else Color(0xCC141A24)
-            )
-            .border(
-                width = 1.dp,
-                color = if (accent) DtvChrome.ElectricBlueSoft.copy(alpha = 0.65f)
-                else Color.White.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(4.dp)
-            )
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            color = if (accent) DtvChrome.ElectricBlueSoft else DtvChrome.PrimaryText,
-            fontSize = 11.sp,
-            fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
-    }
+private fun MovieFacts(facts: List<String>, modifier: Modifier = Modifier) {
+    if (facts.isEmpty()) return
+    Text(
+        facts.joinToString(", "), color = DtvChrome.SecondaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier
+    )
 }
 
 @Composable
@@ -786,121 +745,40 @@ private fun DtvSeriesPosterCard(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
     val showProgress = progressFraction != null && progressFraction > 0f
-    val countBadge = remember(series.seasonCount, series.totalEpisodes) {
-        formatSeriesCountBadge(series.seasonCount, series.totalEpisodes)
-    }
+    val radius = GlzLooks.palette.radius
     Box(
         modifier = modifier
             .width(136.dp)
             .height(184.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color(0xFF13171E))
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(5.dp)
-            )
-            .onFocusChanged {
-                val focused = it.isFocused
+            .focusRing(isFocused, radius)
+            .clip(RoundedCornerShape(radius))
+            .background(DtvChrome.CellFill)
+            .tvPressable({ focused ->
                 if (focused && !isFocused) onFocused?.invoke()
                 isFocused = focused
-            }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            true
-                        }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            }, onClick)
     ) {
         val art = series.posterUrl.ifBlank { series.backdropUrl }
         if (art.isNotBlank()) {
-            AsyncImage(
-                model = art,
-                contentDescription = series.seriesTitle,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            AsyncImage(art, series.seriesTitle, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color(0x5506080B),
-                            0.45f to Color.Transparent,
-                            1.00f to Color(0xF005070A)
-                        )
-                    )
-                )
-        )
-        // Top-left SERIES badge
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(DtvChrome.ElectricBlue.copy(alpha = 0.88f))
-                .padding(horizontal = 5.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = "SERIES",
-                color = Color.White,
-                fontSize = 9.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp
-            )
-        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to DtvChrome.ScreenBg.copy(alpha = 0.95f))))
         Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (showProgress) 10.dp else 8.dp),
+            Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = if (showProgress) 13.dp else 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = series.seriesTitle,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 14.sp
+                series.seriesTitle, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = countBadge,
-                color = DtvChrome.ElectricBlueSoft,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                "Series, ${series.totalEpisodes} episode${if (series.totalEpisodes == 1) "" else "s"}",
+                color = DtvChrome.SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         if (showProgress && progressFraction != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.65f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progressFraction.coerceIn(0.03f, 1f))
-                        .fillMaxHeight()
-                        .background(DtvChrome.ElectricBlue)
-                )
-            }
+            LookProgress(progressFraction.coerceIn(0.03f, 1f), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
         }
     }
 }
@@ -952,12 +830,12 @@ private fun SeriesDrillInView(
         topBar?.invoke()
 
         // Series Hero Banner
-        val bannerHeight = if (viewport.isCompactHeight) 168.dp else 196.dp
+        val bannerHeight = if (viewport.isCompactHeight) 196.dp else 212.dp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(bannerHeight)
-                .background(Color(0xFF070A10))
+                .background(DtvChrome.ScreenBg)
                 .clipToBounds()
         ) {
             val backdrop = series.backdropUrl.ifBlank { series.posterUrl }
@@ -975,10 +853,10 @@ private fun SeriesDrillInView(
                     .background(
                         Brush.horizontalGradient(
                             colorStops = arrayOf(
-                                0.00f to Color(0xFA06080B),
-                                0.42f to Color(0xEB06080B),
-                                0.72f to Color(0x9906080B),
-                                1.00f to Color(0x3306080B)
+                                0.00f to DtvChrome.ScreenBg.copy(alpha = 0.98f),
+                                0.42f to DtvChrome.ScreenBg.copy(alpha = 0.92f),
+                                0.72f to DtvChrome.ScreenBg.copy(alpha = 0.60f),
+                                1.00f to DtvChrome.ScreenBg.copy(alpha = 0.20f)
                             )
                         )
                     )
@@ -995,19 +873,19 @@ private fun SeriesDrillInView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SeriesBackChip(onClick = onBack)
-                    MovieMetaPill(
-                        text = formatSeriesCountBadge(series.seasonCount, series.totalEpisodes),
-                        accent = true
+                    MovieFacts(
+                        listOfNotNull(
+                            formatSeriesCountBadge(series.seasonCount, series.totalEpisodes), series.releaseYear?.toString(),
+                            *series.genres.take(2).toTypedArray()
+                        )
                     )
-                    series.releaseYear?.let { MovieMetaPill(text = it.toString()) }
-                    series.genres.take(2).forEach { MovieMetaPill(text = it) }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = series.seriesTitle,
                         color = Color.White,
-                        fontSize = if (viewport.isCompactHeight) 22.sp else 26.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1016,8 +894,8 @@ private fun SeriesDrillInView(
                         Text(
                             text = series.description,
                             color = DtvChrome.PrimaryText.copy(alpha = 0.84f),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1030,7 +908,7 @@ private fun SeriesDrillInView(
                         val primaryMeta = primaryEp.resolvedSeriesMetadata()
                         val code = primaryMeta?.let { "S${it.seasonNumber}E${it.episodeNumber}" } ?: "Ep 1"
                         val label = if (resumeTarget != null) {
-                            "Resume $code · ${GlzHubManager.formatResumeTime(resumeTarget.second.positionSec)}"
+                            "Resume $code at ${GlzHubManager.formatResumeTime(resumeTarget.second.positionSec)}"
                         } else {
                             "Play $code"
                         }
@@ -1051,13 +929,6 @@ private fun SeriesDrillInView(
                     }
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(DtvChrome.Divider)
-            )
         }
 
         // Season Selector Tabs
@@ -1104,51 +975,8 @@ private fun SeriesDrillInView(
 }
 
 @Composable
-private fun SeriesBackChip(onClick: () -> Unit) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isFocused) DtvChrome.ElectricBlue else Color(0xCC161C26))
-            .border(
-                width = 1.dp,
-                color = if (isFocused) Color.White else DtvChrome.Divider,
-                shape = RoundedCornerShape(4.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back to Movies",
-            tint = Color.White,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = "Movies",
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
+private fun SeriesBackChip(onClick: () -> Unit) =
+    LookChip("Movies", onClick, icon = Icons.AutoMirrored.Filled.ArrowBack, height = 34.dp, fontSize = 14.sp, contentDescription = "Back to Movies")
 
 @Composable
 private fun SeriesEpisodeCard(
@@ -1160,199 +988,52 @@ private fun SeriesEpisodeCard(
     onRestart: (() -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
     val meta = remember(episode) { episode.resolvedSeriesMetadata() }
-    val epCode = meta?.let {
-        String.format(Locale.US, "S%02dE%02d", it.seasonNumber, it.episodeNumber)
-    } ?: "EP"
     val epNumberLabel = meta?.let { "Episode ${it.episodeNumber}" } ?: "Episode"
     val epDisplayTitle = remember(episode) { episode.displayEpisodeTitle() }
     val thumbUrl = episode.backdropUrl.ifBlank { episode.posterUrl }.ifBlank { fallbackArtwork }
 
+    val radius = GlzLooks.palette.cardRadius
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isFocused) Color(0xFF141E2E) else Color(0xFF0E121A))
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onWatch()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onWatch)
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .focusRing(isFocused, radius)
+            .clip(RoundedCornerShape(radius))
+            .background(if (isFocused) DtvChrome.FocusFill else DtvChrome.CardFill)
+            .tvPressable({ isFocused = it }, onWatch)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 16:9 Episode Thumbnail with Code Badge + Resume Progress Bar
-        Box(
-            modifier = Modifier
-                .width(164.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF171C24))
-        ) {
+        Box(Modifier.width(164.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(GlzLooks.palette.radius)).background(DtvChrome.CellFill)) {
             if (thumbUrl.isNotBlank()) {
-                AsyncImage(
-                    model = thumbUrl,
-                    contentDescription = epDisplayTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (isFocused) 0.18f else 0.34f))
-            )
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = if (isFocused) 0.98f else 0.78f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(30.dp)
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xCC06080B))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = epCode,
-                    color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 10.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold
-                )
+                AsyncImage(thumbUrl, epDisplayTitle, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.Default.PlayArrow, null, tint = DtvChrome.SecondaryText, modifier = Modifier.align(Alignment.Center).size(34.dp))
             }
             if (progressEntry != null && progressEntry.fraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .background(Color.Black.copy(alpha = 0.72f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progressEntry.fraction.coerceIn(0.03f, 1f))
-                            .fillMaxHeight()
-                            .background(DtvChrome.ElectricBlue)
-                    )
-                }
+                LookProgress(progressEntry.fraction.coerceIn(0.03f, 1f), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
         }
-
-        // Episode Metadata
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = epNumberLabel.uppercase(Locale.ROOT),
-                    color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            MovieFacts(
+                listOfNotNull(
+                    epNumberLabel, episode.runtimeMinutes?.takeIf { it > 0 }?.let(::formatRuntimeMinutes),
+                    progressEntry?.let { "resume at ${GlzHubManager.formatResumeTime(it.positionSec)}" }
                 )
-                episode.runtimeMinutes?.takeIf { it > 0 }?.let { mins ->
-                    MovieMetaPill(text = formatRuntimeMinutes(mins))
-                }
-                if (progressEntry != null) {
-                    MovieMetaPill(
-                        text = "Resume · ${GlzHubManager.formatResumeTime(progressEntry.positionSec)}",
-                        accent = true
-                    )
-                }
-            }
+            )
             Text(
-                text = epDisplayTitle,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                epDisplayTitle, color = DtvChrome.PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (episode.description.isNotBlank()) {
                 Text(
-                    text = episode.description,
-                    color = DtvChrome.SecondaryText,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    episode.description, color = DtvChrome.SecondaryText, fontSize = 14.sp, lineHeight = 18.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
         }
-
-        if (onRestart != null) {
-            var restartFocused by remember { mutableStateOf(false) }
-            val restartInteraction = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (restartFocused) DtvChrome.ElectricBlue else Color(0xFF171C26))
-                    .border(
-                        width = 1.dp,
-                        color = if (restartFocused) Color.White else DtvChrome.Divider,
-                        shape = RoundedCornerShape(4.dp)
-                    )
-                    .onFocusChanged { restartFocused = it.isFocused }
-                    .onKeyEvent { keyEvent ->
-                        if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                            when (keyEvent.nativeKeyEvent.keyCode) {
-                                KeyEvent.KEYCODE_DPAD_CENTER,
-                                KeyEvent.KEYCODE_ENTER,
-                                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                    onRestart()
-                                    return@onKeyEvent true
-                                }
-                            }
-                        }
-                        false
-                    }
-                    .clickable(interactionSource = restartInteraction, indication = null, onClick = onRestart)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Replay,
-                    contentDescription = "Restart episode",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Restart",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
+        if (onRestart != null) LookChip("Restart", onRestart, icon = Icons.Default.Replay, height = 38.dp, fontSize = 14.sp)
     }
 }
 
@@ -1367,7 +1048,7 @@ private fun formatRuntimeMinutes(minutes: Int): String {
 }
 
 private fun formatSeriesCountBadge(seasons: Int, episodes: Int): String {
-    val sLabel = if (seasons == 1) "1 Season" else "$seasons Seasons"
-    val eLabel = if (episodes == 1) "1 Episode" else "$episodes Episodes"
-    return "$sLabel · $eLabel"
+    val sLabel = if (seasons == 1) "1 season" else "$seasons seasons"
+    val eLabel = if (episodes == 1) "1 episode" else "$episodes episodes"
+    return "$sLabel, $eLabel"
 }

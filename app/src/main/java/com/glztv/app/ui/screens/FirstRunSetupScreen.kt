@@ -1,5 +1,6 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.DtvChrome
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -182,14 +183,6 @@ fun FirstRunSetupScreen(
         modifier = modifier
             .fillMaxSize()
             .background(GoogleTvTokens.BackgroundDark)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.14f),
-                        Color.Transparent
-                    )
-                )
-            )
             .padding(horizontal = viewport.safeHorizontal, vertical = viewport.safeVertical)
     ) {
         Row(
@@ -209,7 +202,6 @@ fun FirstRunSetupScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = accent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
                         modifier = Modifier.size(54.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -222,7 +214,7 @@ fun FirstRunSetupScreen(
                         }
                     }
                     Text(
-                        text = "GLZ TV Setup",
+                        text = "Set up GLZ TV",
                         color = Color.White,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold
@@ -247,7 +239,7 @@ fun FirstRunSetupScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = when {
-                                    completed -> Color(0xFF00E676).copy(alpha = 0.2f)
+                                    completed -> Color(0xFF7ED9A0).copy(alpha = 0.2f)
                                     active -> accent
                                     else -> Color.White.copy(alpha = 0.08f)
                                 },
@@ -258,13 +250,13 @@ fun FirstRunSetupScreen(
                                         Icon(
                                             Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = Color(0xFF00E676),
+                                            tint = Color(0xFF7ED9A0),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     } else {
                                         Text(
                                             text = "${s.index}",
-                                            color = if (active) Color(0xFF001F2A) else GoogleTvTokens.TextSecondary,
+                                            color = if (active) DtvChrome.OnAccent else GoogleTvTokens.TextSecondary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -281,7 +273,7 @@ fun FirstRunSetupScreen(
                                 Text(
                                     text = s.subtitle,
                                     color = GoogleTvTokens.TextSecondary,
-                                    fontSize = 12.sp
+                                    fontSize = 13.sp
                                 )
                             }
                         }
@@ -291,7 +283,7 @@ fun FirstRunSetupScreen(
                 Text(
                     text = "GLZ TV v${BuildConfig.VERSION_NAME}",
                     color = GoogleTvTokens.TextSecondary.copy(alpha = 0.65f),
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -301,10 +293,8 @@ fun FirstRunSetupScreen(
                 modifier = Modifier
                     .weight(0.58f)
                     .fillMaxHeight(),
-                shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF16181D),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                tonalElevation = 10.dp
+                shape = RoundedCornerShape(18.dp),
+                color = DtvChrome.CardFill
             ) {
                 AnimatedContent(
                     targetState = step,
@@ -406,18 +396,17 @@ private fun WelcomeStepPane(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SetupFeatureTile(Icons.Default.LiveTv, "Live TV & EPG", "Instant zapping & guide", Modifier.weight(1f))
-                SetupFeatureTile(Icons.Default.Radio, "GLZ Radio", "Live audio & visualizer", Modifier.weight(1f))
-                SetupFeatureTile(Icons.Default.WbSunny, "Weather", "Local live forecast", Modifier.weight(1f))
+                SetupFeatureTile(Icons.Default.LiveTv, "Live TV", "Channels and guide", Modifier.weight(1f))
+                SetupFeatureTile(Icons.Default.Radio, "GLZ Radio", "Music and talk", Modifier.weight(1f))
+                SetupFeatureTile(Icons.Default.WbSunny, "Weather", "Your local forecast", Modifier.weight(1f))
             }
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "LANGUAGE / IDIOMA",
+                text = "Language / Idioma",
                 color = GoogleTvTokens.TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlzSectionActionButton(
@@ -440,12 +429,12 @@ private fun WelcomeStepPane(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
         ) {
             GlzSectionActionButton(
-                label = "Skip Setup",
+                label = "Skip",
                 onClick = onSkip,
                 accent = accent
             )
             GlzSectionActionButton(
-                label = "Continue to Pairing",
+                label = "Continue",
                 primary = true,
                 onClick = onContinue,
                 accent = accent,
@@ -500,8 +489,7 @@ private fun PairingStepPane(
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = GoogleTvTokens.SurfaceCard,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+                color = DtvChrome.CellFill,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -531,11 +519,10 @@ private fun PairingStepPane(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "PAIRING CODE",
+                            text = "Pairing code",
                             color = accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
                         )
                         if (loading && pairingCode == null) {
                             CircularProgressIndicator(
@@ -548,14 +535,14 @@ private fun PairingStepPane(
                                 text = pairingCode ?: "------",
                                 color = Color.White,
                                 fontSize = 34.sp,
-                                fontWeight = FontWeight.Black,
+                                fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 4.sp
                             )
                         }
                         Text(
                             text = statusText,
                             color = GoogleTvTokens.TextSecondary,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         )
                     }
                 }
@@ -572,7 +559,7 @@ private fun PairingStepPane(
                 accent = accent
             )
             GlzSectionActionButton(
-                label = "New Code",
+                label = "New code",
                 icon = Icons.Default.Refresh,
                 onClick = onRefreshCode,
                 enabled = !loading,
@@ -615,21 +602,21 @@ private fun DownloadConfirmPane(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (done) Color(0xFF00E676).copy(alpha = 0.16f) else accent.copy(alpha = 0.16f),
+                color = if (done) Color(0xFF7ED9A0).copy(alpha = 0.16f) else accent.copy(alpha = 0.16f),
                 modifier = Modifier.size(68.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = if (done) Color(0xFF00E676) else accent,
+                        tint = if (done) Color(0xFF7ED9A0) else accent,
                         modifier = Modifier.size(34.dp)
                     )
                 }
             }
 
             Text(
-                text = if (done) "You're All Set!" else "Setting Up GLZ TV…",
+                text = if (done) "You're all set" else "Setting up GLZ TV",
                 color = Color.White,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
@@ -654,14 +641,14 @@ private fun DownloadConfirmPane(
                     .fillMaxWidth(0.85f)
                     .height(6.dp)
                     .clip(RoundedCornerShape(999.dp)),
-                color = if (done) Color(0xFF00E676) else accent,
+                color = if (done) Color(0xFF7ED9A0) else accent,
                 trackColor = Color.White.copy(alpha = 0.12f)
             )
 
             Text(
-                text = "$progress% · $statusText",
+                text = "$progress%, $statusText",
                 color = GoogleTvTokens.TextSecondary,
-                fontSize = 12.sp
+                fontSize = 13.sp
             )
         }
 
@@ -670,7 +657,7 @@ private fun DownloadConfirmPane(
             horizontalArrangement = Arrangement.End
         ) {
             GlzSectionActionButton(
-                label = if (done) "Start Watching" else "Please wait…",
+                label = if (done) "Start watching" else "One moment",
                 primary = true,
                 enabled = done,
                 onClick = onFinish,
@@ -691,8 +678,7 @@ private fun SetupFeatureTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        color = GoogleTvTokens.SurfaceCard,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        color = DtvChrome.CellFill
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -705,7 +691,7 @@ private fun SetupFeatureTile(
                 modifier = Modifier.size(20.dp)
             )
             Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = GoogleTvTokens.TextSecondary, fontSize = 11.sp)
+            Text(subtitle, color = GoogleTvTokens.TextSecondary, fontSize = 14.sp)
         }
     }
 }

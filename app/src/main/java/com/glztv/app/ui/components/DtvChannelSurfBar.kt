@@ -38,8 +38,8 @@ import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.formatDtvCompactTime
 
-private val SurfBarGradient = Brush.verticalGradient(
-    listOf(Color(0xF0151A22), Color(0xF50B0E14))
+private val SurfBarGradient: Brush get() = Brush.verticalGradient(
+    listOf(DtvChrome.osdPanel, DtvChrome.osdPanel)
 )
 
 /**
@@ -80,17 +80,9 @@ fun DtvChannelSurfBar(
                 if (isCompact) Modifier.fillMaxWidth().widthIn(max = 680.dp)
                 else Modifier.widthIn(min = 460.dp, max = 680.dp)
             )
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(SurfBarGradient)
-            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(4.dp))
     ) {
-        // Crisp 2dp electric-blue top accent bar
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(DtvChrome.ElectricBlue)
-        )
 
         Row(
             modifier = Modifier
@@ -123,7 +115,7 @@ fun DtvChannelSurfBar(
                 channel = surfChannel,
                 size = 42.dp,
                 guide = guide,
-                shape = RoundedCornerShape(4.dp)
+                shape = RoundedCornerShape(12.dp)
             )
 
             // Channel Number + Name + Show Title + Progress
@@ -136,10 +128,9 @@ fun DtvChannelSurfBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = surfChannel.number.ifBlank { "LIVE" },
+                        text = surfChannel.number.ifBlank { "Live" },
                         color = DtvChrome.ElectricBlueSoft,
                         fontSize = 15.sp,
-                        fontFamily = BarlowCondensedFontFamily,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
@@ -157,7 +148,7 @@ fun DtvChannelSurfBar(
                 Text(
                     text = showTitle,
                     color = DtvChrome.PrimaryText,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -175,7 +166,7 @@ fun DtvChannelSurfBar(
                     Text(
                         text = timeRange,
                         color = DtvChrome.SecondaryText,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         maxLines = 1
                     )
                     if (currentProgramme != null) {
@@ -205,29 +196,22 @@ fun DtvChannelSurfBar(
                 Box(
                     modifier = Modifier
                         .background(
-                            if (isCurrentChannel) Color(0xFF1E242E) else DtvChrome.ElectricBlue.copy(alpha = 0.22f),
-                            RoundedCornerShape(2.dp)
-                        )
-                        .border(
-                            1.dp,
-                            if (isCurrentChannel) DtvChrome.Divider else DtvChrome.ElectricBlue.copy(alpha = 0.7f),
-                            RoundedCornerShape(2.dp)
+                            if (isCurrentChannel) DtvChrome.FocusFill else DtvChrome.ElectricBlue.copy(alpha = 0.22f),
+                            RoundedCornerShape(6.dp)
                         )
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isCurrentChannel) "CURRENT" else "TUNING…",
+                        text = if (isCurrentChannel) "Watching" else "Tuning",
                         color = if (isCurrentChannel) DtvChrome.SecondaryText else DtvChrome.ElectricBlueSoft,
-                        fontSize = 10.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
-                    text = if (isCurrentChannel) "▲▼ Surf" else "OK now · Back cancel",
+                    text = if (isCurrentChannel) "Up or down to browse" else "OK now, Back to cancel",
                     color = DtvChrome.MutedText,
-                    fontSize = 10.sp,
+                    fontSize = 13.sp,
                     maxLines = 1
                 )
             }
@@ -262,9 +246,8 @@ fun DtvChannelNumberHud(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(SurfBarGradient)
-            .border(1.5.dp, DtvChrome.ElectricBlue, RoundedCornerShape(4.dp))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -274,22 +257,20 @@ fun DtvChannelNumberHud(
                 channel = matchedChannel,
                 size = 34.dp,
                 guide = guide,
-                shape = RoundedCornerShape(4.dp)
+                shape = RoundedCornerShape(12.dp)
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                text = "CH $digits",
+                text = digits,
                 color = Color.White,
-                fontSize = 24.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold
             )
             Text(
-                text = matchedChannel?.name ?: "Searching lineup…",
-                color = if (matchedChannel != null) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-                fontSize = 12.sp,
+                text = matchedChannel?.name ?: "No channel with that number yet",
+                color = if (matchedChannel != null) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

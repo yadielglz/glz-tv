@@ -82,17 +82,17 @@ fun ExitAppConfirmationDialog(
     val options = if (isRadioMode) {
         listOf(
             ExitOption(
-                label = if (isMobile) "Keep Radio Playing" else "Keep Radio",
+                label = if (isMobile) "Keep radio playing" else "Keep radio",
                 variant = ExitButtonVariant.Primary,
                 onSelect = onKeepRadio
             ),
-            ExitOption("Close App", ExitButtonVariant.Danger, onCloseApp),
+            ExitOption("Close app", ExitButtonVariant.Danger, onCloseApp),
             ExitOption("Cancel", ExitButtonVariant.Secondary) { dismiss() }
         )
     } else {
         listOf(
             ExitOption("Keep Watching", ExitButtonVariant.Primary) { dismiss() },
-            ExitOption("Close App", ExitButtonVariant.Danger, onCloseApp)
+            ExitOption("Close app", ExitButtonVariant.Danger, onCloseApp)
         )
     }
     val optionFocusRequesters = remember(action, isMobile) {
@@ -117,7 +117,7 @@ fun ExitAppConfirmationDialog(
     }
     BackHandler { dismiss() }
 
-    val title = if (isRadioMode) "Radio Is Playing" else "Close GLZ TV?"
+    val title = if (isRadioMode) "Radio is playing" else "Close GLZ TV?"
     val message = if (isRadioMode) {
         "Would you like to keep radio playing in the background or stop radio and close GLZ TV?"
     } else {
@@ -139,7 +139,7 @@ fun ExitAppConfirmationDialog(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.55f to Color.Transparent,
-                        1f to Color(0xB304060A)
+                        1f to DtvChrome.ScreenBg.copy(alpha = 0.70f)
                     )
                 )
                 .clickable(
@@ -161,8 +161,7 @@ fun ExitAppConfirmationDialog(
                 .offset(y = slideOffset)
                 .alpha(bannerAlpha)
                 .clip(bannerShape)
-                .background(Color(0xF2101520))
-                .border(1.25.dp, DtvChrome.ElectricBlueSoft.copy(alpha = 0.45f), bannerShape)
+                .background(DtvChrome.CardFill)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -227,10 +226,9 @@ private fun ExitBannerHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(DtvChrome.ElectricBlue.copy(alpha = 0.18f))
-                .border(1.dp, DtvChrome.ElectricBlueSoft.copy(alpha = 0.55f), CircleShape),
+                .background(DtvChrome.FocusFill),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -248,7 +246,7 @@ private fun ExitBannerHeader(
                 Text(
                     text = title,
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -257,7 +255,7 @@ private fun ExitBannerHeader(
                     Text(
                         text = activeMediaLabel,
                         color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -268,17 +266,10 @@ private fun ExitBannerHeader(
                 Text(
                     text = message,
                     color = DtvChrome.PrimaryText.copy(alpha = 0.88f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "◀ ▶ Select  ·  OK Confirm  ·  Back to stay",
-                    color = DtvChrome.MutedText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
                 )
             }
         }
@@ -299,9 +290,6 @@ private fun ExitSelectorTrack(
     val trackShape = RoundedCornerShape(14.dp)
     val trackModifier = Modifier
         .clip(trackShape)
-        .background(Color.White.copy(alpha = 0.06f))
-        .border(1.dp, Color.White.copy(alpha = 0.10f), trackShape)
-        .padding(6.dp)
 
     if (vertical) {
         Column(
@@ -376,16 +364,11 @@ private fun ExitSelectorOption(
         animationSpec = tween(120),
         label = "ExitOptionScale"
     )
-    val bg = when {
-        !focused -> Color.Transparent
-        option.variant == ExitButtonVariant.Primary -> DtvChrome.ElectricBlue
-        option.variant == ExitButtonVariant.Danger -> Color(0xFFEF4444)
-        else -> Color(0xFF334155)
-    }
+    val bg = if (focused) DtvChrome.ElectricBlue else DtvChrome.CellFill
     val labelColor = when {
-        focused -> Color.White
-        option.variant == ExitButtonVariant.Danger -> Color(0xFFF87171)
-        else -> DtvChrome.PrimaryText.copy(alpha = 0.78f)
+        focused -> DtvChrome.OnAccent
+        option.variant == ExitButtonVariant.Danger -> Color(0xFFFFB4A8)
+        else -> DtvChrome.PrimaryText
     }
     Box(
         modifier = modifier
@@ -395,12 +378,6 @@ private fun ExitSelectorOption(
             }
             .clip(shape)
             .background(bg)
-            // Constant border width so focus never shifts the layout.
-            .border(
-                width = 1.5.dp,
-                color = if (focused) Color.White else Color.Transparent,
-                shape = shape
-            )
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -426,8 +403,8 @@ private fun ExitSelectorOption(
         Text(
             text = option.label,
             color = labelColor,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

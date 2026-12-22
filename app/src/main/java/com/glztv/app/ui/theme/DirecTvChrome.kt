@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glztv.app.R
+import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.model.WeatherInfo
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,25 +70,37 @@ import java.util.Locale
  * Home, EPG Guide, Movies On Demand, Radio, Weather, and Settings.
  */
 object DtvChrome {
-    val ScreenBg = Color(0xFF06080B)
-    val ElectricBlue = Color(0xFF1990FF)
-    val ElectricBlueSoft = Color(0xFF4DA8FF)
-    val LiveRed = Color(0xFFEF4444)
-    val Gold = Color(0xFFF5B724)
-    val Divider = Color(0xFF2B3038)
-    val RowDivider = Color(0xFF1E232B)
-    val CardBorder = Color(0xFF282E38)
-    val PrimaryText = Color(0xFFE4E8EE)
-    val SecondaryText = Color(0xFF8A929E)
-    val MutedText = Color(0xFF636B77)
+    // Every token reads the current look (GlzLook), so all screens follow Settings → Theme.
+    // "ElectricBlue" is the look's focus color: put OnAccent text on it, never white.
+    val ScreenBg: Color get() = GlzLooks.palette.ground
+    val ElectricBlue: Color get() = GlzLooks.palette.accent
+    val ElectricBlueSoft: Color get() = GlzLooks.palette.accentSoft
+    val OnAccent: Color get() = GlzLooks.palette.onAccent
+    val LiveRed: Color get() = GlzLooks.palette.liveRed
+    val Gold: Color get() = GlzLooks.palette.gold
+    val Divider: Color get() = GlzLooks.palette.divider
+    val RowDivider: Color get() = GlzLooks.palette.rowDivider
+    val CardBorder: Color get() = GlzLooks.palette.cardBorder
+    val PrimaryText: Color get() = GlzLooks.palette.primaryText
+    val SecondaryText: Color get() = GlzLooks.palette.secondaryText
+    val MutedText: Color get() = GlzLooks.palette.mutedText
 
-    // bluebird (1.52.1.50): flat surfaces, no glossy gradients. Names kept so every
-    // screen that uses these tokens goes flat without touching call sites.
-    val TopBarGradient: Brush = SolidColor(Color(0xFF0B0F16))
-    val BannerGradient: Brush = SolidColor(Color(0xFF0C1320))
-    val StripGradient: Brush = SolidColor(Color(0xFF0B0E14))
-    val CardGradient: Brush = SolidColor(Color(0xFF0C1017))
-    val PanelBgGradient: Brush = SolidColor(Color(0xFF06080B))
+    /** The logo's blue, for things that stay blue in every look (ticker sections, flight status). */
+    val BrandBlue = Color(0xFF1990FF)
+
+    /** Cards, cells on cards, and the fill of a focused item that keeps light text (it also gets a focus ring). */
+    val CardFill: Color get() = GlzLooks.palette.surfaceLater
+    val CellFill: Color get() = GlzLooks.palette.surface
+    val FocusFill: Color get() = GlzLooks.palette.surfaceFocus
+
+    /** Panel over playing video. */
+    val osdPanel: Color get() = GlzLooks.palette.bar.copy(alpha = 0.95f)
+
+    val TopBarGradient: Brush get() = SolidColor(GlzLooks.palette.bar)
+    val BannerGradient: Brush get() = SolidColor(GlzLooks.palette.bar)
+    val StripGradient: Brush get() = SolidColor(GlzLooks.palette.bar)
+    val CardGradient: Brush get() = SolidColor(GlzLooks.palette.surfaceLater)
+    val PanelBgGradient: Brush get() = SolidColor(GlzLooks.palette.ground)
 }
 
 enum class DtvNavTab(val label: String) {
@@ -152,9 +165,60 @@ data class LivePipNavState(
 
 val LocalLivePipNav = androidx.compose.runtime.compositionLocalOf<LivePipNavState?> { null }
 
-/**
- * Shared DirecTV HD Top Command Bar pinned identically across Home, Guide, Sports, Apps, Movies, Radio, and Weather.
- */
+/** Logo + title + the few things Home needs at the top. The sections themselves are Home's big tiles. */
+@Composable
+fun DtvHomeHeader(
+    title: String,
+    nowMillis: Long,
+    hasUpdate: Boolean,
+    updateReady: Boolean,
+    sportsBarEnabled: Boolean,
+    onOpenSportsBar: () -> Unit,
+    onOpenUpdate: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val viewport = LocalTvViewport.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(DtvChrome.ScreenBg)
+            .padding(start = viewport.safeHorizontal.coerceAtLeast(24.dp), end = viewport.safeHorizontal.coerceAtLeast(24.dp), top = 16.dp, bottom = 4.dp)
+            .height(38.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlzWordmark(29.dp)
+        Text(
+            title, color = DtvChrome.PrimaryText, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 18.dp).weight(1f)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (sportsBarEnabled) TopBarItem(DtvNavTab.SportsBar.label, false, onOpenSportsBar)
+            if (hasUpdate) TopBarItem(if (updateReady) "Restart to update" else "Update", false, onOpenUpdate, filled = true)
+            TopBarItem(null, false, onOpenSettings) { tint -> Icon(Icons.Default.Settings, "Settings", tint = tint, modifier = Modifier.size(20.dp)) }
+            Text(
+                formatDtvCompactTime(nowMillis), color = DtvChrome.PrimaryText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlzWordmark(height: Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Image(
+            painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+            contentDescription = "GlzTV",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.height(height)
+        )
+        if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
+            Text("❄", color = com.glztv.app.ui.components.HolidayThemePalette.Gold, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Top bar of every screen except Home: plain section names, the current one underlined, sitting on the picture. */
 @Composable
 fun DtvTopCommandBar(
     activeTab: DtvNavTab,
@@ -173,347 +237,128 @@ fun DtvTopCommandBar(
 ) {
     val viewport = LocalTvViewport.current
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(24.dp)
-    val barHeight = if (viewport.isCompactHeight) 42.dp else 46.dp
-    val holidayEnabled = com.glztv.app.ui.components.LocalHolidayThemeEnabled.current
     val livePipNav = LocalLivePipNav.current
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(if (holidayEnabled) 2.dp else 1.dp)
-                .then(
-                    if (holidayEnabled) Modifier.background(com.glztv.app.ui.components.HolidayThemePalette.TopAccentGradient)
-                    else Modifier.background(Color.White.copy(alpha = 0.08f))
-                )
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight)
-                .background(DtvChrome.TopBarGradient)
-                .padding(horizontal = horizontalPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Left: GlzTV wordmark + hairline-separated navigation tabs
-            Row(
-                modifier = Modifier.fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(end = 14.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                        contentDescription = "GlzTV",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.height(if (viewport.isCompactHeight) 22.dp else 25.dp)
-                    )
-                    if (holidayEnabled) {
-                        Text(
-                            text = "❄",
-                            color = com.glztv.app.ui.components.HolidayThemePalette.Gold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-                Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider))
-
-                // Radio opens from Apps (and Home's Radio tile), Weather from the temperature on the right.
-                val navTabs = buildList {
-                    add(DtvNavTab.Home)
-                    add(DtvNavTab.Guide)
-                    add(DtvNavTab.Sports)
-                    if (showMoviesTab) add(DtvNavTab.Movies)
-                    add(DtvNavTab.Apps)
-                    if (sportsBarKioskEnabled) add(DtvNavTab.SportsBar)
-                }
-                navTabs.forEach { tab ->
-                    DtvTopBarTab(
-                        label = tab.label,
-                        active = tab == activeTab || (tab == DtvNavTab.Apps && activeTab == DtvNavTab.Radio),
-                        compact = viewport.isCompactHeight,
-                        onClick = { onSelectTab(tab) }
-                    )
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider.copy(alpha = 0.7f)))
-                }
-                // bluebird: the live channel is a tab at the end of the row (no pill).
-                if (livePipNav != null) {
-                    DtvLiveTab(
-                        label = if (livePipNav.channelNumber.isNotBlank()) "LIVE ${livePipNav.channelNumber}"
-                            else "LIVE ${livePipNav.channelName.take(10)}",
-                        compact = viewport.isCompactHeight,
-                        onExpand = livePipNav.onExpand,
-                        onFocusPip = livePipNav.onFocusPip,
-                        focusRequester = livePipPillFocusRequester
-                    )
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(DtvChrome.Divider.copy(alpha = 0.7f)))
-                }
-            }
-
-            // Right: Update (only when there is one) · Weather · Clock · Settings
-            Row(
-                modifier = Modifier.fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                if (hasUpdate) {
-                    DtvTopStatusChip(
-                        label = if (updateReady) "Restart to update" else "Update",
-                        accent = true,
-                        onClick = onOpenUpdate
-                    ) {
-                        Icon(
-                            Icons.Default.SystemUpdate,
-                            contentDescription = "Update available",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-
-                DtvTopStatusChip(
-                    label = weather?.let { "${it.temperature}°" } ?: DtvNavTab.Weather.label,
-                    active = activeTab == DtvNavTab.Weather,
-                    onClick = { onSelectTab(DtvNavTab.Weather) },
-                    leadingIcon = weather?.let { w ->
-                        {
-                            com.glztv.app.ui.components.DtvWeatherIcon(
-                                weatherCode = w.weatherCode,
-                                size = 17.dp,
-                                isNight = com.glztv.app.ui.components.isLocalNight(nowMillis),
-                                contentDescription = "Weather"
-                            )
-                        }
-                    }
-                )
-
-                Text(
-                    text = formatDtvCompactTime(nowMillis),
-                    color = DtvChrome.PrimaryText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-
-                DtvTopStatusChip(
-                    label = null,
-                    onClick = onOpenSettings
-                ) {
-                    Icon(
-                        Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = DtvChrome.PrimaryText,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-    }
-}
-
-@Composable
-private fun DtvTopBarTab(
-    label: String,
-    active: Boolean,
-    compact: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .background(if (isFocused || active) Color.Black else Color.Transparent)
-            .drawBehind {
-                if (isFocused || active) {
-                    val barH = 3.5.dp.toPx()
-                    drawRect(
-                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.72f),
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH)
-                    )
-                }
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = if (compact) 10.dp else 12.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (isFocused || active) Color.White else DtvChrome.SecondaryText,
-            fontSize = if (compact) 12.sp else 13.sp,
-            fontWeight = if (isFocused || active) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.Center)
-        )
-    }
-}
-
-@Composable
-private fun DtvTopStatusChip(
-    label: String?,
-    accent: Boolean = false,
-    active: Boolean = false,
-    onClick: () -> Unit,
-    leadingIcon: (@Composable () -> Unit)? = null
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val bg = when {
-        isFocused || active -> Color.Black
-        accent -> DtvChrome.ElectricBlue
-        else -> Color.Transparent
-    }
     Row(
-        modifier = Modifier
-            .fillMaxHeight()
-            .background(bg)
-            .drawBehind {
-                if (isFocused || active) {
-                    val barH = 3.dp.toPx()
-                    drawRect(
-                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.72f),
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH)
-                    )
-                }
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = if (label == null) 9.dp else 9.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(if (viewport.isCompactHeight) 48.dp else 58.dp)
+            .padding(start = horizontalPad, end = horizontalPad, top = if (viewport.isCompactHeight) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        leadingIcon?.invoke()
-        if (label != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            GlzWordmark(if (viewport.isCompactHeight) 23.dp else 27.dp)
+            Spacer(Modifier.width(12.dp))
+            // Radio opens from Apps (and Home), Weather from the temperature on the right.
+            buildList {
+                add(DtvNavTab.Home)
+                add(DtvNavTab.Guide)
+                add(DtvNavTab.Sports)
+                if (showMoviesTab) add(DtvNavTab.Movies)
+                add(DtvNavTab.Apps)
+                if (sportsBarKioskEnabled) add(DtvNavTab.SportsBar)
+            }.forEach { tab ->
+                TopBarItem(
+                    tab.label,
+                    active = tab == activeTab || (tab == DtvNavTab.Apps && activeTab == DtvNavTab.Radio),
+                    onClick = { onSelectTab(tab) }
+                )
+            }
+            // The floating live player: OK expands it, Down moves into it.
+            if (livePipNav != null) {
+                TopBarItem(
+                    if (livePipNav.channelNumber.isNotBlank()) "Live ${livePipNav.channelNumber}" else "Live ${livePipNav.channelName.take(10)}",
+                    active = false,
+                    onClick = livePipNav.onExpand,
+                    onDown = livePipNav.onFocusPip,
+                    modifier = if (livePipPillFocusRequester != null) Modifier.focusRequester(livePipPillFocusRequester) else Modifier
+                ) { Box(Modifier.size(7.dp).clip(CircleShape).background(DtvChrome.LiveRed)) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (hasUpdate) TopBarItem(if (updateReady) "Restart to update" else "Update", false, onOpenUpdate, filled = true)
+            TopBarItem(
+                weather?.let { "${it.temperature}°" } ?: DtvNavTab.Weather.label,
+                active = activeTab == DtvNavTab.Weather,
+                onClick = { onSelectTab(DtvNavTab.Weather) }
+            )
+            TopBarItem(null, false, onOpenSettings) { tint -> Icon(Icons.Default.Settings, "Settings", tint = tint, modifier = Modifier.size(18.dp)) }
             Text(
-                text = label,
-                color = if (isFocused || accent) Color.White else DtvChrome.PrimaryText,
-                fontSize = 14.sp,
-                fontWeight = if (isFocused || accent) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1
+                formatDtvCompactTime(nowMillis), color = DtvChrome.PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, modifier = Modifier.padding(start = 6.dp)
             )
         }
     }
 }
 
-/**
- * bluebird live-channel tab: same cell as [DtvTopBarTab] (black when focused, blue bar at the bottom)
- * with a red live dot. OK expands the live video; Down moves focus to the live preview below.
- */
 @Composable
-private fun DtvLiveTab(
-    label: String,
-    compact: Boolean,
-    onExpand: () -> Unit,
-    onFocusPip: () -> Unit,
-    focusRequester: FocusRequester? = null
+private fun TopBarItem(
+    label: String?,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    onDown: (() -> Unit)? = null,
+    icon: (@Composable (Color) -> Unit)? = null
 ) {
-    var isFocused by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val fg = when {
+        focused -> DtvChrome.OnAccent
+        active || filled -> DtvChrome.PrimaryText
+        else -> DtvChrome.SecondaryText
+    }
     Row(
-        modifier = Modifier
-            .fillMaxHeight()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .background(if (isFocused) Color.Black else Color.Transparent)
+        modifier = modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(GlzLooks.palette.radius))
+            .background(if (focused) DtvChrome.ElectricBlue else if (filled) GlzLooks.palette.surface else Color.Transparent)
             .drawBehind {
-                if (isFocused) {
-                    val barH = 3.5.dp.toPx()
-                    drawRect(
-                        color = DtvChrome.ElectricBlue,
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH)
-                    )
+                if (active && !focused) {
+                    val inset = 10.dp.toPx()
+                    val h = 2.dp.toPx()
+                    drawRect(DtvChrome.ElectricBlue, Offset(inset, size.height - h - 2.dp.toPx()), Size(size.width - inset * 2, h))
                 }
             }
-            .onFocusChanged { isFocused = it.isFocused }
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            onFocusPip()
-                            return@onPreviewKeyEvent true
-                        }
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onExpand()
-                            return@onPreviewKeyEvent true
-                        }
-                    }
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when (e.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (onDown != null) { onDown(); true } else false
+                    else -> false
                 }
-                false
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onExpand
-            )
-            .padding(horizontal = if (compact) 10.dp else 12.dp),
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = if (label == null) 7.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(DtvChrome.LiveRed)
-        )
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = if (compact) 12.sp else 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        icon?.invoke(fg)
+        if (label != null) Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-/**
- * DirecTV HD Glossy Segmented Filter Strip (matches the OSD options strip)
- * used for EPG categories, Movie genres, and Radio genres.
- */
+private val ACRONYMS = setOf(
+    "NFL", "NBA", "MLB", "NHL", "MLS", "UFC", "MMA", "PPV", "NCAA", "NCAAF", "NCAAB", "WNBA", "EPL", "UCL", "MX", "F1", "NASCAR", "UEFA",
+    "ESPN", "HBO", "CNN", "ABC", "CBS", "NBC", "HD", "UHD", "4K", "TV", "US", "USA", "UK", "PR", "GLZ", "FM", "AM", "R&B", "EDM", "UV", "DJ"
+)
+
+/** "ALL GAMES" → "All games"; names that aren't all capitals, and acronyms, stay as they are. */
+fun String.sentenceCase(): String {
+    val words = trim().split(" ")
+    if (words.any { w -> w.any { it.isLowerCase() } }) return trim()
+    val first = words.indexOfFirst { w -> w.any { it.isLetterOrDigit() } }
+    return words.mapIndexed { i, w ->
+        when {
+            w.trim(',', '.', ':', '(', ')') in ACRONYMS -> w
+            i == first -> w.lowercase().replaceFirstChar { it.titlecase() }
+            else -> w.lowercase()
+        }
+    }.joinToString(" ")
+}
+
+/** Row of filter chips (movie genres, radio genres, leagues). */
 @Composable
 fun DtvSegmentedStripBar(
     items: List<String>,
@@ -522,101 +367,35 @@ fun DtvSegmentedStripBar(
     trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val viewport = LocalTvViewport.current
-    val horizontalPad = viewport.safeHorizontal.coerceAtLeast(28.dp)
-    val stripHeight = if (viewport.isCompactHeight) 36.dp else 40.dp
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(stripHeight)
-                .background(DtvChrome.StripGradient)
-                .padding(horizontal = horizontalPad),
-            verticalAlignment = Alignment.CenterVertically
+    val pad = LocalTvViewport.current.safeHorizontal.coerceAtLeast(28.dp)
+    Row(modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = pad, end = 12.dp)
         ) {
-            LazyRow(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                items(items, key = { "dtv-strip-$it" }) { item ->
-                    DtvSegmentedStripTab(
-                        label = item,
-                        selected = item.equals(selectedItem, ignoreCase = true),
-                        onClick = { onSelect(item) }
-                    )
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(DtvChrome.Divider.copy(alpha = 0.7f))
-                    )
-                }
-            }
-            if (trailing != null) {
-                Spacer(Modifier.width(10.dp))
-                trailing()
-            }
+            items(items, key = { "dtv-strip-$it" }) { item -> StripChip(item.sentenceCase(), item.equals(selectedItem, ignoreCase = true)) { onSelect(item) } }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
+        if (trailing != null) Box(Modifier.padding(end = pad)) { trailing() }
     }
 }
 
 @Composable
-private fun DtvSegmentedStripTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
+private fun StripChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .background(if (isFocused || selected) Color.Black else Color.Transparent)
-            .drawBehind {
-                if (isFocused || selected) {
-                    val barH = 3.dp.toPx()
-                    drawRect(
-                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.75f),
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH)
-                    )
-                }
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp)
+        Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(GlzLooks.palette.radius))
+            .background(if (focused) DtvChrome.ElectricBlue else if (selected) DtvChrome.FocusFill else DtvChrome.CardFill)
+            .tvPressable({ focused = it }, onClick)
+            .padding(horizontal = 15.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            color = if (isFocused || selected) Color.White else DtvChrome.SecondaryText,
-            fontSize = 13.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = if (isFocused || selected) FontWeight.Bold else FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.Center)
+            label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            color = if (focused) DtvChrome.OnAccent else if (selected) DtvChrome.ElectricBlueSoft else DtvChrome.PrimaryText
         )
     }
 }
@@ -629,52 +408,16 @@ fun DtvSectionHeader(
     horizontalPad: Dp = 28.dp
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPad),
+        Modifier.fillMaxWidth().padding(horizontal = horizontalPad),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (showLiveDot) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(DtvChrome.LiveRed)
-                )
-            } else {
-                Box(
-                    Modifier
-                        .width(3.dp)
-                        .height(12.dp)
-                        .background(DtvChrome.ElectricBlue)
-                )
-            }
-            Text(
-                text = title,
-                color = DtvChrome.PrimaryText,
-                fontSize = 13.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.0.sp,
-                maxLines = 1
-            )
-        }
-        if (!trailing.isNullOrBlank()) {
-            Text(
-                text = trailing,
-                color = DtvChrome.MutedText,
-                fontSize = 11.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1
-            )
-        }
+        if (showLiveDot) Box(Modifier.size(7.dp).clip(CircleShape).background(DtvChrome.LiveRed))
+        Text(
+            title.sentenceCase(), color = DtvChrome.PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, modifier = Modifier.weight(1f)
+        )
+        if (!trailing.isNullOrBlank()) Text(trailing.sentenceCase(), color = DtvChrome.SecondaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -686,67 +429,20 @@ fun DtvActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val bg = when {
-        isFocused && primary -> Color.White
-        isFocused -> Color.Black
-        primary -> DtvChrome.PrimaryText
-        else -> Color(0xFF171B22)
-    }
-    val fg = when {
-        primary -> Color.Black
-        isFocused -> Color.White
-        else -> DtvChrome.PrimaryText
-    }
-    val border = when {
-        isFocused -> DtvChrome.ElectricBlue
-        primary -> Color.Transparent
-        else -> DtvChrome.Divider
-    }
+    var focused by remember { mutableStateOf(false) }
+    val fg = if (focused) DtvChrome.OnAccent else DtvChrome.PrimaryText
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(bg)
-            .border(if (isFocused) 2.dp else 1.dp, border, RoundedCornerShape(3.dp))
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(GlzLooks.palette.radius))
+            .background(if (focused) DtvChrome.ElectricBlue else if (primary) DtvChrome.FocusFill else DtvChrome.CellFill)
+            .tvPressable({ focused = it }, onClick)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (showPlayIcon) {
-            Icon(
-                Icons.Default.PlayArrow,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+        if (showPlayIcon) Icon(Icons.Default.PlayArrow, null, tint = fg, modifier = Modifier.size(18.dp))
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -834,68 +530,3 @@ fun DtvBadge(
         )
     }
 }
-
-/**
- * Bluebird squared action cell button (e.g. "Watch live", "Guide", "Multi-View").
- * Highlights with a black fill and a 3.5 dp electric-blue bottom bar on focus or activeBar.
- */
-@Composable
-fun DtvCellButton(
-    label: String,
-    activeBar: Boolean = false,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val bg = if (isFocused || activeBar) Color(0xFF05070A) else Color(0xFF10151E)
-    val borderColor = if (isFocused) DtvChrome.ElectricBlue.copy(alpha = 0.7f) else DtvChrome.Divider
-    Box(
-        modifier = modifier
-            .height(if (compact) 36.dp else 40.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(2.dp))
-            .drawBehind {
-                if (isFocused || activeBar) {
-                    val barH = 3.5.dp.toPx()
-                    drawRect(
-                        color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlue.copy(alpha = 0.85f),
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH)
-                    )
-                }
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            onClick()
-                            return@onKeyEvent true
-                        }
-                    }
-                }
-                false
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = if (compact) 16.dp else 20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (isFocused || activeBar) Color.White else DtvChrome.PrimaryText,
-            fontSize = if (compact) 13.sp else 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-    }
-}
-

@@ -1,5 +1,6 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.GlzLooks
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +45,6 @@ import coil3.compose.AsyncImage
 import com.glztv.app.GuestExperience
 import com.glztv.app.GuestService
 import com.glztv.app.R
-import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvActionButton
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.LocalTvViewport
@@ -96,12 +96,12 @@ fun GuestProfileScreen(
             .background(DtvChrome.ScreenBg)
     ) {
         // ── 1. Flush DirecTV Top Bar ─────────────────────────────────────────────
-        val barHeight = if (viewport.isCompactHeight) 44.dp else 48.dp
+        val barHeight = 64.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
-                .background(DtvChrome.TopBarGradient)
+                
                 .padding(horizontal = horizontalPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -116,14 +116,11 @@ fun GuestProfileScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.height(if (viewport.isCompactHeight) 22.dp else 25.dp)
                 )
-                Box(Modifier.width(1.dp).height(18.dp).background(DtvChrome.Divider))
                 Text(
-                    text = "VIEWER PROFILE",
+                    text = "Profile",
                     color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 13.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.0.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
             DtvActionButton(
@@ -133,7 +130,6 @@ fun GuestProfileScreen(
                 onClick = onClose
             )
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
 
         // ── 2. DirecTV Broadcast Guest Hero Banner ───────────────────────────────
         val heroHeight = if (viewport.isCompactHeight) 156.dp else 178.dp
@@ -142,7 +138,7 @@ fun GuestProfileScreen(
                 .fillMaxWidth()
                 .height(heroHeight)
                 .clipToBounds()
-                .background(DtvChrome.BannerGradient)
+                .background(DtvChrome.ScreenBg)
         ) {
             val heroImg = experience.heroImageUrl?.takeIf { it.isNotBlank() }
             if (heroImg != null) {
@@ -158,9 +154,9 @@ fun GuestProfileScreen(
                         .background(
                             Brush.horizontalGradient(
                                 colorStops = arrayOf(
-                                    0.00f to Color(0xE80A0D12),
-                                    0.55f to Color(0xCC0C1017),
-                                    1.00f to Color(0xE60A0D12)
+                                    0.00f to DtvChrome.ScreenBg.copy(alpha = 0.91f),
+                                    0.55f to DtvChrome.CardFill.copy(alpha = 0.80f),
+                                    1.00f to DtvChrome.ScreenBg.copy(alpha = 0.90f)
                                 )
                             )
                         )
@@ -184,9 +180,9 @@ fun GuestProfileScreen(
                     Box(
                         modifier = Modifier
                             .size(58.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xCC131822))
-                            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(4.dp)),
+                            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                            .background(DtvChrome.CellFill.copy(alpha = 0.80f))
+                             ,
                         contentAlignment = Alignment.Center
                     ) {
                         if (logoUrl != null) {
@@ -200,7 +196,7 @@ fun GuestProfileScreen(
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = null,
-                                tint = DtvChrome.ElectricBlue,
+                                tint = DtvChrome.ElectricBlueSoft,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
@@ -208,27 +204,25 @@ fun GuestProfileScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = propertyTitle.uppercase(),
+                            text = propertyTitle,
                             color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 11.sp,
-                            fontFamily = BarlowCondensedFontFamily,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.0.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Welcome, $displayGuest",
                             color = Color.White,
-                            fontSize = if (viewport.isCompactHeight) 24.sp else 28.sp,
-                            fontWeight = FontWeight.Normal,
+                            fontSize = if (viewport.isCompactHeight) 28.sp else 32.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = experience.welcomeMessage,
                             color = DtvChrome.SecondaryText,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -237,10 +231,10 @@ fun GuestProfileScreen(
 
                 // Right: Borderless Inline Subscriber Telemetry
                 val stayMeta = buildList {
-                    experience.roomNumber?.takeIf { it.isNotBlank() }?.let { add("UNIT" to it) }
-                    experience.arrivalDate?.takeIf { it.isNotBlank() }?.let { add("START" to it) }
-                    experience.departureDate?.takeIf { it.isNotBlank() }?.let { add("END" to it) }
-                    experience.checkoutTime?.takeIf { it.isNotBlank() }?.let { add("HOURS" to it) }
+                    experience.roomNumber?.takeIf { it.isNotBlank() }?.let { add("Unit" to it) }
+                    experience.arrivalDate?.takeIf { it.isNotBlank() }?.let { add("Start" to it) }
+                    experience.departureDate?.takeIf { it.isNotBlank() }?.let { add("End" to it) }
+                    experience.checkoutTime?.takeIf { it.isNotBlank() }?.let { add("Support hours" to it) }
                 }
                 if (stayMeta.isNotEmpty()) {
                     Row(
@@ -265,10 +259,8 @@ fun GuestProfileScreen(
                                 Text(
                                     text = label,
                                     color = DtvChrome.MutedText,
-                                    fontSize = 10.sp,
-                                    fontFamily = BarlowCondensedFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = value,
@@ -285,8 +277,6 @@ fun GuestProfileScreen(
         }
 
         // Strong DirecTV Divider
-        Box(Modifier.fillMaxWidth().height(2.dp).background(DtvChrome.Divider))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.ElectricBlue.copy(alpha = 0.35f)))
 
         // ── 3. Non-Scrollable 2-Column Viewer Information Dashboard ──────────────
         Row(
@@ -307,9 +297,8 @@ fun GuestProfileScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
                         .background(DtvChrome.CardGradient)
-                        .border(1.dp, DtvChrome.CardBorder, RoundedCornerShape(3.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -320,19 +309,16 @@ fun GuestProfileScreen(
                         Icon(
                             imageVector = Icons.Default.Wifi,
                             contentDescription = null,
-                            tint = DtvChrome.ElectricBlue,
+                            tint = DtvChrome.ElectricBlueSoft,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "WI-FI & CONNECTIVITY",
+                            text = "Wi-Fi",
                             color = DtvChrome.PrimaryText,
-                            fontSize = 12.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
                     Text(
                         text = experience.wifiName?.takeIf { it.isNotBlank() } ?: "Network Wi-Fi",
                         color = Color.White,
@@ -345,8 +331,8 @@ fun GuestProfileScreen(
                         text = experience.wifiInstructions?.takeIf { it.isNotBlank() }
                             ?: "Connect to your network or contact support for access details.",
                         color = DtvChrome.SecondaryText,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -357,9 +343,8 @@ fun GuestProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF101318))
-                        .border(1.dp, DtvChrome.Divider, RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                        .background(DtvChrome.CardFill)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -374,36 +359,26 @@ fun GuestProfileScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = (experience.noticeTitle?.takeIf { it.isNotBlank() } ?: "NETWORK NOTICE").uppercase(),
+                            text = (experience.noticeTitle?.takeIf { it.isNotBlank() } ?: "Good to know"),
                             color = DtvChrome.PrimaryText,
-                            fontSize = 12.sp,
-                            fontFamily = BarlowCondensedFontFamily,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
                     Text(
                         text = experience.noticeBody?.takeIf { it.isNotBlank() }
-                            ?: "Press BACK on your remote at any time to return to GLZ TV Live TV, Guide, Movies, Radio, or Apps.",
+                            ?: "Press Back on the remote at any time to return to Home.",
                         color = DtvChrome.SecondaryText,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Crisp Vertical DirecTV Divider
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(DtvChrome.Divider)
-            )
 
             // RIGHT COLUMN (54%): Info & Support
             Column(
@@ -416,14 +391,11 @@ fun GuestProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(Modifier.width(3.dp).height(12.dp).background(DtvChrome.ElectricBlue))
                     Text(
-                        text = "INFO & SUPPORT",
+                        text = "Info and support",
                         color = DtvChrome.PrimaryText,
-                        fontSize = 12.sp,
-                        fontFamily = BarlowCondensedFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.9.sp
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
@@ -432,9 +404,8 @@ fun GuestProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF101318))
-                            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                            .background(DtvChrome.CardFill)
                             .padding(20.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -448,8 +419,8 @@ fun GuestProfileScreen(
                             Text(
                                 text = "Support contacts and helpful quick links configured in GLZ Hub will appear here.",
                                 color = DtvChrome.SecondaryText,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp
                             )
                         }
                     }
@@ -458,9 +429,8 @@ fun GuestProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF101318))
-                            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                            .background(DtvChrome.CardFill)
                     ) {
                         val visibleServices = services.take(5)
                         visibleServices.forEachIndexed { idx, svc ->
@@ -479,7 +449,7 @@ fun GuestProfileScreen(
                                     Text(
                                         text = svc.title,
                                         color = Color.White,
-                                        fontSize = 14.sp,
+                                        fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -488,7 +458,7 @@ fun GuestProfileScreen(
                                         Text(
                                             text = sub,
                                             color = DtvChrome.SecondaryText,
-                                            fontSize = 12.sp,
+                                            fontSize = 15.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -499,14 +469,13 @@ fun GuestProfileScreen(
                                     Text(
                                         text = url.removePrefix("https://").removePrefix("http://"),
                                         color = DtvChrome.ElectricBlueSoft,
-                                        fontSize = 11.sp,
+                                        fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                             if (idx < visibleServices.lastIndex) {
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
                             }
                         }
                     }

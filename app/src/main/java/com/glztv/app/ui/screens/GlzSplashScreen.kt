@@ -1,5 +1,6 @@
 package com.glztv.app.ui.screens
 
+import androidx.compose.runtime.remember
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,16 +36,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glztv.app.BuildConfig
 import com.glztv.app.R
-import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
 
 /**
- * Fullscreen DirecTV HD Broadcast Splash Screen (v1.48.4.35).
+ * Startup screen.
  * Displays for 1.4s–3.0s while initial channels, EPG, and GlzHub config finish loading.
  */
 @Composable
 fun GlzSplashScreen(
-    statusText: String = "Loading live channels & guide…",
+    statusText: String = "Getting your channels and guide",
     modifier: Modifier = Modifier
 ) {
     val infinite = rememberInfiniteTransition(label = "splash-bar")
@@ -63,27 +63,15 @@ fun GlzSplashScreen(
             .fillMaxSize()
             .background(DtvChrome.ScreenBg)
     ) {
-        // Fullscreen generated GlzTV broadcast orbital wallpaper
-        Image(
-            painter = painterResource(id = R.drawable.glztv_splash_bg),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        // Subtle vignette so centered logo & loading bar pop cleanly
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0x4405080D),
-                            Color(0x2205080D),
-                            Color(0xAA05080D)
-                        )
-                    )
-                )
-        )
+        val isPhone = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
+        if (isPhone) {
+            Image(painterResource(R.drawable.glztv_splash_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x4405080D), Color(0x2205080D), Color(0xAA05080D)))))
+        } else {
+            // Same horizon as the screensaver, always at night so the logo reads and a dark room stays dark.
+            val scene = remember { horizonScene(hour = 0, weatherCode = 3) }
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawHorizon(scene) }
+        }
 
         // Centered Stacked GlzTV #3 Logo + Sleek Broadcast Loading Bar
         Column(
@@ -124,28 +112,23 @@ fun GlzSplashScreen(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                text = statusText.ifBlank { "Loading live channels & guide…" },
+                text = statusText.ifBlank { "Getting your channels and guide" },
                 color = DtvChrome.SecondaryText,
-                fontSize = 12.sp,
-                fontFamily = BarlowCondensedFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
 
-        val isMobileSplash = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
         // Subtle bottom-right build version badge
         Text(
-            text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.CODENAME}",
+            text = "${BuildConfig.VERSION_NAME} ${BuildConfig.CODENAME}",
             color = DtvChrome.MutedText.copy(alpha = 0.7f),
-            fontSize = 11.sp,
-            fontFamily = BarlowCondensedFontFamily,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.6.sp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .then(
-                    if (isMobileSplash) Modifier.padding(bottom = 12.dp) else Modifier
+                    if (isPhone) Modifier.padding(bottom = 12.dp) else Modifier
                 )
                 .padding(horizontal = 32.dp, vertical = 22.dp)
         )

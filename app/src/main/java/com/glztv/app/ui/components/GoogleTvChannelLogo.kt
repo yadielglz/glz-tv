@@ -40,8 +40,8 @@ import com.glztv.app.R
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
 
-private val UniformLogoTileGradient = Brush.verticalGradient(
-    listOf(Color(0xFF1A202B), Color(0xFF11151D))
+private val UniformLogoTileGradient: Brush get() = Brush.verticalGradient(
+    listOf(DtvChrome.FocusFill, DtvChrome.CellFill)
 )
 
 /**

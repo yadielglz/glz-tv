@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -119,14 +120,15 @@ fun MovieSubtitleDialog(
     ) {
         Surface(
             modifier = Modifier
+                .keepDpadInside()
                 .fillMaxHeight()
                 .widthIn(min = 360.dp, max = (viewport.drawerMaxWidth + 60.dp).coerceAtMost(500.dp))
                 .fillMaxWidth(if (viewport.isTvLayout) 0.48f else 0.94f)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
-            shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
-            color = Color(0xFF16181D),
+            shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp),
+            color = DtvChrome.CardFill,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-            tonalElevation = 12.dp
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -141,11 +143,10 @@ fun MovieSubtitleDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SUBTITLES & CLOSED CAPTIONS",
-                            style = MaterialTheme.typography.labelSmall.copy(
+                            text = "Subtitles",
+                            style = MaterialTheme.typography.labelLarge.copy(
                                 color = GoogleTvTokens.BlueAccent,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                fontWeight = FontWeight.Bold
                             )
                         )
                         Spacer(Modifier.height(2.dp))
@@ -162,8 +163,8 @@ fun MovieSubtitleDialog(
                     Surface(
                         onClick = onDismiss,
                         shape = CircleShape,
-                        color = if (closeFocused) Color.White else Color.White.copy(alpha = 0.10f),
-                        contentColor = if (closeFocused) Color.Black else Color.White,
+                        color = if (closeFocused) DtvChrome.ElectricBlue else Color.White.copy(alpha = 0.10f),
+                        contentColor = if (closeFocused) DtvChrome.OnAccent else Color.White,
                         modifier = Modifier
                             .size(36.dp)
                             .googleTvFocusable(shape = CircleShape, onFocusChange = { closeFocused = it })
@@ -178,11 +179,10 @@ fun MovieSubtitleDialog(
 
                 // Section 1: Quick Seamless Enable / Disable
                 Text(
-                    text = "STATUS",
+                    text = "Captions",
                     color = GoogleTvTokens.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -209,11 +209,10 @@ fun MovieSubtitleDialog(
 
                 // Section 2: Custom Search Query + OpenSubtitles Language Picker
                 Text(
-                    text = "SEARCH OPENSUBTITLES",
+                    text = "Find subtitles",
                     color = GoogleTvTokens.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -243,7 +242,7 @@ fun MovieSubtitleDialog(
                     Surface(
                         onClick = { doSearch(selectedSearchLang, searchQuery) },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (searchBtnFocused) Color.White else GoogleTvTokens.BlueAccent,
+                        color = if (searchBtnFocused) DtvChrome.ElectricBlue else GoogleTvTokens.BlueAccent,
                         contentColor = Color(0xFF001F2A),
                         modifier = Modifier
                             .height(52.dp)
@@ -305,11 +304,10 @@ fun MovieSubtitleDialog(
 
                 // Section 3: Results & Active Subtitles
                 Text(
-                    text = "AVAILABLE SUBTITLES (${searchResults.size})",
+                    text = "Subtitles found: ${searchResults.size}",
                     color = GoogleTvTokens.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
 
@@ -391,7 +389,7 @@ private fun SubtitleDialogPill(
     ) {
         Text(
             text = label,
-            color = if (active) Color.Black else Color.White,
+            color = if (active) DtvChrome.OnAccent else Color.White,
             fontSize = 13.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
         )
@@ -434,7 +432,7 @@ private fun SubtitleResultCard(
                 if (isDownloading) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 } else if (isAttached) {
-                    Icon(Icons.Default.Check, contentDescription = "Applied", tint = Color.Black, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Check, contentDescription = "Applied", tint = DtvChrome.OnAccent, modifier = Modifier.size(20.dp))
                 } else {
                     Icon(Icons.Default.Download, contentDescription = "Download", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
@@ -447,7 +445,7 @@ private fun SubtitleResultCard(
                     Text(
                         text = result.language.uppercase(),
                         color = GoogleTvTokens.BlueAccent,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black
                     )
                     if (result.hearingImpaired) {
@@ -455,7 +453,7 @@ private fun SubtitleResultCard(
                         Text(
                             text = "[CC]",
                             color = GoogleTvTokens.TextSecondary,
-                            fontSize = 10.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -464,7 +462,7 @@ private fun SubtitleResultCard(
                         Text(
                             text = "· ⬇ ${result.downloadCount}",
                             color = GoogleTvTokens.TextSecondary,
-                            fontSize = 11.sp
+                            fontSize = 13.sp
                         )
                     }
                 }

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.3.30` (codename `bluebird`)  
+**Current Version:** `v1.53.3.50` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -9,9 +9,18 @@
 - **`roku/`** — Roku BrightScript channel (`manifest`).
 - **`appletv/`** — tvOS SwiftUI app (`project.yml`, `Sources/App/AppState.swift`).
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
-- **`BLUEBIRD.md`** — Canonical design & architecture spec for the `1.52.x`–`1.53.x` (`bluebird`) visual grammar.
+- **`BLUEBIRD.md`** — Design spec for Web TV, GLZ Hub and the ticker (`bluebird`). Android TV moved to the `caribe` look below.
 
 ## 2. Recent Changes
+
+### `v1.53.3.50` (`caribe`): new Android TV look
+- **Looks:** `GlzLook.kt` holds the palettes. TVs choose Caribe (teal, default) or Night (near black) under Settings → Theme (`app_look`); it repaints live. Phones always get `Classic`, the old colors. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
+- **Focus:** a cream ring on cards, or a cream fill with dark text (`DtvChrome.OnAccent`) on buttons. White text on `ElectricBlue` is unreadable: that color is cream now.
+- **Shared parts:** `LookKit.kt` (`LookChip`, `LookTag`, `LookProgress`, `ShowArt`, `focusRing`, `tvPressable`). Any panel drawn over another screen needs `keepDpadInside()`, or the D-pad walks onto the screen behind.
+- **Text:** sentence case (`sentenceCase()` keeps acronyms), 13 sp or larger outside the ticker and mini player.
+- **Home:** one big card for what's on (it holds the live picture when a channel is playing), four tiles, local info at the side. **Guide:** the focused show's picture fades in above a half-hour grid (`guideCells`). **Watching:** one flat panel; captions sit above it (`computedCaptionBottomPadding` in `MainActivity.kt` must follow its height).
+- **Screensaver:** a drawn sea horizon that follows the hour and the weather (`horizonScene`), with the clock drifting to protect the panel. A property picture or video from the Hub still replaces it. Startup uses the same scene at night.
+- **Guide artwork:** `fillMissingArt` in `build-master-epg.mjs` gives a show without a picture the one another channel has for the same title. Generic titles (news, movie, "NBA Basketball") are left alone.
 
 ### `v1.53.3.30`: Mini EPG on a half-hour grid (Android TV)
 - Opens on the :00/:30 before now with four half-hour columns and their times above. `miniEpgCells` (`DtvMiniEpgBar.kt`, unit-tested) gives each column to the programme that fills most of it, and the first always to what's on now; labels keep the real times.

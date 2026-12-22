@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -209,7 +210,7 @@ fun YouTubePlayerScreen(
             Column(
                 Modifier
                     .align(Alignment.Center)
-                    .background(Color(0xE6101722), RoundedCornerShape(16.dp))
+                    .background(DtvChrome.CellFill.copy(alpha = 0.90f), RoundedCornerShape(16.dp))
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)

@@ -2,6 +2,9 @@
 
 package com.glztv.app
 
+import com.glztv.app.ui.theme.sentenceCase
+import com.glztv.app.ui.components.focusRing
+import com.glztv.app.ui.components.keepDpadInside
 import android.util.Log
 import android.Manifest
 import android.app.Activity
@@ -121,6 +124,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
@@ -355,6 +359,9 @@ class MainActivity : ComponentActivity() {
         GlzBackgroundSync.schedule(applicationContext)
         deepLinkChannelId.value = intent?.data?.takeIf { it.host == "channel" }?.lastPathSegment
         // App font (Settings → Font) is loaded before the first frame so nothing flashes in Barlow.
+        com.glztv.app.ui.theme.GlzLooks.load(
+            getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE), DeviceFormFactor.isMobileExperience(this)
+        )
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
@@ -1528,7 +1535,10 @@ internal fun TvScreen(
         immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
     val isLiveGuideBackdrop = persistentLiveChannel != null &&
         !immersive && section == AppSection.Live
-    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop
+    // Home shows the live channel inside its big card, so there is no floating player there.
+    val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive
+    var homeLiveFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop && !isLiveHomeCard
 
     LaunchedEffect(isLivePip) {
         if (!isLivePip && livePipFocused) {
@@ -1769,12 +1779,26 @@ internal fun TvScreen(
                         )
                         .size(width = 276.dp, height = 156.dp)
                         .clip(pipShape)
-                        .background(Color(0xFF060910))
+                        .background(DtvChrome.ScreenBg)
                         .border(
                             width = if (livePipFocused) 2.5.dp else 1.25.dp,
                             color = if (livePipFocused) DtvChrome.ElectricBlue else DtvChrome.ElectricBlueSoft.copy(alpha = 0.60f),
                             shape = pipShape
                         )
+                } else if (isLiveHomeCard) {
+                    Modifier
+                        .zIndex(0f)
+                        .layout { measurable, constraints ->
+                            // Follows the card while Home scrolls; parked at 1 px when the card isn't placed yet.
+                            val f = homeLiveFrame
+                            val w = f?.width?.toInt()?.coerceAtLeast(1) ?: 1
+                            val h = f?.height?.toInt()?.coerceAtLeast(1) ?: 1
+                            val p = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                p.place(f?.left?.toInt() ?: 0, f?.top?.toInt() ?: 0)
+                            }
+                        }
+                        .background(Color.Black)
                 } else {
                     Modifier
                         .fillMaxSize()
@@ -1787,10 +1811,10 @@ internal fun TvScreen(
                     captionsEnabled = if (isLiveFullscreen) captionsEnabled else false,
                     captionLanguage = captionLanguage,
                     modifier = Modifier.fillMaxSize(),
-                    muted = isLivePip && livePipMuted,
+                    muted = (isLivePip || isLiveHomeCard) && livePipMuted,
                     createMediaSession = true,
                     keepScreenOn = isLiveFullscreen || isLiveGuideBackdrop,
-                    cropVideo = isLivePip,
+                    cropVideo = isLivePip || isLiveHomeCard,
                     useTextureView = true,
                     captionBottomPadding = if (isLiveFullscreen) liveCaptionBottomPadding else 0.dp,
                     controlState = livePlaybackControls,
@@ -2108,7 +2132,6 @@ internal fun TvScreen(
                     },
                     reminders = reminders,
                     onToggleReminder = ::handleToggleReminder,
-                    previewContent = null,
                     liveBackdropActive = isLiveGuideBackdrop,
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
                     modifier = Modifier.fillMaxSize()
@@ -2260,17 +2283,14 @@ internal fun TvScreen(
                         selectedMovie = movie
                         GlzHubManager.reportActivity(prefs, "movie", movie.title)
                     },
-                    entertainmentApps = managedEntertainmentApps,
                     guestName = guestName,
                     experience = guestExperience,
                     weather = weather,
-                    networkInfo = networkInfo,
                     onWatchChannel = { channel ->
                         stopRadio()
                         section = AppSection.Live
                         tuneChannel(channel)
                     },
-                    onToggleFavorite = ::handleToggleFavorite,
                     onOpenGuide = { stopRadio(); playerActive = false; section = AppSection.Live },
                     onOpenMultiView = {
                         val primary = glzHubPreviewChannel ?: resumeChannel ?: ordered.firstOrNull()
@@ -2287,13 +2307,24 @@ internal fun TvScreen(
                     onOpenApps = { playerActive = false; section = AppSection.Apps },
                     onOpenWeather = { playerActive = false; section = AppSection.Weather },
                     onOpenSettings = { showSettings = true },
-                    onLaunchApp = { app ->
-                        stopLiveStream()
-                        if (radioPlaying) toggleRadioPlayPause()
-                        val launched = LauncherAppsManager.launchApp(context, app.packageName)
-                        if (!launched) {
-                            launchEntertainmentApp(context, app.packageName, null)
-                        }
+                    onOpenProfile = { showYouModal = true },
+                    liveState = persistentLiveChannel?.takeIf { isLiveHomeCard }?.let { live ->
+                        com.glztv.app.ui.screens.HomeLiveState(
+                            channel = live,
+                            muted = livePipMuted,
+                            onExpand = {
+                                livePipMuted = false
+                                selected = live
+                                section = AppSection.Live
+                                playerActive = true
+                            },
+                            onToggleMute = { livePipMuted = !livePipMuted },
+                            onStop = {
+                                runCatching { homeActionFocusRequester.requestFocus() }
+                                closeLivePip()
+                            },
+                            onFrame = { homeLiveFrame = it }
+                        )
                     },
                     sportsBarKioskEnabled = sportsBarKioskEnabled,
                     onStartSportsBarKiosk = {
@@ -2353,7 +2384,6 @@ internal fun TvScreen(
                                 }
                             }
                         },
-                    isFamilyChannel = isFamilyChannel,
                     hasUpdate = availableUpdate != null,
                     updateReady = updateReady,
                     onOpenUpdate = { showUpdateModal = true },
@@ -2365,12 +2395,7 @@ internal fun TvScreen(
                     tickerOptions = tickerOptions,
                     trafficIncidents = trafficIncidents,
                     headlines = newsHeadlines,
-                    onOpenSpeedTest = {
-                        speedTestTargetUrl = null
-                        showSpeedTestDialog = true
-                    },
                     homeFocusRequester = homeActionFocusRequester,
-                    livePipPillFocusRequester = livePipPillFocusRequester,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -2779,7 +2804,7 @@ internal fun TvScreen(
             }
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = Color(0xF00D121B),
+                color = DtvChrome.CardFill.copy(alpha = 0.94f),
                 border = BorderStroke(1.5.dp, DtvChrome.ElectricBlue),
                 shadowElevation = 10.dp,
                 modifier = Modifier.widthIn(min = 280.dp, max = 440.dp)
@@ -2800,11 +2825,10 @@ internal fun TvScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "STARTING NOW",
+                            text = "Starting now",
                             color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "${alert.programTitle} on ${alert.channelTitle.ifBlank { alert.channelNum.ifBlank { "Live TV" } }}",
@@ -3027,11 +3051,10 @@ private fun StaySummaryCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "SUBSCRIBER INFO",
+                            "Subscriber info",
                             color = primaryColor,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     experience.roomNumber?.let { room ->
@@ -3174,11 +3197,10 @@ private fun WifiInformationCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "WI-FI ACCESS",
+                            "Wi-Fi",
                             color = secondaryColor,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
@@ -3497,56 +3519,30 @@ private fun ppvDrawerRows(
     }
 }
 
-private val DtvPanelBgGradient = Brush.verticalGradient(
+private val DtvPanelBgGradient: Brush get() = Brush.verticalGradient(
     colorStops = arrayOf(
-        0.00f to Color(0xF71C2026),
-        0.30f to Color(0xF80F1216),
-        1.00f to Color(0xFA060709)
+        0f to DtvChrome.ScreenBg.copy(alpha = 0.97f),
+        1f to DtvChrome.ScreenBg.copy(alpha = 0.97f)
     )
 )
-private val DtvPanelHeaderGradient = Brush.verticalGradient(
+private val DtvPanelHeaderGradient: Brush get() = Brush.verticalGradient(
     colorStops = arrayOf(
-        0.00f to Color(0xFA22262D),
-        0.55f to Color(0xFA14171D),
-        1.00f to Color(0xFA0E1014)
+        0f to DtvChrome.CardFill,
+        1f to DtvChrome.CardFill
     )
 )
-private val DtvPanelBlue = Color(0xFF1990FF)
-private val DtvPanelDivider = Color(0xFF2B3038)
-private val DtvPanelRowDivider = Color(0xFF1F242B)
-private val DtvPanelPrimaryText = Color(0xFFE0E4EA)
-private val DtvPanelSecondaryText = Color(0xFF88909B)
+private val DtvPanelBlue: Color get() = DtvChrome.ElectricBlueSoft
+private val DtvPanelDivider: Color get() = DtvChrome.Divider
+private val DtvPanelRowDivider: Color get() = DtvChrome.RowDivider
+private val DtvPanelPrimaryText: Color get() = DtvChrome.PrimaryText
+private val DtvPanelSecondaryText: Color get() = DtvChrome.SecondaryText
 
 @Composable
 private fun DrawerSectionLabel(text: String) {
-    Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(DtvPanelDivider)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF15181E))
-                .padding(horizontal = 20.dp, vertical = 7.dp)
-        ) {
-            Text(
-                text,
-                color = DtvPanelSecondaryText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(DtvPanelDivider)
-        )
-    }
+    Text(
+        text.sentenceCase(), color = DtvChrome.ElectricBlueSoft, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp)
+    )
 }
 
 @Composable
@@ -3564,9 +3560,12 @@ private fun GoogleTvDrawerActionRow(
         Box(
             modifier = modifier
                 .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .focusRing(isFocused, 10.dp, 2.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(
                     when {
-                        isFocused -> Color.Black
+                        isFocused -> DtvChrome.FocusFill
                         active -> DtvPanelBlue.copy(alpha = 0.14f)
                         else -> Color.Transparent
                     }
@@ -3591,24 +3590,10 @@ private fun GoogleTvDrawerActionRow(
                     onClick = onClick
                 )
         ) {
-            if (isFocused) {
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .matchParentSize()
-                )
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .height(54.dp)
-                        .align(Alignment.CenterStart)
-                        .background(DtvPanelBlue)
-                )
-            }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -3626,7 +3611,7 @@ private fun GoogleTvDrawerActionRow(
                     Text(
                         title,
                         color = if (isFocused) Color.White else DtvPanelPrimaryText,
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -3634,7 +3619,7 @@ private fun GoogleTvDrawerActionRow(
                     if (subtitle != null) {
                         Text(
                             subtitle,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             color = if (isFocused) DtvPanelPrimaryText.copy(alpha = 0.72f) else DtvPanelSecondaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -3652,12 +3637,6 @@ private fun GoogleTvDrawerActionRow(
                 }
             }
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(DtvPanelRowDivider)
-        )
     }
 }
 
@@ -3674,24 +3653,23 @@ private fun TvOptionButton(
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
             .padding(vertical = 2.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         color = when {
-            isFocused -> Color(0xFFC4FF4D)
-            selected -> Color(0xFF23405F)
-            else -> Color.White.copy(alpha = 0.12f)
+            isFocused -> DtvChrome.ElectricBlue
+            selected -> DtvChrome.FocusFill
+            else -> DtvChrome.CellFill
         },
         contentColor = when {
-            isFocused -> Color.Black
-            selected -> Color(0xFFC4FF4D)
+            isFocused -> DtvChrome.OnAccent
+            selected -> DtvChrome.ElectricBlueSoft
             else -> Color.White
         },
-        shadowElevation = if (isFocused) 8.dp else 0.dp
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            fontWeight = if (isFocused || selected) FontWeight.Black else FontWeight.SemiBold,
-            fontSize = 14.sp
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp
         )
     }
 }
@@ -3729,7 +3707,7 @@ private fun LiveMiniPlayerOverlay(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xB8050810), Color.Transparent)
+                        listOf(DtvChrome.ScreenBg.copy(alpha = 0.72f), Color.Transparent)
                     )
                 )
         )
@@ -3743,9 +3721,8 @@ private fun LiveMiniPlayerOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xD9090D16))
-                    .border(0.75.dp, DtvChrome.ElectricBlueSoft.copy(alpha = 0.50f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .background(DtvChrome.CardFill.copy(alpha = 0.85f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -3756,24 +3733,23 @@ private fun LiveMiniPlayerOverlay(
                         .background(DtvChrome.LiveRed)
                 )
                 Text(
-                    text = "LIVE",
+                    text = "Live",
                     color = Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.7.sp
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
             if (channel.number.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC090D16))
+                        .background(DtvChrome.CardFill.copy(alpha = 0.80f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = channel.number,
                         color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -3787,7 +3763,7 @@ private fun LiveMiniPlayerOverlay(
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xEE050810))
+                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
                 .padding(start = 8.dp, end = 6.dp, top = 14.dp, bottom = 7.dp),
@@ -3808,14 +3784,14 @@ private fun LiveMiniPlayerOverlay(
                 )
                 Text(
                     text = when {
-                        expandFocused -> "OK: Fullscreen · ▶ Mute / Close"
-                        muteFocused -> if (muted) "OK: Unmute · ◀▶" else "OK: Mute · ◀▶"
-                        closeFocused -> "OK: Stop Live · ▲ Back"
-                        muted -> "Muted · ▲ LIVE pill / MENU"
-                        else -> "▲ LIVE pill · MENU to control"
+                        expandFocused -> "Full screen"
+                        muteFocused -> if (muted) "Turn sound on" else "Mute"
+                        closeFocused -> "Stop"
+                        muted -> "Muted"
+                        else -> "Menu for controls"
                     },
                     color = if (anyFocused) Color.White.copy(alpha = 0.92f) else DtvChrome.ElectricBlueSoft.copy(alpha = 0.90f),
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -3891,13 +3867,13 @@ private fun PipActionIconButton(
             .background(
                 when {
                     focused -> DtvChrome.ElectricBlue
-                    active -> Color(0xCC3B1D26)
-                    else -> Color(0xCC111724)
+                    active -> DtvChrome.FocusFill.copy(alpha = 0.80f)
+                    else -> DtvChrome.CellFill.copy(alpha = 0.80f)
                 }
             )
             .border(
-                width = if (focused) 2.dp else 0.75.dp,
-                color = if (focused) Color.White else Color.White.copy(alpha = 0.28f),
+                width = 1.dp,
+                color = if (focused) DtvChrome.ElectricBlue else Color.Transparent,
                 shape = CircleShape
             )
             .onFocusChanged { onFocusChanged(it.isFocused) }
@@ -4041,8 +4017,8 @@ private fun ImmersivePlayerScreen(
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
     val computedCaptionBottomPadding = when {
         drawer != PlayerDrawer.None -> 0.dp
-        showOsd && sportsTickerEnabled -> 184.dp
-        showOsd -> 140.dp
+        showOsd && sportsTickerEnabled -> 212.dp
+        showOsd -> 164.dp
         miniEpgIndex != null -> 210.dp
         sportsTickerEnabled -> 52.dp
         else -> 0.dp
@@ -4534,22 +4510,20 @@ private fun ImmersivePlayerScreen(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xF00B1018))
-                    .border(1.5.dp, Color(0xFFFF4D4D).copy(alpha = 0.85f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .background(DtvChrome.CardFill.copy(alpha = 0.94f))
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Column {
                     Text(
-                        text = "STREAM UNAVAILABLE",
-                        color = Color(0xFFFF6B6B),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
+                        text = "${channel.name} isn't working right now",
+                        color = DtvChrome.PrimaryText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${channel.name} is temporarily offline and auto-recovering in the background",
+                        text = "We keep trying. It comes back by itself when it can.",
                         color = DtvChrome.SecondaryText,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -4565,13 +4539,13 @@ private fun ImmersivePlayerScreen(
                         },
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = DtvChrome.ElectricBlue,
-                            contentColor = Color.White
+                            contentColor = DtvChrome.OnAccent
                         ),
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = "Next Channel (${nextWorking.number.ifBlank { nextWorking.name }})",
-                            fontSize = 12.sp,
+                            text = "Go to ${nextWorking.number.ifBlank { nextWorking.name }}",
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -4634,19 +4608,13 @@ private fun ImmersivePlayerScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xF5151A22), Color(0xFA090C11))
+                            listOf(DtvChrome.osdPanel, DtvChrome.osdPanel)
                         )
                     )
                     .drawerFocusContainment(firstAppDrawerFocus, KeyEvent.KEYCODE_DPAD_DOWN) {
                         drawer = PlayerDrawer.None
                     }
             ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(DtvChrome.ElectricBlue)
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -4655,18 +4623,15 @@ private fun ImmersivePlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "ENTERTAINMENT APPS",
+                        text = "Apps",
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "OK TO LAUNCH  ·  BACK TO CLOSE",
-                        color = DtvChrome.MutedText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp
+                        text = "OK to open, Back to close",
+                        color = DtvChrome.SecondaryText,
+                        fontSize = 14.sp
                     )
                 }
                 LazyRow(
@@ -4717,7 +4682,7 @@ private fun ImmersivePlayerScreen(
                                         listOf(
                                             app.accent.copy(alpha = 0.92f),
                                             app.accent.copy(alpha = 0.50f),
-                                            Color(0xFF0E131D)
+                                            DtvChrome.CellFill
                                         )
                                     )
                                 )
@@ -4756,11 +4721,10 @@ private fun ImmersivePlayerScreen(
                                 )
                             } else {
                                 Text(
-                                    text = app.name.uppercase(Locale.getDefault()),
+                                    text = app.name,
                                     color = Color.White,
                                     fontSize = 18.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -4774,7 +4738,7 @@ private fun ImmersivePlayerScreen(
                                     .align(Alignment.BottomCenter)
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color(0xCC06090F), Color(0xEE06090F))
+                                            listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
                                         )
                                     )
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -4810,14 +4774,6 @@ private fun ImmersivePlayerScreen(
                         drawer = PlayerDrawer.None
                     }
             ) {
-                // Crisp DirecTV 1dp vertical border on the right inner edge
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .align(Alignment.CenterEnd)
-                        .background(DtvPanelDivider)
-                )
 
                 Column(Modifier.fillMaxSize()) {
                     // DirecTV Glossy Dark Channel Header Bar
@@ -4841,7 +4797,7 @@ private fun ImmersivePlayerScreen(
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        channel.number.ifBlank { "LIVE" },
+                                        channel.number.ifBlank { "Live" },
                                         color = DtvPanelPrimaryText,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Medium
@@ -4930,8 +4886,8 @@ private fun ImmersivePlayerScreen(
 
                     // Section Strip
                     DrawerSectionLabel(
-                        if (selectingMultiViewChannel) "SELECT SECOND CHANNEL FOR MULTI-VIEW"
-                        else "CHANNELS (${channels.size})"
+                        if (selectingMultiViewChannel) "Pick the second channel"
+                        else "${channels.size} channels"
                     )
 
                     // DirecTV-Style Dense Hairline-Separated Channels List
@@ -4963,7 +4919,10 @@ private fun ImmersivePlayerScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (headerFocused) Color.Black else Color(0xFF14181F))
+                                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                                            .focusRing(headerFocused, 10.dp, 2.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (headerFocused) DtvChrome.FocusFill else DtvChrome.CellFill)
                                             .onFocusChanged { headerFocused = it.isFocused }
                                             .onKeyEvent { keyEvent ->
                                                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -4984,15 +4943,6 @@ private fun ImmersivePlayerScreen(
                                                 onClick = toggleGroup
                                             )
                                     ) {
-                                        if (headerFocused) {
-                                            Box(
-                                                Modifier
-                                                    .width(4.dp)
-                                                    .height(46.dp)
-                                                    .align(Alignment.CenterStart)
-                                                    .background(DtvPanelBlue)
-                                            )
-                                        }
                                         Row(
                                             Modifier
                                                 .fillMaxWidth()
@@ -5011,8 +4961,7 @@ private fun ImmersivePlayerScreen(
                                                     label,
                                                     color = if (headerFocused) Color.White else DtvPanelPrimaryText,
                                                     fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    letterSpacing = 0.5.sp
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
                                                     "$groupedCount channel${if (groupedCount == 1) "" else "s"}",
@@ -5028,7 +4977,6 @@ private fun ImmersivePlayerScreen(
                                             )
                                         }
                                     }
-                                    Box(Modifier.fillMaxWidth().height(1.dp).background(DtvPanelDivider))
                                 }
                             } else if (item != null) {
                                 val isTuned = item.id == channel.id
@@ -5052,9 +5000,12 @@ private fun ImmersivePlayerScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .then(if (isTuned) Modifier.focusRequester(selectedChannelFocus) else Modifier)
+                                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                                            .focusRing(isFocused, 10.dp, 2.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(
                                                 when {
-                                                    isFocused -> Color.Black
+                                                    isFocused -> DtvChrome.FocusFill
                                                     isTuned -> DtvPanelBlue.copy(alpha = 0.16f)
                                                     else -> Color.Transparent
                                                 }
@@ -5079,19 +5030,10 @@ private fun ImmersivePlayerScreen(
                                                 onClick = selectItem
                                             )
                                     ) {
-                                        if (isFocused) {
-                                            Box(
-                                                Modifier
-                                                    .width(4.dp)
-                                                    .height(54.dp)
-                                                    .align(Alignment.CenterStart)
-                                                    .background(DtvPanelBlue)
-                                            )
-                                        }
                                         Row(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
@@ -5101,10 +5043,10 @@ private fun ImmersivePlayerScreen(
                                                     isTuned -> DtvPanelBlue
                                                     else -> DtvPanelSecondaryText
                                                 },
-                                                fontSize = 14.sp,
+                                                fontSize = 16.sp,
                                                 fontWeight = if (isFocused || isTuned) FontWeight.SemiBold else FontWeight.Medium,
                                                 maxLines = 1,
-                                                modifier = Modifier.width(42.dp)
+                                                modifier = Modifier.widthIn(min = 50.dp).padding(end = 6.dp)
                                             )
                                             GoogleTvChannelLogo(
                                                 channel = item,
@@ -5117,14 +5059,14 @@ private fun ImmersivePlayerScreen(
                                                 Text(
                                                     item.name,
                                                     color = if (isFocused) Color.White else DtvPanelPrimaryText,
-                                                    fontSize = 14.sp,
+                                                    fontSize = 16.sp,
                                                     fontWeight = if (isFocused || isTuned) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    itemProgramme?.title ?: "Live Programming",
-                                                    fontSize = 12.sp,
+                                                    itemProgramme?.title ?: "No guide information",
+                                                    fontSize = 14.sp,
                                                     color = if (isFocused) DtvPanelPrimaryText.copy(alpha = 0.72f) else DtvPanelSecondaryText,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -5149,7 +5091,6 @@ private fun ImmersivePlayerScreen(
                                             }
                                         }
                                     }
-                                    Box(Modifier.fillMaxWidth().height(1.dp).background(DtvPanelRowDivider))
                                 }
                             }
                         }
@@ -5174,14 +5115,6 @@ private fun ImmersivePlayerScreen(
                         drawer = PlayerDrawer.None
                     }
             ) {
-                // Crisp DirecTV 1dp vertical border on the left inner edge
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .align(Alignment.CenterStart)
-                        .background(DtvPanelDivider)
-                )
 
                 Column(Modifier.fillMaxSize()) {
                     // DirecTV Glossy Dark Header Bar
@@ -5192,23 +5125,15 @@ private fun ImmersivePlayerScreen(
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
                         Text(
-                            "AUDIO / VIDEO & OPTIONS",
-                            color = DtvPanelBlue,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Stream Options",
+                            "Options",
                             color = DtvPanelPrimaryText,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Normal
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            "${channel.number.ifBlank { "LIVE" }}  ${channel.name}",
+                            "${channel.number}  ${channel.name}".trim(),
                             color = DtvPanelSecondaryText,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -5223,45 +5148,45 @@ private fun ImmersivePlayerScreen(
                         item {
                             Column {
                                 GoogleTvDrawerActionRow(
-                                    title = "Previous Channel",
-                                    subtitle = "Return to last watched channel",
+                                    title = "Previous channel",
+                                    subtitle = "Go back to the last one you watched",
                                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                                     onClick = { onPreviousChannel(); drawer = PlayerDrawer.None },
                                     modifier = Modifier.fillMaxWidth().focusRequester(firstServiceFocus)
                                 )
                                 GoogleTvDrawerActionRow(
-                                    title = "Recent Channels",
-                                    subtitle = "Browse channel history",
+                                    title = "Recent channels",
+                                    subtitle = "See what you watched",
                                     icon = Icons.Default.History,
                                     onClick = { now = System.currentTimeMillis(); drawer = PlayerDrawer.Recent },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 GoogleTvDrawerActionRow(
                                     title = "Add to Multi-View",
-                                    subtitle = "Split-screen dual playback",
+                                    subtitle = "Watch two channels side by side",
                                     icon = Icons.Default.Dashboard,
                                     onClick = { now = System.currentTimeMillis(); selectingMultiViewChannel = true; drawer = PlayerDrawer.Channels },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 GoogleTvDrawerActionRow(
-                                    title = if (showDiagnostics) "Hide Stream Diagnostics" else "Stream Diagnostics",
-                                    subtitle = if (showDiagnostics) "Diagnostics overlay visible" else "View live bitrate, codecs & dropped frames",
+                                    title = if (showDiagnostics) "Hide stream details" else "Stream details",
+                                    subtitle = if (showDiagnostics) "Showing now" else "Bitrate, codecs and dropped frames",
                                     icon = Icons.Default.Info,
                                     active = showDiagnostics,
                                     onClick = { showDiagnostics = !showDiagnostics },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 GoogleTvDrawerActionRow(
-                                    title = if (sportsTickerEnabled) "Hide Live Sports Ticker" else "Live Sports Ticker",
-                                    subtitle = if (sportsTickerEnabled) "Bottom scoreboard ticker active" else "Show scrolling live scores on player",
+                                    title = if (sportsTickerEnabled) "Hide the ticker" else "Show the ticker",
+                                    subtitle = if (sportsTickerEnabled) "Showing now" else "Scores, news and weather along the bottom",
                                     icon = Icons.Default.SportsBasketball,
                                     active = sportsTickerEnabled,
                                     onClick = { onToggleSportsTicker() },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 GoogleTvDrawerActionRow(
-                                    title = if (nyePreviewSec != null) "Stop NYE Preview" else "Preview NYE Countdown",
-                                    subtitle = if (nyePreviewSec != null) "15-second New Year's Eve demo running" else "Preview the 15s midnight countdown & celebration",
+                                    title = if (nyePreviewSec != null) "Stop the preview" else "Preview New Year's countdown",
+                                    subtitle = if (nyePreviewSec != null) "Playing now" else "A 15 second demo",
                                     icon = Icons.Default.Star,
                                     active = nyePreviewSec != null,
                                     onClick = {
@@ -5295,7 +5220,7 @@ private fun ImmersivePlayerScreen(
                             }
                         }
 
-                        item { DrawerSectionLabel("SUBTITLES / CC") }
+                        item { DrawerSectionLabel("CAPTIONS") }
                         item {
                             Column {
                                 GoogleTvDrawerActionRow(
@@ -5348,25 +5273,11 @@ private fun ImmersivePlayerScreen(
             ) {
                 Column(Modifier.padding(22.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = CircleShape,
-                            color = GoogleTvTokens.BlueAccent.copy(alpha = 0.20f)
-                        ) {
-                            Text(
-                                "HISTORY",
-                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                color = GoogleTvTokens.BlueAccent
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
                         Text(
-                            "RECENT CHANNELS",
+                            "Recent channels",
                             color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.5.sp
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -5481,6 +5392,7 @@ private fun ImmersivePlayerScreen(
                         onCycleSleepTimer()
                     },
                     nyeCountdown = nyeCountdown,
+                    tickerBelow = sportsTickerEnabled,
                     onInteraction = {
                         osdRevision++
                     }
@@ -5623,13 +5535,12 @@ private fun SportsBarKioskScreen(
 
         Surface(
             modifier = Modifier.align(Alignment.TopStart).padding(22.dp),
-            color = Color.Black.copy(alpha = .68f),
+            color = DtvChrome.osdPanel,
             shape = RoundedCornerShape(16.dp)
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
-                Text("SPORTS BAR", color = Color(0xFFC4FF4D), fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp)
-                Text("TV is muted · GLZ Radio is playing", color = Color.White.copy(alpha = .88f),
+                Text("Sports Bar", color = DtvChrome.ElectricBlueSoft, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("The TV is muted and GLZ Radio plays", color = Color.White.copy(alpha = .88f),
                     style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -5642,7 +5553,7 @@ private fun SportsBarKioskScreen(
                 onClick = { if (chooser == null) chooser = "channel" }
             )
             TvOptionButton(
-                "RADIO: ${station?.name ?: radioStatus}",
+                "Radio: ${station?.name ?: radioStatus}",
                 onClick = { if (chooser == null) chooser = "radio" }
             )
             TvOptionButton("Exit", onClick = { if (chooser == null) onExit() })
@@ -5652,13 +5563,13 @@ private fun SportsBarKioskScreen(
             BackHandler { chooser = null }
             Surface(
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth(.82f).fillMaxHeight(.78f),
-                color = Color(0xF20B1114), contentColor = Color.White,
+                color = DtvChrome.ScreenBg.copy(alpha = 0.95f), contentColor = Color.White,
                 shape = RoundedCornerShape(24.dp), tonalElevation = 18.dp
             ) {
                 Column(Modifier.fillMaxSize().padding(22.dp)) {
                     Text(
                         if (type == "channel") "Choose background channel" else "Choose GLZ Radio station",
-                        fontSize = 24.sp, fontWeight = FontWeight.Black
+                        fontSize = 26.sp, fontWeight = FontWeight.SemiBold
                     )
                     Text("Changes stay on this TV", color = Color.White.copy(alpha = .65f),
                         modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
@@ -5669,7 +5580,7 @@ private fun SportsBarKioskScreen(
                                 key = { index, item -> "${item.id.ifBlank { "chan" }}_$index" }
                             ) { index, item ->
                                 TvOptionButton(
-                                    "${item.number.takeIf { it.isNotBlank() }?.plus(" · ").orEmpty()}${item.name}",
+                                    "${item.number.takeIf { it.isNotBlank() }?.plus("  ").orEmpty()}${item.name}",
                                     onClick = { selectedChannelId = item.id; chooser = null },
                                     selected = item.id == channel?.id,
                                     modifier = Modifier
@@ -5837,14 +5748,14 @@ private fun MoviePlaybackScreen(
                 verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(movie.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(movie.title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                     val details = listOfNotNull(
                         movie.releaseYear?.toString(),
                         movie.runtimeMinutes?.let { "$it min" },
                         movie.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")
-                    ).joinToString(" · ")
+                    ).joinToString(", ")
                     if (details.isNotBlank()) {
-                        Text(details, color = Color.White.copy(alpha = .75f), fontSize = 13.sp)
+                        Text(details, color = Color.White.copy(alpha = .8f), fontSize = 16.sp)
                     }
                 }
 
@@ -5860,10 +5771,9 @@ private fun MoviePlaybackScreen(
                             localCaptionsEnabled = newEnabled
                             onCaptionsChanged(newEnabled, currentCaptionLanguage)
                         },
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (localCaptionsEnabled) DtvChrome.ElectricBlue else Color.Black.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, if (localCaptionsEnabled) DtvChrome.ElectricBlue else DtvChrome.Divider),
-                        modifier = Modifier.googleTvFocusable(shape = RoundedCornerShape(4.dp))
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (localCaptionsEnabled) DtvChrome.FocusFill else DtvChrome.CardFill,
+                        modifier = Modifier.googleTvFocusable(shape = RoundedCornerShape(10.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -5877,10 +5787,10 @@ private fun MoviePlaybackScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (localCaptionsEnabled) "CC: ${currentCaptionLanguage.uppercase()}" else "CC: OFF",
+                                text = if (localCaptionsEnabled) "Captions on" else "Captions off",
                                 color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -5890,10 +5800,9 @@ private fun MoviePlaybackScreen(
                             osdInteractionTick++
                             showSubtitleDialog = true
                         },
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color.Black.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, DtvChrome.Divider),
-                        modifier = Modifier.googleTvFocusable(shape = RoundedCornerShape(4.dp))
+                        shape = RoundedCornerShape(10.dp),
+                        color = DtvChrome.CardFill,
+                        modifier = Modifier.googleTvFocusable(shape = RoundedCornerShape(10.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -5909,8 +5818,8 @@ private fun MoviePlaybackScreen(
                             Text(
                                 text = "Subtitles",
                                 color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -5920,9 +5829,8 @@ private fun MoviePlaybackScreen(
 
         if (subtitleStatus != null) {
             Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = Color.Black.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(10.dp),
+                color = DtvChrome.osdPanel,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 36.dp)
@@ -5930,7 +5838,7 @@ private fun MoviePlaybackScreen(
                 Text(
                     text = subtitleStatus!!,
                     color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 12.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
@@ -6661,7 +6569,10 @@ private fun SettingsChoiceRow(
             modifier = modifier
                 .fillMaxWidth()
                 .then(if (first && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .background(if (focused) Color.Black else Color.Transparent)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .focusRing(focused, 10.dp, 2.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (focused) DtvChrome.FocusFill else Color.Transparent)
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
@@ -6676,37 +6587,28 @@ private fun SettingsChoiceRow(
                 }
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onNext)
         ) {
-            if (focused) {
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .height(52.dp)
-                        .align(Alignment.CenterStart)
-                        .background(DtvChrome.ElectricBlue)
-                )
-            }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     name,
                     Modifier.weight(1f),
                     fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 15.sp,
+                    fontSize = 17.sp,
                     color = if (focused) Color.White else DtvChrome.PrimaryText
                 )
                 Text(
                     "‹",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.MutedText
+                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.SecondaryText
                 )
                 Text(
                     valueText,
                     Modifier.padding(horizontal = 12.dp),
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (focused) DtvChrome.ElectricBlueSoft else DtvChrome.PrimaryText
@@ -6715,11 +6617,10 @@ private fun SettingsChoiceRow(
                     "›",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.MutedText
+                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.SecondaryText
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
     }
 }
 
@@ -6741,7 +6642,10 @@ private fun SettingsActionRow(
             modifier = modifier
                 .fillMaxWidth()
                 .then(if (first && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .background(if (focused) Color.Black else Color.Transparent)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .focusRing(focused, 10.dp, 2.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (focused) DtvChrome.FocusFill else Color.Transparent)
                 .onFocusChanged { focused = it.isFocused }
                 .onKeyEvent { keyEvent ->
                     if (enabled && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -6758,30 +6662,21 @@ private fun SettingsActionRow(
                 }
                 .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
         ) {
-            if (focused) {
-                Box(
-                    Modifier
-                        .width(4.dp)
-                        .height(54.dp)
-                        .align(Alignment.CenterStart)
-                        .background(DtvChrome.ElectricBlue)
-                )
-            }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 13.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         name,
                         fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 15.sp,
+                        fontSize = 17.sp,
                         color = if (focused) Color.White else DtvChrome.PrimaryText
                     )
                     if (valueText.isNotBlank()) {
                         Text(
                             valueText,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = if (focused) DtvChrome.PrimaryText.copy(alpha = 0.72f) else DtvChrome.SecondaryText
@@ -6792,12 +6687,11 @@ private fun SettingsActionRow(
                 Text(
                     "▸",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.MutedText
+                    fontSize = 17.sp,
+                    color = if (focused) DtvChrome.ElectricBlue else DtvChrome.SecondaryText
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
     }
 }
 
@@ -6898,6 +6792,7 @@ private fun SettingsDialog(
     ) {
         Box(
             modifier = Modifier
+                .keepDpadInside()
                 .fillMaxHeight()
                 .then(
                     if (isMobileSettings) {
@@ -6907,8 +6802,7 @@ private fun SettingsDialog(
                             .navigationBarsPadding()
                     } else {
                         Modifier
-                            .widthIn(min = 420.dp, max = 600.dp)
-                            .fillMaxWidth(0.52f)
+                            .width(480.dp)
                     }
                 )
                 .background(DtvChrome.PanelBgGradient)
@@ -6927,7 +6821,7 @@ private fun SettingsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(DtvChrome.TopBarGradient)
+                    .background(DtvChrome.ScreenBg)
             ) {
                 Row(
                     Modifier
@@ -6938,24 +6832,16 @@ private fun SettingsDialog(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (showAdvanced) "ADVANCED CONFIGURATION" else "SYSTEM & PREFERENCES",
-                            color = DtvChrome.ElectricBlue,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.0.sp
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
                             if (showAdvanced) strings.advancedOptions else strings.settingsTitle,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Normal,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                         Text(
                             when {
-                                showAdvanced -> "Playlist, EPG, headers & network labels"
+                                showAdvanced -> "Playlist, guide, headers and names"
                                 isMobileSettings -> "Tap options to adjust settings"
-                                else -> "◀ / ▶ to adjust  ·  OK to select"
+                                else -> "Left or right changes a setting"
                             },
                             color = DtvChrome.SecondaryText,
                             fontSize = 12.sp
@@ -6963,15 +6849,14 @@ private fun SettingsDialog(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(DtvChrome.ElectricBlue.copy(alpha = 0.16f))
-                            .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DtvChrome.CellFill)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            "v${BuildConfig.VERSION_NAME} · ${BuildConfig.CODENAME}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
+                            "${BuildConfig.VERSION_NAME} ${BuildConfig.CODENAME}",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
                             color = DtvChrome.ElectricBlueSoft
                         )
                     }
@@ -7008,7 +6893,7 @@ private fun SettingsDialog(
                             first = true,
                             focusRequester = initialFocus
                         )
-                        SettingsLabel("PLAYLIST & EPG")
+                        SettingsLabel("PLAYLIST AND GUIDE")
                         ProtectedSourceField(playlistValue, { playlistValue = it }, "M3U Playlist URL")
                         ProtectedSourceField(epgValue, { epgValue = it }, "XMLTV EPG URL")
                         ProtectedSourceField(
@@ -7022,7 +6907,7 @@ private fun SettingsDialog(
                             "Preferred Caption Language", "Examples: en, es, fr",
                             enabled = captionsValue
                         )
-                        SettingsLabel("VIEWER & NETWORK LABELS")
+                        SettingsLabel("NAMES SHOWN ON SCREEN")
                         ProtectedSourceField(guestNameValue, { guestNameValue = it }, "Viewer Display Name", "Shown on the Home welcome card")
                         ProtectedSourceField(weatherLocationValue, { weatherLocationValue = it }, "Weather Location", "City or municipality used by Open-Meteo")
                         ProtectedSourceField(connectionLabelValue, { connectionLabelValue = it }, "Connection Label", "Example: Home Fiber or Living Room Wi-Fi")
@@ -7040,6 +6925,21 @@ private fun SettingsDialog(
                             )
                         }
                         SettingsLabel(strings.sectionAppearance.uppercase())
+                        val currentLook = com.glztv.app.ui.theme.GlzLooks.current
+                        val lookChoices = com.glztv.app.ui.theme.GlzLook.choices
+                        val lookPrefs = androidx.compose.ui.platform.LocalContext.current
+                            .getSharedPreferences(PreferencesRepository.FILE_NAME, Context.MODE_PRIVATE)
+                        if (currentLook in lookChoices) {
+                            fun stepLook(delta: Int) = com.glztv.app.ui.theme.GlzLooks.set(
+                                lookPrefs, lookChoices[(lookChoices.indexOf(currentLook) + delta + lookChoices.size) % lookChoices.size]
+                            )
+                            SettingsChoiceRow(
+                                name = if (appLanguageValue == "es") "Tema" else "Theme",
+                                valueText = currentLook.label + if (currentLook == lookChoices.first()) " (default)" else "",
+                                onPrev = { stepLook(-1) },
+                                onNext = { stepLook(1) }
+                            )
+                        }
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Tema Navideño" else "Holiday Theme",
                             valueText = onOff(holidayThemeEnabled, appLanguageValue),
@@ -7132,7 +7032,7 @@ private fun SettingsDialog(
                         }
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Tipografía" else "Font",
-                            valueText = currentFont.label + if (currentFont == com.glztv.app.ui.theme.GlzFontChoice.Barlow) " (default)" else "",
+                            valueText = currentFont.label + if (currentFont == com.glztv.app.ui.theme.GlzFontChoice.Default) " (default)" else "",
                             onPrev = { stepFont(-1) },
                             onNext = { stepFont(1) }
                         )
@@ -7252,14 +7152,14 @@ private fun SettingsDialog(
                             onClick = { showAdvanced = true }
                         )
 
-                        SettingsLabel("NETWORK & DIAGNOSTICS")
+                        SettingsLabel("NETWORK")
                         SettingsActionRow(
-                            name = "Stream & Network Speed Test",
-                            valueText = "Benchmark latency, jitter & download throughput",
+                            name = "Speed test",
+                            valueText = "Check how fast this TV's connection is",
                             onClick = onOpenSpeedTest
                         )
 
-                        SettingsLabel("ANDROID TV SETTINGS")
+                        SettingsLabel("THIS TV")
                         SettingsActionRow(
                             name = "Android TV Settings",
                             valueText = "Device preferences, storage & accounts",
@@ -7405,27 +7305,24 @@ private fun TvSettingsButton(
             label.contains("Generar", ignoreCase = true)
         )
     val bg = when {
-        focused && isPrimary -> Color.White
-        focused -> Color.Black
-        isPrimary -> DtvChrome.ElectricBlue
-        else -> Color(0xFF171B22)
+        focused -> DtvChrome.ElectricBlue
+        isPrimary -> DtvChrome.FocusFill
+        else -> DtvChrome.CellFill
     }
     val fg = when {
-        focused && isPrimary -> Color.Black
-        focused -> Color.White
+        focused -> DtvChrome.OnAccent
         isPrimary -> Color.White
         else -> DtvChrome.PrimaryText
     }
     val borderColor = when {
         focused -> DtvChrome.ElectricBlue
-        isPrimary -> DtvChrome.ElectricBlue
-        else -> DtvChrome.Divider
+        else -> Color.Transparent
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(3.dp))
+            .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { keyEvent ->
                 if (enabled && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -7490,7 +7387,7 @@ private fun ProtectedSourceField(
             )
             .clickable(enabled = enabled) { editing = true },
         shape = RoundedCornerShape(4.dp),
-        color = if (focused) Color.Black else Color(0xFF13171E),
+        color = if (focused) DtvChrome.FocusFill else DtvChrome.CellFill,
         border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) DtvChrome.ElectricBlue else DtvChrome.Divider)
     ) {
         OutlinedTextField(

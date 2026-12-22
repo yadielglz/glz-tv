@@ -50,7 +50,7 @@ import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.LocalTvViewport
 
 /**
- * DirecTV HD Bottom Audio Bar docked cleanly along the bottom of Home when Radio is active.
+ * What the radio is playing, along the bottom of Home.
  */
 @Composable
 fun HomeRadioPlayerBar(
@@ -74,120 +74,36 @@ fun HomeRadioPlayerBar(
         playbackState?.icyTitle?.takeIf { it.isNotBlank() }
     ).joinToString(" — ").takeIf { it.isNotBlank() }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .background(DtvChrome.TopBarGradient)
-                .padding(horizontal = horizontalPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF141820))
-                        .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.6f), RoundedCornerShape(3.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!station.logoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = station.logoUrl,
-                            contentDescription = station.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Default.Radio,
-                            contentDescription = null,
-                            tint = DtvChrome.ElectricBlue,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .background(DtvChrome.ElectricBlue.copy(alpha = 0.18f), RoundedCornerShape(2.dp))
-                        .border(1.dp, DtvChrome.ElectricBlue.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    AnimatedEqualizerBars(
-                        active = isPlaying,
-                        color = DtvChrome.ElectricBlueSoft,
-                        height = 10.dp
-                    )
-                    Text(
-                        text = if (isPlaying) "RADIO ON AIR" else if (isBuffering) "CONNECTING" else "PAUSED",
-                        color = DtvChrome.ElectricBlueSoft,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
-                    )
-                }
-
-                Text(
-                    text = station.name,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = "·  ${icyLine ?: station.genre.ifBlank { "GLZ Radio" }}",
-                    color = DtvChrome.SecondaryText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AudioSpectrumVisualizer(
-                    isPlaying = isPlaying,
-                    isBuffering = isBuffering,
-                    barCount = 5,
-                    barColor = DtvChrome.ElectricBlue,
-                    secondaryColor = DtvChrome.ElectricBlueSoft,
-                    modifier = Modifier
-                        .width(28.dp)
-                        .height(16.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                DtvRadioBarControl(
-                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    label = if (isPlaying) "Pause" else "Play",
-                    modifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
-                    onFocusUp = onFocusUp,
-                    onFocusDown = onFocusDown,
-                    onClick = onTogglePlayPause
-                )
-                DtvRadioBarControl(
-                    icon = Icons.Default.Stop,
-                    label = "Stop",
-                    onFocusUp = onFocusUp,
-                    onFocusDown = onFocusDown,
-                    onClick = onStop
-                )
-            }
+    Row(
+        modifier.fillMaxWidth().height(56.dp).background(DtvChrome.CardFill).padding(horizontal = horizontalPad),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        com.glztv.app.ui.screens.RadioArt(station.logoUrl, station.name, 38.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                station.name, color = DtvChrome.PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                when {
+                    isBuffering -> "Connecting"
+                    !isPlaying -> "Paused"
+                    else -> icyLine ?: station.genre.ifBlank { "GLZ Radio" }
+                },
+                color = DtvChrome.SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
+        AnimatedEqualizerBars(active = isPlaying, color = DtvChrome.ElectricBlueSoft, height = 16.dp)
+        DtvRadioBarControl(
+            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+            label = if (isPlaying) "Pause" else "Play",
+            modifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
+            onFocusUp = onFocusUp,
+            onFocusDown = onFocusDown,
+            onClick = onTogglePlayPause
+        )
+        DtvRadioBarControl(icon = Icons.Default.Stop, label = "Stop", onFocusUp = onFocusUp, onFocusDown = onFocusDown, onClick = onStop)
     }
 }
 
@@ -200,42 +116,16 @@ private fun DtvRadioBarControl(
     onFocusDown: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (focused) Color.Black else Color(0xFF171B22))
-            .border(if (focused) 2.dp else 1.dp, if (focused) DtvChrome.ElectricBlue else DtvChrome.Divider, RoundedCornerShape(3.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_UP -> { onFocusUp?.invoke(); onFocusUp != null }
-                        KeyEvent.KEYCODE_DPAD_DOWN -> { onFocusDown?.invoke(); onFocusDown != null }
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> { onClick(); true }
-                        else -> false
-                    }
-                } else false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (focused) Color.White else DtvChrome.PrimaryText,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = label,
-            color = if (focused) Color.White else DtvChrome.PrimaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    LookChip(
+        label = label, onClick = onClick, icon = icon, height = 36.dp, fontSize = 14.sp,
+        modifier = modifier.onKeyEvent { keyEvent ->
+            if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                when (keyEvent.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> { onFocusUp?.invoke(); onFocusUp != null }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { onFocusDown?.invoke(); onFocusDown != null }
+                    else -> false
+                }
+            } else false
+        }
+    )
 }

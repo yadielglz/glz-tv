@@ -31,21 +31,21 @@ import androidx.compose.ui.unit.dp
  */
 object GoogleTvTokens {
     // Backgrounds
-    val BackgroundDark = Color(0xFF0B0D0F)
-    val BackgroundElevated = Color(0xFF13151B)
-    val SurfaceCard = Color(0xFF1A1D24)
+    val BackgroundDark: Color get() = GlzLooks.palette.ground
+    val BackgroundElevated: Color get() = GlzLooks.palette.surfaceLater
+    val SurfaceCard: Color get() = GlzLooks.palette.surfaceLater
     val SurfaceCardTranslucent = Color(0xE614161D)
     val SurfaceTimelineSlot = Color(0x33282C37)
     val SurfaceTimelineSlotActive = Color(0x663B4151)
 
     // Google Accents
-    val BlueAccent = Color(0xFF8AB4F8)
-    val BlueAccentDark = Color(0xFF1A73E8)
-    val LiveRed = Color(0xFFEA4335)
-    val StarGold = Color(0xFFFDD663)
-    val TextPrimary = Color(0xFFF1F3F4)
-    val TextSecondary = Color(0xFF9AA0A6)
-    val TextTertiary = Color(0xFF5F6368)
+    val BlueAccent: Color get() = GlzLooks.palette.accentSoft
+    val BlueAccentDark: Color get() = GlzLooks.palette.surfaceFocus
+    val LiveRed: Color get() = GlzLooks.palette.liveRed
+    val StarGold: Color get() = GlzLooks.palette.gold
+    val TextPrimary: Color get() = GlzLooks.palette.primaryText
+    val TextSecondary: Color get() = GlzLooks.palette.secondaryText
+    val TextTertiary: Color get() = GlzLooks.palette.mutedText
 
     // Shapes
     val ShapePill = CircleShape

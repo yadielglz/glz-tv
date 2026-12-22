@@ -94,7 +94,9 @@ import com.glztv.app.model.TickerFlight
 import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
+import androidx.compose.ui.graphics.SolidColor
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.GlzLooks
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -416,7 +418,7 @@ private fun leagueLabel(league: String): String = when (league.uppercase(Locale.
 }
 
 private fun categoryAccentColor(category: String): Color = when (category.uppercase(Locale.US)) {
-    "GLZ TV" -> DtvChrome.ElectricBlue
+    "GLZ TV" -> DtvChrome.BrandBlue
     "WEATHER" -> Color(0xFF38BDF8)
     "TRAFFIC" -> Color(0xFFF59E0B)
     "FLIGHTS" -> Color(0xFF14B8A6)
@@ -433,11 +435,11 @@ private fun categoryAccentColor(category: String): Color = when (category.upperc
     "EPL" -> Color(0xFF7C3AED)
     "UCL" -> Color(0xFF1D4ED8)
     "LIGA MX" -> Color(0xFF0F9D58)
-    else -> DtvChrome.ElectricBlue
+    else -> DtvChrome.BrandBlue
 }
 
 
-private fun weatherConditionLabel(code: Int): String = when (code) {
+internal fun weatherConditionLabel(code: Int): String = when (code) {
     0 -> "Clear"
     1 -> "Mostly Clear"
     2 -> "Partly Cloudy"
@@ -723,7 +725,7 @@ fun DtvSportsTickerBar(
         modifier = modifier
             .fillMaxWidth()
             .height(TICKER_HEIGHT)
-            .background(Brush.verticalGradient(listOf(Color(0xF70E1521), Color(0xFA060A11))))
+            .background(SolidColor(GlzLooks.palette.bar))
     ) {
         val isCompactTv = maxWidth < 960.dp
         // Top hairline (festive gold when the Holiday Theme is on)
@@ -738,7 +740,7 @@ fun DtvSportsTickerBar(
             if (showBrand) Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .background(Brush.verticalGradient(listOf(Color(0xFF111A29), Color(0xFF0A111C))))
+                    .background(SolidColor(GlzLooks.palette.bar))
                     .padding(horizontal = if (isCompactTv) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (isCompactTv) 7.dp else 9.dp)
@@ -768,7 +770,7 @@ fun DtvSportsTickerBar(
                 TickerCrawl(tape, nextSlide)
                 Box(
                     Modifier.align(Alignment.CenterEnd).width(40.dp).fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(Color(0x00080D15), Color(0xFF080D15))))
+                        .background(Brush.horizontalGradient(listOf(GlzLooks.palette.bar.copy(alpha = 0f), GlzLooks.palette.bar)))
                 )
                 val ribbon = tape.current?.value?.ribbon
                 TickerRibbon(ribbon?.first.orEmpty(), ribbon?.second, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
@@ -1076,7 +1078,7 @@ private fun TickerIntro() {
 /** One type size for every data line: readable from the couch. */
 private const val DATA_SP = 18
 
-private val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0
+internal val TrafficIncident.isTravelTime: Boolean get() = kind == "travel" && minutes > 0
 
 /** "US-27" → "US 27"; "I-4" stays. */
 private fun tickerRouteText(text: String): String =
@@ -1297,7 +1299,7 @@ private fun TickerFlightData(flight: TickerFlight, detail: String) {
 private fun FlightStatusBadge(status: String) {
     when {
         status == "ON TIME" -> TickerBadge(status, GREEN_OK)
-        status == "BOARDING" -> TickerBadge(status, DtvChrome.ElectricBlue)
+        status == "BOARDING" -> TickerBadge(status, DtvChrome.BrandBlue)
         status == "CANCELED" || status == "DIVERTED" || status == "GROUND STOP" || status == "CLOSED" -> TickerBadge(status, Color(0xFFDC2626))
         status.startsWith("DELAYED") -> TickerBadge(status, AMBER)
         status == "LANDED" || status == "DEPARTED" || status == "APPROACHING" -> TickerBadge(status, Color(0xFF14B8A6), TickerBadgeStyle.Tint, textColor = FLIGHT_TEAL)
@@ -1401,7 +1403,7 @@ private fun TickerGameItem(
         if (game.clockPeriodLabel.isNotBlank()) {
             Spacer(Modifier.width(2.dp))
             when {
-                game.isLive -> TickerBadge(game.clockPeriodLabel, DtvChrome.ElectricBlue, TickerBadgeStyle.Tint, textColor = DtvChrome.ElectricBlueSoft)
+                game.isLive -> TickerBadge(game.clockPeriodLabel, DtvChrome.BrandBlue, TickerBadgeStyle.Tint, textColor = Color(0xFF4DA8FF))
                 game.isFinal -> TickerBadge(game.clockPeriodLabel, Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
                 else -> TickerDataText(game.clockPeriodLabel, DtvChrome.SecondaryText, FontWeight.Bold, 16)
             }
@@ -1421,7 +1423,7 @@ private fun TickerGameItem(
         }
         if (directCh != null) {
             val chNum = directCh.number.takeIf { it.isNotBlank() } ?: directCh.name
-            TickerBadge("CH $chNum", DtvChrome.ElectricBlue, TickerBadgeStyle.Tint, textColor = DtvChrome.ElectricBlueSoft)
+            TickerBadge("CH $chNum", DtvChrome.BrandBlue, TickerBadgeStyle.Tint, textColor = Color(0xFF4DA8FF))
         } else if (game.primaryBroadcast.isNotBlank() && !game.isFinal) {
             TickerBadge(game.primaryBroadcast, BADGE_OUTLINE, TickerBadgeStyle.Outline)
         }

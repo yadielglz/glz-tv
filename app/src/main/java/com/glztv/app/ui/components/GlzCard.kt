@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -37,14 +38,14 @@ object GlzCardDefaults {
     val hairline = Color.White.copy(alpha = 0.12f)
 
     @Composable
-    fun panelFill(): Color = Color(0xFF16181D).copy(alpha = 0.92f)
+    fun panelFill(): Color = DtvChrome.CellFill.copy(alpha = 0.92f)
 
     @Composable
-    fun cardFill(): Color = Color(0xFF1A1D24)
+    fun cardFill(): Color = DtvChrome.CellFill
 
     /** Readable ink for text/icons laid directly on [accent]. */
     fun onAccent(accent: Color): Color =
-        if (accent.luminance() > 0.55f) Color(0xFF0A0A0A) else Color.White
+        if (accent.luminance() > 0.55f) DtvChrome.ScreenBg else Color.White
 }
 
 /** Static container card. Mirrors the Material 3 Google TV elevated surface. */
@@ -95,7 +96,7 @@ fun GlzFocusCard(
         else -> restFill
     }
     val contentColor = when {
-        focused -> Color(0xFF0B0D0F)
+        focused -> DtvChrome.ScreenBg
         selected -> accent
         else -> Color(0xFFF1F3F4)
     }

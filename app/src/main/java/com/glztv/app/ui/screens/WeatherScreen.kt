@@ -1,7 +1,9 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.GlzLooks
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.glztv.app.model.ForecastDay
 import com.glztv.app.model.HourlyForecast
 import com.glztv.app.model.WeatherInfo
-import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvActionButton
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvSectionHeader
@@ -56,27 +57,11 @@ fun WeatherScreen(
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(28.dp)
 
     val inputFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
-    val dayFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
-    val isNight = remember { com.glztv.app.ui.components.isLocalNight(System.currentTimeMillis()) }
-    val skyMoodBrush = remember(weather?.weatherCode, isNight) {
-        val code = weather?.weatherCode ?: -1
-        val topTint = when {
-            code in 95..99 -> Color(0xFF14182B) // thunderstorm indigo-slate
-            code in 51..67 || code in 80..82 -> Color(0xFF0E1B29) // rain steel-blue
-            code in 71..77 || code in 85..86 -> Color(0xFF14212E) // snow frost-slate
-            code == 0 && !isNight -> Color(0xFF1A1B1E) // clear warm slate-amber tint
-            isNight -> Color(0xFF0B1124) // clear night deep indigo
-            else -> Color(0xFF101722) // partly cloudy cool slate
-        }
-        androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(topTint, DtvChrome.ScreenBg, Color(0xFF070A0F))
-        )
-    }
-
+    val dayFmt = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(skyMoodBrush)
+            .background(DtvChrome.ScreenBg)
     ) {
         // 1. Shared DirecTV HD Top Command Bar
         topBar?.invoke()
@@ -100,157 +85,56 @@ fun WeatherScreen(
                 }
             }
         } else {
-            // 2. Glossy Dark Broadcast Hero Banner (Borderless Inline Weather Info)
             val today = weather.forecast.firstOrNull()
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DtvChrome.BannerGradient)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalPad, vertical = if (viewport.isCompactHeight) 14.dp else 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Left: Large Broadcast Temp + Condition + Location
-                    Row(
-                        modifier = Modifier.weight(1.05f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        com.glztv.app.ui.components.DtvWeatherIcon(
-                            weatherCode = weather.weatherCode,
-                            size = if (viewport.isCompactHeight) 48.dp else 56.dp,
-                            contentDescription = weatherLabel(weather.weatherCode)
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "LOCAL WEATHER",
-                                color = DtvChrome.ElectricBlue,
-                                fontSize = 11.sp,
-                                fontFamily = BarlowCondensedFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.0.sp
-                            )
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "${weather.temperature}°",
-                                    color = Color.White,
-                                    fontSize = if (viewport.isCompactHeight) 44.sp else 52.sp,
-                                    fontWeight = FontWeight.Light
-                                )
-                                Column(Modifier.padding(bottom = 6.dp)) {
-                                    Text(
-                                        text = weatherLabel(weather.weatherCode),
-                                        color = DtvChrome.PrimaryText,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = buildList {
-                                            add(weather.location.ifBlank { location })
-                                            add("Feels ${weather.feelsLike}°")
-                                            if (today != null) add("H ${today.high}° / L ${today.low}°")
-                                        }.joinToString("  ·  "),
-                                        color = DtvChrome.SecondaryText,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Right: Borderless Inline Broadcast Telemetry + Refresh
-                    Row(
-                        modifier = Modifier.weight(0.95f),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DtvWeatherTelemetryItem("HUMIDITY", "${weather.humidity}%", Modifier.weight(1f))
-                        Box(Modifier.width(1.dp).height(30.dp).background(DtvChrome.Divider.copy(alpha = 0.6f)))
-                        DtvWeatherTelemetryItem("WIND", "${weather.windSpeedMph} mph ${weather.windDirection}", Modifier.weight(1f))
-                        Box(Modifier.width(1.dp).height(30.dp).background(DtvChrome.Divider.copy(alpha = 0.6f)))
-                        DtvWeatherTelemetryItem("UV INDEX", String.format(Locale.US, "%.1f", weather.uvIndex), Modifier.weight(0.8f))
-                        Box(Modifier.width(1.dp).height(30.dp).background(DtvChrome.Divider.copy(alpha = 0.6f)))
-                        DtvWeatherTelemetryItem("PRESSURE", "${weather.pressureHpa} hPa", Modifier.weight(1f))
-                        DtvActionButton(label = if (loading) "..." else "Refresh", onClick = onRefresh)
-                    }
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(DtvChrome.Divider)
-                )
-            }
-
-            // 3. Non-Scrollable Hourly Strip + 3-Day Outlook
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 14.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.fillMaxWidth().weight(1f).padding(horizontal = horizontalPad).padding(top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (weather.hourly.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DtvSectionHeader(
-                            title = "HOURLY FORECAST",
-                            horizontalPad = horizontalPad
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    com.glztv.app.ui.components.DtvWeatherIcon(
+                        weatherCode = weather.weatherCode, size = 64.dp, contentDescription = weatherLabel(weather.weatherCode)
+                    )
+                    Text(
+                        "${weather.temperature}°", color = DtvChrome.PrimaryText, fontSize = 62.sp, lineHeight = 66.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 16.dp, end = 20.dp)
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            weatherLabel(weather.weatherCode), color = DtvChrome.PrimaryText,
+                            fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = horizontalPad),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            weather.hourly.take(8).forEach { hour ->
-                                DtvHourlyCell(hour = hour, modifier = Modifier.weight(1f))
-                            }
+                        Text(
+                            weather.location.ifBlank { location }, color = DtvChrome.SecondaryText,
+                            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        if (today != null) {
+                            Text("High ${today.high}°, low ${today.low}°", color = DtvChrome.SecondaryText, fontSize = 16.sp, maxLines = 1)
                         }
                     }
+                    DtvActionButton(label = if (loading) "Updating" else "Refresh", onClick = onRefresh)
                 }
-
-                if (weather.forecast.isNotEmpty()) {
-                    val threeDay = weather.forecast.take(3)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DtvSectionHeader(
-                            title = "3-DAY OUTLOOK",
-                            horizontalPad = horizontalPad
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WeatherFact("Feels like", "${weather.feelsLike}°", Modifier.weight(1f))
+                    WeatherFact("Humidity", "${weather.humidity}%", Modifier.weight(1f))
+                    WeatherFact("Wind", "${weather.windSpeedMph} mph ${weather.windDirection}", Modifier.weight(1f))
+                    WeatherFact("UV index", String.format(Locale.US, "%.0f", weather.uvIndex), Modifier.weight(1f))
+                    WeatherFact("Pressure", "${weather.pressureHpa} hPa", Modifier.weight(1f))
+                }
+                if (weather.hourly.isNotEmpty()) {
+                    WeatherColumns("Next hours", weather.hourly.take(8), Modifier.weight(1f)) { hour ->
+                        WeatherColumn(
+                            top = hour.timeLabel, code = hour.weatherCode, main = "${hour.temperature}°", low = null, rain = hour.precipitationChance,
+                            isNight = com.glztv.app.ui.components.isNightHourLabel(hour.timeLabel)
                         )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = horizontalPad)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0xFF101318))
-                                .border(1.dp, DtvChrome.Divider, RoundedCornerShape(3.dp))
-                        ) {
-                            threeDay.forEachIndexed { idx, day ->
-                                val dayLabel = remember(day.date, idx) {
-                                    if (idx == 0) "Today"
-                                    else runCatching { dayFmt.format(requireNotNull(inputFmt.parse(day.date))) }
-                                        .getOrDefault(day.date)
-                                }
-                                DtvForecastTableRow(dayLabel = dayLabel, day = day)
-                                if (idx < threeDay.lastIndex) {
-                                    Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.RowDivider))
-                                }
-                            }
+                    }
+                }
+                if (weather.forecast.isNotEmpty()) {
+                    WeatherColumns("Next days", weather.forecast.take(5), Modifier.weight(1f)) { day ->
+                        val label = remember(day.date) {
+                            if (day == today) "Today"
+                            else runCatching { dayFmt.format(requireNotNull(inputFmt.parse(day.date))) }.getOrDefault(day.date)
                         }
+                        WeatherColumn(top = label, code = day.weatherCode, main = "${day.high}°", low = "${day.low}°", rain = day.precipitationChance)
                     }
                 }
             }
@@ -259,133 +143,43 @@ fun WeatherScreen(
 }
 
 @Composable
-private fun DtvWeatherTelemetryItem(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = label,
-            color = DtvChrome.MutedText,
-            fontSize = 10.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-            maxLines = 1
-        )
-        Text(
-            text = value,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+private fun WeatherFact(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(GlzLooks.palette.cardRadius)).background(DtvChrome.CardFill).padding(horizontal = 14.dp, vertical = 7.dp)) {
+        Text(label, color = DtvChrome.SecondaryText, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
+        Text(value, color = DtvChrome.PrimaryText, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun DtvHourlyCell(
-    hour: HourlyForecast,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(DtvChrome.CardGradient)
-            .border(1.dp, DtvChrome.CardBorder, RoundedCornerShape(3.dp))
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = hour.timeLabel,
-            color = DtvChrome.SecondaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
-        com.glztv.app.ui.components.DtvWeatherIcon(
-            weatherCode = hour.weatherCode,
-            size = 22.dp,
-            isNight = com.glztv.app.ui.components.isNightHourLabel(hour.timeLabel)
-        )
-        Text(
-            text = "${hour.temperature}°",
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (hour.precipitationChance > 0) {
-            Text(
-                text = "${hour.precipitationChance}%",
-                color = DtvChrome.ElectricBlueSoft,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium
-            )
+private fun <T> WeatherColumns(title: String, items: List<T>, modifier: Modifier, cell: @Composable (T) -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DtvSectionHeader(title, horizontalPad = 0.dp)
+        Row(Modifier.fillMaxWidth().weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items.forEach { item -> Box(Modifier.weight(1f)) { cell(item) } }
         }
     }
 }
 
 @Composable
-private fun DtvForecastTableRow(
-    dayLabel: String,
-    day: ForecastDay
-) {
-    Row(
-        modifier = Modifier
+private fun WeatherColumn(top: String, code: Int, main: String, low: String?, rain: Int, isNight: Boolean = false) {
+    Column(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(max = 132.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+            .background(DtvChrome.CellFill)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        Text(
-            text = dayLabel,
-            color = DtvChrome.PrimaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.width(130.dp)
-        )
-        Box(modifier = Modifier.width(34.dp), contentAlignment = Alignment.CenterStart) {
-            com.glztv.app.ui.components.DtvWeatherIcon(
-                weatherCode = day.weatherCode,
-                size = 20.dp,
-                isNight = false
-            )
+        Text(top, color = DtvChrome.SecondaryText, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        com.glztv.app.ui.components.DtvWeatherIcon(weatherCode = code, size = 26.dp, isNight = isNight)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(main, color = DtvChrome.PrimaryText, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            if (low != null) Text(low, color = DtvChrome.SecondaryText, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1)
         }
-        Text(
-            text = weatherLabel(day.weatherCode),
-            color = DtvChrome.SecondaryText,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = if (day.precipitationChance > 0) "${day.precipitationChance}% precip" else "Dry",
-            color = if (day.precipitationChance > 0) DtvChrome.ElectricBlueSoft else DtvChrome.MutedText,
-            fontSize = 12.sp,
-            modifier = Modifier.width(96.dp)
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "H ${day.high}°",
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "L ${day.low}°",
-                color = DtvChrome.SecondaryText,
-                fontSize = 13.sp
-            )
-        }
+        Text(if (rain > 0) "$rain% rain" else "Dry", color = if (rain > 0) DtvChrome.ElectricBlueSoft else DtvChrome.SecondaryText, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
     }
 }
 

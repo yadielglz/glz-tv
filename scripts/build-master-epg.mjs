@@ -652,6 +652,41 @@ export function compactProgrammeXml(rawBlock, channelId) {
   return out;
 }
 
+// Titles many unrelated broadcasts share: art from one of them would be wrong on the others.
+const GENERIC_TITLES = /^(?:(?:local |morning |evening |late |world )?news(?: at .*)?|movie|film|cine|pel[ií]cula|paid program(?:ming)?|infomercials?|programming|to be announced|tba|off air|sign off|no (?:data|information|program).*|live|sports?|music|weather|special|channel no longer available|.* (?:basketball|football|baseball|hockey|soccer)|programaci[oó]n.*|noticias|noticiero)$/i;
+
+const artKey = (title) => title.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Gives programmes without a picture the one another channel has for the same title (the most used one
+ * when there are several). Takes and returns blocks made by compactProgrammeXml.
+ */
+export function fillMissingArt(blocks) {
+  const byTitle = new Map();
+  const parts = blocks.map((block) => {
+    const key = artKey(extractFirstTagText(block, "title"));
+    const icon = /<icon src="([^"]+)"\/>/.exec(block)?.[1] || "";
+    if (key && icon && !GENERIC_TITLES.test(key)) {
+      if (!byTitle.has(key)) byTitle.set(key, new Map());
+      const counts = byTitle.get(key);
+      counts.set(icon, (counts.get(icon) || 0) + 1);
+    }
+    return { block, key, icon };
+  });
+  const best = new Map();
+  for (const [key, counts] of byTitle) best.set(key, [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
+  let filled = 0;
+  const out = parts.map(({ block, key, icon }) => {
+    const art = icon ? "" : best.get(key);
+    if (!art) return block;
+    filled++;
+    // Same place compactProgrammeXml puts it: before the flags.
+    const at = block.search(/(?:<new\/>)?(?:<live\/>)?<\/programme>$/);
+    return `${block.slice(0, at)}<icon src="${art}"/>${block.slice(at)}`;
+  });
+  return { blocks: out, filled };
+}
+
 async function openDecompressedStream(url, nowMs) {
   const controller = new AbortController();
   let connectTimer = setTimeout(() => controller.abort(new Error("connect timeout")), 20000);
@@ -1171,7 +1206,10 @@ export async function buildMasterEpg({
     throw new Error("Master EPG build produced 0 programmes — aborting publish!");
   }
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ TV Master Pre-Compiled EPG" generator-info-url="https://glzhub.glztech.com">\n${channelBlocks.join("\n")}\n${programmeBlocks.join("\n")}\n</tv>\n`;
+  const art = fillMissingArt(programmeBlocks);
+  console.log(`[EPG] Art filled in by title for ${art.filled} programmes`);
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="GLZ TV Master Pre-Compiled EPG" generator-info-url="https://glzhub.glztech.com">\n${channelBlocks.join("\n")}\n${art.blocks.join("\n")}\n</tv>\n`;
   if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(xml) || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml)) {
     throw new Error("Master EPG XML validation failed: malformed entity or illegal control character detected!");
   }
@@ -1194,6 +1232,7 @@ export async function buildMasterEpg({
     windowHours: { past: WINDOW_PAST_MS / 3600_000, future: WINDOW_FUTURE_MS / 3600_000 },
     totalChannels: channelBlocks.length,
     totalProgrammes: programmeBlocks.length,
+    artFilledByTitle: art.filled,
     starliteMatched: finalByTarget.size,
     starliteTotal: starliteItems.length,
     xmlBytes: Buffer.byteLength(xml, "utf8"),

@@ -1,5 +1,8 @@
 package com.glztv.app.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.glztv.app.ui.theme.DtvActionButton
+import com.glztv.app.ui.theme.GlzLooks
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -112,272 +115,53 @@ fun StreamSpeedTestDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        val shape = RoundedCornerShape(2.dp)
         Column(
             modifier = modifier
-                .widthIn(min = 500.dp, max = 560.dp)
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF131924), Color(0xFF0A0E15))
-                    )
-                )
-                .border(1.dp, DtvChrome.Divider, shape)
+                .widthIn(min = 500.dp, max = 580.dp)
+                .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+                .background(DtvChrome.CardFill)
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Sharp 2dp DirecTV Electric-Blue Top Bar
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(DtvChrome.ElectricBlue)
-            )
-
-            // Flush Broadcast Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0D121B))
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = null,
-                        tint = DtvChrome.ElectricBlueSoft,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "DIAGNOSTICS",
-                            color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 10.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.1.sp
-                        )
-                        Text(
-                            text = "Stream & Network Speed Test",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (testing) "MEASURING…" else if (result?.isSuccess == true) "COMPLETE" else "ERROR",
-                    color = statusColor,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.9.sp
+                    "Speed test", color = DtvChrome.PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    when {
+                        testing -> "Testing"
+                        result?.isSuccess == false -> result?.errorMessage ?: "Couldn't finish the test"
+                        else -> result?.rating.orEmpty()
+                    },
+                    color = statusColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-
-            // Main Speed Readout + Horizontal Broadcast Meter
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = String.format("%.1f", currentSpeed),
-                            color = Color.White,
-                            fontSize = 52.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Black
-                        )
-                        Text(
-                            text = "Mbps",
-                            color = DtvChrome.ElectricBlueSoft,
-                            fontSize = 18.sp,
-                            fontFamily = BarlowCondensedFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                    Text(
-                        text = when {
-                            testing -> "Testing download throughput…"
-                            result?.isSuccess == false -> result?.errorMessage ?: "Connection error"
-                            else -> result?.rating.orEmpty()
-                        },
-                        color = statusColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
-                }
-
-                // Crisp horizontal bar meter (0..100+ Mbps)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .background(Color(0xFF1A2230))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(meterFraction)
-                            .fillMaxHeight()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(DtvChrome.ElectricBlue, statusColor)
-                                )
-                            )
-                    )
-                }
-
-                // 3-Column Metrics Strip (Ping | Jitter | Quality)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0D121B))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f))
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DtvMetricCell(
-                        label = "PING",
-                        value = result?.let { "${it.pingMs} ms" } ?: "—",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = 0.10f)))
-                    DtvMetricCell(
-                        label = "JITTER",
-                        value = result?.let { "${it.jitterMs} ms" } ?: "—",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = 0.10f)))
-                    DtvMetricCell(
-                        label = "TARGET",
-                        value = if (!targetUrl.isNullOrBlank()) "Stream Server" else "Global CDN",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(String.format("%.1f", currentSpeed), color = DtvChrome.PrimaryText, fontSize = 64.sp, fontWeight = FontWeight.SemiBold)
+                Text("Mbps", color = DtvChrome.SecondaryText, fontSize = 20.sp, modifier = Modifier.padding(bottom = 14.dp))
             }
-
-            Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
-
-            // Footer Actions (DirecTV HD sharp buttons)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0C1017))
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DtvDialogActionButton(
-                    label = if (testing) "Testing…" else "Test Again",
-                    icon = Icons.Default.Refresh,
-                    primary = true,
-                    enabled = !testing,
-                    onClick = { startTest() },
-                    modifier = Modifier.focusRequester(testAgainFocus)
+            LookProgress(meterFraction, Modifier.fillMaxWidth(), height = 8.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpeedFact("Ping", result?.let { "${it.pingMs} ms" } ?: "…", Modifier.weight(1f))
+                SpeedFact("Jitter", result?.let { "${it.jitterMs} ms" } ?: "…", Modifier.weight(1f))
+                SpeedFact("Tested against", if (!targetUrl.isNullOrBlank()) "This channel" else "Internet", Modifier.weight(1.3f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DtvActionButton(
+                    if (testing) "Testing" else "Test again", primary = true,
+                    modifier = Modifier.focusRequester(testAgainFocus), onClick = { if (!testing) startTest() }
                 )
-                Spacer(Modifier.width(12.dp))
-                DtvDialogActionButton(
-                    label = "Close",
-                    icon = Icons.Default.Close,
-                    primary = false,
-                    enabled = true,
-                    onClick = onDismiss
-                )
+                DtvActionButton("Close", onClick = onDismiss)
             }
         }
     }
 }
 
 @Composable
-private fun DtvMetricCell(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.padding(horizontal = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = label,
-            color = DtvChrome.MutedText,
-            fontSize = 10.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.9.sp
-        )
-        Text(
-            text = value,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontFamily = BarlowCondensedFontFamily,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-private fun DtvDialogActionButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    primary: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        !enabled -> Color(0xFF1A202B)
-        focused -> DtvChrome.ElectricBlue
-        primary -> DtvChrome.ElectricBlue.copy(alpha = 0.25f)
-        else -> Color(0xFF161D29)
-    }
-    val border = when {
-        focused -> Color.White
-        primary -> DtvChrome.ElectricBlue
-        else -> DtvChrome.Divider
-    }
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
-            .background(bg)
-            .border(if (focused) 2.dp else 1.dp, border, RoundedCornerShape(2.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .focusable(enabled)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) Color.White else DtvChrome.MutedText,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = label,
-            color = if (enabled) Color.White else DtvChrome.MutedText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
+private fun SpeedFact(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(GlzLooks.palette.radius)).background(DtvChrome.CellFill).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text(label, color = DtvChrome.SecondaryText, fontSize = 13.sp, maxLines = 1)
+        Text(value, color = DtvChrome.PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

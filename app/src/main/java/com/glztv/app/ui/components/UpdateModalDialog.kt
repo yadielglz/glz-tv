@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,7 +70,7 @@ fun UpdateModalDialog(
     onUpdateNow: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    primaryLabel: String = "Update Now"
+    primaryLabel: String = "Update now"
 ) {
     val cancelFocus = remember { FocusRequester() }
     val installFocus = remember { FocusRequester() }
@@ -107,14 +108,14 @@ fun UpdateModalDialog(
     ) {
         Surface(
             modifier = Modifier
+                .keepDpadInside()
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 28.dp)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF16181D),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-            tonalElevation = 12.dp
+            shape = RoundedCornerShape(18.dp),
+            color = DtvChrome.CardFill,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -146,10 +147,10 @@ fun UpdateModalDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isForceUpdate) "Required System Update" else "GLZ TV Update Ready",
+                            text = if (isForceUpdate) "Update needed" else "Update ready",
                             color = GoogleTvTokens.TextPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp
+                            fontSize = 24.sp
                         )
                         Spacer(Modifier.height(4.dp))
                         Row(
@@ -161,11 +162,10 @@ fun UpdateModalDialog(
                                 color = GoogleTvTokens.BlueAccent.copy(alpha = 0.18f)
                             ) {
                                 Text(
-                                    text = channel.label.uppercase(),
+                                    text = channel.label,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = GoogleTvTokens.BlueAccent
                                 )
                             }
@@ -173,7 +173,7 @@ fun UpdateModalDialog(
                                 Text(
                                     text = "Released $date",
                                     color = GoogleTvTokens.TextSecondary,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -186,8 +186,7 @@ fun UpdateModalDialog(
                 // Clear Version Transition Banner (Current -> New)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = GoogleTvTokens.SurfaceCard,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = DtvChrome.CellFill,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -199,11 +198,10 @@ fun UpdateModalDialog(
                     ) {
                         Column {
                             Text(
-                                text = "INSTALLED",
+                                text = "Installed",
                                 color = GoogleTvTokens.TextSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME}",
@@ -222,11 +220,10 @@ fun UpdateModalDialog(
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "NEW VERSION",
+                                text = "New version",
                                 color = GoogleTvTokens.BlueAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "v${update.version.removePrefix("v")}",
@@ -242,17 +239,15 @@ fun UpdateModalDialog(
 
                 // Clean User-Facing "What's Included" List
                 Text(
-                    text = "WHAT'S INCLUDED",
+                    text = "What's new",
                     color = GoogleTvTokens.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.04f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = DtvChrome.CellFill,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 160.dp)
@@ -280,9 +275,9 @@ fun UpdateModalDialog(
                                 )
                                 Text(
                                     text = bullet,
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     color = GoogleTvTokens.TextPrimary,
-                                    lineHeight = 18.sp
+                                    lineHeight = 20.sp
                                 )
                             }
                         }
@@ -294,14 +289,14 @@ fun UpdateModalDialog(
                     Spacer(Modifier.height(14.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF2B1616),
+                        color = DtvChrome.FocusFill,
                         border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "This milestone update is required to keep your device connected to GLZ TV services.",
                             color = Color(0xFFFCA5A5),
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(12.dp)
                         )
@@ -349,21 +344,21 @@ fun UpdateModalDialog(
                         Surface(
                             onClick = onDismiss,
                             enabled = !downloading,
-                            shape = CircleShape,
-                            color = if (cancelFocused) Color.White else Color.White.copy(alpha = 0.10f),
-                            contentColor = if (cancelFocused) Color.Black else GoogleTvTokens.TextPrimary,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (cancelFocused) DtvChrome.ElectricBlue else DtvChrome.CellFill,
+                            contentColor = if (cancelFocused) DtvChrome.OnAccent else GoogleTvTokens.TextPrimary,
                             modifier = Modifier
                                 .focusRequester(cancelFocus)
                                 .focusProperties { right = installFocus }
                                 .googleTvFocusable(
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(10.dp),
                                     focusedScale = 1.05f,
                                     onFocusChange = { cancelFocused = it }
                                 )
                         ) {
                             Text(
                                 text = "Later",
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp)
                             )
@@ -374,27 +369,27 @@ fun UpdateModalDialog(
                     Surface(
                         onClick = onUpdateNow,
                         enabled = !downloading,
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(10.dp),
                         color = when {
                             downloading -> GoogleTvTokens.BlueAccent.copy(alpha = 0.35f)
-                            installFocused -> Color.White
-                            else -> GoogleTvTokens.BlueAccent
+                            installFocused -> DtvChrome.ElectricBlue
+                            else -> DtvChrome.FocusFill
                         },
-                        contentColor = Color(0xFF001F2A),
+                        contentColor = if (installFocused && !downloading) DtvChrome.OnAccent else Color.White,
                         modifier = Modifier
                             .focusRequester(installFocus)
                             .focusProperties {
                                 if (!isForceUpdate) left = cancelFocus
                             }
                             .googleTvFocusable(
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(10.dp),
                                 focusedScale = 1.06f,
                                 onFocusChange = { installFocused = it }
                             )
                     ) {
                         Text(
                             text = if (downloading) "Downloading…" else primaryLabel,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 26.dp, vertical = 11.dp)
                         )

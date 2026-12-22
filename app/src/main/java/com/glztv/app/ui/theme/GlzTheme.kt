@@ -92,14 +92,17 @@ enum class GlzFontChoice(val id: String, val label: String, body: () -> FontFami
     val condensedFamily: FontFamily by lazy(condensed)
 
     companion object {
-        fun fromId(id: String?): GlzFontChoice = entries.firstOrNull { it.id == id } ?: Barlow
+        fun fromId(id: String?): GlzFontChoice = entries.firstOrNull { it.id == id } ?: Default
+
+        /** What a device uses until someone picks a font. */
+        val Default get() = if (GlzLooks.current == GlzLook.Classic) Barlow else RedHat
     }
 }
 
 /** Current app font. Backed by Compose state, so changing it recomposes every screen live. */
 object GlzFonts {
     const val PREF_KEY = "app_font"
-    var choice by mutableStateOf(GlzFontChoice.Barlow)
+    var choice by mutableStateOf(GlzFontChoice.RedHat)
 
     fun load(prefs: android.content.SharedPreferences) {
         choice = GlzFontChoice.fromId(prefs.getString(PREF_KEY, null))
@@ -230,7 +233,14 @@ fun GlzTheme(mode: String, content: @Composable () -> Unit) {
         "synthwave" -> synthwave
         "solar" -> solar
         "stealth" -> stealth
-        else -> defaultDark
+        else -> if (GlzLooks.current == GlzLook.Classic) defaultDark else GlzLooks.palette.let { p ->
+            darkColorScheme(
+                primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.surface, onPrimaryContainer = p.primaryText,
+                secondary = p.accentSoft, onSecondary = p.onAccent, background = p.ground, onBackground = p.primaryText,
+                surface = p.surfaceLater, surfaceVariant = p.surface, onSurface = p.primaryText,
+                onSurfaceVariant = p.secondaryText, outline = p.divider
+            )
+        }
     }
     MaterialTheme(
         colorScheme = colors,

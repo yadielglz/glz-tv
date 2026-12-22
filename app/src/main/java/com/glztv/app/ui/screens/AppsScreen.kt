@@ -1,5 +1,7 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.components.focusRing
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
@@ -142,11 +144,10 @@ fun AppsScreen(
                     onSelect = { filter = it },
                     trailing = {
                         Text(
-                            text = "HOLD OK FOR APP OPTIONS",
-                            color = DtvChrome.MutedText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp
+                            text = "Hold OK for options",
+                            color = DtvChrome.SecondaryText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 )
@@ -154,29 +155,26 @@ fun AppsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
-                        .background(DtvChrome.StripGradient)
+                        .height(50.dp)
                         .padding(horizontal = horizontalPad),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (showInstalled) "INSTALLED APPS (${visibleInstalled.size})" else "ENTERTAINMENT APPS (${entertainmentApps.size})",
+                        text = "Apps",
                         color = DtvChrome.PrimaryText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     if (showInstalled) {
                         Text(
-                            text = "HOLD OK FOR APP OPTIONS",
-                            color = DtvChrome.MutedText,
-                            fontSize = 10.sp,
+                            text = "Hold OK for options",
+                            color = DtvChrome.SecondaryText,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(DtvChrome.Divider))
             }
 
             val cols = if (viewport.widthDp >= 1000.dp) 6 else 5
@@ -185,7 +183,7 @@ fun AppsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 18.dp),
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -246,13 +244,9 @@ private fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
         modifier = modifier
             .fillMaxWidth()
             .height(104.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .focusRing(isFocused, GlzLooks.palette.cardRadius)
+            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
             .background(Color(0xFF14663A))
-            .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
-            )
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
                 val code = keyEvent.nativeKeyEvent.keyCode
@@ -315,13 +309,9 @@ private fun DtvAppsInstalledCard(
                 scaleX = focusScale
                 scaleY = focusScale
             }
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF141A24))
-            .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
-            )
+            .focusRing(isFocused, GlzLooks.palette.cardRadius)
+            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+            .background(DtvChrome.CellFill)
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (!it.isFocused) longPressJob?.cancel()
@@ -376,7 +366,7 @@ private fun DtvAppsInstalledCard(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color(0x88080B12))
+                        .background(DtvChrome.ScreenBg.copy(alpha = 0.53f))
                 )
                 Image(
                     bitmap = artworkBitmap,
@@ -411,15 +401,15 @@ private fun DtvAppsInstalledCard(
                 .align(Alignment.BottomCenter)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xCC06090F), Color(0xEE06090F))
+                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(
                 text = app.label,
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = if (isFocused || !hasBanner) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -471,20 +461,16 @@ private fun DtvAppsManagedCard(
         modifier = modifier
             .fillMaxWidth()
             .height(104.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .focusRing(isFocused, GlzLooks.palette.cardRadius)
+            .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
             .background(
                 androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
                         app.accent.copy(alpha = 0.92f),
                         app.accent.copy(alpha = 0.52f),
-                        Color(0xFF0E131D)
+                        DtvChrome.CellFill
                     )
                 )
-            )
-            .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CardBorder,
-                shape = RoundedCornerShape(6.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
@@ -521,7 +507,7 @@ private fun DtvAppsManagedCard(
                         .fillMaxSize()
                         .blur(18.dp)
                 )
-                Box(Modifier.fillMaxSize().background(Color(0x80080B12)))
+                Box(Modifier.fillMaxSize().background(DtvChrome.ScreenBg.copy(alpha = 0.50f)))
                 Image(
                     bitmap = installedIcon,
                     contentDescription = app.name,
@@ -543,7 +529,7 @@ private fun DtvAppsManagedCard(
                         .fillMaxSize()
                         .blur(18.dp)
                 )
-                Box(Modifier.fillMaxSize().background(Color(0x70080B12)))
+                Box(Modifier.fillMaxSize().background(DtvChrome.ScreenBg.copy(alpha = 0.44f)))
                 AsyncImage(
                     model = brandLogoUrl,
                     contentDescription = app.name,
@@ -558,12 +544,10 @@ private fun DtvAppsManagedCard(
             }
             else -> {
                 Text(
-                    text = app.name.uppercase(Locale.getDefault()),
+                    text = app.name,
                     color = Color.White,
                     fontSize = 19.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -572,22 +556,22 @@ private fun DtvAppsManagedCard(
                 )
             }
         }
-        // Bottom scrim with crisp app title
-        Box(
+        // The name again, only over real artwork.
+        if (installedBanner != null || installedIcon != null || (brandLogoUrl != null && !remoteLogoFailed)) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xCC06090F), Color(0xEE06090F))
+                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(
                 text = app.name,
                 color = Color.White,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

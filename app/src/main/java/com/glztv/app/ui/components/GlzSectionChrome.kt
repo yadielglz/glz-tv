@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.DtvChrome
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -37,23 +38,17 @@ fun GlzSectionActionButton(
     accent: Color = MaterialTheme.colorScheme.primary,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(10.dp)
     val bg = when {
-        !enabled -> Color(0xFF1A1D24).copy(alpha = 0.45f)
-        focused -> Color.White
-        primary -> accent.copy(alpha = 0.22f)
-        else -> Color(0xFF1A1D24)
+        !enabled -> DtvChrome.CellFill.copy(alpha = 0.45f)
+        focused -> DtvChrome.ElectricBlue
+        primary -> DtvChrome.FocusFill
+        else -> DtvChrome.CellFill
     }
     val fg = when {
         !enabled -> Color(0xFF9AA0A6).copy(alpha = 0.5f)
-        focused -> Color(0xFF0B0D0F)
-        primary -> accent
-        else -> Color(0xFFF1F3F4)
-    }
-    val border = when {
-        focused -> BorderStroke(2.dp, accent)
-        primary -> BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-        else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+        focused -> DtvChrome.OnAccent
+        else -> DtvChrome.PrimaryText
     }
 
     Surface(
@@ -67,8 +62,7 @@ fun GlzSectionActionButton(
         ),
         shape = shape,
         color = bg,
-        contentColor = fg,
-        border = border
+        contentColor = fg
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -84,8 +78,8 @@ fun GlzSectionActionButton(
             }
             Text(
                 text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
         }
