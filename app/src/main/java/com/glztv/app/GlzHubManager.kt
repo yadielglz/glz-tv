@@ -392,38 +392,9 @@ object GlzHubManager {
                 val incidents = json.optJSONArray("incidents")
                 val headlines = json.optJSONArray("headlines")
                 val flights = json.optJSONArray("flights")
+                val from = json.optString("flightsFrom")
                 TickerFeeds(
-                    flights = buildList {
-                        for (i in 0 until (flights?.length() ?: 0)) {
-                            val item = flights?.optJSONObject(i) ?: continue
-                            val flight = item.optString("flight")
-                            val kind = item.optString("kind")
-                            if (flight.isBlank() || kind.isBlank()) continue
-                            add(com.glztv.app.model.TickerFlight(
-                                kind = kind,
-                                flight = flight,
-                                airline = item.optString("airline", ""),
-                                airlineIata = item.optString("airlineIata", ""),
-                                airlineLogo = item.optString("airlineLogo", ""),
-                                origin = item.optString("origin", ""),
-                                originCity = item.optString("originCity", ""),
-                                destination = item.optString("destination", ""),
-                                destinationCity = item.optString("destinationCity", ""),
-                                aircraft = item.optString("aircraft", ""),
-                                altitudeFt = item.optInt("altitudeFt", 0),
-                                trend = item.optString("trend", ""),
-                                distanceMi = item.optInt("distanceMi", 0),
-                                bearing = item.optString("bearing", ""),
-                                time = item.optString("time", ""),
-                                gate = item.optString("gate", ""),
-                                status = item.optString("status", ""),
-                                airport = item.optString("airport", ""),
-                                squawk = item.optString("squawk", ""),
-                                emergency = item.optBoolean("emergency", false),
-                                isPrivate = item.optBoolean("isPrivate", false)
-                            ))
-                        }
-                    },
+                    flights = tickerFlights(flights) + if (from.isEmpty()) emptyList() else directFlights(client, token, from, latitude, longitude),
                     incidents = buildList {
                         for (i in 0 until (incidents?.length() ?: 0)) {
                             val item = incidents?.optJSONObject(i) ?: continue
@@ -462,6 +433,59 @@ object GlzHubManager {
                     }
                 )
             }
+    }
+
+    /**
+     * Aircraft overhead when the Hub was refused by the flight source (it limits requests per IP address, and
+     * the Hub shares its address with others): asked from this TV's own connection, then posted to the Hub,
+     * which adds airlines and routes. Never fails the other feeds.
+     */
+    private fun directFlights(client: OkHttpClient, token: String, from: String, latitude: Double, longitude: Double): List<com.glztv.app.model.TickerFlight> = runCatching {
+        if (!from.startsWith("https://api.adsb.lol/")) return emptyList()
+        val quick = client.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+        val aircraft = quick.newCall(Request.Builder().url(from).header("Accept", "application/json").get().build()).execute().use { response ->
+            if (!response.isSuccessful) return emptyList()
+            response.body?.string().orEmpty()
+        }
+        val url = "$HUB_URL/api/v1/devices/flights".toHttpUrl().newBuilder()
+            .addQueryParameter("lat", latitude.toString())
+            .addQueryParameter("lon", longitude.toString())
+            .build()
+        quick.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").post(aircraft.toRequestBody(jsonMediaType)).build()).execute().use { response ->
+            if (!response.isSuccessful) emptyList() else tickerFlights(JSONObject(response.body?.string().orEmpty()).optJSONArray("flights"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun tickerFlights(flights: JSONArray?): List<com.glztv.app.model.TickerFlight> = buildList {
+        for (i in 0 until (flights?.length() ?: 0)) {
+            val item = flights?.optJSONObject(i) ?: continue
+            val flight = item.optString("flight")
+            val kind = item.optString("kind")
+            if (flight.isBlank() || kind.isBlank()) continue
+            add(com.glztv.app.model.TickerFlight(
+                kind = kind,
+                flight = flight,
+                airline = item.optString("airline", ""),
+                airlineIata = item.optString("airlineIata", ""),
+                airlineLogo = item.optString("airlineLogo", ""),
+                origin = item.optString("origin", ""),
+                originCity = item.optString("originCity", ""),
+                destination = item.optString("destination", ""),
+                destinationCity = item.optString("destinationCity", ""),
+                aircraft = item.optString("aircraft", ""),
+                altitudeFt = item.optInt("altitudeFt", 0),
+                trend = item.optString("trend", ""),
+                distanceMi = item.optInt("distanceMi", 0),
+                bearing = item.optString("bearing", ""),
+                time = item.optString("time", ""),
+                gate = item.optString("gate", ""),
+                status = item.optString("status", ""),
+                airport = item.optString("airport", ""),
+                squawk = item.optString("squawk", ""),
+                emergency = item.optBoolean("emergency", false),
+                isPrivate = item.optBoolean("isPrivate", false)
+            ))
+        }
     }
 
     fun commands(prefs: SharedPreferences, client: OkHttpClient): List<HubCommand> {

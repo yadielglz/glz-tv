@@ -83,6 +83,42 @@ class TickerTapeTest {
     }
 
     @Test
+    fun heldItemsAreShownOneAtATimeAndStandStill() {
+        // NEWS 0-2, then TRAFFIC 3-5 (4 is too long for the bar), and so on.
+        fun isTraffic(n: Int) = n / 3 % 2 == 1
+        val tape = TickerTape<Int>(holds = ::isTraffic) { if (isTraffic(it)) "TRAFFIC" else "NEWS" }
+        tape.ribbonWidth = 200
+        var n = 0
+        var stillFrames = 0
+        var lastX = Float.NaN
+        val shown = LinkedHashSet<Int>()
+        repeat(9_000) {
+            tape.advance(3f, viewport, 16f) { n++ }
+            tape.items.forEach { item ->
+                val content = if (item.value % 3 == 1) 1100 else 500
+                tape.onMeasured(item.id, if (tape.isHeld(item)) maxOf(content, viewport) else content, content)
+            }
+            val current = tape.current
+            if (current != null && shown.add(current.value)) { stillFrames = 0; lastX = Float.NaN }
+            if (tape.bumper == null && current != null && tape.isHeld(current)) {
+                var x = -tape.scroll
+                tape.items.forEach { item ->
+                    if (item.id > current.id && tape.isHeld(item)) assertTrue("the next one waits its turn", !tape.isVisible(item))
+                    if (item.id < current.id) x += if (tape.isHeld(item)) maxOf(if (item.value % 3 == 1) 1100 else 500, viewport) else if (item.value % 3 == 1) 1100 else 500
+                }
+                if (x == lastX) stillFrames++
+                lastX = x
+                if (stillFrames == 100) {
+                    val end = x + if (current.value % 3 == 1) 1100 else 500
+                    assertTrue("it starts at the ribbon or shows its end, was $x", x == 200f || (current.value % 3 == 1 && end == viewport.toFloat()))
+                }
+            }
+        }
+        assertTrue("it moves on, got $shown", shown.size > 12)
+        assertEquals("traffic items are never skipped", (3..11).filter(::isTraffic), shown.filter { it <= 11 && isTraffic(it) })
+    }
+
+    @Test
     fun nothingToShowIsFine() {
         val tape = TickerTape<Int>()
         tape.run(10, 3f, 100, next = { null })

@@ -77,6 +77,9 @@ import {
   withinBudget,
   fetchTickerNews,
   fetchTickerFlights,
+  overheadFlightsSource,
+  postedOverheadFlights,
+  webPostedFlights,
   type TickerFlight,
   type WebTvDeps
 } from "./web-tv";
@@ -1556,9 +1559,19 @@ async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> 
     withinBudget(fetchTickerFlights(env, lat, lon, flightSettings), 8000, [] as TickerFlight[], "flights")
   ]);
   // Highway travel times first, then incidents
-  return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines, flights } as unknown as JsonValue, 200, {
+  return json({ incidents: [...travel, ...traffic.incidents], trafficSource: traffic.source, headlines, flights, flightsFrom: overheadFlightsSource(flights, lat, lon, flightSettings) } as unknown as JsonValue, 200, {
     "cache-control": "private, max-age=180"
   });
+}
+
+/** POST /api/v1/devices/flights?lat=&lon= — an aircraft list the TV fetched itself (see overheadFlightsSource) → ticker flights. */
+async function devicePostedFlights(request: Request, env: Env): Promise<Response> {
+  await deviceForToken(request, env);
+  const url = new URL(request.url);
+  const lat = Number(url.searchParams.get("lat") || 0);
+  const lon = Number(url.searchParams.get("lon") || 0);
+  const flights = await withinBudget(postedOverheadFlights(request, lat, lon), 8000, [] as TickerFlight[], "flights-posted");
+  return json({ flights } as unknown as JsonValue);
 }
 
 async function listRadioStations(request: Request, env: Env): Promise<Response> {
@@ -7203,6 +7216,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/news" && request.method === "GET") return webNewsFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/flights" && request.method === "GET") return webFlightsFeed(request, env, webTvDeps);
+  if (path === "/api/v1/web/flights" && request.method === "POST") return webPostedFlights(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
     return webStreamProxy(request, env, webTvDeps);
   }
@@ -7306,6 +7320,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (result && request.method === "POST") return commandResult(request, env, result[1]);
   if (path === "/api/v1/devices/heartbeat" && request.method === "POST") return heartbeat(request, env);
   if (path === "/api/v1/devices/ticker" && request.method === "GET") return deviceTickerFeeds(request, env);
+  if (path === "/api/v1/devices/flights" && request.method === "POST") return devicePostedFlights(request, env);
   // Radio Stations & Playlists API endpoints
   if (path === "/api/v1/admin/radio-stations" && request.method === "GET") return listRadioStations(request, env);
   if (path === "/api/v1/admin/radio-stations" && request.method === "POST") return createRadioStation(request, env);

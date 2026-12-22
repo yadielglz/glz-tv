@@ -1534,6 +1534,8 @@ img {
 .tk-tag-sub.tk-tag-major { background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.16)) #dc2626; }
 .tk-tag-sub .tk-cat { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(var(--tk-fs) * 0.8); }
 .tk-tag.tk-empty { padding: 0; margin: 0; }
+.tk-item-held .tk-track { padding-right: 60px; }
+.tk-phone-only { display: none; }
 /* Section change: the new color wipes over the whole bar, then folds back into the ribbon (stepBumper moves the layers). */
 .tk-bumper { position: absolute; inset: 0; z-index: 2; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .tk-bumper[hidden] { display: none; }
@@ -4916,6 +4918,10 @@ body.dpad-mode .bb-osd-tab:focus {
 @media (max-width: 720px) {
   .tk { --tk-fs: 15px; --tk-speed: 90; }
   .tk-tag-sub { display: none; }
+  /* Traffic: the road sign is worth more than the city, which moves into the text. */
+  .tk-has-road .tk-tag:first-child { display: none; }
+  .tk-has-road .tk-tag-sub { display: flex; margin-left: 0; padding-left: 10px; }
+  .tk-phone-only { display: inline; }
 }
 /* The top bar already has the logo, clock and weather; phones hide those, so the ticker keeps them there. */
 @media (min-width: 721px) {

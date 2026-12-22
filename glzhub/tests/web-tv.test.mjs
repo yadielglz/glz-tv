@@ -11,6 +11,8 @@ import {
   tickerSubsection,
   tickerBumperTitle,
   tickerBumperPhase,
+  tickerRibbon,
+  stepHeld,
   parseRoadShield,
   roadSignFor,
   roadDisplayName,
@@ -543,8 +545,24 @@ test("1.53: one pinned ribbon; items carry their own label on the crawl", () => 
   });
   const label = (s) => { const l = tickerItemHead(s).label; return `${tickerSection(s)}|${l?.shield ? l.shield.num : l?.label}`; };
   assert.deepEqual([...new Set(slides.map(label))], [
-    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|TRAVEL TIMES", "TRAFFIC|408", "FLIGHTS|OVERHEAD"
+    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|undefined", "FLIGHTS|OVERHEAD"
   ]);
+});
+
+test("traffic: the ribbon goes to city and road sign, and each item stands still to be read", () => {
+  const shield = { kind: "interstate", num: "4" };
+  const traffic = { type: "traffic", category: "TRAFFIC", sub: "FOUR CORNERS", incident: { severity: "MAJOR" }, third: { shield } };
+  assert.deepEqual(tickerRibbon(traffic), ["FOUR CORNERS", { shield }]);
+  assert.deepEqual(tickerRibbon({ ...traffic, third: null }), ["FOUR CORNERS", null]);
+  assert.deepEqual(tickerRibbon({ ...traffic, sub: "ORLANDO", third: null, incident: { severity: "CLEAR" } }), ["TRAFFIC", { label: "ORLANDO" }]);
+  assert.deepEqual(tickerRibbon({ type: "news", category: "NEWS", sub: "LOCAL" }), ["NEWS", { label: "LOCAL" }]);
+  const read = (opts) => { const held = {}; let ms = 0; while (!held.done && ms < 60_000) { stepHeld(held, { dt: 16, distance: 3, ...opts }); ms += 16; } return { ms, ...held }; };
+  const short = read({});
+  assert.ok(short.ms > 4800 && short.ms < 5100 && short.crawl === 0 && short.push === 1);
+  const long = read({ overflow: 300 });
+  assert.equal(long.crawl, 300, "a long one crawls to its end");
+  assert.ok(long.ms > 5400 && long.ms < 6000);
+  assert.equal(stepHeld({}, { dt: 16, distance: 3, still: true }).push, 1, "reduced motion doesn't slide");
 });
 
 test("a bumper announces a new section, and only a new section", () => {
@@ -565,7 +583,6 @@ test("the pinned ribbon names the section and its sub-section", () => {
   assert.equal(ribbon({ type: "game", category: "SPORTS", sub: "NBA", third: { label: "FINAL" } }), "NBA|FINAL");
   assert.equal(ribbon({ type: "news", category: "NEWS", sub: "LOCAL", third: null }), "NEWS|LOCAL");
   assert.equal(ribbon({ type: "news", category: "NEWS", sub: "LOCAL", third: { label: "BREAKING" } }), "NEWS|BREAKING|major");
-  assert.equal(ribbon({ type: "traffic", category: "TRAFFIC", sub: "TRAVEL TIMES", third: { shield: {} } }), "TRAFFIC|TRAVEL TIMES");
   assert.equal(ribbon({ type: "weather_now", category: "WEATHER", sub: "NOW", third: { label: "ORLANDO" } }), "WEATHER|ORLANDO");
   assert.equal(ribbon({ type: "flight", category: "FLIGHTS", sub: "OVERHEAD", fourth: { label: "ALERT" } }), "FLIGHTS|ALERT|major");
   assert.equal(tickerSubsection({ type: "brand", category: "", sub: "" }), null);

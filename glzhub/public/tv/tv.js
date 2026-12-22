@@ -607,7 +607,46 @@ export function tickerBumperPhase(ms) {
   };
 }
 
-/** Second part of the pinned ribbon: [NFL|LIVE], [NEWS|LOCAL], [TRAFFIC|TRAVEL TIMES], [WEATHER|ORLANDO]. */
+/** Traffic is shown one item at a time beside a ribbon with its city and road. */
+export function isHeldSlide(slide) {
+  return slide?.type === "traffic";
+}
+
+const HELD_PUSH_MS = 480;
+const HELD_MS = 4500;
+const HELD_LEAD_MS = 2000;
+const HELD_TAIL_MS = 1500;
+const HELD_AT = 0.5;
+const MIN_SECTION_MS = 4000;
+
+/**
+ * Moves a held item's clock by `dt`: it slides in (`push` 0-1) and stands still; one with `overflow` waits,
+ * crawls to its end and waits again. `done` when it has been read. `still` (reduced motion) skips the movement.
+ */
+export function stepHeld(held, { dt, distance, overflow = 0, still = false }) {
+  held.ms = (held.ms || 0) + dt;
+  held.crawl ||= 0;
+  held.tail ||= 0;
+  const readMs = held.ms - (still ? 0 : HELD_PUSH_MS);
+  held.push = still ? 1 : 1 - (1 - Math.min(1, held.ms / HELD_PUSH_MS)) ** 3;
+  if (overflow <= 0) held.done = readMs >= HELD_MS;
+  else {
+    if (readMs >= (still ? HELD_MS : HELD_LEAD_MS)) {
+      if (held.crawl < overflow) held.crawl = still ? overflow : Math.min(overflow, held.crawl + distance);
+      else held.tail += dt;
+    }
+    held.done = held.tail >= (still ? HELD_MS : HELD_TAIL_MS);
+  }
+  return held;
+}
+
+/** The ribbon's two parts. Traffic was just announced by the bumper, so its ribbon goes straight to [city|road sign]. */
+export function tickerRibbon(slide) {
+  if (slide?.type === "traffic" && slide.incident?.severity !== "CLEAR" && slide.sub) return [slide.sub, slide.third || null];
+  return [tickerSection(slide), tickerSubsection(slide)];
+}
+
+/** Second part of the pinned ribbon: [NFL|LIVE], [NEWS|LOCAL], [WEATHER|ORLANDO]. */
 export function tickerSubsection(slide) {
   if (!slide?.category) return null;
   if (slide.type === "news" && slide.third) return { label: slide.third.label, tone: "major" };
@@ -630,10 +669,10 @@ export function tickerItemHead(slide, prev = null) {
     case "news": label = slide.third ? { label: slide.third.label, tone: "major" } : label; break;
     case "weather_now": label = slide.fourth ? alert : slide.third || null; break;
     case "flight": label = slide.fourth ? alert : label; break;
-    case "traffic": label = !slide.travel && slide.third ? slide.third : label; break;
+    case "traffic": return { chip: "", label: null }; // the ribbon has both
   }
-  // "LOCAL" or "TRAVEL TIMES" is said once per run, not on every item.
-  const repeats = !chip && prev?.sub === slide.sub && label?.label === slide.sub && ["news", "traffic"].includes(slide.type);
+  // "LOCAL" is said once per run, not on every item.
+  const repeats = !chip && prev?.sub === slide.sub && label?.label === slide.sub && slide.type === "news";
   return { chip, label: repeats ? null : label };
 }
 
@@ -2029,8 +2068,22 @@ if (typeof document !== "undefined") {
       }
       if (nData?.headlines?.length) state.headlines = nData.headlines;
       // Flights can legitimately be empty (quiet sky, or turned off for this location).
-      if (fData && Array.isArray(fData.flights)) state.flights = fData.flights;
+      if (fData && Array.isArray(fData.flights)) {
+        state.flights = fData.flights;
+        if (fData.flightsFrom) loadFlightsDirectly(fData.flightsFrom, feedQuery);
+      }
       ensureTickerRunning();
+    } catch {}
+  }
+
+  /** The Hub was refused by the flight source: ask from this connection, and let the Hub add airlines and routes. */
+  async function loadFlightsDirectly(url, feedQuery) {
+    if (!String(url).startsWith("https://api.adsb.lol/")) return;
+    try {
+      const res = await fetch(url, { headers: { accept: "application/json" }, credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!res.ok) return;
+      const data = await webApi(`/api/v1/web/flights?${feedQuery}`, { method: "POST", body: await res.text() });
+      if (data.flights?.length) state.flights = [...data.flights, ...state.flights.filter((f) => f.kind !== "overhead")];
     } catch {}
   }
 
@@ -4104,10 +4157,12 @@ if (typeof document !== "undefined") {
         const what = event && event.length <= 18 ? event : slide.fourth?.label || "";
         if (event && event !== what) detail = place ? `${event}: ${detail}` : event;
         if (detail.toLowerCase() === what.toLowerCase()) detail = "";
+        // Phones have no room for the city on the ribbon.
         const area = slide.third && inc.area && !detail.toLowerCase().includes(String(inc.area).toLowerCase()) ? String(inc.area) : "";
         return [
           what ? tkBadge(what.toUpperCase(), slide.fourth?.tone || "minor") : "",
-          text([detail, area].filter(Boolean).join(detail && area ? ", " : "")),
+          detail ? text(detail) : "",
+          area ? `<span class="tk-muted tk-phone-only">${escapeHtml(area)}</span>` : "",
           inc.delayMinutes > 0 ? tkBadge(`+${Number(inc.delayMinutes)} MIN`, "moderate") : "",
           inc.mph > 0 ? `<span class="tk-unit">${Number(inc.mph)} MPH</span>` : ""
         ].filter(Boolean).join("");
@@ -4233,14 +4288,18 @@ if (typeof document !== "undefined") {
     const { chip, label } = tickerItemHead(slide, crawl.lastSlide);
     crawl.lastSlide = slide;
     const el = document.createElement("div");
-    el.className = `tk-item${slide.type === "brand" ? " tk-item-brand" : ""}`;
+    const held = isHeldSlide(slide);
+    el.className = `tk-item${slide.type === "brand" ? " tk-item-brand" : ""}${held ? " tk-item-held" : ""}`;
+    // Held items have the bar to themselves, and stay hidden until it is their turn.
+    if (held) { el.style.minWidth = `${crawl.body.clientWidth}px`; el.style.visibility = "hidden"; }
     el.style.setProperty("--tk-accent", tickerAccent(slide));
-    el.innerHTML = `${chip ? `<span class="tk-chip"><span>${escapeHtml(chip)}</span></span>` : slide.category ? '<span class="tk-slash"></span>' : ""}` +
+    el.innerHTML = `${chip ? `<span class="tk-chip"><span>${escapeHtml(chip)}</span></span>` : slide.category && !held ? '<span class="tk-slash"></span>' : ""}` +
       `<div class="tk-track">${tickerLabelHtml(label)}${tickerBodyHtml(slide)}</div>`;
     const click = tickerClickAction(slide);
     if (click) { el.classList.add("tk-clickable"); el.addEventListener("click", click); }
     crawl.tape.appendChild(el);
-    crawl.items.push({ el, slide });
+    crawl.items.push({ el, slide, held, prev: crawl.prevSlide });
+    crawl.prevSlide = slide;
     return true;
   }
 
@@ -4253,15 +4312,15 @@ if (typeof document !== "undefined") {
 
   /** The pinned ribbon takes the section, sub-section and color of the item passing under it. */
   function setTickerRibbon(crawl, slide) {
-    const name = tickerSection(slide);
-    const second = tickerSubsection(slide);
+    const [name, second] = tickerRibbon(slide);
     crawl.root.style.setProperty("--tk-accent", tickerAccent(slide));
     const tags = [...crawl.root.querySelectorAll(".tk-tag")];
     const [tag, subTag] = tags;
     const before = tags.map((el) => el.offsetWidth);
     setRibbonPart(tag, name ? `<span class="tk-cat">${escapeHtml(name)}</span>` : "");
     subTag.classList.toggle("tk-tag-major", second?.tone === "major");
-    setRibbonPart(subTag, second ? `<span class="tk-cat">${second.live ? '<span class="tk-third-dot"></span>' : ""}${escapeHtml(second.label)}</span>` : "");
+    tag.parentElement.classList.toggle("tk-has-road", Boolean(second?.shield));
+    setRibbonPart(subTag, second?.shield ? `<span class="tk-cat">${shieldHtml(second.shield, 1.5)}</span>` : second ? `<span class="tk-cat">${second.live ? '<span class="tk-third-dot"></span>' : ""}${escapeHtml(second.label)}</span>` : "");
     crawl.ribbonWidth = tag.parentElement.offsetWidth;
     if (crawl.bumper) return; // covered: nobody sees it change
     tags.forEach((el, i) => {
@@ -4301,14 +4360,56 @@ if (typeof document !== "undefined") {
     bumper.ms += dt;
     const phase = tickerBumperPhase(bumper.ms);
     if (bumper.ms >= BUMPER_IN_MS && crawl.current !== bumper.item) {
-      crawl.current = bumper.item;
-      setTickerRibbon(crawl, bumper.item.slide);
+      // Text that hasn't been on screen yet starts further in, so it can be read before it reaches the ribbon.
+      const fresh = crawl.current?.held && !bumper.item.held;
+      showTickerItem(crawl, bumper.item);
+      crawl.sectionMs = 0;
       // Out of sight, line the item up with the end of its new ribbon, so it is read from its start.
-      crawl.scroll = bumper.item.el.offsetLeft - crawl.ribbonWidth;
+      while (crawl.items.length && crawl.items[0] !== bumper.item) crawl.items.shift().el.remove();
+      crawl.scroll = -Math.max(crawl.ribbonWidth, fresh ? crawl.body.clientWidth * 0.4 : 0);
     }
     drawBumper(crawl, phase);
     if (phase.done) { bumper.el.hidden = true; crawl.bumper = null; }
     return phase.covered;
+  }
+
+  function showTickerItem(crawl, item) {
+    if (crawl.current === item) return;
+    crawl.current = item;
+    if (item.held) item.el.style.visibility = "";
+    setTickerRibbon(crawl, item.slide);
+  }
+
+  /** On to `item`: through a bumper when its section is new. */
+  function moveTickerTo(crawl, item) {
+    const title = !crawl.reduced && tickerBumperTitle(crawl.current?.slide, item.slide);
+    if (title) startBumper(crawl, item, title);
+    else showTickerItem(crawl, item);
+  }
+
+  /** Slides the held item up to the ribbon, keeps it there to be read, then calls the next one. */
+  function stepHeldItem(crawl, item, dt, width) {
+    const x = item.el.offsetLeft;
+    item.clock ||= { from: x - crawl.scroll - crawl.ribbonWidth };
+    const overflow = item.el.querySelector(".tk-track").offsetWidth - (width - crawl.ribbonWidth);
+    const clock = stepHeld(item.clock, { dt, distance: (crawl.speed * dt) / 1000, overflow, still: crawl.reduced });
+    crawl.scroll = x - crawl.ribbonWidth - clock.from * (1 - clock.push) + clock.crawl;
+    if (!clock.done) return;
+    const index = crawl.items.indexOf(item);
+    if (!crawl.items[index + 1]) appendTickerItem(crawl);
+    const next = crawl.items[index + 1];
+    if (!next) return;
+    moveTickerTo(crawl, next);
+    if (crawl.reduced && !next.held) { crawl.held = 0; crawl.scroll = next.el.offsetLeft - crawl.ribbonWidth - 16; }
+  }
+
+  /** The held item to go to now: the last crawling item before it has been read (its end is well into the bar). */
+  function heldItemDue(crawl, width) {
+    const section = tickerSection(crawl.current?.slide);
+    const next = crawl.items.find((item) => item.held);
+    if (!next || !crawl.current || tickerSection(next.prev) !== section) return null;
+    const x = next.el.offsetLeft - crawl.scroll;
+    return !crawl.reduced && crawl.sectionMs >= MIN_SECTION_MS && x < width * HELD_AT ? next : null;
   }
 
   function stepTicker(crawl, now) {
@@ -4317,7 +4418,14 @@ if (typeof document !== "undefined") {
     if (!crawl.started) { crawl.started = true; crawl.scroll = crawl.reduced ? -crawl.ribbonWidth - 16 : -width * 0.4; }
     const dt = crawl.last ? Math.min(100, now - crawl.last) : 0;
     crawl.last = now;
-    if (crawl.reduced) {
+    crawl.sectionMs = (crawl.sectionMs || 0) + dt;
+    const covered = stepBumper(crawl, dt);
+    const held = crawl.current?.held ? crawl.current : null;
+    if (covered) {
+      // The tape waits, lined up for the new section.
+    } else if (held) {
+      if (!crawl.bumper || crawl.bumper.item === held) stepHeldItem(crawl, held, dt, width);
+    } else if (crawl.reduced) {
       // Reduced motion: hold, then jump to the next item (or the rest of a long one).
       crawl.held = (crawl.held || 0) + dt;
       if (crawl.held >= TICKER_SLIDE_MS && crawl.items.length > 1) {
@@ -4327,7 +4435,7 @@ if (typeof document !== "undefined") {
         const to = next ? next.el.offsetLeft - crawl.ribbonWidth - 16 : crawl.scroll + room * 0.8;
         crawl.scroll = Math.min(to, crawl.scroll + room * 0.8);
       }
-    } else if (!stepBumper(crawl, dt)) {
+    } else {
       crawl.scroll += (crawl.speed * dt) / 1000;
     }
     while (crawl.items.length > 1) {
@@ -4338,12 +4446,10 @@ if (typeof document !== "undefined") {
     }
     for (let n = 0; n < 12 && crawl.tape.offsetWidth - crawl.scroll < width + 240; n++) if (!appendTickerItem(crawl)) break;
     crawl.tape.style.transform = `translate3d(${-crawl.scroll}px, 0, 0)`;
-    const edge = crawl.scroll + crawl.ribbonWidth;
-    const current = crawl.items.find(({ el }) => el.offsetLeft + el.offsetWidth > edge) || crawl.items[0];
-    if (current && !crawl.bumper && !(crawl.current && crawl.items.indexOf(crawl.current) > crawl.items.indexOf(current))) {
-      const title = !crawl.reduced && tickerBumperTitle(crawl.current?.slide, current.slide);
-      if (title) startBumper(crawl, current, title);
-      else if (crawl.current !== current) { crawl.current = current; setTickerRibbon(crawl, current.slide); }
+    if (!crawl.bumper && !crawl.current?.held) {
+      const edge = crawl.scroll + crawl.ribbonWidth;
+      const item = heldItemDue(crawl, width) || crawl.items.find(({ el }) => el.offsetLeft + el.offsetWidth > edge) || crawl.items[0];
+      if (item && item !== crawl.current && !(crawl.items.indexOf(crawl.current) > crawl.items.indexOf(item))) moveTickerTo(crawl, item);
     }
     // Clock and weather in the brand block.
     if (now - (crawl.brandAt || 0) > 10_000) { crawl.brandAt = now; ensureTickerShell(crawl.container); }

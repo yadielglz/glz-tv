@@ -306,6 +306,24 @@ test("flights feed: free FAA NAS + adsb.lol airport board without a key, nothing
   assert.ok(calls.some((u) => u.includes("/dist/15")), "uses the location's radius");
 });
 
+test("when the Hub has no aircraft, the TV is told where to ask and its answer becomes ticker flights", async () => {
+  const { overheadFlightsSource, postedOverheadFlights } = webTv;
+  const on = { enabled: true, airport: "", radiusNm: 15 };
+  const board = { kind: "departure", flight: "MCO" };
+  assert.equal(overheadFlightsSource([board], 28.26142, -81.61863, on), "https://api.adsb.lol/v2/lat/28.26/lon/-81.62/dist/15");
+  assert.equal(overheadFlightsSource([{ kind: "overhead", flight: "DAL1" }], 28.2, -81.6, on), undefined);
+  assert.equal(overheadFlightsSource([], 28.2, -81.6, { ...on, enabled: false }), undefined, "flights are off for this location");
+  assert.equal(overheadFlightsSource([], 0, 0, on), undefined);
+  globalThis.fetch = async () => new Response(JSON.stringify({ response: "unknown callsign" }));
+  const post = (body) => postedOverheadFlights(new Request("https://hub.test/", { method: "POST", body }), 28.1, -81.6);
+  const flights = await post(JSON.stringify({ ac: [
+    { flight: "AAL9 ", alt_baro: 9000, lat: 28.2, lon: -81.6 }, { flight: "<B>X", alt_baro: 9000, lat: 28.2, lon: -81.6 }
+  ] }));
+  assert.deepEqual(flights.map((f) => `${f.kind}:${f.flight}:${f.airlineIata}`), ["overhead:AAL9:AA"]);
+  assert.deepEqual(await post("not json"), []);
+  assert.deepEqual(await post("x".repeat(1_500_001)), []);
+});
+
 test("flight settings come from the location; missing rows mean overhead flights within 15 nm", async () => {
   const { flightSettingsForSite } = webTv;
   const deps = (rows) => ({ supabaseJson: async (_env, path) => { assert.match(path, /\/rest\/v1\/sites\?id=eq\.site-1&select=flights_enabled,flight_airport,flight_radius_nm/); return rows; } });

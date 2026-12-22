@@ -1,6 +1,7 @@
 package com.glztv.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
@@ -358,7 +359,17 @@ private data class TickerSlide(
 ) {
     val section: String get() = if (content is TickerSlideContent.Game) sub else category
 
-    /** Second part of the ribbon: [NFL|LIVE], [NEWS|LOCAL], [TRAFFIC|TRAVEL TIMES], [WEATHER|ORLANDO]. */
+    /** Traffic is shown one item at a time beside a ribbon with its city and road. */
+    val isHeld: Boolean get() = content is TickerSlideContent.Traffic
+
+    /** The ribbon's two parts. Traffic was just announced by the bumper, so its ribbon goes straight to [city|road sign]. */
+    val ribbon: Pair<String, TagThird?>
+        get() = when {
+            content !is TickerSlideContent.Traffic || content.incident.severity == "CLEAR" || sub.isBlank() -> section to subsection
+            else -> sub to third
+        }
+
+    /** Second part of the ribbon: [NFL|LIVE], [NEWS|LOCAL], [WEATHER|ORLANDO]. */
     val subsection: TagThird.Label?
         get() {
             val alert = TagThird.Label("ALERT", Color.White, ALERT_RED)
@@ -384,7 +395,7 @@ private data class TickerSlide(
             is TickerSlideContent.News -> if (third != null) TagThird.Label("BREAKING", Color.White, ALERT_RED) else subOnce
             is TickerSlideContent.WeatherNow -> if (fourth != null) alert else third
             is TickerSlideContent.Flight -> if (fourth != null) alert else subLabel
-            is TickerSlideContent.Traffic -> if (content.incident.isTravelTime) subOnce else third ?: subOnce
+            is TickerSlideContent.Traffic -> null // the ribbon has it
             else -> subLabel
         }
     }
@@ -694,7 +705,7 @@ fun DtvSportsTickerBar(
     }
     val latestSlides by rememberUpdatedState(slides)
 
-    val tape = remember { TickerTape<TickerSlide> { it.section } }
+    val tape = remember { TickerTape<TickerSlide>(holds = { it.isHeld }) { it.section } }
     var slideIndex by remember { mutableIntStateOf(0) }
     // Scores and headlines refresh all the time; what's on screen stays, and new data rides in with the next items.
     val nextSlide = {
@@ -759,7 +770,8 @@ fun DtvSportsTickerBar(
                     Modifier.align(Alignment.CenterEnd).width(40.dp).fillMaxHeight()
                         .background(Brush.horizontalGradient(listOf(Color(0x00080D15), Color(0xFF080D15))))
                 )
-                TickerRibbon(tape.current?.value?.section.orEmpty(), tape.current?.value?.subsection, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
+                val ribbon = tape.current?.value?.ribbon
+                TickerRibbon(ribbon?.first.orEmpty(), ribbon?.second, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
                 TickerBumper(tape)
             }
         }
@@ -798,14 +810,26 @@ private fun TickerCrawl(tape: TickerTape<TickerSlide>, nextSlide: () -> TickerSl
             modifier = Modifier.fillMaxSize()
         ) { measurables, constraints ->
             val placeables = measurables.map { m ->
-                m.measure(Constraints(maxHeight = constraints.maxHeight)).also { tape.onMeasured(m.layoutId as Long, it.width) }
+                m.measure(Constraints(maxHeight = constraints.maxHeight))
+            }
+            val items = tape.items.associateBy { it.id }
+            val laidOut = measurables.mapIndexed { i, m ->
+                val item = items[m.layoutId as Long]
+                val content = placeables[i].width
+                val width = if (item != null && tape.isHeld(item)) maxOf(content, constraints.maxWidth) else content
+                tape.onMeasured(m.layoutId as Long, width, content)
+                item to width
             }
             layout(constraints.maxWidth, constraints.maxHeight) {
                 var x = 0
-                placeables.forEach { p ->
+                placeables.forEachIndexed { i, p ->
                     val left = x
-                    p.placeWithLayer(0, (constraints.maxHeight - p.height) / 2) { translationX = left - tape.scroll }
-                    x += p.width
+                    val (item, width) = laidOut[i]
+                    p.placeWithLayer(0, (constraints.maxHeight - p.height) / 2) {
+                        translationX = left - tape.scroll
+                        alpha = if (item == null || tape.isVisible(item)) 1f else 0f
+                    }
+                    x += width
                 }
             }
         }
@@ -826,7 +850,7 @@ private val SlantShape = GenericShape { size, _ ->
 @Composable
 private fun TickerTapeItem(slide: TickerSlide, previous: TickerSlide?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (slide.section.isNotEmpty()) {
+        if (slide.section.isNotEmpty() && !slide.isHeld) {
             if (slide.section != previous?.section) {
                 Box(
                     Modifier.padding(start = 6.dp).height(24.dp).clip(SlantShape).background(slide.accent).padding(horizontal = 14.dp),
@@ -837,7 +861,7 @@ private fun TickerTapeItem(slide: TickerSlide, previous: TickerSlide?) {
             }
         }
         Row(
-            Modifier.padding(horizontal = 22.dp),
+            Modifier.padding(start = 22.dp, end = if (slide.isHeld) 40.dp else 22.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -859,11 +883,11 @@ private fun TickerTapeItem(slide: TickerSlide, previous: TickerSlide?) {
 }
 
 /**
- * The pinned ribbon: the section, then its sub-section in a darker shade. The crawl passes under it.
+ * The pinned ribbon: the section, then its sub-section (or the road sign) in a darker shade. The crawl passes under it.
  * The second part starts underneath the first, so there is never a gap between them.
  */
 @Composable
-private fun TickerRibbon(section: String, subsection: TagThird.Label?, accent: Color, modifier: Modifier = Modifier) {
+private fun TickerRibbon(section: String, subsection: TagThird?, accent: Color, modifier: Modifier = Modifier) {
     if (section.isEmpty()) return
     val overlap = TICKER_HEIGHT * RIBBON_SLANT + 8.dp
     Row(
@@ -881,12 +905,15 @@ private fun TickerRibbon(section: String, subsection: TagThird.Label?, accent: C
             },
         horizontalArrangement = Arrangement.spacedBy(-overlap)
     ) {
-        RibbonPart(accent, Modifier.zIndex(1f), start = 14.dp, value = section) { TagText(it, size = 18) }
+        RibbonPart(accent, Modifier.zIndex(1f), start = 14.dp, value = section) { Box(Modifier.widthIn(max = 220.dp)) { TagText(it, size = 18) } }
         if (subsection != null) {
-            RibbonPart(subsection.background ?: accent.shade(0.62f), start = overlap + 10.dp, value = subsection) { sub ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (sub.color == LIVE_RED) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5A4E)))
-                    Box(Modifier.widthIn(max = 190.dp)) { TagText(sub.text, size = 16) }
+            RibbonPart((subsection as? TagThird.Label)?.background ?: accent.shade(0.62f), start = overlap + 10.dp, value = subsection) { sub ->
+                when (sub) {
+                    is TagThird.Shield -> RoadShieldBadge(sub.shield, heightDp = 30.dp)
+                    is TagThird.Label -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (sub.color == LIVE_RED) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5A4E)))
+                        Box(Modifier.widthIn(max = 190.dp)) { TagText(sub.text, size = 16) }
+                    }
                 }
             }
         }
@@ -906,7 +933,9 @@ private fun <T> RibbonPart(color: Color, modifier: Modifier = Modifier, start: D
         AnimatedContent(
             targetState = value,
             transitionSpec = {
-                (slideInHorizontally(tween(420, easing = TickerEase)) { it / 2 } + fadeIn(tween(300))) togetherWith fadeOut(tween(160))
+                // Not clipped to the size it is animating from: that cut the end off a longer name.
+                (slideInHorizontally(tween(420, easing = TickerEase)) { it / 2 } + fadeIn(tween(300))) togetherWith fadeOut(tween(160)) using
+                    SizeTransform(clip = false) { _, _ -> tween(420, easing = TickerEase) }
             },
             contentAlignment = Alignment.CenterStart,
             label = "ticker_ribbon"
@@ -997,7 +1026,7 @@ private fun TickerSlideBody(slide: TickerSlide) {
         is TickerSlideContent.News -> TickerDataText(content.headline.title)
         is TickerSlideContent.WeatherNow -> TickerWeatherNow(content.weather)
         is TickerSlideContent.WeatherWeek -> TickerWeatherWeek(content.days)
-        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, slide.fourth, slide.third != null)
+        is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, slide.fourth)
         is TickerSlideContent.Game -> TickerGameItem(game = content.game)
         is TickerSlideContent.Flight -> TickerFlightData(content.flight, (slide.third as? TagThird.Label)?.text.orEmpty())
         is TickerSlideContent.Notice -> TickerNoticeData(content)
@@ -1116,7 +1145,7 @@ private val FLIGHT_TEAL = Color(0xFF5EEAD4)
 
 /** "[CRASH] Eastbound Orange Ave → Mills Ave, Orlando [+9 MIN]", or "[US 27] → Disney | 25 MIN [+5 MIN]" for travel times. */
 @Composable
-private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?, roadInLabel: Boolean) {
+private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?) {
     val stateCode = LocalTickerContext.current.stateCode
     if (incident.isTravelTime) {
         val color = when {
@@ -1150,8 +1179,7 @@ private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?, roadI
             else trafficSummaryWithoutRoad(incident)
         if (event.isNotEmpty() && event != badge) detail = if (place.isNotEmpty()) "$event: $detail" else event
         if (detail.equals(badge, ignoreCase = true)) detail = ""
-        val area = incident.area.trim().takeIf { roadInLabel && it.isNotEmpty() && !detail.contains(it, ignoreCase = true) }
-        listOfNotNull(detail.ifEmpty { null }, area).joinToString(", ")
+        detail
     }
     if (badge.isNotEmpty()) TickerBadge(badge.uppercase(Locale.US), what?.color ?: Color(0xFF475569))
     if (text.isNotEmpty()) RouteText(text, stateCode)
@@ -1159,7 +1187,7 @@ private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?, roadI
     if (incident.mph > 0) TickerDataText("${incident.mph} MPH", DtvChrome.SecondaryText, FontWeight.Black)
 }
 
-/** The label already shows the road, so a leading "Major SR-408" is dropped from the summary. */
+/** The ribbon already shows the road, so a leading "Major SR-408" is dropped from the summary. */
 private fun trafficSummaryWithoutRoad(incident: TrafficIncident): String {
     val raw = incident.summary.trim()
     var s = raw.replace(Regex("^(?:Major|Moderate|Minor)\\s+", RegexOption.IGNORE_CASE), "")
