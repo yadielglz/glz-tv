@@ -79,7 +79,6 @@ import {
   fetchTickerFlights,
   overheadFlightsSource,
   postedOverheadFlights,
-  webPostedFlights,
   type TickerFlight,
   type WebTvDeps
 } from "./web-tv";
@@ -1566,11 +1565,12 @@ async function deviceTickerFeeds(request: Request, env: Env): Promise<Response> 
 
 /** POST /api/v1/devices/flights?lat=&lon= — an aircraft list the TV fetched itself (see overheadFlightsSource) → ticker flights. */
 async function devicePostedFlights(request: Request, env: Env): Promise<Response> {
-  await deviceForToken(request, env);
+  const device = await deviceForToken(request, env);
   const url = new URL(request.url);
   const lat = Number(url.searchParams.get("lat") || 0);
   const lon = Number(url.searchParams.get("lon") || 0);
-  const flights = await withinBudget(postedOverheadFlights(request, lat, lon), 8000, [] as TickerFlight[], "flights-posted");
+  const settings = await flightSettingsForSite(env, { supabaseJson: (e, p) => supabaseJson(e as Env, p) }, typeof device.site_id === "string" ? device.site_id : "");
+  const flights = await withinBudget(postedOverheadFlights(request, lat, lon, settings), 8000, [] as TickerFlight[], "flights-posted");
   return json({ flights } as unknown as JsonValue);
 }
 
@@ -7216,7 +7216,6 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/web/traffic" && request.method === "GET") return webTrafficFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/news" && request.method === "GET") return webNewsFeed(request, env, webTvDeps);
   if (path === "/api/v1/web/flights" && request.method === "GET") return webFlightsFeed(request, env, webTvDeps);
-  if (path === "/api/v1/web/flights" && request.method === "POST") return webPostedFlights(request, env, webTvDeps);
   if (path === "/api/v1/web/stream" && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
     return webStreamProxy(request, env, webTvDeps);
   }

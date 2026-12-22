@@ -2068,22 +2068,8 @@ if (typeof document !== "undefined") {
       }
       if (nData?.headlines?.length) state.headlines = nData.headlines;
       // Flights can legitimately be empty (quiet sky, or turned off for this location).
-      if (fData && Array.isArray(fData.flights)) {
-        state.flights = fData.flights;
-        if (fData.flightsFrom) loadFlightsDirectly(fData.flightsFrom, feedQuery);
-      }
+      if (fData && Array.isArray(fData.flights)) state.flights = fData.flights;
       ensureTickerRunning();
-    } catch {}
-  }
-
-  /** The Hub was refused by the flight source: ask from this connection, and let the Hub add airlines and routes. */
-  async function loadFlightsDirectly(url, feedQuery) {
-    if (!String(url).startsWith("https://api.adsb.lol/")) return;
-    try {
-      const res = await fetch(url, { headers: { accept: "application/json" }, credentials: "omit", referrerPolicy: "no-referrer" });
-      if (!res.ok) return;
-      const data = await webApi(`/api/v1/web/flights?${feedQuery}`, { method: "POST", body: await res.text() });
-      if (data.flights?.length) state.flights = [...data.flights, ...state.flights.filter((f) => f.kind !== "overhead")];
     } catch {}
   }
 

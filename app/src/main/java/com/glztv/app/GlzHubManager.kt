@@ -438,7 +438,7 @@ object GlzHubManager {
     /**
      * Aircraft overhead when the Hub was refused by the flight source (it limits requests per IP address, and
      * the Hub shares its address with others): asked from this TV's own connection, then posted to the Hub,
-     * which adds airlines and routes. Never fails the other feeds.
+     * which adds airlines and routes and shares them with the other TVs in the area. Never fails the other feeds.
      */
     private fun directFlights(client: OkHttpClient, token: String, from: String, latitude: Double, longitude: Double): List<com.glztv.app.model.TickerFlight> = runCatching {
         if (!from.startsWith("https://api.adsb.lol/")) return emptyList()

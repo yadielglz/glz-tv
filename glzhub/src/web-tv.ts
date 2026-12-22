@@ -1552,11 +1552,14 @@ async function flightRoute(callsign: string): Promise<ReturnType<typeof parseAds
   }, (v) => (v ? 6 * 3600 : 3600));
 }
 
+const overheadRadius = (nm: number) => Math.min(Math.max(Math.round(nm), 3), 50);
+const overheadCacheKey = (lat: number, lon: number, nm: number) => `flights-overhead:v1:${lat.toFixed(2)},${lon.toFixed(2)}:${nm}`;
+
 /** Nearest aircraft around a point, cached 90 s per ~5 km cell. */
 export async function fetchOverheadFlights(lat: number, lon: number, radiusNm = 15): Promise<TickerFlight[]> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return [];
-  const nm = Math.min(Math.max(Math.round(radiusNm), 3), 50);
-  return cachedJson(`flights-overhead:v1:${lat.toFixed(2)},${lon.toFixed(2)}:${nm}`, 90, async () => {
+  const nm = overheadRadius(radiusNm);
+  return cachedJson(overheadCacheKey(lat, lon, nm), 90, async () => {
     const res = await fetch(`https://api.adsb.lol/v2/lat/${lat.toFixed(4)}/lon/${lon.toFixed(4)}/dist/${nm}`, {
       headers: { accept: "application/json" }, signal: feedTimeout(5000)
     }).catch(() => null);
@@ -1580,27 +1583,33 @@ async function withRoutes(flights: TickerFlight[]): Promise<TickerFlight[]> {
 const ADSB_API = "https://api.adsb.lol/v2";
 const MAX_AIRCRAFT_LIST_BYTES = 1_500_000;
 
+/** How long a TV's own answer is shared: TVs refresh every five minutes, so one of them asks for the whole area. */
+const POSTED_FLIGHTS_TTL = 300;
+
 /**
- * adsb.lol limits requests per IP address, and Workers share theirs with other Cloudflare customers, so the
- * Hub is often refused (429). When it has no aircraft to show, the TV gets this URL to ask from its own
- * connection, and posts the answer back to be turned into ticker flights (postedOverheadFlights).
+ * adsb.lol allows 500 requests a day per IP address, and Workers share theirs with other Cloudflare customers,
+ * so the Hub is often refused (429). When it has no aircraft to show, the TV gets this URL to ask from its own
+ * connection, and posts the answer back (postedOverheadFlights). Browsers can't: adsb.lol sends no CORS headers.
  */
 export function overheadFlightsSource(flights: TickerFlight[], lat: number, lon: number, settings: FlightSettings): string | undefined {
   if (!settings.enabled || flights.some((f) => f.kind === "overhead")) return undefined;
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return undefined;
-  const nm = Math.min(Math.max(Math.round(settings.radiusNm), 3), 50);
   // Two decimals (about a kilometer) are plenty for a 15-mile circle.
-  return `${ADSB_API}/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${nm}`;
+  return `${ADSB_API}/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/${overheadRadius(settings.radiusNm)}`;
 }
 
-/** The aircraft list a TV fetched from overheadFlightsSource → ticker flights. Only that TV sees the result; nothing is cached. */
-export async function postedOverheadFlights(request: Request, lat: number, lon: number): Promise<TickerFlight[]> {
+/** The aircraft list a paired TV fetched from overheadFlightsSource → ticker flights, shared with the other TVs and web viewers there. */
+export async function postedOverheadFlights(request: Request, lat: number, lon: number, settings: FlightSettings): Promise<TickerFlight[]> {
+  if (!settings.enabled || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return [];
   if (Number(request.headers.get("content-length") || 0) > MAX_AIRCRAFT_LIST_BYTES) return [];
   const text = await request.text();
   if (text.length > MAX_AIRCRAFT_LIST_BYTES) return [];
   let payload: unknown;
   try { payload = JSON.parse(text); } catch { return []; }
-  return withRoutes(parseAdsbAircraft(payload, lat, lon).filter((f) => /^[A-Z0-9]{2,8}$/.test(f.flight)));
+  const nm = overheadRadius(settings.radiusNm);
+  const flights = parseAdsbAircraft(payload, lat, lon)
+    .filter((f) => /^[A-Z0-9]{2,8}$/.test(f.flight) && (f.distanceMi ?? 0) <= nm * 1.2);
+  return cachedJson(overheadCacheKey(lat, lon, nm), POSTED_FLIGHTS_TTL, () => withRoutes(flights), undefined, true);
 }
 
 /** "2026-12-20 15:45-05:00" → "3:45 PM" (the airport's local time as AeroDataBox gives it). */
@@ -1828,12 +1837,5 @@ export async function webFlightsFeed(request: Request, env: any, deps: WebTvDeps
   const { lat, lon } = tickerParams(request);
   const settings = await flightSettingsForSite(env, deps, viewer.site_id ? String(viewer.site_id) : "");
   const flights = await withinBudget(fetchTickerFlights(env, lat, lon, settings), 8000, [] as TickerFlight[], "flights");
-  return deps.json({ flights, flightsFrom: overheadFlightsSource(flights, lat, lon, settings) }, 200, { "cache-control": "private, max-age=90" });
-}
-
-/** POST /api/v1/web/flights?lat=&lon= — an aircraft list the browser fetched itself → ticker flights. */
-export async function webPostedFlights(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
-  await resolveWebSession(request, env, deps, true);
-  const { lat, lon } = tickerParams(request);
-  return deps.json({ flights: await withinBudget(postedOverheadFlights(request, lat, lon), 8000, [] as TickerFlight[], "flights-posted") });
+  return deps.json({ flights }, 200, { "cache-control": "private, max-age=90" });
 }

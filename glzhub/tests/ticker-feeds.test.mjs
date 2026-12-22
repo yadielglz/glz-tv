@@ -315,11 +315,12 @@ test("when the Hub has no aircraft, the TV is told where to ask and its answer b
   assert.equal(overheadFlightsSource([], 28.2, -81.6, { ...on, enabled: false }), undefined, "flights are off for this location");
   assert.equal(overheadFlightsSource([], 0, 0, on), undefined);
   globalThis.fetch = async () => new Response(JSON.stringify({ response: "unknown callsign" }));
-  const post = (body) => postedOverheadFlights(new Request("https://hub.test/", { method: "POST", body }), 28.1, -81.6);
+  const post = (body) => postedOverheadFlights(new Request("https://hub.test/", { method: "POST", body }), 28.1, -81.6, on);
   const flights = await post(JSON.stringify({ ac: [
     { flight: "AAL9 ", alt_baro: 9000, lat: 28.2, lon: -81.6 }, { flight: "<B>X", alt_baro: 9000, lat: 28.2, lon: -81.6 }
   ] }));
   assert.deepEqual(flights.map((f) => `${f.kind}:${f.flight}:${f.airlineIata}`), ["overhead:AAL9:AA"]);
+  assert.deepEqual(await postedOverheadFlights(new Request("https://hub.test/", { method: "POST", body: '{"ac":[]}' }), 28.1, -81.6, { ...on, enabled: false }), []);
   assert.deepEqual(await post("not json"), []);
   assert.deepEqual(await post("x".repeat(1_500_001)), []);
 });
