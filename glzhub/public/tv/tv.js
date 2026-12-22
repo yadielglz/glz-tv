@@ -586,6 +586,27 @@ export function tickerSection(slide) {
   return (slide?.type === "game" ? slide.sub : slide?.category) || "";
 }
 
+const BUMPER_IN_MS = 380;
+const BUMPER_OUT_AT_MS = 1050;
+const BUMPER_TOTAL_MS = 1450;
+const BUMPER_TITLES = { NCAAF: "COLLEGE FOOTBALL", NCAAB: "COLLEGE BASKETBALL", EPL: "PREMIER LEAGUE", UCL: "CHAMPIONS LEAGUE", F1: "FORMULA 1" };
+
+/** The full-bar title shown when the crawl moves from one section to another; null when it stays in the same one. */
+export function tickerBumperTitle(from, to) {
+  const before = from && tickerSection(from);
+  const section = tickerSection(to);
+  return before && section && before !== section ? BUMPER_TITLES[section] || section : null;
+}
+
+/** Where a bumper is after `ms`: `wipe` 0-1 across the bar, `fold` 0-1 back into the ribbon, `covered` when it hides the bar. */
+export function tickerBumperPhase(ms) {
+  const ease = (from, to) => 1 - (1 - Math.min(1, Math.max(0, (ms - from) / (to - from)))) ** 3;
+  return {
+    wipe: ease(0, BUMPER_IN_MS), fold: ease(BUMPER_OUT_AT_MS, BUMPER_TOTAL_MS), title: ease(120, 520),
+    covered: ms >= BUMPER_IN_MS && ms < BUMPER_OUT_AT_MS, done: ms >= BUMPER_TOTAL_MS
+  };
+}
+
 /** Second part of the pinned ribbon: [NFL|LIVE], [NEWS|LOCAL], [TRAFFIC|TRAVEL TIMES], [WEATHER|ORLANDO]. */
 export function tickerSubsection(slide) {
   if (!slide?.category) return null;
@@ -4181,6 +4202,7 @@ if (typeof document !== "undefined") {
           <div class="tk-body">
             <div class="tk-tape"></div>
             <div class="tk-ribbon"><div class="tk-tag tk-empty"></div><div class="tk-tag tk-tag-sub tk-empty"></div></div>
+            <div class="tk-bumper" hidden><i></i><i></i><i></i><b></b></div>
           </div>
         </div>`;
     }
@@ -4225,10 +4247,8 @@ if (typeof document !== "undefined") {
   function setRibbonPart(tag, html) {
     if (tag.dataset.value === html) return;
     tag.dataset.value = html;
-    const from = tag.offsetWidth;
     tag.innerHTML = html;
     tag.classList.toggle("tk-empty", !html);
-    if (from && html && tag.animate) tag.animate([{ width: `${from}px` }, { width: `${tag.offsetWidth}px` }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 
   /** The pinned ribbon takes the section, sub-section and color of the item passing under it. */
@@ -4236,11 +4256,59 @@ if (typeof document !== "undefined") {
     const name = tickerSection(slide);
     const second = tickerSubsection(slide);
     crawl.root.style.setProperty("--tk-accent", tickerAccent(slide));
-    const [tag, subTag] = crawl.root.querySelectorAll(".tk-tag");
+    const tags = [...crawl.root.querySelectorAll(".tk-tag")];
+    const [tag, subTag] = tags;
+    const before = tags.map((el) => el.offsetWidth);
     setRibbonPart(tag, name ? `<span class="tk-cat">${escapeHtml(name)}</span>` : "");
     subTag.classList.toggle("tk-tag-major", second?.tone === "major");
     setRibbonPart(subTag, second ? `<span class="tk-cat">${second.live ? '<span class="tk-third-dot"></span>' : ""}${escapeHtml(second.label)}</span>` : "");
     crawl.ribbonWidth = tag.parentElement.offsetWidth;
+    if (crawl.bumper) return; // covered: nobody sees it change
+    tags.forEach((el, i) => {
+      const width = el.offsetWidth;
+      if (before[i] && width && width !== before[i]) el.animate?.([{ width: `${before[i]}px` }, { width: `${width}px` }], { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    });
+  }
+
+  /** The bumper: the new section's color wipes across the bar, holds with its name, then folds back into the ribbon. */
+  function startBumper(crawl, item, title) {
+    const el = crawl.root.querySelector(".tk-bumper");
+    el.style.setProperty("--tk-accent", tickerAccent(item.slide));
+    el.querySelector("b").textContent = title;
+    crawl.bumper = { item, el, ms: 0 };
+    drawBumper(crawl, tickerBumperPhase(0));
+    el.hidden = false;
+  }
+
+  function drawBumper(crawl, phase) {
+    const { el, ms } = crawl.bumper;
+    const full = crawl.body.clientWidth + 40;
+    const edge = full * phase.wipe - (full - crawl.ribbonWidth) * phase.fold;
+    const [white, dark, main] = el.querySelectorAll("i");
+    const band = 14 * (1 - phase.fold);
+    white.style.transform = `translate3d(${edge + band * 3 - full}px, 0, 0)`;
+    dark.style.transform = `translate3d(${edge + band * 2 - full}px, 0, 0)`;
+    main.style.transform = `translate3d(${edge - full}px, 0, 0)`;
+    const title = el.querySelector("b");
+    title.style.opacity = String(phase.title * Math.max(0, 1 - phase.fold * 1.6));
+    title.style.transform = `translate3d(${(phase.title - 1) * 160 + (ms / 1000) * 14}px, 0, 0)`;
+  }
+
+  /** Runs the bumper's clock; true while the whole bar is covered and the tape waits. */
+  function stepBumper(crawl, dt) {
+    const bumper = crawl.bumper;
+    if (!bumper) return false;
+    bumper.ms += dt;
+    const phase = tickerBumperPhase(bumper.ms);
+    if (bumper.ms >= BUMPER_IN_MS && crawl.current !== bumper.item) {
+      crawl.current = bumper.item;
+      setTickerRibbon(crawl, bumper.item.slide);
+      // Out of sight, line the item up with the end of its new ribbon, so it is read from its start.
+      crawl.scroll = bumper.item.el.offsetLeft - crawl.ribbonWidth;
+    }
+    drawBumper(crawl, phase);
+    if (phase.done) { bumper.el.hidden = true; crawl.bumper = null; }
+    return phase.covered;
   }
 
   function stepTicker(crawl, now) {
@@ -4259,7 +4327,7 @@ if (typeof document !== "undefined") {
         const to = next ? next.el.offsetLeft - crawl.ribbonWidth - 16 : crawl.scroll + room * 0.8;
         crawl.scroll = Math.min(to, crawl.scroll + room * 0.8);
       }
-    } else {
+    } else if (!stepBumper(crawl, dt)) {
       crawl.scroll += (crawl.speed * dt) / 1000;
     }
     while (crawl.items.length > 1) {
@@ -4272,9 +4340,10 @@ if (typeof document !== "undefined") {
     crawl.tape.style.transform = `translate3d(${-crawl.scroll}px, 0, 0)`;
     const edge = crawl.scroll + crawl.ribbonWidth;
     const current = crawl.items.find(({ el }) => el.offsetLeft + el.offsetWidth > edge) || crawl.items[0];
-    if (current && !(crawl.current && crawl.items.indexOf(crawl.current) > crawl.items.indexOf(current))) {
-      crawl.current = current;
-      setTickerRibbon(crawl, current.slide);
+    if (current && !crawl.bumper && !(crawl.current && crawl.items.indexOf(crawl.current) > crawl.items.indexOf(current))) {
+      const title = !crawl.reduced && tickerBumperTitle(crawl.current?.slide, current.slide);
+      if (title) startBumper(crawl, current, title);
+      else if (crawl.current !== current) { crawl.current = current; setTickerRibbon(crawl, current.slide); }
     }
     // Clock and weather in the brand block.
     if (now - (crawl.brandAt || 0) > 10_000) { crawl.brandAt = now; ensureTickerShell(crawl.container); }
@@ -4296,6 +4365,7 @@ if (typeof document !== "undefined") {
       if (!root) continue;
       const tape = root.querySelector(".tk-tape");
       tape.innerHTML = "";
+      root.querySelector(".tk-bumper").hidden = true;
       tickerCrawls.set(id, {
         container, root, tape, body: root.querySelector(".tk-body"), items: [], index: 0, cycle: 0, scroll: 0, last: 0, ribbonWidth: 0,
         reduced: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,

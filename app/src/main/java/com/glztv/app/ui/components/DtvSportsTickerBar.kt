@@ -33,12 +33,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layoutId
@@ -690,7 +694,7 @@ fun DtvSportsTickerBar(
     }
     val latestSlides by rememberUpdatedState(slides)
 
-    val tape = remember { TickerTape<TickerSlide>() }
+    val tape = remember { TickerTape<TickerSlide> { it.section } }
     var slideIndex by remember { mutableIntStateOf(0) }
     // Scores and headlines refresh all the time; what's on screen stays, and new data rides in with the next items.
     val nextSlide = {
@@ -756,6 +760,7 @@ fun DtvSportsTickerBar(
                         .background(Brush.horizontalGradient(listOf(Color(0x00080D15), Color(0xFF080D15))))
                 )
                 TickerRibbon(tape.current?.value?.section.orEmpty(), tape.current?.value?.subsection, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
+                TickerBumper(tape)
             }
         }
     }
@@ -774,7 +779,7 @@ private fun TickerCrawl(tape: TickerTape<TickerSlide>, nextSlide: () -> TickerSl
                 withFrameNanos { now ->
                     val seconds = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
                     last = now
-                    tape.advance(speed * seconds, viewport) { next() }
+                    tape.advance(speed * seconds, viewport, seconds * 1000f) { next() }
                 }
             }
         }
@@ -906,6 +911,66 @@ private fun <T> RibbonPart(color: Color, modifier: Modifier = Modifier, start: D
             contentAlignment = Alignment.CenterStart,
             label = "ticker_ribbon"
         ) { content(it) }
+    }
+}
+
+/** The name a bumper announces: leagues known by initials are spelled out. */
+private fun bumperTitle(section: String): String = when (section) {
+    "NCAAF" -> "COLLEGE FOOTBALL"
+    "NCAAB" -> "COLLEGE BASKETBALL"
+    else -> leagueLabel(section)
+}
+
+/**
+ * Announces a new section: its color wipes across the bar behind two bright slanted bands, holds with the name
+ * in big letters, then folds back into the ribbon. Only drawing changes per frame, nothing recomposes.
+ */
+@Composable
+private fun TickerBumper(tape: TickerTape<TickerSlide>) {
+    val slide = tape.bumper?.value ?: return
+    val path = remember { Path() }
+    fun phase(from: Float, to: Float) = TickerEase.transform(((tape.bumperMs - from) / (to - from)).coerceIn(0f, 1f))
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawWithContent {
+                val slant = size.height * RIBBON_SLANT
+                val band = 12.dp.toPx()
+                val out = phase(TickerTape.BUMPER_OUT_AT_MS, TickerTape.BUMPER_TOTAL_MS)
+                val full = size.width + slant
+                val edge = full * phase(0f, TickerTape.BUMPER_IN_MS) - (full - tape.ribbonWidth) * out
+                fun upTo(x: Float) = path.apply {
+                    reset()
+                    lineTo(x, 0f)
+                    lineTo(x - slant, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(upTo(edge + band * 3 * (1f - out)), Color.White)
+                drawPath(upTo(edge + band * 2 * (1f - out)), slide.accent.shade(0.5f))
+                clipPath(upTo(edge)) {
+                    drawRect(Brush.horizontalGradient(listOf(slide.accent, slide.accent.shade(0.45f))))
+                    this@drawWithContent.drawContent()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // Shoots in with the wipe, then keeps drifting so the hold isn't a freeze.
+        BasicText(
+            text = bumperTitle(slide.section),
+            style = TextStyle(
+                fontSize = 26.sp,
+                fontFamily = BarlowCondensedFontFamily,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 5.sp
+            ),
+            maxLines = 1,
+            // Faded through its color: a translucent layer would cut the moving text at its edges.
+            color = { Color.White.copy(alpha = phase(120f, 520f) * (1f - phase(TickerTape.BUMPER_OUT_AT_MS, TickerTape.BUMPER_OUT_AT_MS + 220f))) },
+            modifier = Modifier.graphicsLayer {
+                translationX = (phase(120f, 520f) - 1f) * 160.dp.toPx() + tape.bumperMs / 1000f * 14.dp.toPx()
+            }
+        )
     }
 }
 

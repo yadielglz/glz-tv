@@ -9,6 +9,8 @@ import {
   tickerItemHead,
   tickerSection,
   tickerSubsection,
+  tickerBumperTitle,
+  tickerBumperPhase,
   parseRoadShield,
   roadSignFor,
   roadDisplayName,
@@ -543,6 +545,19 @@ test("1.53: one pinned ribbon; items carry their own label on the crawl", () => 
   assert.deepEqual([...new Set(slides.map(label))], [
     "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|TRAVEL TIMES", "TRAFFIC|408", "FLIGHTS|OVERHEAD"
   ]);
+});
+
+test("a bumper announces a new section, and only a new section", () => {
+  const traffic = { type: "traffic", category: "TRAFFIC", sub: "ORLANDO" };
+  const game = (sub) => ({ type: "game", category: "SPORTS", sub });
+  assert.equal(tickerBumperTitle(traffic, game("NCAAF")), "COLLEGE FOOTBALL");
+  assert.equal(tickerBumperTitle(game("NFL"), traffic), "TRAFFIC");
+  assert.equal(tickerBumperTitle(traffic, { ...traffic, sub: "TRAVEL TIMES" }), null);
+  assert.equal(tickerBumperTitle(undefined, traffic), null, "not on the first item");
+  assert.deepEqual([0, 200, 700, 1200, 1500].map((ms) => tickerBumperPhase(ms).covered), [false, false, true, false, false]);
+  assert.equal(tickerBumperPhase(700).wipe, 1);
+  assert.equal(tickerBumperPhase(700).fold, 0);
+  assert.ok(tickerBumperPhase(1450).done);
 });
 
 test("the pinned ribbon names the section and its sub-section", () => {

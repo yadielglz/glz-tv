@@ -1534,6 +1534,13 @@ img {
 .tk-tag-sub.tk-tag-major { background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.16)) #dc2626; }
 .tk-tag-sub .tk-cat { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(var(--tk-fs) * 0.8); }
 .tk-tag.tk-empty { padding: 0; margin: 0; }
+/* Section change: the new color wipes over the whole bar, then folds back into the ribbon (stepBumper moves the layers). */
+.tk-bumper { position: absolute; inset: 0; z-index: 2; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tk-bumper[hidden] { display: none; }
+.tk-bumper i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(100% + 40px); clip-path: polygon(0 0, 100% 0, calc(100% - 15px) 100%, 0 100%); background: #fff; will-change: transform; }
+.tk-bumper i:nth-child(2) { background: color-mix(in srgb, var(--tk-accent) 50%, #000); }
+.tk-bumper i:nth-child(3) { background: linear-gradient(90deg, var(--tk-accent), color-mix(in srgb, var(--tk-accent) 45%, #000)); }
+.tk-bumper b { position: relative; color: #fff; font-size: calc(var(--tk-fs) * 1.35); font-weight: 900; letter-spacing: 0.2em; white-space: nowrap; will-change: transform; }
 .tk-cat { font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; animation: tk-cat-in 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes tk-cat-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .tk-item.tk-clickable { cursor: pointer; }

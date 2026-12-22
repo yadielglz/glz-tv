@@ -10,7 +10,7 @@ class TickerTapeTest {
     /** Runs [frames] frames of [step] px, "laying out" every item [width] px wide after each frame. */
     private fun TickerTape<Int>.run(frames: Int, step: Float, width: Int, next: () -> Int?, check: () -> Unit = {}) {
         repeat(frames) {
-            advance(step, viewport, next)
+            advance(step, viewport, 16f, next)
             items.forEach { onMeasured(it.id, width) }
             check()
         }
@@ -56,6 +56,30 @@ class TickerTapeTest {
             }
         }
         assertTrue(seen > 10)
+    }
+
+    @Test
+    fun aSectionChangeShowsABumperAndLosesNoText() {
+        val tape = TickerTape<Int> { if (it / 3 % 2 == 0) "NFL" else "NEWS" }
+        tape.ribbonWidth = 150
+        var n = 0
+        var bumpers = 0
+        var last: TickerTape.Item<Int>? = null
+        tape.run(4_000, 3f, 400, next = { n++ }) {
+            val bumper = tape.bumper
+            if (bumper != null && last == null) {
+                bumpers++
+                assertEquals("only where the section changes", 0, bumper.value % 3)
+                assertTrue("the ribbon waits until it is covered", tape.current!!.value < bumper.value)
+            }
+            if (bumper == null && last != null) {
+                assertEquals(last, tape.current)
+                val x = tape.items.indexOf(last) * 400 - tape.scroll
+                assertTrue("the item starts by the ribbon, was $x", x in 60f..150f)
+            }
+            last = bumper
+        }
+        assertTrue(bumpers > 4)
     }
 
     @Test

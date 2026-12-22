@@ -17,6 +17,7 @@
 - **One tape:** items move right to left at a constant speed under one pinned ribbon that shows the section of the item passing beneath it. No paging, no slide-up, no intros. Android: `TickerTape.kt` (positions, unit-tested) + `TickerCrawl` in `DtvSportsTickerBar.kt`. Web: `stepTicker` in `tv.js`; speed is `--tk-speed` (px/s) in `tv.css`.
 - **On the tape:** a colored chip where the section changes, a slanted bar between items of the same section, and a label (LIVE, BREAKING, city, road shield) only when the data doesn't already say it (`tickerItemHead` / `TickerSlide.label`).
 - **Pinned ribbon:** section + sub-section (`NFL│LIVE`, `NEWS│LOCAL`, `TRAFFIC│TRAVEL TIMES`; red for `BREAKING`/`ALERT`). The second part is laid out *underneath* the first (`overlap` in `TickerRibbon`, negative margin on `.tk-tag-sub`), so a height change can't open a gap. Phones (web) show the section only.
+- **Section bumper:** when the section changes, its color wipes across the bar with the name (`NCAAF` → `COLLEGE FOOTBALL`), holds, and folds back into the ribbon (1.45 s). The ribbon and tape are set up while covered, so no text is lost. `stepBumper` in `TickerTape.kt` and `tv.js`; keep the timings in step. Off with reduced motion.
 - **Reduced motion (web):** steps from item to item instead of crawling.
 
 ### `v1.53.1.10`: slimmer top bar, simpler ticker
