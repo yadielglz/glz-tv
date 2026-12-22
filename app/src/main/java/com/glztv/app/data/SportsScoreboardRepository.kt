@@ -43,7 +43,8 @@ data class SportsGame(
     val homeTeam: SportsTeam,
     val broadcasts: List<String>,
     val clock: String = "",
-    val periodLabel: String = ""
+    val periodLabel: String = "",
+    val situationText: String = ""
 ) {
     val isLive: Boolean get() = state == "in"
     val isFinal: Boolean get() = state == "post"
@@ -247,6 +248,19 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
                     }
                 }
 
+                val sitObj = if (state == "in") comp.optJSONObject("situation") else null
+                val situationText = buildList {
+                    if (sitObj != null) {
+                        if (sitObj.optBoolean("isRedZone", false)) add("RED ZONE")
+                        val dd = sitObj.optString("shortDownDistanceText", "").trim()
+                        if (dd.isNotEmpty()) add(dd)
+                        else if (sitObj.has("outs")) {
+                            val outs = sitObj.optInt("outs", -1)
+                            if (outs >= 0) add("$outs OUT")
+                        }
+                    }
+                }.joinToString(" · ")
+
                 games += SportsGame(
                     id = "$subLeague:$id",
                     league = league,
@@ -258,7 +272,8 @@ class SportsScoreboardRepository(private val client: OkHttpClient) {
                     homeTeam = home,
                     broadcasts = broadcasts.toList(),
                     clock = clock,
-                    periodLabel = periodLabel
+                    periodLabel = periodLabel,
+                    situationText = situationText
                 )
             }
             return games

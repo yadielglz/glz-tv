@@ -1621,12 +1621,16 @@ internal fun TvScreen(
     }
 
     // Ticker: state for road shields (from the configured location) and whether the lineup has PR channels.
-    val tickerContext = remember(weatherLocation, channels.size) {
+    val tickerContext = remember(weatherLocation, channels.size, guestExperience) {
         com.glztv.app.ui.components.TickerContext(
             stateCode = com.glztv.app.ui.components.tickerStateCode(weatherLocation),
             includePuertoRico = com.glztv.app.ui.components.lineupHasPuertoRico(
                 channels.asSequence().map { "${it.group} ${it.name}" }
-            )
+            ),
+            wifiName = guestExperience.wifiName.orEmpty(),
+            wifiPassword = guestExperience.wifiInstructions.orEmpty(),
+            siteMessage = guestExperience.welcomeMessage,
+            channels = channels
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(

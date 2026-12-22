@@ -114,7 +114,14 @@ test("ticker order: intro, news (local 4, national 4, PR 3), weather, traffic, t
   assert.equal(breakingNews.find((s) => s.type === "news").third.label, "BREAKING");
   assert.equal(breakingNews.find((s) => s.type === "weather_now").fourth.label, "ALERT");
   assert.equal(breakingNews.find((s) => s.type === "traffic").fourth.label, "CRASH");
-  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs === 4000), "every item stays up 4 s");
+  assert.equal(breakingNews[1].priority, true, "urgent alert surfaces right after GLZ TV LIVE");
+  const wifiSlides = buildTickerSlides({
+    siteInfo: { wifiName: "GLZ-Guest", wifiInstructions: "pass123", welcomeMessage: "Live TV, Movies, Sports & Radio." },
+    options: { showSports: false, showNews: false, showWeather: false, showTraffic: false, showFlights: false }
+  });
+  assert.equal(wifiSlides.some((s) => s.type === "notice" && s.sub === "WI-FI" && s.notice.wifiName === "GLZ-Guest"), true);
+  assert.equal(wifiSlides.some((s) => s.type === "notice" && s.sub === "NOTICE"), false, "default welcome message is skipped");
+  assert.ok(slides.filter((s) => s.type !== "brand").every((s) => s.durationMs >= 3500 && s.durationMs <= 5000), "dynamic slide pacing");
   const day = slides.find((s) => s.type === "weather_day");
   assert.equal(day.sub, "5-DAY");
   assert.equal(day.third.label, "SATURDAY");

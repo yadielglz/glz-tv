@@ -417,7 +417,10 @@ object GlzHubManager {
                                 time = item.optString("time", ""),
                                 gate = item.optString("gate", ""),
                                 status = item.optString("status", ""),
-                                airport = item.optString("airport", "")
+                                airport = item.optString("airport", ""),
+                                squawk = item.optString("squawk", ""),
+                                emergency = item.optBoolean("emergency", false),
+                                isPrivate = item.optBoolean("isPrivate", false)
                             ))
                         }
                     },

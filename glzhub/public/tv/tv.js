@@ -428,7 +428,7 @@ function gameSection(g, nowMs) {
  * then incidents by area) → Sports. Each slide is [CATEGORY | SUB | THIRD] + data; the renderer gives a
  * new category a centered intro (categoryIntroDetail) and a new sub-category a quick intro (subIntro).
  */
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], siteInfo = null, options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
     showFlights: options.showFlights !== false,
     showSports: options.showSports !== false,
@@ -440,6 +440,22 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
   const city = opts.showLocation && weather?.location ? weather.location.split(",")[0].trim().toUpperCase() : "";
   // Intro has no tag: the content is just "GLZ TV  LIVE".
   const slides = [{ type: "brand", category: "", sub: "", third: null, durationMs: TICKER_SLIDE_MS }];
+
+  const wifiName = String(siteInfo?.wifiName || "").trim();
+  const wifiPass = String(siteInfo?.wifiInstructions || "").trim();
+  const siteMsg = String(siteInfo?.welcomeMessage || "").trim();
+  if (wifiName) {
+    slides.push({
+      type: "notice", category: "INFO", sub: "WI-FI", durationMs: TICKER_SLIDE_MS,
+      notice: { kind: "wifi", wifiName, wifiPass }, third: null, fourth: null
+    });
+  }
+  if (siteMsg && siteMsg !== "Live TV, Movies, Sports & Radio.") {
+    slides.push({
+      type: "notice", category: "INFO", sub: "NOTICE", durationMs: TICKER_SLIDE_MS,
+      notice: { kind: "message", text: siteMsg }, third: null, fourth: null
+    });
+  }
 
   const isNewsBreaking = (title) => /\b(breaking|urgent|alert|warning|evacuat|tornado|hurricane|amber alert|silver alert|emergency)\b/i.test(String(title || ""));
   const trafficFourth = (inc) => {
@@ -466,12 +482,15 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     ];
     for (const [scope, sub] of sections) {
       const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
-      items.forEach((headline) => slides.push({
-        type: "news", category: "NEWS", sub, durationMs: TICKER_SLIDE_MS, headline,
-        third: isNewsBreaking(headline.title) ? { label: "BREAKING", live: true } : null,
-        fourth: null,
-        subIntro: sub === "PUERTO RICO" ? "PUERTO RICO" : `${sub} NEWS`
-      }));
+      items.forEach((headline) => {
+        const breaking = isNewsBreaking(headline.title);
+        slides.push({
+          type: "news", category: "NEWS", sub, durationMs: breaking ? 5000 : TICKER_SLIDE_MS, headline,
+          third: breaking ? { label: "BREAKING", live: true } : null,
+          fourth: null,
+          subIntro: sub === "PUERTO RICO" ? "PUERTO RICO" : `${sub} NEWS`
+        });
+      });
     }
   }
 
@@ -480,13 +499,13 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       || [95, 96, 99].includes(Number(weather.code))
       || Number(weather.windMph || 0) >= 35;
     slides.push({
-      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: TICKER_SLIDE_MS, weather,
+      type: "weather_now", category: "WEATHER", sub: "NOW", durationMs: hasWxAlert ? 5000 : TICKER_SLIDE_MS, weather,
       third: city ? { label: city } : null,
       fourth: hasWxAlert ? { label: "ALERT", icon: "warning", tone: "major" } : null,
       categoryIntroDetail: city, subIntro: "CURRENT CONDITIONS"
     });
     (Array.isArray(weather.forecast) ? weather.forecast.slice(0, 5) : []).forEach((day) => slides.push({
-      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: TICKER_SLIDE_MS, day,
+      type: "weather_day", category: "WEATHER", sub: "5-DAY", durationMs: 3500, day,
       third: { label: fullDayName(day) }, fourth: null, subIntro: "5-DAY FORECAST"
     }));
   }
@@ -499,17 +518,22 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       const shield = roadSignFor(x.road, stateCode);
       return shield ? { shield } : (x.road && x.road !== "LOCAL ROADS" ? { label: x.road } : null);
     };
-    trafficIncidents.filter(isTravel).forEach((incident) => slides.push({
-      type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES", durationMs: TICKER_SLIDE_MS, incident, stateCode,
-      third: third(incident), fourth: trafficFourth(incident), categoryIntroDetail: near
-    }));
+    trafficIncidents.filter(isTravel).forEach((incident) => {
+      const f4 = trafficFourth(incident);
+      slides.push({
+        type: "traffic", travel: true, category: "TRAFFIC", sub: "TRAVEL TIMES",
+        durationMs: f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS, incident, stateCode,
+        third: third(incident), fourth: f4, categoryIntroDetail: near
+      });
+    });
     trafficIncidents.filter((x) => !isTravel(x)).forEach((incident) => {
       const clear = incident.severity === "CLEAR";
-      // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
       const area = String(incident.area || "").trim().toUpperCase() || city || "LOCAL ROADS";
+      const f4 = clear ? null : trafficFourth(incident);
+      const dur = clear || incident.severity === "MINOR" ? 3500 : f4?.tone === "major" ? 5000 : TICKER_SLIDE_MS;
       slides.push({
-        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: TICKER_SLIDE_MS, incident, stateCode,
-        third: clear ? null : third(incident), fourth: clear ? null : trafficFourth(incident), categoryIntroDetail: near
+        type: "traffic", category: "TRAFFIC", sub: clear ? (city || "LOCAL ROADS") : area, durationMs: dur, incident, stateCode,
+        third: clear ? null : third(incident), fourth: f4, categoryIntroDetail: near
       });
     });
   }
@@ -520,16 +544,21 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     rotatingWindow(flights.filter((f) => f.kind === "overhead"), cycle, TICKER_FLIGHTS_PER_PASS).forEach((flight) => {
       const where = [flight.distanceMi > 0 ? `${flight.distanceMi} MI` : "", flight.bearing || ""].filter(Boolean).join(" ");
       slides.push({
-        type: "flight", category: "FLIGHTS", sub: "OVERHEAD", durationMs: TICKER_SLIDE_MS, flight,
-        third: where ? { label: where } : null, categoryIntroDetail: near, subIntro: "OVERHEAD NOW"
+        type: "flight", category: "FLIGHTS", sub: "OVERHEAD", durationMs: flight.emergency ? 5000 : TICKER_SLIDE_MS, flight,
+        third: where ? { label: where } : null,
+        fourth: flight.emergency ? { label: "ALERT", icon: "warning", tone: "major" } : null,
+        categoryIntroDetail: near, subIntro: "OVERHEAD NOW"
       });
     });
     for (const kind of ["departure", "arrival"]) {
       rotatingWindow(flights.filter((f) => f.kind === kind), cycle, TICKER_FLIGHTS_PER_PASS).forEach((flight) => {
         const sub = `${flight.airport || ""} ${kind === "departure" ? "DEPARTURES" : "ARRIVALS"}`.trim();
+        const isAlert = flight.status === "GROUND STOP" || flight.status === "CLOSED";
         slides.push({
-          type: "flight", category: "FLIGHTS", sub, durationMs: TICKER_SLIDE_MS, flight,
-          third: flight.time ? { label: flight.time } : null, categoryIntroDetail: near, subIntro: sub
+          type: "flight", category: "FLIGHTS", sub, durationMs: isAlert ? 5000 : TICKER_SLIDE_MS, flight,
+          third: flight.time ? { label: flight.time } : null,
+          fourth: isAlert ? { label: "ALERT", icon: "warning", tone: "major" } : null,
+          categoryIntroDetail: near, subIntro: sub
         });
       });
     }
@@ -543,12 +572,26 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
         const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
         items.forEach((game) => slides.push({
           type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
-          durationMs: TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" },
+          durationMs: section === "LIVE" ? 5000 : TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" },
           categoryIntroDetail: "SCORES & SCHEDULE", subIntro: LEAGUE_FULL_TITLES[league.key] || league.label.toUpperCase()
         }));
       }
     }
   }
+
+  // Priority interrupt: surface active Breaking News, NWS Weather Alerts, Ground Stops, or Emergency Squawks right after intro/info
+  const urgent = slides.filter((s) =>
+    s.type !== "brand" && s.type !== "notice" && (
+      (s.type === "news" && s.third?.label === "BREAKING") ||
+      (s.type === "weather_now" && s.fourth?.label === "ALERT") ||
+      (s.type === "flight" && (s.flight?.emergency || s.flight?.status === "GROUND STOP" || s.flight?.status === "CLOSED"))
+    )
+  ).slice(0, 2);
+  if (urgent.length) {
+    const insertAt = slides.findIndex((s) => s.type !== "brand" && s.type !== "notice");
+    if (insertAt > 0) slides.splice(insertAt, 0, ...urgent.map((u) => ({ ...u, priority: true })));
+  }
+
   return slides;
 }
 
@@ -1753,6 +1796,11 @@ if (typeof document !== "undefined") {
     state.movies = data.movies || [];
     state.stations = data.stations || [];
     state.hubWeatherLocation = String(data.site?.weatherLocation || "").trim();
+    state.siteInfo = {
+      wifiName: String(data.site?.wifiName || "").trim(),
+      wifiInstructions: String(data.site?.wifiInstructions || "").trim(),
+      welcomeMessage: String(data.site?.welcomeMessage || "").trim()
+    };
     state.guestName = data.site?.guestName || data.viewer?.display_name || "";
 
     // Apply GLZ Hub viewer settings: always override when forced, or push when Hub settingsVersion advances
@@ -1833,6 +1881,13 @@ if (typeof document !== "undefined") {
           const statusType = ev.status?.type || {};
           const stateStr = statusType.state || "pre";
           const broadcast = comp?.broadcasts?.[0]?.names?.[0] || comp?.geoBroadcasts?.[0]?.media?.shortName || "";
+          const sit = comp?.situation;
+          const sitParts = [];
+          if (stateStr === "in" && sit) {
+            if (sit.isRedZone) sitParts.push("RED ZONE");
+            if (sit.shortDownDistanceText) sitParts.push(String(sit.shortDownDistanceText).trim());
+            else if (typeof sit.outs === "number" && sit.outs >= 0) sitParts.push(`${sit.outs} OUT`);
+          }
           return {
             id: ev.id,
             league: lg.key,
@@ -1843,6 +1898,7 @@ if (typeof document !== "undefined") {
             startMs: Date.parse(ev.date || comp?.date || "") || 0,
             isRace: lg.key === "F1",
             statusText: statusType.shortDetail || statusType.description || "",
+            situationText: sitParts.join(" · "),
             away: {
               abbr: away?.team?.abbreviation || "AWY",
               name: away?.team?.shortDisplayName || away?.team?.displayName || "Away",
@@ -1928,7 +1984,10 @@ if (typeof document !== "undefined") {
         webApi(`/api/v1/web/flights?${feedQuery}`).catch(() => null)
       ]);
       // A failed or empty refresh keeps what's already showing.
-      if (tData?.incidents?.length) state.trafficIncidents = tData.incidents;
+      if (tData?.incidents?.length) {
+        state.trafficIncidents = tData.incidents;
+        state.trafficUpdatedAtMs = Number(tData.updatedAtMs || Date.now());
+      }
       if (nData?.headlines?.length) state.headlines = nData.headlines;
       // Flights can legitimately be empty (quiet sky, or turned off for this location).
       if (fData && Array.isArray(fData.flights)) state.flights = fData.flights;
@@ -3910,12 +3969,14 @@ if (typeof document !== "undefined") {
 
   // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
   function currentTickerSlides() {
+    const trafficFresh = !(state.trafficUpdatedAtMs > 0 && Date.now() - state.trafficUpdatedAtMs > 30 * 60_000);
     return buildTickerSlides({
       games: state.games,
       weather: state.weather,
-      trafficIncidents: state.trafficIncidents,
+      trafficIncidents: trafficFresh ? state.trafficIncidents : [],
       headlines: state.headlines,
       flights: state.flights,
+      siteInfo: state.siteInfo,
       options: state.prefs,
       cycle: state.tickerCycle || 0,
       includePuertoRico: lineupHasPuertoRico(state.channels)
@@ -3964,6 +4025,14 @@ if (typeof document !== "undefined") {
     switch (slide.type) {
       case "brand":
         return `<span class="tk-intro"><img src="/assets/glztv_logo_horizontal.png" alt="GLZ TV"><span class="tk-live-text">LIVE</span></span>`;
+      case "notice": {
+        const n = slide.notice || {};
+        if (n.kind === "wifi") {
+          return `<span class="tk-muted">Network</span><span class="tk-strong">${escapeHtml(n.wifiName)}</span>` +
+            (n.wifiPass ? `${sep}<span class="tk-muted">Password</span><span class="tk-strong">${escapeHtml(n.wifiPass)}</span>` : "");
+        }
+        return `<span class="tk-text">${escapeHtml(n.text || "")}</span>`;
+      }
       case "news":
         return `<span class="tk-text">${escapeHtml(slide.headline.title)}</span>`;
       case "weather_now": {
@@ -4026,7 +4095,8 @@ if (typeof document !== "undefined") {
         const status = g.statusText
           ? (g.isLive ? tkBadge(g.statusText, "clock") : g.isFinal ? tkBadge(g.statusText, "final") : `<span class="tk-status">${escapeHtml(g.statusText)}</span>`)
           : "";
-        return `${team(g.away, aLead)}${score}${team(g.home, hLead)}${status}${where}`;
+        const sitBadge = g.isLive && g.situationText ? tkBadge(g.situationText, "info") : "";
+        return `${team(g.away, aLead)}${score}${team(g.home, hLead)}${status}${sitBadge}${where}`;
       }
       case "flight": {
         const f = slide.flight;
@@ -4035,13 +4105,17 @@ if (typeof document !== "undefined") {
         const logoHtml = f.airlineLogo
           ? `<img class="tk-logo tk-airline-logo" src="${escapeHtml(f.airlineLogo)}" alt="${escapeHtml(f.airline || f.airlineIata || "")}" loading="lazy" onerror="this.style.display='none'">`
           : "";
-        // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
         const showAirline = f.airline && !(f.kind === "overhead" && (f.origin || f.destination));
+        const gaBadge = f.isPrivate && !f.airline ? tkBadge("GA", "final") : "";
+        const emgBadge = f.emergency ? tkBadge(`SQUAWK ${f.squawk || "7700"}`, "major") : "";
         let html = `<span class="tk-plane" aria-hidden="true">${plane}</span>${logoHtml}<span class="tk-flight">${escapeHtml(f.flight)}</span>` +
-          (showAirline ? `<span class="tk-muted">${escapeHtml(f.airline)}</span>` : "");
+          gaBadge +
+          (showAirline ? `<span class="tk-muted">${escapeHtml(f.airline)}</span>` : "") +
+          emgBadge;
         if (f.kind === "overhead") {
           if (f.origin || f.destination) {
-            html += `${sep}${f.origin ? tkBadge(f.origin, "code") : ""}<span class="tk-muted">→</span>${f.destination ? tkBadge(f.destination, "code") : ""}`;
+            const destLabel = f.destinationCity ? `<span class="tk-strong">${escapeHtml(f.destinationCity)}</span>` : "";
+            html += `${sep}${f.origin ? tkBadge(f.origin, "code") : ""}<span class="tk-muted">→</span>${destLabel}${f.destination ? tkBadge(f.destination, "code") : ""}`;
           }
           if (f.aircraft) html += `${sep}<span class="tk-muted">${escapeHtml(f.aircraft)}</span>`;
           if (f.altitudeFt > 0) {

@@ -69,7 +69,10 @@ data class TickerFlight(
     val time: String = "",
     val gate: String = "",
     val status: String = "",
-    val airport: String = ""
+    val airport: String = "",
+    val squawk: String = "",
+    val emergency: Boolean = false,
+    val isPrivate: Boolean = false
 )
 
 data class ForecastDay(

@@ -614,7 +614,7 @@ export async function webBootstrap(
     ? `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&select=*,playlist_items(*)`
     : null;
 
-  const [playlistsRes, eventsRes, moviesRes, radioRes, sitesRes, syncRes] = await Promise.allSettled([
+  const [playlistsRes, eventsRes, moviesRes, radioRes, sitesRes, syncRes, guestExpRes] = await Promise.allSettled([
     viewer.allow_live_tv !== false && playlistQuery ? deps.supabaseJson(env, playlistQuery) : Promise.resolve([]),
     viewer.allow_live_tv !== false
       ? deps.supabaseJson(env, `/rest/v1/event_channels?owner_id=eq.${encodeURIComponent(ownerId)}&order=start_time.asc&select=*`)
@@ -628,7 +628,8 @@ export async function webBootstrap(
     siteId
       ? deps.supabaseJson(env, `/rest/v1/sites?id=eq.${encodeURIComponent(siteId)}&select=*`)
       : deps.supabaseJson(env, `/rest/v1/sites?owner_id=eq.${encodeURIComponent(ownerId)}&order=created_at.asc&limit=1&select=*`),
-    readSubscriberSyncState(deps.supabaseJson, env, ownerId, siteId || null)
+    readSubscriberSyncState(deps.supabaseJson, env, ownerId, siteId || null),
+    deps.supabaseJson(env, `/rest/v1/guest_experience_profiles?owner_id=eq.${encodeURIComponent(ownerId)}&limit=1&select=welcome_message,wifi_name,wifi_instructions`).catch(() => [])
   ]);
 
   const parseWebChno = (raw: unknown): [number, number] | null => {
@@ -670,6 +671,12 @@ export async function webBootstrap(
   const siteWeatherLoc = String(site?.weather_location || "").trim();
   const effectiveWeatherLocation = viewerWeatherLoc || siteWeatherLoc;
 
+  const guestExpRows = guestExpRes.status === "fulfilled" && Array.isArray(guestExpRes.value) ? guestExpRes.value : [];
+  const guestExp = (guestExpRows[0] || null) as Record<string, unknown> | null;
+  const wifiName = String(guestExp?.wifi_name || "").trim();
+  const wifiInstructions = String(guestExp?.wifi_instructions || "").trim();
+  const welcomeMessage = String(guestExp?.welcome_message || "").trim();
+
   const sanitized = sanitizeViewer(viewer);
   return deps.json({
     viewer: sanitized,
@@ -683,14 +690,20 @@ export async function webBootstrap(
           name: site.name || "",
           guestName: site.guest_name || viewer.display_name || "",
           weatherLocation: effectiveWeatherLocation,
-          heroImageUrl: site.hero_image_url || ""
+          heroImageUrl: site.hero_image_url || "",
+          wifiName,
+          wifiInstructions,
+          welcomeMessage
         }
       : {
           id: null,
           name: "",
           guestName: viewer.display_name || "",
           weatherLocation: effectiveWeatherLocation,
-          heroImageUrl: ""
+          heroImageUrl: "",
+          wifiName,
+          wifiInstructions,
+          welcomeMessage
         },
     primaryPlaylistId,
     playlists,
@@ -990,7 +1003,8 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     const magnitude = TOMTOM_MAGNITUDE[String(p.magnitudeOfDelay ?? "0")] ?? 0;
     const delaySec = Number(p.delay ?? p.delayInSeconds ?? 0) || 0;
     const events = Array.isArray(p.events) ? p.events as Record<string, unknown>[] : [];
-    const description = shortTrafficEvent(String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "Incident").trim());
+    const rawDesc = String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "Incident").trim();
+    const description = shortTrafficEvent(rawDesc);
     const roads = Array.isArray(p.roadNumbers) ? (p.roadNumbers as unknown[]).map(String).filter(Boolean) : [];
     const from = typeof p.from === "string" ? shortenRoadText(p.from) : "";
     const to = typeof p.to === "string" ? shortenRoadText(p.to) : "";
@@ -999,13 +1013,23 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     // SR-482 so the apps can draw them as shields.
     const dir = compassDirection((raw as Record<string, unknown>)?.geometry);
     const onRoad = route ? ` on ${route}${dir ? ` ${dir}` : ""}` : "";
-    const fromText = from && from.toUpperCase() !== route ? from : "";
-    const toText = to && to.toUpperCase() !== route && to !== fromText ? to : "";
-    const where = fromText && toText ? ` from ${fromText} to ${toText}` : fromText || toText ? ` at ${fromText || toText}` : "";
+    const stripLeadingRoute = (place: string) => {
+      if (!place) return "";
+      if (route) {
+        const esc = route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/-/g, "[ -]?");
+        const stripped = place.replace(new RegExp(`^${esc}(?:\\s*[/,-]\\s*|\\s+)?`, "i"), "").trim();
+        if (stripped) return stripped;
+      }
+      return place.toUpperCase() === route ? "" : place;
+    };
+    const fromText = stripLeadingRoute(from);
+    const toText = stripLeadingRoute(to);
+    const cleanTo = toText && toText !== fromText ? toText : "";
+    const where = fromText && cleanTo ? ` from ${fromText} to ${cleanTo}` : fromText || cleanTo ? ` at ${fromText || cleanTo}` : "";
     const delayText = delaySec >= 60 ? ` (+${Math.round(delaySec / 60)} min)` : "";
     const mph = icon === "roadClosed" ? 0 : averageSpeedMph(Number(p.length) || 0, delaySec, route);
     const speedText = mph > 0 ? ` (~${mph} mph)` : "";
-    const summary = `${description}${onRoad}${where}${delayText}${speedText}`.slice(0, 140);
+    const summary = `${description}${onRoad}${where}${delayText}${speedText}`.slice(0, 180);
     const roadName = florida && route ? FL_ROAD_NAMES[route] || "" : "";
     const severe = magnitude >= 3 || icon === "accident" || icon === "roadClosed" || icon === "flooding";
     const severity: TickerTrafficIncident["severity"] = severe ? "MAJOR" : magnitude === 2 ? "MODERATE" : "MINOR";
@@ -1014,8 +1038,8 @@ export function parseTomTomIncidents(payload: unknown, max = 6, florida = false)
     const point = Number.isFinite(Number(first?.[1])) && Number.isFinite(Number(first?.[0])) ? { lat: Number(first[1]), lon: Number(first[0]) } : null;
     return {
       road: (roads[0] || from || "LOCAL ROADS").toUpperCase().slice(0, 40), roadName, summary, severity,
-      event: trafficEventWord(String(events[0]?.description || TOMTOM_ICON_LABEL[icon] || "")),
-      direction: dir, at: tickerPlaceText(fromText || toText), toPlace: fromText && toText ? tickerPlaceText(toText) : "", route,
+      event: description,
+      direction: dir, at: tickerPlaceText(fromText || cleanTo), toPlace: fromText && cleanTo ? tickerPlaceText(cleanTo) : "", route,
       delayMinutes: delaySec >= 60 ? Math.round(delaySec / 60) : 0, mph,
       point, rank: (severe ? 10 : magnitude) * 10_000 + delaySec
     };
@@ -1351,7 +1375,7 @@ export async function webTrafficFeed(request: Request, env: any, deps: WebTvDeps
     withinBudget(fetchTickerTraffic(env, lat, lon, loc), 8000, { incidents: [] as TickerTrafficIncident[], source: "slow" }, "traffic"),
     withinBudget(fetchTravelTimes(env, lat, lon), 8000, [] as TickerTrafficIncident[], "travel")
   ]);
-  return deps.json({ incidents: [...travel, ...incidents], source }, 200, { "cache-control": "private, max-age=180" });
+  return deps.json({ incidents: [...travel, ...incidents], source, updatedAtMs: Date.now() }, 200, { "cache-control": "private, max-age=180" });
 }
 
 export async function webNewsFeed(request: Request, env: any, deps: WebTvDeps): Promise<Response> {
@@ -1390,6 +1414,9 @@ export interface TickerFlight {
   gate?: string;
   status?: string;
   airport?: string;
+  squawk?: string;
+  emergency?: boolean;
+  isPrivate?: boolean;
 }
 
 const OVERHEAD_LIMIT = 4;
@@ -1478,6 +1505,9 @@ export function parseAdsbAircraft(payload: any, lat: number, lon: number, limit 
     const rate = typeof ac?.baro_rate === "number" ? ac.baro_rate : typeof ac?.geom_rate === "number" ? ac.geom_rate : 0;
     const airlineIata = resolveAirlineIata(callsign);
     const airlineLogo = airlineLogoUrl(airlineIata);
+    const squawk = String(ac?.squawk ?? "").trim();
+    const emergency = squawk === "7700" || squawk === "7600";
+    const isPrivate = !airlineIata && /^N\d[A-Z0-9]{1,5}$/.test(callsign);
     flights.push({
       kind: "overhead",
       flight: callsign,
@@ -1487,7 +1517,10 @@ export function parseAdsbAircraft(payload: any, lat: number, lon: number, limit 
       altitudeFt: Math.round(alt / 100) * 100,
       trend: rate > 500 ? "CLIMBING" : rate < -500 ? "DESCENDING" : "LEVEL",
       distanceMi: Math.round(miles),
-      bearing
+      bearing,
+      ...(squawk ? { squawk } : {}),
+      ...(emergency ? { emergency } : {}),
+      ...(isPrivate ? { isPrivate } : {})
     });
   }
   flights.sort((a, b) => (a.distanceMi ?? 0) - (b.distanceMi ?? 0));

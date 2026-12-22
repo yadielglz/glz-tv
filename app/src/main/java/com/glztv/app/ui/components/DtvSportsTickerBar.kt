@@ -142,7 +142,12 @@ private fun <T> List<T>.rotatingWindow(cycle: Int, max: Int): List<T> {
  */
 data class TickerContext(
     val stateCode: String = "",
-    val includePuertoRico: Boolean = false
+    val includePuertoRico: Boolean = false,
+    val wifiName: String = "",
+    val wifiPassword: String = "",
+    val siteMessage: String = "",
+    val channels: List<com.glztv.app.Channel> = emptyList(),
+    val trafficUpdatedAtMs: Long = 0L
 )
 
 val LocalTickerContext = staticCompositionLocalOf { TickerContext() }
@@ -358,6 +363,7 @@ private sealed interface TickerSlideContent {
     data class Traffic(val incident: TrafficIncident) : TickerSlideContent
     data class Game(val game: SportsGame) : TickerSlideContent
     data class Flight(val flight: TickerFlight) : TickerSlideContent
+    data class Notice(val kind: String, val primary: String, val secondary: String = "") : TickerSlideContent
 }
 
 private data class TagFourth(val label: String, val icon: String, val color: Color)
@@ -495,109 +501,148 @@ private fun buildTickerSlides(
     flights: List<TickerFlight> = emptyList()
 ): List<TickerSlide> = buildList {
     // Intro has no tag: the content is just "GLZ TV  LIVE".
-    add(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), SLIDE_MS, TickerSlideContent.Intro))
-    val city = weather?.location?.substringBefore(",")?.trim()?.uppercase(Locale.US)?.takeIf { options.showLocation && it.isNotBlank() }
-
-    if (options.showNews) {
-        val sections = buildList {
-            add(Triple("local", "LOCAL", LOCAL_HEADLINES_PER_PASS))
-            add(Triple("national", "NATIONAL", NATIONAL_HEADLINES_PER_PASS))
-            if (context.includePuertoRico) add(Triple("pr", "PUERTO RICO", PR_HEADLINES_PER_PASS))
+    val rawSlides = buildList {
+        add(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), SLIDE_MS, TickerSlideContent.Intro))
+        val wifiName = context.wifiName.trim()
+        val wifiPass = context.wifiPassword.trim()
+        val siteMsg = context.siteMessage.trim()
+        if (wifiName.isNotEmpty()) {
+            add(TickerSlide("INFO", "WI-FI", null, Color(0xFF0EA5E9), SLIDE_MS,
+                TickerSlideContent.Notice("wifi", wifiName, wifiPass)))
         }
-        val breakingRegex = Regex("\\b(breaking|urgent|alert|warning|evacuat|tornado|hurricane|amber alert|silver alert|emergency)\\b", RegexOption.IGNORE_CASE)
-        for ((scope, sub, perPass) in sections) {
-            headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass).forEach { h ->
-                val isBreaking = breakingRegex.containsMatchIn(h.title)
-                add(TickerSlide("NEWS", sub, if (isBreaking) TagThird.Label("BREAKING", LIVE_RED) else null,
-                    categoryAccentColor("NEWS"), SLIDE_MS, TickerSlideContent.News(h),
-                    subIntro = if (sub == "PUERTO RICO") "PUERTO RICO" else "$sub NEWS"))
+        if (siteMsg.isNotEmpty() && siteMsg != "Live TV, Movies, Sports & Radio.") {
+            add(TickerSlide("INFO", "NOTICE", null, Color(0xFF0EA5E9), SLIDE_MS,
+                TickerSlideContent.Notice("message", siteMsg)))
+        }
+        val city = weather?.location?.substringBefore(",")?.trim()?.uppercase(Locale.US)?.takeIf { options.showLocation && it.isNotBlank() }
+
+        if (options.showNews) {
+            val sections = buildList {
+                add(Triple("local", "LOCAL", LOCAL_HEADLINES_PER_PASS))
+                add(Triple("national", "NATIONAL", NATIONAL_HEADLINES_PER_PASS))
+                if (context.includePuertoRico) add(Triple("pr", "PUERTO RICO", PR_HEADLINES_PER_PASS))
             }
-        }
-    }
-
-    if (options.showWeather && weather != null) {
-        val accent = categoryAccentColor("WEATHER")
-        val hasWxAlert = weather.alerts.isNotEmpty() || weather.weatherCode in listOf(95, 96, 99) || weather.windSpeedMph >= 35
-        val wxFourth = if (hasWxAlert) TagFourth("ALERT", "warning", Color(0xFFDC2626)) else null
-        add(TickerSlide("WEATHER", "NOW", city?.let { TagThird.Label(it) }, accent, SLIDE_MS, TickerSlideContent.WeatherNow(weather),
-            categoryIntroDetail = city.orEmpty(), subIntro = "CURRENT CONDITIONS", fourth = wxFourth))
-        val days = if (weather.forecast.size >= 6) weather.forecast.drop(1).take(5) else weather.forecast.take(5)
-        days.forEach { day ->
-            add(TickerSlide("WEATHER", "5-DAY", TagThird.Label(fullDayLabel(day.date)), accent, SLIDE_MS,
-                TickerSlideContent.WeatherDay(day), subIntro = "5-DAY FORECAST"))
-        }
-    }
-
-    if (options.showTraffic && trafficIncidents.isNotEmpty()) {
-        val accent = categoryAccentColor("TRAFFIC")
-        val near = city?.let { "NEAR $it" } ?: "LOCAL ROADS"
-        val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
-        travel.forEach { item ->
-            val tFourth = when {
-                item.delayMinutes >= 10 -> TagFourth("HEAVY", "traffic", Color(0xFFDC2626))
-                item.delayMinutes >= 4 -> TagFourth("DELAY", "warning", Color(0xFFD97706))
-                else -> null
-            }
-            add(TickerSlide("TRAFFIC", "TRAVEL TIMES", trafficThird(item, context.stateCode), accent, SLIDE_MS,
-                TickerSlideContent.Traffic(item), categoryIntroDetail = near, fourth = tFourth))
-        }
-        incidents.forEach { incident ->
-            // [TRAFFIC | ChampionsGate | I-4] — the area the incident is in, else the viewer's town.
-            val area = incident.area.trim().uppercase(Locale.US).ifBlank { city ?: "LOCAL ROADS" }
-            val hay = "${incident.event} ${incident.summary}"
-            val iFourth = when {
-                incident.severity == "CLEAR" -> null
-                Regex("\\b(crash|accident|collision|wreck)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
-                    TagFourth("CRASH", "crash", Color(0xFFDC2626))
-                Regex("\\b(closed|closure|roadwork|construction)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
-                    TagFourth("CLOSED", "closed", Color(0xFFDC2626))
-                incident.severity == "MAJOR" -> TagFourth("MAJOR", "warning", Color(0xFFDC2626))
-                incident.severity == "MODERATE" -> TagFourth("HEAVY", "traffic", Color(0xFFD97706))
-                else -> TagFourth("MINOR", "warning", Color(0xFF475569))
-            }
-            add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
-                if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
-                accent, SLIDE_MS, TickerSlideContent.Traffic(incident), categoryIntroDetail = near, fourth = iFourth))
-        }
-    }
-
-    if (options.showFlights && flights.isNotEmpty()) {
-        // [FLIGHTS | OVERHEAD | 6 MI NE] nearest aircraft; [FLIGHTS | MCO DEPARTURES | 3:45 PM] the airport board.
-        val accent = categoryAccentColor("FLIGHTS")
-        val near = city?.let { "NEAR $it" }.orEmpty()
-        flights.filter { it.kind == "overhead" }.rotatingWindow(cycle, OVERHEAD_FLIGHTS_PER_PASS).forEach { f ->
-            val where = listOf(if (f.distanceMi > 0) "${f.distanceMi} MI" else "", f.bearing).filter { it.isNotBlank() }.joinToString(" ")
-            add(TickerSlide("FLIGHTS", "OVERHEAD", where.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
-                accent, SLIDE_MS, TickerSlideContent.Flight(f), categoryIntroDetail = near, subIntro = "OVERHEAD NOW"))
-        }
-        for (kind in listOf("departure", "arrival")) {
-            flights.filter { it.kind == kind }.rotatingWindow(cycle, BOARD_FLIGHTS_PER_PASS).forEach { f ->
-                val sub = "${f.airport} ${if (kind == "departure") "DEPARTURES" else "ARRIVALS"}".trim()
-                add(TickerSlide("FLIGHTS", sub, f.time.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
-                    accent, SLIDE_MS, TickerSlideContent.Flight(f), categoryIntroDetail = near, subIntro = sub))
-            }
-        }
-    }
-
-    if (options.showSports) {
-        val upcomingHorizon = nowMillis + 16L * 3600_000L
-        val eligible = games.filter { g ->
-            g.isLive || g.endedWithinHours(6, nowMillis) ||
-                (g.isUpcoming && (g.startTimeMillis == 0L || g.startTimeMillis <= upcomingHorizon))
-        }
-        val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
-        val leagues = LEAGUE_DISPLAY_ORDER.filter { it in grouped } + grouped.keys.filter { it !in LEAGUE_DISPLAY_ORDER }
-        for (league in leagues) {
-            val leagueGames = grouped[league].orEmpty()
-            for (section in listOf("LIVE", "FINAL", "TODAY", "UPCOMING")) {
-                leagueGames.filter { gameSection(it, nowMillis) == section }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION).forEach { g ->
-                    add(TickerSlide("SPORTS", leagueLabel(league),
-                        TagThird.Label(section, if (section == "LIVE") LIVE_RED else Color.White),
-                        categoryAccentColor(league), SLIDE_MS, TickerSlideContent.Game(g),
-                        categoryIntroDetail = "SCORES & SCHEDULE", subIntro = leagueFullTitle(league)))
+            val breakingRegex = Regex("\\b(breaking|urgent|alert|warning|evacuat|tornado|hurricane|amber alert|silver alert|emergency)\\b", RegexOption.IGNORE_CASE)
+            for ((scope, sub, perPass) in sections) {
+                headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass).forEach { h ->
+                    val isBreaking = breakingRegex.containsMatchIn(h.title)
+                    add(TickerSlide("NEWS", sub, if (isBreaking) TagThird.Label("BREAKING", LIVE_RED) else null,
+                        categoryAccentColor("NEWS"), if (isBreaking) 5_000L else SLIDE_MS, TickerSlideContent.News(h),
+                        subIntro = if (sub == "PUERTO RICO") "PUERTO RICO" else "$sub NEWS"))
                 }
             }
         }
+
+        if (options.showWeather && weather != null) {
+            val accent = categoryAccentColor("WEATHER")
+            val hasWxAlert = weather.alerts.isNotEmpty() || weather.weatherCode in listOf(95, 96, 99) || weather.windSpeedMph >= 35
+            val wxFourth = if (hasWxAlert) TagFourth("ALERT", "warning", Color(0xFFDC2626)) else null
+            add(TickerSlide("WEATHER", "NOW", city?.let { TagThird.Label(it) }, accent,
+                if (hasWxAlert) 5_000L else SLIDE_MS, TickerSlideContent.WeatherNow(weather),
+                categoryIntroDetail = city.orEmpty(), subIntro = "CURRENT CONDITIONS", fourth = wxFourth))
+            val days = if (weather.forecast.size >= 6) weather.forecast.drop(1).take(5) else weather.forecast.take(5)
+            days.forEach { day ->
+                add(TickerSlide("WEATHER", "5-DAY", TagThird.Label(fullDayLabel(day.date)), accent, 3_500L,
+                    TickerSlideContent.WeatherDay(day), subIntro = "5-DAY FORECAST"))
+            }
+        }
+
+        val trafficFresh = !(context.trafficUpdatedAtMs > 0L && nowMillis - context.trafficUpdatedAtMs > 30L * 60_000L)
+        if (options.showTraffic && trafficFresh && trafficIncidents.isNotEmpty()) {
+            val accent = categoryAccentColor("TRAFFIC")
+            val near = city?.let { "NEAR $it" } ?: "LOCAL ROADS"
+            val (travel, incidents) = trafficIncidents.partition { it.isTravelTime }
+            travel.forEach { item ->
+                val tFourth = when {
+                    item.delayMinutes >= 10 -> TagFourth("HEAVY", "traffic", Color(0xFFDC2626))
+                    item.delayMinutes >= 4 -> TagFourth("DELAY", "warning", Color(0xFFD97706))
+                    else -> null
+                }
+                add(TickerSlide("TRAFFIC", "TRAVEL TIMES", trafficThird(item, context.stateCode), accent,
+                    if (item.delayMinutes >= 10) 5_000L else SLIDE_MS,
+                    TickerSlideContent.Traffic(item), categoryIntroDetail = near, fourth = tFourth))
+            }
+            incidents.forEach { incident ->
+                val area = incident.area.trim().uppercase(Locale.US).ifBlank { city ?: "LOCAL ROADS" }
+                val hay = "${incident.event} ${incident.summary}"
+                val iFourth = when {
+                    incident.severity == "CLEAR" -> null
+                    Regex("\\b(crash|accident|collision|wreck)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
+                        TagFourth("CRASH", "crash", Color(0xFFDC2626))
+                    Regex("\\b(closed|closure|roadwork|construction)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hay) ->
+                        TagFourth("CLOSED", "closed", Color(0xFFDC2626))
+                    incident.severity == "MAJOR" -> TagFourth("MAJOR", "warning", Color(0xFFDC2626))
+                    incident.severity == "MODERATE" -> TagFourth("HEAVY", "traffic", Color(0xFFD97706))
+                    else -> TagFourth("MINOR", "warning", Color(0xFF475569))
+                }
+                val dur = when {
+                    incident.severity == "CLEAR" || incident.severity == "MINOR" -> 3_500L
+                    iFourth?.color == Color(0xFFDC2626) -> 5_000L
+                    else -> SLIDE_MS
+                }
+                add(TickerSlide("TRAFFIC", if (incident.severity == "CLEAR") city ?: "LOCAL ROADS" else area,
+                    if (incident.severity == "CLEAR") null else trafficThird(incident, context.stateCode),
+                    accent, dur, TickerSlideContent.Traffic(incident), categoryIntroDetail = near, fourth = iFourth))
+            }
+        }
+
+        if (options.showFlights && flights.isNotEmpty()) {
+            val accent = categoryAccentColor("FLIGHTS")
+            val near = city?.let { "NEAR $it" }.orEmpty()
+            flights.filter { it.kind == "overhead" }.rotatingWindow(cycle, OVERHEAD_FLIGHTS_PER_PASS).forEach { f ->
+                val where = listOf(if (f.distanceMi > 0) "${f.distanceMi} MI" else "", f.bearing).filter { it.isNotBlank() }.joinToString(" ")
+                val fFourth = if (f.emergency) TagFourth("ALERT", "warning", Color(0xFFDC2626)) else null
+                add(TickerSlide("FLIGHTS", "OVERHEAD", where.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
+                    accent, if (f.emergency) 5_000L else SLIDE_MS, TickerSlideContent.Flight(f),
+                    categoryIntroDetail = near, subIntro = "OVERHEAD NOW", fourth = fFourth))
+            }
+            for (kind in listOf("departure", "arrival")) {
+                flights.filter { it.kind == kind }.rotatingWindow(cycle, BOARD_FLIGHTS_PER_PASS).forEach { f ->
+                    val sub = "${f.airport} ${if (kind == "departure") "DEPARTURES" else "ARRIVALS"}".trim()
+                    val isAlert = f.status == "GROUND STOP" || f.status == "CLOSED"
+                    val fFourth = if (isAlert) TagFourth("ALERT", "warning", Color(0xFFDC2626)) else null
+                    add(TickerSlide("FLIGHTS", sub, f.time.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) },
+                        accent, if (isAlert) 5_000L else SLIDE_MS, TickerSlideContent.Flight(f),
+                        categoryIntroDetail = near, subIntro = sub, fourth = fFourth))
+                }
+            }
+        }
+
+        if (options.showSports) {
+            val upcomingHorizon = nowMillis + 16L * 3600_000L
+            val eligible = games.filter { g ->
+                g.isLive || g.endedWithinHours(6, nowMillis) ||
+                    (g.isUpcoming && (g.startTimeMillis == 0L || g.startTimeMillis <= upcomingHorizon))
+            }
+            val grouped = eligible.groupBy { it.subLeague.ifBlank { it.league }.uppercase(Locale.US) }
+            val leagues = LEAGUE_DISPLAY_ORDER.filter { it in grouped } + grouped.keys.filter { it !in LEAGUE_DISPLAY_ORDER }
+            for (league in leagues) {
+                val leagueGames = grouped[league].orEmpty()
+                for (section in listOf("LIVE", "FINAL", "TODAY", "UPCOMING")) {
+                    leagueGames.filter { gameSection(it, nowMillis) == section }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION).forEach { g ->
+                        add(TickerSlide("SPORTS", leagueLabel(league),
+                            TagThird.Label(section, if (section == "LIVE") LIVE_RED else Color.White),
+                            categoryAccentColor(league), if (section == "LIVE") 5_000L else SLIDE_MS, TickerSlideContent.Game(g),
+                            categoryIntroDetail = "SCORES & SCHEDULE", subIntro = leagueFullTitle(league)))
+                    }
+                }
+            }
+        }
+    }
+    val urgent = rawSlides.filter { s ->
+        s.content !is TickerSlideContent.Intro && s.content !is TickerSlideContent.Notice && (
+            (s.content is TickerSlideContent.News && (s.third as? TagThird.Label)?.text == "BREAKING") ||
+            (s.content is TickerSlideContent.WeatherNow && s.fourth?.label == "ALERT") ||
+            (s.content is TickerSlideContent.Flight && (s.content.flight.emergency || s.content.flight.status == "GROUND STOP" || s.content.flight.status == "CLOSED"))
+        )
+    }.take(2)
+    if (urgent.isEmpty()) {
+        addAll(rawSlides)
+    } else {
+        val insertAt = rawSlides.indexOfFirst { it.content !is TickerSlideContent.Intro && it.content !is TickerSlideContent.Notice }.coerceAtLeast(1)
+        addAll(rawSlides.subList(0, insertAt))
+        addAll(urgent)
+        addAll(rawSlides.subList(insertAt, rawSlides.size))
     }
 }
 
@@ -1053,6 +1098,22 @@ private fun RowScope.TickerSlideBody(slide: TickerSlide, key: Int, onPages: (Int
         is TickerSlideContent.Traffic -> TickerTrafficData(content.incident, key, onPages)
         is TickerSlideContent.Game -> TickerGameItem(game = content.game)
         is TickerSlideContent.Flight -> TickerFlightData(content.flight)
+        is TickerSlideContent.Notice -> TickerNoticeData(content)
+    }
+}
+
+@Composable
+private fun TickerNoticeData(notice: TickerSlideContent.Notice) {
+    if (notice.kind == "wifi") {
+        TickerDataText("Network", DtvChrome.SecondaryText)
+        TickerDataText(notice.primary, Color.White, FontWeight.ExtraBold)
+        if (notice.secondary.isNotBlank()) {
+            TickerDataDivider()
+            TickerDataText("Password", DtvChrome.SecondaryText)
+            TickerDataText(notice.secondary, Color.White, FontWeight.ExtraBold)
+        }
+    } else {
+        TickerDataText(notice.primary, Color.White, FontWeight.SemiBold)
     }
 }
 
@@ -1355,6 +1416,12 @@ private fun TickerFlightData(flight: TickerFlight) {
         )
     }
     TickerDataText(flight.flight, Color.White, FontWeight.ExtraBold, 18)
+    if (flight.isPrivate && flight.airline.isBlank()) {
+        TickerBadge("GA", Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
+    }
+    if (flight.emergency) {
+        TickerBadge("SQUAWK ${flight.squawk.ifBlank { "7700" }}", Color(0xFFDC2626))
+    }
     // Overhead slides with a route skip the airline so the line fits (the callsign already names it).
     val hasRoute = flight.origin.isNotBlank() || flight.destination.isNotBlank()
     if (flight.airline.isNotBlank() && !(flight.kind == "overhead" && hasRoute)) TickerDataText(flight.airline, DtvChrome.SecondaryText)
@@ -1363,6 +1430,7 @@ private fun TickerFlightData(flight: TickerFlight) {
             TickerDataDivider()
             if (flight.origin.isNotBlank()) TickerBadge(flight.origin, BADGE_OUTLINE, TickerBadgeStyle.Outline)
             TickerDataText("→", DtvChrome.MutedText)
+            if (flight.destinationCity.isNotBlank()) TickerDataText(flight.destinationCity, Color.White, FontWeight.Bold)
             if (flight.destination.isNotBlank()) TickerBadge(flight.destination, BADGE_OUTLINE, TickerBadgeStyle.Outline)
         }
         if (flight.aircraft.isNotBlank()) {
@@ -1512,7 +1580,23 @@ private fun TickerGameItem(
                 else -> TickerDataText(game.clockPeriodLabel, DtvChrome.SecondaryText, FontWeight.Bold, 16)
             }
         }
-        if (game.primaryBroadcast.isNotBlank() && !game.isFinal) {
+        if (game.isLive && game.situationText.isNotBlank()) {
+            TickerBadge(game.situationText, Color(0xFF8FD3FF), TickerBadgeStyle.Tint, textColor = Color(0xFF8FD3FF))
+        }
+        val channels = LocalTickerContext.current.channels
+        val directCh = remember(game.id, channels.size) {
+            if (!game.isFinal && channels.isNotEmpty()) {
+                com.glztv.app.data.SportsChannelMatcher.findDirectChannel(
+                    game,
+                    channels,
+                    com.glztv.app.EpgGuide(emptyMap(), emptyMap())
+                )
+            } else null
+        }
+        if (directCh != null) {
+            val chNum = directCh.number.takeIf { it.isNotBlank() } ?: directCh.name
+            TickerBadge("CH $chNum", DtvChrome.ElectricBlue, TickerBadgeStyle.Tint, textColor = DtvChrome.ElectricBlueSoft)
+        } else if (game.primaryBroadcast.isNotBlank() && !game.isFinal) {
             TickerBadge(game.primaryBroadcast, BADGE_OUTLINE, TickerBadgeStyle.Outline)
         }
     }

@@ -57,7 +57,7 @@ test("incident details read like a traffic report: road, direction, where, delay
   const mph = Number(/~(\d+) mph/.exec(items[0].summary)[1]);
   assert.ok(mph > 5 && mph < 20, `about 13 mph through a 3-mile, 12-minute jam (got ${mph})`);
   // Structured fields for "Major Stop: I-4 W @ US 27 | +12 min | 13 MPH"
-  assert.equal(items[0].event, "Stop");
+  assert.equal(items[0].event, "Traffic stopped");
   assert.equal(items[0].direction, "W");
   assert.equal(items[0].route, "I-4");
   assert.equal(items[0].at, "US 27");
