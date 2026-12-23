@@ -1,4 +1,4 @@
-import { epgPublishReport } from "./epg-report.js";
+import { channelsWithListings, epgPublishReport } from "./epg-report.js";
 
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
@@ -22,61 +22,17 @@ const APP_CATALOG = [
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-const requestedPilot = new Set(new URLSearchParams(location.search).get("interface")?.split(",") || []);
-const pilotViews = {
-  devices: "fleet", "device-editor": "fleet", groups: "fleet", sites: "fleet", "web-viewers": "fleet",
-  studio: "broadcast", epg: "broadcast", events: "library", radio: "library", movies: "library",
-  experience: "administration", apps: "administration", settings: "administration"
-};
-const pilotViewIds = { "device-editor": "deviceEditor", "web-viewers": "webViewers" };
-const catalogSearch = {
+/** Search boxes above the plain lists. Each one filters as you type. */
+const CATALOG_SEARCH = {
   apps: { input: "appSearchInput", render: renderApps },
   movies: { input: "movieSearchInput", render: renderMovies },
   radio: { input: "radioSearchInput", render: renderRadioStations },
   "web-viewers": { input: "viewerSearchInput", render: renderWebViewers }
 };
-let operatorView = "devices";
-
-function pilot(workflow) {
-  return requestedPilot.has("all") || requestedPilot.has(workflow);
-}
-
-function guidePilot() {
-  return pilot("broadcast") && state.config?.coordinatedGuide === true;
-}
 
 function matchesCatalog(view, ...fields) {
-  const search = catalogSearch[view];
-  const query = pilot(pilotViews[view]) ? document.getElementById(search.input)?.value.trim().toLowerCase() : "";
+  const query = document.getElementById(CATALOG_SEARCH[view].input)?.value.trim().toLowerCase();
   return !query || fields.filter(Boolean).join(" ").toLowerCase().includes(query);
-}
-
-function renderOperatorScope() {
-  const view = operatorView;
-  const strip = $("#operatorScope");
-  if (!strip) return;
-  const enabled = view === "epg" ? guidePilot() : pilot(pilotViews[view]);
-  strip.classList.toggle("hidden", !enabled || view === "device-editor");
-  const section = document.getElementById(`${pilotViewIds[view] || (view === "epg" ? "studio" : view)}View`);
-  section?.classList.toggle("operator-pilot", enabled);
-  if (!enabled) return;
-  const playlist = state.playlists.find((item) => item.id === state.selectedStudioPlaylistId);
-  const locationName = state.sites.find((item) => item.id === state.selectedSiteId)?.name;
-  const info = {
-    devices: ["Fleet", "Paired devices", `${state.devices.length} devices · ${state.devices.filter(isOnline).length} online`],
-    groups: ["Fleet", "Device groups", `${state.groups.length} groups`],
-    sites: ["Fleet", "Locations", `${state.sites.length} locations`],
-    "web-viewers": ["Fleet", "Web TV and iOS accounts", `${state.webViewers?.length || 0} viewers`],
-    studio: ["Playlist", playlist?.title || "Choose a playlist", playlist ? `${playlist.playlist_items?.length || 0} channels` : ""],
-    epg: ["Playlist", playlist?.title || "Choose a playlist", playlist ? `${playlist.playlist_items?.length || 0} channels` : ""],
-    events: ["Shared broadcast", "Live events", `${state.events.length} events`],
-    movies: ["Account catalog", "Movies", `${state.movies.length} titles`],
-    radio: ["Account catalog", "Radio", `${state.stations.length} stations · active stations appear in the public catalog`],
-    experience: ["Location", locationName || "Choose a location", `${state.devices.filter((device) => device.site_id && device.site_id === state.selectedSiteId && isOnline(device)).length} online devices`],
-    apps: ["Account library", "Managed apps", `${state.apps.length} apps · install from the device editor`],
-    settings: ["This browser", "Hub preferences", "Fleet templates affect devices when applied"]
-  }[view];
-  if (info) ["#operatorScopeType", "#operatorScopeName", "#operatorScopeDetail"].forEach((id, index) => { $(id).textContent = info[index]; });
 }
 
 function reviewOperatorAction({ title, summary, targets = [], action = "Continue", disabled = false, resultOnly = false }) {
@@ -101,23 +57,11 @@ function reviewOperatorAction({ title, summary, targets = [], action = "Continue
   });
 }
 
-async function reviewScope(workflow, scope, title, action, site = "") {
-  if (!pilot(workflow)) return true;
-  const query = new URLSearchParams({ scope, ...(site ? { site } : {}) });
-  const { count } = await api(`/api/v1/admin/delivery-scope?${query}`);
-  const audience = scope === "shared" ? "shared fleet devices" : scope === "location" ? "online devices at this location" : "devices in this account";
-  return reviewOperatorAction({ title, summary: `${count} ${audience} may receive a configuration refresh.`, action });
+for (const { input, render } of Object.values(CATALOG_SEARCH)) {
+  document.getElementById(input)?.addEventListener("input", render);
 }
-
-for (const [view, search] of Object.entries(catalogSearch)) {
-  const input = document.getElementById(search.input);
-  input?.closest(".operator-search")?.classList.toggle("hidden", !pilot(pilotViews[view]));
-  input?.addEventListener("input", search.render);
-}
-for (const group of $$("[data-operator-tabs]")) {
-  const section = group.closest("section");
-  const workflow = section?.id === "deviceEditorView" ? "fleet" : "administration";
-  if (!pilot(workflow)) continue;
+/** Tab rows inside a page: roles for screen readers, arrow keys to move. */
+for (const group of $$("[data-page-tabs]")) {
   group.setAttribute("role", "tablist");
   const tabs = [...group.querySelectorAll("button")];
   const selectTab = (tab) => {
@@ -130,7 +74,7 @@ for (const group of $$("[data-operator-tabs]")) {
   tabs.forEach((tab) => {
     const panelId = tab.dataset.tab || tab.dataset.setTab;
     const panel = document.getElementById(panelId);
-    tab.id ||= `operatorTab-${panelId}`;
+    tab.id ||= `pageTab-${panelId}`;
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-controls", panelId);
     panel?.setAttribute("role", "tabpanel");
@@ -150,17 +94,6 @@ for (const group of $$("[data-operator-tabs]")) {
     tabs[next].click();
     tabs[next].focus();
   });
-}
-
-const interfaceLink = $("#hubInterfaceLink");
-if (interfaceLink) {
-  const url = new URL(location.href);
-  const active = ["fleet", "broadcast", "library", "administration"].some(pilot);
-  if (active) url.searchParams.delete("interface");
-  else url.searchParams.set("interface", "all");
-  interfaceLink.href = url.pathname + url.search + url.hash;
-  interfaceLink.textContent = active ? "Use previous interface" : "Try redesigned Hub";
-  interfaceLink.classList.remove("hidden");
 }
 
 async function api(path, options = {}) {
@@ -207,17 +140,15 @@ function restoreSession() {
 function showApp() {
   const authed = Boolean(state.session) && !inviteToken;
   if (!authed) { stopStreamPreview(); closePairDialog(); }
-  toggleMobileNav(false, false);
   const shell = $(".shell");
   if (shell) shell.classList.toggle("unauthed", !authed);
   $("#inviteView")?.classList.toggle("hidden", !inviteToken);
   $("#authView")?.classList.toggle("hidden", authed || Boolean(inviteToken));
   $("#appView")?.classList.toggle("hidden", !authed);
   $("#mainRail")?.classList.toggle("hidden", !authed);
-  $(".mobile-top-bar")?.classList.toggle("hidden", !authed);
-  $("#signOut")?.classList.toggle("hidden", !authed);
   const accountEmail = $("#accountEmail");
   if (accountEmail) accountEmail.textContent = state.session?.user?.email || "Not signed in";
+  if (authed) showView(currentView);
 }
 
 function openPairDialog() {
@@ -265,125 +196,143 @@ $("#inviteForm").addEventListener("submit", async (event) => {
   }
 });
 
-function showView(name) {
-  if (name === "pair") {
-    openPairDialog();
-    return;
-  }
-  if (name === "live") {
-    name = "devices";
-  }
-  const openEpgTab = name === "epg";
-  if (openEpgTab) {
-    name = "studio";
-  }
-  const drawerWasOpen = $("#mainRail").classList.contains("open");
-  toggleMobileNav(false, false);
-  $("#mainAppHeader").classList.toggle("hidden", name === "device-editor");
-  $("#devicesView").classList.toggle("hidden", name !== "devices");
-  $("#deviceEditorView").classList.toggle("hidden", name !== "device-editor");
-  $("#groupsView").classList.toggle("hidden", name !== "groups");
-  $("#sitesView").classList.toggle("hidden", name !== "sites");
-  $("#appsView").classList.toggle("hidden", name !== "apps");
-  $("#experienceView").classList.toggle("hidden", name !== "experience");
-  $("#radioView").classList.toggle("hidden", name !== "radio");
-  $("#webViewersView")?.classList.toggle("hidden", name !== "web-viewers");
-  $("#eventsView")?.classList.toggle("hidden", name !== "events");
-  $("#moviesView")?.classList.toggle("hidden", name !== "movies");
-  $("#studioView").classList.toggle("hidden", name !== "studio");
-  $("#settingsView")?.classList.toggle("hidden", name !== "settings");
-  ["#pairButton", "#refreshDashboardButton", "#syncAllScreensButton"].forEach((id) => {
-    $(id)?.classList.toggle("hidden", name !== "devices");
+/** Every page: the section it belongs to, the title at the top, and where the back arrow goes. */
+const VIEWS = {
+  devices: { section: "tvs", title: "TVs", el: "devicesView" },
+  groups: { section: "tvs", title: "TVs", el: "groupsView" },
+  sites: { section: "tvs", title: "TVs", el: "sitesView" },
+  "device-editor": { section: "tvs", el: "deviceEditorView", back: "devices" },
+  experience: { section: "tvs", title: "Home screen", el: "experienceView", back: "sites" },
+  studio: { section: "channels", title: "Channels", el: "studioView", panel: "studioLineupsPanel" },
+  epg: { section: "channels", title: "Channels", el: "studioView", panel: "studioEpgPanel" },
+  events: { section: "channels", title: "Channels", el: "eventsView" },
+  pool: { section: "channels", title: "Channels", el: "studioView", panel: "studioBigPoolPanel" },
+  movies: { section: "library", title: "Library", el: "moviesView" },
+  radio: { section: "library", title: "Library", el: "radioView" },
+  apps: { section: "library", title: "Library", el: "appsView" },
+  "web-viewers": { section: "viewers", title: "Viewers", el: "webViewersView" },
+  settings: { section: "settings", title: "Settings", el: "settingsView" }
+};
+const SECTION_HOME = { tvs: "devices", channels: "studio", library: "movies", viewers: "web-viewers", settings: "settings" };
+let currentView = "devices";
+
+/** Pages with a Save bar. It shows up once something changed; `reset` puts the saved values back. */
+const SAVE_BARS = {
+  "device-editor": { bar: "#deviceSaveBar", root: "#deviceForm", reset: () => openDevice($("#deviceId").value) },
+  experience: { bar: "#experienceSaveBar", root: "#experienceForm", reset: () => renderExperience() },
+  settings: { bar: "#settingsSaveBar", root: "#settingsView", reset: () => renderSettings() }
+};
+// These save themselves or have their own button.
+const SAVES_ITSELF = "#hubRefreshInterval, #eventChannelRangesCard *, #deployApp, #importSettingsFileInput";
+const unsaved = new Set();
+
+function setUnsaved(view, value) {
+  if (value) unsaved.add(view);
+  else unsaved.delete(view);
+  $(SAVE_BARS[view].bar).classList.toggle("hidden", !value);
+}
+
+for (const [view, { bar, root, reset }] of Object.entries(SAVE_BARS)) {
+  for (const type of ["input", "change"]) $(root).addEventListener(type, (event) => {
+    if (!event.target.matches(SAVES_ITSELF)) setUnsaved(view, true);
   });
+  $(`${bar} [data-discard]`).addEventListener("click", () => {
+    setUnsaved(view, false);
+    reset();
+  });
+}
 
-  const pageTitles = {
-    "web-viewers": "Web & iOS Viewers",
-    apps: "App management",
-    groups: "Device Groups",
-    sites: "Locations",
-    experience: "Home branding",
-    radio: "Radio Streams",
-    events: "Live Event Channels",
-    movies: "Movie Library",
-    studio: "Lineups",
-    settings: "Hub Settings & Administration",
-    devices: "Your TVs"
-  };
-  $("#pageTitle").textContent = pageTitles[name] || "Your TVs";
+/** Asks before unsaved changes on the open page are lost. */
+function canLeave() {
+  if (!unsaved.has(currentView)) return true;
+  if (!confirm("Leave without saving your changes?")) return false;
+  setUnsaved(currentView, false);
+  return true;
+}
+window.addEventListener("beforeunload", (event) => { if (unsaved.size) event.preventDefault(); });
 
-  const breadcrumbSections = {
-    devices: { section: "Fleet", current: "Devices" },
-    groups: { section: "Fleet", current: "Device Groups" },
-    sites: { section: "Fleet", current: "Locations" },
-    "web-viewers": { section: "Fleet", current: "Web Viewers" },
-    studio: { section: "Broadcast", current: "Lineups" },
-    events: { section: "Broadcast", current: "Live Events" },
-    movies: { section: "Library", current: "Movies" },
-    radio: { section: "Library", current: "Radio Streams" },
-    experience: { section: "Administration", current: "Home Branding" },
-    apps: { section: "Administration", current: "App Library" },
-    settings: { section: "Administration", current: "Settings" }
-  };
-  const bc = breadcrumbSections[name] || { section: "Fleet", current: "Your TVs" };
-  const bcSectionEl = $("#bcSection");
-  const bcCurrentEl = $("#bcCurrent");
-  if (bcSectionEl) bcSectionEl.textContent = bc.section;
-  if (bcCurrentEl) bcCurrentEl.textContent = bc.current;
+function showView(name) {
+  if (name === "pair") return openPairDialog();
+  if (!VIEWS[name]) name = "devices";
+  if (name !== currentView && !canLeave()) return;
+  const changed = name !== currentView;
+  currentView = name;
+  const view = VIEWS[name];
+  const shown = new Set([view.el, view.panel]);
+  for (const { el, panel } of Object.values(VIEWS)) {
+    for (const id of [el, panel]) if (id) document.getElementById(id).classList.toggle("hidden", !shown.has(id));
+  }
+  if (view.title) $("#pageTitle").textContent = view.title;
+  $("#headerBackBtn").classList.toggle("hidden", !view.back);
+  $("#mainAppHeader").classList.toggle("has-back", Boolean(view.back));
+  $$("[data-actions-for]").forEach((block) => block.classList.toggle("hidden", block.dataset.actionsFor !== name));
+  $$("[data-tabs-for]").forEach((row) => row.classList.toggle("hidden", Boolean(view.back) || row.dataset.tabsFor !== view.section));
+  $$(".tab").forEach((tab) => {
+    const active = tab.dataset.view === name;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
+  $$(".nav").forEach((button) => {
+    if (button.dataset.section === view.section) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  if (changed) window.scrollTo(0, 0);
 
-  setActiveRailLink(openEpgTab ? "epg" : name === "device-editor" ? "devices" : name);
+  if (name === "devices") renderDevices();
+  if (name === "groups") loadDevices();
   if (name === "web-viewers") loadWebViewers();
   if (name === "radio") loadRadioStations();
   if (name === "events") loadEventChannels();
   if (name === "movies") loadMovies();
-  if (name === "studio") {
-    if (!openEpgTab || state.playlists.length) loadPlaylists();
-    switchStudioTab(openEpgTab ? "epg" : "lineups");
-  }
-  if (name === "groups") loadDevices();
   if (name === "settings") renderSettings();
-  operatorView = openEpgTab ? "epg" : name;
-  updateNavBadges();
-  if (drawerWasOpen) $("#pageTitle").focus();
+  if (name === "studio") loadPlaylists();
+  if (name === "epg") openGuideHome();
+  if (name === "pool") {
+    renderBigPoolTargetChips();
+    if (!bigPoolState.loadedOnce) loadBigPoolChannels({ page: 1 });
+  }
 }
 
-function setActiveRailLink(view) {
-  $$(".nav[data-view]").forEach((button) => {
-    const active = button.dataset.view === view;
-    button.classList.toggle("active", active);
-    if (active) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  });
+const listHtml = new WeakMap();
+/** Fills a list. Leaves it alone when nothing changed or a menu in it is open, so the timed refresh doesn't get in the way. */
+function setHtml(element, html) {
+  if (listHtml.get(element) === html || element.querySelector("details.menu[open]")) return false;
+  listHtml.set(element, html);
+  element.innerHTML = html;
+  return true;
 }
+/** One line in a list: tap it to open the item. `actions` are extra buttons, `menu` the rarely used ones behind the dots. */
+function listRow({ lead = "", title, sub = "", tone = "", cells = "", cls = "", attrs = "", actions = "", menu = "" }) {
+  return `<div class="row"><button type="button" class="row-main ${cls}" ${attrs}>${lead}<span class="row-text"><strong>${title}</strong><small${tone ? ` class="tone-${tone}"` : ""}>${sub}</small></span>${cells}</button>${actions}${menu ? moreMenu(menu) : ""}</div>`;
+}
+
+function moreMenu(items) {
+  return `<details class="menu"><summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary><div class="menu-list">${items}</div></details>`;
+}
+
 
 function isOnline(device) {
   return device.last_seen_at && Date.now() - new Date(device.last_seen_at).getTime() < 10 * 60_000;
 }
 
-function deviceActivity(device) {
-  if (!isOnline(device)) return { label: "Offline", className: "offline" };
-  if (["queued", "syncing"].includes(device.sync_status)) {
-    return {
-      label: device.sync_message || (device.sync_status === "queued" ? "Waiting for TV" : "Syncing"),
-      className: "syncing",
-      progress: Math.max(0, Math.min(100, Number(device.sync_progress) || 0))
-    };
+const UPDATE_RINGS = { testing: "test releases", beta: "test releases", weekly: "weekly updates", biweekly: "updates every two weeks", monthly: "monthly updates" };
+const needsHelp = (device) => Boolean(device.last_error) || device.sync_status === "failed";
+
+/** What a TV is doing, in one line. `tone` picks the color: bad, wait, off or ok. */
+function deviceStatus(device) {
+  const waiting = ["queued", "syncing"].includes(device.sync_status);
+  if (device.last_error) return { tone: "bad", label: device.last_error };
+  if (device.sync_status === "failed") return { tone: "bad", label: device.sync_message || "Couldn’t get its new settings" };
+  if (!isOnline(device)) {
+    const seen = device.last_seen_at ? `Last seen ${formatRelativeTime(device.last_seen_at)}` : "Not seen yet";
+    return { tone: "off", label: waiting ? `${seen}, new settings waiting` : seen };
   }
-  if (device.sync_status === "failed") {
-    return { label: device.sync_message || "Sync failed", className: "sync-failed" };
+  if (waiting) {
+    const progress = Math.max(0, Math.min(100, Number(device.sync_progress) || 0));
+    return { tone: "wait", label: `Getting new settings${progress ? `, ${progress}%` : ""}` };
   }
-  if (device.activity_type === "channel" && device.activity_label) {
-    return { label: `Watching · ${device.activity_label}`, className: "watching" };
-  }
-  if (device.activity_type === "radio" && device.activity_label) {
-    return { label: `Listening · ${device.activity_label}`, className: "listening" };
-  }
-  if (device.activity_type === "movie" && device.activity_label) {
-    return { label: `Watching movie · ${device.activity_label}`, className: "watching" };
-  }
-  if (device.activity_type === "app" && device.activity_label) {
-    return { label: `App launched · ${device.activity_label}`, className: "app-active" };
-  }
-  return { label: "Home screen", className: "idle" };
+  const verb = { channel: "Watching", radio: "Listening to", movie: "Watching", app: "Opened" }[device.activity_type];
+  return { tone: "ok", label: verb && device.activity_label ? `${verb} ${device.activity_label}` : "Home screen" };
 }
 
 function escapeHtml(value = "") {
@@ -393,18 +342,14 @@ function escapeHtml(value = "") {
 }
 
 function formatRelativeTime(isoDate) {
-  if (!isoDate) return "Never";
-  const diffSec = Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000);
-  if (diffSec < 15) return "Just now";
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return new Date(isoDate).toLocaleDateString([], { month: "short", day: "numeric" });
+  if (!isoDate) return "never";
+  const minutes = Math.floor((Date.now() - new Date(isoDate).getTime()) / 60_000);
+  const ago = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return ago(minutes, "minute");
+  if (minutes < 60 * 24) return ago(Math.floor(minutes / 60), "hour");
+  if (minutes < 60 * 24 * 7) return ago(Math.floor(minutes / (60 * 24)), "day");
+  return `on ${new Date(isoDate).toLocaleDateString([], { month: "short", day: "numeric" })}`;
 }
 
 let activeDeviceFilter = "all";
@@ -412,121 +357,45 @@ let deviceSearchQuery = "";
 
 function renderDevices() {
   const total = state.devices.length;
-  const onlineCount = state.devices.filter(isOnline).length;
-  const syncingCount = state.devices.filter((d) => ["queued", "syncing"].includes(d.sync_status)).length;
-  const attentionCount = state.devices.filter((d) => Boolean(d.last_error)).length;
-
-  const devCountEl = $("#deviceCount");
-  if (devCountEl) devCountEl.textContent = total;
-  const onlineCountEl = $("#onlineCount");
-  if (onlineCountEl) onlineCountEl.textContent = onlineCount;
-  const syncingCountEl = $("#syncingCount");
-  if (syncingCountEl) syncingCountEl.textContent = syncingCount;
-  const attentionCountEl = $("#attentionCount");
-  if (attentionCountEl) attentionCountEl.textContent = attentionCount;
-
-  const fleetBadge = $("#fleetScoreBadge");
-  if (fleetBadge) {
-    fleetBadge.textContent = total > 0 ? `${onlineCount} / ${total} ONLINE` : "NO SCREENS";
-    fleetBadge.style.color = onlineCount === total && total > 0 ? "var(--success)" : "var(--text-muted)";
-  }
-
-  const syncBadge = $("#syncingBadge");
-  if (syncBadge) {
-    syncBadge.textContent = syncingCount > 0 ? `${syncingCount} IN PROGRESS` : "IN SYNC";
-    syncBadge.style.color = syncingCount > 0 ? "var(--accent)" : "var(--text-muted)";
-  }
-
-  const attentionBadge = $("#attentionIndicator");
-  if (attentionBadge) {
-    attentionBadge.textContent = attentionCount > 0 ? `${attentionCount} ATTENTION` : "ALL CLEAR";
-    attentionBadge.style.color = attentionCount > 0 ? "var(--danger)" : "var(--success)";
-  }
-
-  const query = deviceSearchQuery.trim().toLowerCase();
-  const filtered = state.devices.filter((device) => {
-    const isDevOnline = isOnline(device);
-    const isDevSyncing = ["queued", "syncing"].includes(device.sync_status);
-
-    if (activeDeviceFilter === "online" && !isDevOnline) return false;
-    if (activeDeviceFilter === "syncing" && !isDevSyncing) return false;
-    if (activeDeviceFilter === "offline" && isDevOnline) return false;
-    if (activeDeviceFilter === "attention" && !device.last_error) return false;
-
-    if (!query) return true;
-    const siteName = state.sites.find((s) => s.id === device.site_id)?.name || "";
-    const text = [device.name, device.guest_name, device.room_number, device.model, siteName, device.platform].filter(Boolean).join(" ").toLowerCase();
-    return text.includes(query);
+  const matches = {
+    all: () => true,
+    online: isOnline,
+    offline: (device) => !isOnline(device),
+    attention: needsHelp
+  };
+  $$("#deviceFilterPills .filter-pill").forEach((pill) => {
+    const { filter } = pill.dataset;
+    pill.dataset.label ||= pill.textContent;
+    pill.textContent = `${pill.dataset.label} ${state.devices.filter(matches[filter]).length}`;
+    pill.classList.toggle("active", filter === activeDeviceFilter);
+    pill.setAttribute("aria-pressed", String(filter === activeDeviceFilter));
   });
+  $("#devicesView .device-toolbar").classList.toggle("hidden", total === 0);
+  $("#emptyState").classList.toggle("hidden", total > 0);
 
-  $("#emptyState")?.classList.toggle("hidden", total > 0);
-
-  if (total === 0) {
-    $("#deviceGrid").innerHTML = "";
-    return;
+  const siteName = (device) => state.sites.find((site) => site.id === device.site_id)?.name || "No location";
+  const query = deviceSearchQuery.trim().toLowerCase();
+  const order = { bad: 0, wait: 1, ok: 1, off: 2 };
+  const rows = state.devices
+    .filter((device) => matches[activeDeviceFilter](device) && (!query ||
+      [device.name, device.guest_name, device.room_number, device.model, siteName(device), device.platform]
+        .filter(Boolean).join(" ").toLowerCase().includes(query)))
+    .map((device) => ({ device, status: deviceStatus(device) }))
+    .sort((a, b) => order[a.status.tone] - order[b.status.tone] || String(a.device.name).localeCompare(String(b.device.name), undefined, { numeric: true }));
+  const html = rows.map(({ device, status }) => {
+    const ring = UPDATE_RINGS[String(device.update_channel || "").toLowerCase()];
+    const site = escapeHtml(siteName(device));
+    return `<div class="row"><button type="button" class="row-main tv-row device-row" data-device-id="${device.id}">
+      <span class="dot dot-${status.tone}"></span>
+      <span class="row-text"><strong>${escapeHtml(device.name || "Unnamed TV")}</strong></span>
+      <span class="tv-site">${site}</span>
+      <span class="tv-status tone-${status.tone}">${escapeHtml(status.label)}</span>
+      <span class="tv-version">${escapeHtml(device.app_version || "")}${ring ? `<small>${ring}</small>` : ""}</span>
+    </button></div>`;
+  }).join("");
+  if (setHtml($("#deviceGrid"), html || (total ? '<p class="list-empty">No TVs match.</p>' : ""))) {
+    $$(".device-row").forEach((row) => row.addEventListener("click", () => openDevice(row.dataset.deviceId)));
   }
-
-  if (filtered.length === 0) {
-    $("#deviceGrid").innerHTML = `<div style="padding:40px;text-align:center;color:var(--text-muted);font-size:13.5px;">No screens match the current filter.</div>`;
-    return;
-  }
-
-  $("#deviceGrid").innerHTML = `<div class="list-head"><span>Device</span><span>Location</span><span>Status</span><span>Activity</span><span>App</span><span>Last contact</span></div>` +
-    filtered.map((device) => {
-      const activity = deviceActivity(device);
-      const isDevOnline = isOnline(device);
-      let statusPillClass = "offline";
-      let statusLabel = "OFFLINE";
-      if (isDevOnline) {
-        if (device.sync_status === "syncing") {
-          statusPillClass = "syncing";
-          statusLabel = "SYNCING";
-        } else if (device.sync_status === "queued") {
-          statusPillClass = "queued";
-          statusLabel = "QUEUED";
-        } else if (device.last_error) {
-          statusPillClass = "attention";
-          statusLabel = "ALERT";
-        } else {
-          statusPillClass = "online";
-          statusLabel = "ONLINE";
-        }
-      } else if (device.sync_status === "queued") {
-        statusPillClass = "queued";
-        statusLabel = "QUEUED";
-      }
-
-      const ring = String(device.update_channel || "production").toLowerCase();
-      const ringBadge = (ring === "testing" || ring === "beta")
-        ? ` <span class="meta-pill" style="font-size:10px;padding:1px 5px;color:#f59e0b;border-color:rgba(245,158,11,0.35);">TESTING</span>`
-        : ring === "weekly"
-          ? ` <span class="meta-pill" style="font-size:10px;padding:1px 5px;color:#38bdf8;border-color:rgba(56,189,248,0.35);">WEEKLY</span>`
-          : ring === "biweekly"
-            ? ` <span class="meta-pill" style="font-size:10px;padding:1px 5px;color:#818cf8;border-color:rgba(129,140,248,0.35);">BI-WEEKLY</span>`
-            : ring === "monthly"
-              ? ` <span class="meta-pill" style="font-size:10px;padding:1px 5px;color:#34d399;border-color:rgba(52,211,153,0.35);">MONTHLY</span>`
-              : "";
-      return `
-    <button class="device-row" data-device-id="${device.id}">
-      <span class="device-identity">
-        <span class="device-screen-badge ${isDevOnline ? "online" : ""}">
-          <svg class="icon"><use href="#icon-screens"/></svg>
-        </span>
-        <span>
-          <strong>${escapeHtml(device.name)}</strong>
-          <small>${escapeHtml(device.guest_name || "Viewer")}${device.room_number ? ` · ${escapeHtml(device.room_number)}` : ""}</small>
-        </span>
-      </span>
-      <span data-label="Location">${escapeHtml(state.sites.find((site) => site.id === device.site_id)?.name || "Unassigned")}</span>
-      <span><span class="status-pill ${statusPillClass}"><span class="status-dot"></span>${statusLabel}</span></span>
-      <span data-label="Activity"><span class="activity ${activity.className}">${escapeHtml(activity.label)}${activity.progress == null ? "" : ` · ${activity.progress}%`}</span>${activity.progress == null ? "" : `<span class="sync-track"><span style="width:${activity.progress}%"></span></span>`}</span>
-      <span data-label="App">v${escapeHtml(device.app_version || "1.0")}${ringBadge}</span>
-      <span data-label="Last contact" title="${device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : ''}">${formatRelativeTime(device.last_seen_at)}${device.last_error ? `<small class="attention" style="color:var(--danger);display:block;margin-top:2px;">${escapeHtml(device.last_error)}</small>` : ""}</span>
-    </button>`;
-    }).join("");
-
-  $$(".device-row").forEach((row) => row.addEventListener("click", () => openDevice(row.dataset.deviceId)));
-  updateNavBadges();
 }
 
 let deviceActivityRefresh = false;
@@ -552,22 +421,20 @@ async function refreshStreamUsage() {
 }
 
 function renderStreamUsage(usage) {
-  const count = $("#streamUsageCount");
-  const badge = $("#streamUsageBadge");
-  const detail = $("#streamUsageDetail");
-  if (!count || !usage) return;
+  if (!usage) return;
   const limit = Number(usage.providerLimit || 5);
   const inUse = Number(usage.inUse || 0);
-  count.textContent = `${inUse} / ${limit}`;
-  count.style.color = inUse >= limit ? "var(--danger, #ef4444)" : inUse >= Number(usage.safeLimit || limit - 1) ? "var(--amber, #f59e0b)" : "";
-  if (badge) badge.textContent = `WEB ${Number(usage.webStreams || 0)} / ${Number(usage.webAllowance || 0)}`;
-  if (!detail) return;
+  const count = $("#streamUsageCount");
+  count.textContent = `${inUse} of ${limit} live streams in use, ${Number(usage.webStreams || 0)} on the web`;
+  count.className = inUse >= limit ? "tone-bad" : inUse >= Number(usage.safeLimit || limit - 1) ? "tone-wait" : "";
+  const line = (name, where, streams, activity, stopping) =>
+    `<li><strong>${escapeHtml(name)}</strong> ${where}${streams > 1 ? `, ${streams} streams` : ""}${activity ? `, ${escapeHtml(activity)}` : ""}${stopping ? ", stopping" : ""}</li>`;
   const rows = [
-    ...(usage.devices || []).map((d) => `<li><strong>${escapeHtml(d.name || "TV")}</strong> · TV · ${Number(d.streams)} stream${Number(d.streams) === 1 ? "" : "s"}${d.activity ? ` · ${escapeHtml(d.activity)}` : ""}</li>`),
-    ...(usage.web || []).map((w) => `<li><strong>${escapeHtml(w.viewer || "Web viewer")}</strong> · Web · ${Number(w.streams)} stream${Number(w.streams) === 1 ? "" : "s"}${w.activity ? ` · ${escapeHtml(w.activity)}` : ""}${w.warnUntil ? " · <span class=\"text-amber\">stopping</span>" : ""}</li>`)
+    ...(usage.devices || []).map((d) => line(d.name || "TV", "on TV", Number(d.streams), d.activity)),
+    ...(usage.web || []).map((w) => line(w.viewer || "Viewer", "on the web", Number(w.streams), w.activity, w.warnUntil))
   ];
-  detail.innerHTML = rows.length ? `<ul>${rows.join("")}</ul>` : "";
-  detail.classList.toggle("hidden", rows.length === 0);
+  setHtml($("#streamUsageDetail"), rows.length ? `<ul>${rows.join("")}</ul>` : "<p>Nobody is watching right now.</p>");
+  $("#streamUsage").classList.toggle("hidden", !state.devices.length);
 }
 
 let devicePollTimer = null;
@@ -619,7 +486,6 @@ async function loadDevices() {
   renderPairPlaylistSelectors();
   renderExperience();
   renderBoxGroups();
-  updateNavBadges();
 }
 
 function renderPairPlaylistSelectors() {
@@ -627,7 +493,7 @@ function renderPairPlaylistSelectors() {
   if (plSel) {
     const prev = plSel.value;
     const tvPlaylists = (state.playlists || []).filter((p) => p.target_app !== "radio");
-    plSel.innerHTML = `<option value="">Select a TV playlist…</option>` + tvPlaylists.map((p) => {
+    plSel.innerHTML = `<option value="">Choose a lineup</option>` + tvPlaylists.map((p) => {
       const count = Array.isArray(p.playlist_items) ? p.playlist_items.length : (p.item_count ?? 0);
       return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${count} ch)</option>`;
     }).join("");
@@ -640,7 +506,7 @@ function renderPairPlaylistSelectors() {
   const grpSel = $("#pairBoxGroup");
   if (grpSel) {
     const prev = grpSel.value;
-    grpSel.innerHTML = `<option value="">None (use playlist selected above)</option>` + (state.groups || []).map((g) => {
+    grpSel.innerHTML = `<option value="">No group</option>` + (state.groups || []).map((g) => {
       const plName = (state.playlists || []).find((p) => p.id === g.playlist_id)?.title;
       return `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}${plName ? ` · ${escapeHtml(plName)}` : ""}</option>`;
     }).join("");
@@ -693,7 +559,7 @@ function renderSiteSelectors() {
   ).join("");
   $("#experienceSite").innerHTML = options;
   $("#experienceSite").value = state.selectedSiteId || "";
-  $("#pairSite").innerHTML = `<option value="">Unassigned</option>${options}`;
+  $("#pairSite").innerHTML = `<option value="">No location</option>${options}`;
 }
 
 let siteSearchQuery = "";
@@ -712,36 +578,20 @@ function renderSites() {
 
   $("#siteEmpty").classList.toggle("hidden", state.sites.length > 0);
   if (!filtered.length && state.sites.length > 0) {
-    container.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;">No locations match "${escapeHtml(siteSearchQuery)}".</div>`;
+    setHtml(container, '<p class="list-empty">No locations match.</p>');
     return;
   }
 
-  container.innerHTML = filtered.map((site) => {
+  if (!setHtml(container, filtered.map((site) => {
     const devices = state.devices.filter((device) => device.site_id === site.id);
-    const onlineCount = devices.filter(isOnline).length;
-    return `
-      <article class="site-card" data-site-id="${site.id}">
-        <div class="card-main-info">
-          <div class="card-glyph-badge">
-            <svg class="icon"><use href="#icon-property"/></svg>
-          </div>
-          <div class="card-details">
-            <h4>${escapeHtml(site.name)}</h4>
-            <p>${escapeHtml(site.address || "No address entered")}</p>
-            <div class="card-meta-pills">
-              <span class="meta-pill">${devices.length} Screen${devices.length === 1 ? "" : "s"}</span>
-              <span class="status-pill ${onlineCount > 0 ? "online" : "offline"}"><span class="status-dot"></span>${onlineCount} ONLINE</span>
-            </div>
-          </div>
-        </div>
-        <div class="card-action-bar">
-          <button type="button" class="secondary open-site-experience" data-site-id="${site.id}" title="Open home portal branding">Home Branding</button>
-          <button type="button" class="secondary filter-site-tvs" data-site-id="${site.id}" title="View screens for this location">Screens</button>
-          <button type="button" class="secondary edit-site-btn" data-site-id="${site.id}">Edit</button>
-        </div>
-      </article>
-    `;
-  }).join("");
+    const tvs = devices.length ? `${devices.length} TV${devices.length === 1 ? "" : "s"}, ${devices.filter(isOnline).length} online` : "No TVs";
+    const attrs = `data-site-id="${site.id}"`;
+    return listRow({
+      cls: "edit-site-btn", attrs, title: escapeHtml(site.name), sub: escapeHtml([site.address, tvs].filter(Boolean).join(", ")),
+      actions: `<button type="button" class="secondary open-site-experience" ${attrs}>Home screen</button>`,
+      menu: `<button type="button" class="filter-site-tvs" ${attrs}>Show its TVs</button>`
+    });
+  }).join(""))) return;
 
   $$(".open-site-experience").forEach((btn) => btn.addEventListener("click", async (e) => {
     e.stopPropagation();
@@ -768,7 +618,6 @@ function renderSites() {
     e.stopPropagation();
     openSite(btn.dataset.siteId);
   }));
-  updateNavBadges();
 }
 
 function updateBrandingPreview() {
@@ -824,13 +673,13 @@ function renderServiceTiles(services = []) {
   const container = $("#serviceTilesList");
   if (!container) return;
   if (!services.length) {
-    container.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;border:1px dashed var(--line);border-radius:var(--radius-md);font-size:13px;">No quick info cards configured. Click "+ Add Info Card" above to add support or helpful network links.</div>`;
+    container.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;border:1px dashed var(--line);border-radius:var(--radius-md);font-size:13px;">No cards yet.</div>`;
     return;
   }
   container.innerHTML = services.map((s, idx) => `
     <div class="service-tile-card" data-index="${idx}">
       <div class="service-tile-header">
-        <input class="service-tile-title-input service-input-title" value="${escapeHtml(s.title || "")}" placeholder="Card Title (e.g. Support Portal)" maxlength="100">
+        <input class="service-tile-title-input service-input-title" value="${escapeHtml(s.title || "")}" placeholder="Title" maxlength="100">
         <button type="button" class="danger-button delete-service-tile small-btn" data-index="${idx}">Delete</button>
       </div>
       <div class="service-tile-field">
@@ -851,6 +700,7 @@ function renderServiceTiles(services = []) {
     const current = getServiceTilesFromUI();
     current.splice(Number(btn.dataset.index), 1);
     renderServiceTiles(current);
+    setUnsaved("experience", true);
   }));
 
   $$(".test-service-url").forEach((btn) => btn.addEventListener("click", () => {
@@ -869,17 +719,9 @@ function getServiceTilesFromUI() {
 function renderExperience() {
   const profile = state.experience || {};
   const currentSite = state.sites.find((s) => s.id === state.selectedSiteId);
-  const assignedDevices = state.devices.filter((d) => d.site_id === state.selectedSiteId);
-  const onlineAssigned = assignedDevices.filter(isOnline).length;
-
-  $("#experiencePropertyTitle").textContent = currentSite ? `${currentSite.name} Branding` : "Home Branding";
-  const screensCountEl = $("#experienceScreensCount");
-  if (screensCountEl) screensCountEl.textContent = `${assignedDevices.length} Screen${assignedDevices.length === 1 ? "" : "s"} Assigned`;
-  const onlineCountEl = $("#experienceOnlineCount");
-  if (onlineCountEl) {
-    onlineCountEl.innerHTML = `<span class="status-dot"></span>${onlineAssigned} ONLINE`;
-    onlineCountEl.className = `status-pill ${onlineAssigned > 0 ? "online" : "offline"}`;
-  }
+  const assigned = state.devices.filter((d) => d.site_id === state.selectedSiteId);
+  $("#experienceStatus").textContent = `${assigned.length} TV${assigned.length === 1 ? "" : "s"} at this location, ${assigned.filter(isOnline).length} online`;
+  if (unsaved.has("experience")) return; // Keep what is being typed when the list refreshes.
 
   $("#propertyName").value = profile.property_name || (currentSite ? currentSite.name : "GLZ TV");
   $("#welcomeMessage").value = profile.welcome_message || "Live TV, Movies, Sports & Radio.";
@@ -901,35 +743,19 @@ function renderApps() {
   const container = $("#appList");
   if (!container) return;
   const apps = state.apps.filter((app) => matchesCatalog("apps", app.name, app.package_name, app.version_name));
-  container.innerHTML = apps.map((app) => `
-    <article class="group-card" data-app-id="${app.id}">
-      <div class="card-main-info">
-        <div class="card-glyph-badge">
-          <svg class="icon"><use href="#icon-apps"/></svg>
-        </div>
-        <div class="card-details">
-          <h4>${escapeHtml(app.name)}</h4>
-          <p style="font-family:var(--font-mono); font-size:11.5px;">${escapeHtml(app.package_name)}</p>
-          <div class="card-meta-pills">
-            <span class="source-badge meta-pill">${app.source_type === "play_store" ? "GOOGLE PLAY STORE" : "HTTPS REPOSITORY"}</span>
-            <span class="meta-pill">v${escapeHtml(app.version_name || "Latest")}</span>
-          </div>
-        </div>
-      </div>
-      <div class="card-action-bar">
-        <button type="button" class="secondary edit-app" data-app-id="${app.id}">Edit</button>
-      </div>
-    </article>
-  `).join("") || (state.apps.length ? '<p class="operator-empty">No apps match your search.</p>' : "");
+  const html = apps.map((app) => listRow({
+    cls: "edit-app", attrs: `data-app-id="${app.id}"`, title: escapeHtml(app.name),
+    sub: escapeHtml(`${app.source_type === "play_store" ? "From Google Play" : "From a link"}${app.version_name ? `, ${app.version_name}` : ""}`)
+  })).join("");
+  if (!setHtml(container, html || (state.apps.length ? '<p class="list-empty">No apps match.</p>' : ""))) return;
   $$(".edit-app").forEach((button) => button.addEventListener("click", () => openApp(button.dataset.appId)));
-  updateNavBadges();
 }
 
 function openApp(id = "") {
   const app = state.apps.find((item) => item.id === id);
   $("#appForm").reset();
   $("#appId").value = app?.id || "";
-  $("#appDialogTitle").textContent = app ? "Edit managed app" : "Add a managed app";
+  $("#appDialogTitle").textContent = app ? "Edit app" : "Add app";
   $("#appName").value = app?.name || "";
   $("#appPackage").value = app?.package_name || "";
   $("#appSource").value = app?.source_type || "play_store";
@@ -943,10 +769,8 @@ function openApp(id = "") {
 }
 
 async function openDevice(id) {
-  // A freshly paired device is usually opened before Playlist Studio (or even
-  // the dashboard) has finished loading, so state.playlists / sites / groups can
-  // still be empty — which left the "Channel lineup" selector with no options
-  // until the operator reloaded the portal. Lazy-load whatever is missing.
+  if (!canLeave()) return;
+  // Right after pairing the lists may not have loaded yet, and the selectors would be empty.
   const pending = [];
   if (!state.playlists.length) pending.push(loadPlaylists().catch(() => {}));
   if (!state.sites.length || !state.groups.length || !state.apps.length) {
@@ -959,61 +783,20 @@ async function openDevice(id) {
   $("#deviceId").value = device.id;
   $("#configVersion").value = device.config_version;
 
-  $("#editorDeviceTitle").textContent = device.name || "Untitled Screen";
   const isDevOnline = isOnline(device);
-  const statusEl = $("#editorDeviceStatus");
-  if (statusEl) {
-    let statusClass = "offline";
-    let statusLabel = "OFFLINE";
-    if (isDevOnline) {
-      if (device.sync_status === "syncing") {
-        statusClass = "syncing";
-        statusLabel = "SYNCING";
-      } else if (device.sync_status === "queued") {
-        statusClass = "queued";
-        statusLabel = "QUEUED";
-      } else if (device.last_error) {
-        statusClass = "attention";
-        statusLabel = "ALERT";
-      } else {
-        statusClass = "online";
-        statusLabel = "ONLINE";
-      }
-    } else if (device.sync_status === "queued") {
-      statusClass = "queued";
-      statusLabel = "QUEUED";
-    }
-    statusEl.className = `status-pill ${statusClass}`;
-    statusEl.innerHTML = `<span class="status-dot"></span>${statusLabel}`;
-  }
-  const modelEl = $("#editorDeviceModel");
-  if (modelEl) modelEl.textContent = device.model || "Android TV";
-  const siteEl = $("#editorDeviceSite");
-  const siteObj = state.sites.find((s) => s.id === device.site_id);
-  if (siteEl) siteEl.textContent = siteObj?.name || "Unassigned Location";
-  const versionEl = $("#editorDeviceVersion");
-  if (versionEl) versionEl.textContent = `App v${device.app_version || "1.0"}`;
-  const ringEl = $("#editorDeviceUpdateRing");
-  if (ringEl) {
-    const ch = String(device.update_channel || "production").toLowerCase();
-    const ringLabels = {
-      testing: "Ring: Testing",
-      beta: "Ring: Testing",
-      weekly: "Ring: Weekly",
-      biweekly: "Ring: Bi-Weekly",
-      monthly: "Ring: Monthly",
-      production: "Ring: Production"
-    };
-    ringEl.textContent = ringLabels[ch] || "Ring: Production";
-  }
+  const status = deviceStatus(device);
+  const siteName = state.sites.find((site) => site.id === device.site_id)?.name;
+  const ring = UPDATE_RINGS[String(device.update_channel || "").toLowerCase()];
+  const facts = [siteName, device.model, device.app_version && `app ${device.app_version}`, ring].filter(Boolean).map(escapeHtml).join(", ");
+  $("#editorDeviceStatus").innerHTML = `<span class="dot dot-${status.tone}"></span><span class="tone-${status.tone}">${escapeHtml(status.label)}</span>${facts ? ` <span>${facts}</span>` : ""}`;
 
   $("#deviceName").value = device.name || "";
   $("#guestName").value = device.guest_name || "";
-  $("#deviceSite").innerHTML = `<option value="">Unassigned</option>` + state.sites.map((site) =>
+  $("#deviceSite").innerHTML = `<option value="">No location</option>` + state.sites.map((site) =>
     `<option value="${site.id}">${escapeHtml(site.name)}</option>`
   ).join("");
   $("#deviceSite").value = device.site_id || "";
-  $("#deviceAssignedPlaylist").innerHTML = `<option value="">None (No Playlist — Ships Blank)</option>` + (state.playlists || []).map((pl) =>
+  $("#deviceAssignedPlaylist").innerHTML = `<option value="">No lineup</option>` + (state.playlists || []).map((pl) =>
     `<option value="${pl.id}">${escapeHtml(pl.title)} (${(pl.playlist_items || []).length} channels)</option>`
   ).join("");
   $("#deviceAssignedPlaylist").value = device.assigned_playlist_id || "";
@@ -1029,7 +812,7 @@ async function openDevice(id) {
   }));
   $("#homePreviewChannel").innerHTML = `<option value="">No live preview</option>${previewChannels.join("")}`;
   $("#homePreviewChannel").value = device.home_preview_channel_id || "";
-  $("#deviceBoxGroup").innerHTML = `<option value="">No box group</option>` + state.groups.map((group) => `<option value="${group.id}">${escapeHtml(group.name)}</option>`).join("");
+  $("#deviceBoxGroup").innerHTML = `<option value="">No group</option>` + state.groups.map((group) => `<option value="${group.id}">${escapeHtml(group.name)}</option>`).join("");
   $("#deviceBoxGroup").value = device.box_group_id || "";
   $("#editDeviceChannelPolicy").disabled = !(device.assigned_playlist_id || state.groups.find((group) => group.id === device.box_group_id)?.playlist_id);
   $("#roomNumber").value = device.room_number || "";
@@ -1040,8 +823,7 @@ async function openDevice(id) {
   $("#weatherLocation").value = device.weather_location || "";
   $("#customConnectionLabel").value = device.custom_connection_label || "";
   $("#customIspName").value = device.custom_isp_name || "";
-  $("#startDestination").value = device.start_destination || "Home";
-  $("#themeMode").value = device.theme_mode || "adaptive";
+  $("#startDestination").value = device.start_destination === "Live" ? "Live" : "Home";
   $("#osdTimeoutSeconds").value = String(device.osd_timeout_seconds || 8);
   if ($("#appLanguage")) $("#appLanguage").value = device.app_language || "en";
   $("#captionsEnabled").checked = Boolean(device.captions_enabled);
@@ -1065,36 +847,15 @@ async function openDevice(id) {
   $("#deployButton").disabled = !state.apps.length;
   $("#deviceError").textContent = "";
 
-  const refreshBtn = $("#forceRefreshDevice");
-  if (refreshBtn) {
-    refreshBtn.disabled = !isDevOnline;
-    refreshBtn.title = isDevOnline ? "Trigger an instant EPG & M3U reload on the TV" : "Device is offline (Power on TV to sync)";
-    refreshBtn.style.opacity = isDevOnline ? "1" : "0.5";
+  for (const id of ["#forceRefreshDevice", "#updateNowDevice"]) {
+    $(id).disabled = !isDevOnline;
+    $(id).title = isDevOnline ? "" : "This TV is offline";
   }
 
-  const updateNowBtn = $("#updateNowDevice");
-  if (updateNowBtn) {
-    updateNowBtn.disabled = !isDevOnline;
-    updateNowBtn.style.opacity = isDevOnline ? "1" : "0.5";
-  }
-
-  const checkUpdateBtn = $("#checkUpdateDevice");
-  if (checkUpdateBtn) {
-    checkUpdateBtn.disabled = !isDevOnline;
-    checkUpdateBtn.title = isDevOnline ? "Prompt TV to check for OTA APK updates on its assigned ring" : "Device is offline (Power on TV to check)";
-    checkUpdateBtn.style.opacity = isDevOnline ? "1" : "0.5";
-  }
-
-  // Reset to first tab
-  $$(".editor-tab").forEach((t) => t.classList.remove("active"));
-  $$(".tab-pane").forEach((pane) => pane.classList.remove("active"));
-  const firstTab = $(".editor-tab[data-tab='tab-general']");
-  if (firstTab) firstTab.classList.add("active");
-  const firstPane = $("#tab-general");
-  if (firstPane) firstPane.classList.add("active");
-
+  setUnsaved("device-editor", false);
+  if (currentView !== "device-editor") $(".editor-tab").click();
+  $("#pageTitle").textContent = device.name || "Unnamed TV";
   showView("device-editor");
-  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function showToast(message, type = "info", duration = 3000) {
@@ -1103,10 +864,6 @@ function showToast(message, type = "info", duration = 3000) {
   const iconEl = $("#toastIcon");
   if (!toastEl) return;
 
-  if (pilot(pilotViews[operatorView])) {
-    if (type === "error") message = `Failed · ${message}`;
-    if (type === "warning") message = `Warning · ${message}`;
-  }
   if (msgEl) msgEl.textContent = message;
   else toastEl.textContent = message;
 
@@ -1230,111 +987,11 @@ $("#openExternalStreamBtn")?.addEventListener("click", () => {
 $("#closeStreamPreview")?.addEventListener("click", stopStreamPreview);
 $("#stopAndCloseStreamBtn")?.addEventListener("click", stopStreamPreview);
 
-const DESKTOP_RAIL_KEY = "glzhub_rail_collapsed";
-
-function setDesktopRailCollapsed(collapsed, persist = true) {
-  const shell = $(".shell");
-  if (!shell) return;
-  const isCollapsed = Boolean(collapsed);
-  shell.classList.toggle("rail-collapsed", isCollapsed);
-  $$("[data-toggle-desktop-rail]").forEach((toggleBtn) => {
-    toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
-    toggleBtn.title = isCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)";
-    toggleBtn.setAttribute("aria-label", isCollapsed ? "Expand sidebar" : "Collapse sidebar");
-  });
-  if (isCollapsed && $("#mainRail")?.contains(document.activeElement)) $("#desktopRailToggleBtn")?.focus();
-  if (persist) {
-    try { localStorage.setItem(DESKTOP_RAIL_KEY, isCollapsed ? "1" : "0"); } catch {}
-  }
-}
-
-function toggleDesktopRail() {
-  const shell = $(".shell");
-  if (!shell) return;
-  setDesktopRailCollapsed(!shell.classList.contains("rail-collapsed"));
-}
-
-try {
-  if (localStorage.getItem(DESKTOP_RAIL_KEY) === "1") {
-    setDesktopRailCollapsed(true, false);
-  }
-} catch {}
-
-$$("[data-toggle-desktop-rail]").forEach((btn) =>
-  btn.addEventListener("click", () => toggleDesktopRail())
-);
-
-document.addEventListener("keydown", (event) => {
-  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
-    const tag = (event.target?.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
-    if (window.innerWidth > 768 && state.session) {
-      event.preventDefault();
-      toggleDesktopRail();
-    }
-  }
-});
-
-const mobileRailMedia = window.matchMedia?.("(max-width: 768px)");
-
-function toggleMobileNav(open, restoreFocus = true) {
-  const rail = $("#mainRail");
-  const backdrop = $("#railBackdrop");
-  if (!rail || !backdrop) return;
-  const wasOpen = rail.classList.contains("open");
-  const isMobile = mobileRailMedia?.matches ?? window.innerWidth <= 768;
-  const shouldOpen = isMobile && open;
-  const trigger = $("#mobileNavToggle");
-  rail.classList.toggle("open", shouldOpen);
-  rail.inert = isMobile && !shouldOpen;
-  backdrop.classList.toggle("hidden", !shouldOpen);
-  trigger.setAttribute("aria-expanded", String(shouldOpen));
-  $("main").inert = shouldOpen;
-  if (shouldOpen) {
-    rail.setAttribute("role", "dialog");
-    rail.setAttribute("aria-modal", "true");
-    $("#closeRailButton").focus();
-  } else {
-    rail.removeAttribute("role");
-    rail.removeAttribute("aria-modal");
-    if (wasOpen && restoreFocus && isMobile) trigger.focus();
-  }
-}
-
-mobileRailMedia?.addEventListener("change", () => toggleMobileNav(false));
-$("#mainRail")?.addEventListener("keydown", (event) => {
-  if (!$("#mainRail").classList.contains("open")) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    toggleMobileNav(false);
-  }
-  if (event.key !== "Tab") return;
-  const controls = $$("#mainRail :is(a[href], button, [tabindex='0'])")
-    .filter((control) => !control.disabled && control.getClientRects().length);
-  const first = controls[0];
-  const last = controls.at(-1);
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last?.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first?.focus();
-  }
-});
-$("#mobileNavToggle")?.addEventListener("click", () => toggleMobileNav(true));
-$("#closeRailButton")?.addEventListener("click", () => toggleMobileNav(false));
-$("#railBackdrop")?.addEventListener("click", () => toggleMobileNav(false));
-$("#mobileRefreshBtn")?.addEventListener("click", () => {
-  refreshDeviceActivity();
-  showToast("Refreshing status…", "info");
-});
-
 /* ----- Design System, Settings & Theme Engine ----- */
 const SETTINGS_KEY = "glzhub_settings";
 const DEFAULT_SETTINGS = {
   refreshInterval: 5,
   startDestination: "Home",
-  themeMode: "dark",
   osdTimeout: 8,
   captionsLanguage: "en",
   appLanguage: "en",
@@ -1349,9 +1006,7 @@ const DEFAULT_SETTINGS = {
   providerPreBuffer: 0.5,
   providerPostBuffer: 0.5,
   streamHealthTimeout: 6,
-  hubTheme: "dark",
-  hubAccent: "sapphire",
-  hubDensity: "comfortable"
+  hubTheme: "dark"
 };
 
 function getSettings() {
@@ -1373,43 +1028,17 @@ function saveSettings(partial) {
   return updated;
 }
 
-function applyTheme(theme, accent, density) {
-  const curSettings = getSettings();
-  const chosenTheme = theme || curSettings.hubTheme || "dark";
-  const chosenAccent = accent || curSettings.hubAccent || "sapphire";
-  const chosenDensity = density || curSettings.hubDensity || "comfortable";
-
-  document.documentElement.setAttribute("data-theme", chosenTheme);
-  document.documentElement.setAttribute("data-accent", chosenAccent);
-  document.documentElement.setAttribute("data-density", chosenDensity);
-
-  try {
-    localStorage.setItem("glzhub-theme", chosenTheme);
-    localStorage.setItem("glzhub-accent", chosenAccent);
-  } catch {}
-
-  const meta = $("#themeColorMeta");
-  if (meta) {
-    meta.setAttribute("content", chosenTheme === "light" ? "#f8fafc" : (chosenTheme === "midnight" ? "#000000" : "#080d1a"));
-  }
-
-  $$("#themeToggle, #themeToggleMobile").forEach((btn) => {
-    btn.innerHTML = chosenTheme === "dark" || chosenTheme === "midnight"
-      ? `<svg class="icon"><use href="#icon-sun"/></svg>`
-      : `<svg class="icon"><use href="#icon-moon"/></svg>`;
-    btn.title = chosenTheme === "dark" || chosenTheme === "midnight"
-      ? "Switch to light theme"
-      : "Switch to dark theme";
+function applyTheme(theme) {
+  const chosen = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", chosen);
+  try { localStorage.setItem("glzhub-theme", chosen); } catch {}
+  $("#themeColorMeta")?.setAttribute("content", chosen === "light" ? "#ffffff" : "#0a2c2f");
+  $$("[data-theme-pick]").forEach((button) => {
+    const active = button.dataset.themePick === chosen;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
   });
-
-  saveSettings({ hubTheme: chosenTheme, hubAccent: chosenAccent, hubDensity: chosenDensity });
-
-  $$(".theme-choice-card").forEach((c) => {
-    c.classList.toggle("active", c.dataset.themePick === chosenTheme);
-  });
-  $$(".accent-pill-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.accentPick === chosenAccent);
-  });
+  saveSettings({ hubTheme: chosen });
 }
 
 function toggleTheme() {
@@ -1418,52 +1047,12 @@ function toggleTheme() {
   applyTheme(next);
 }
 
-function updateNavBadges() {
-  renderOperatorScope();
-  const onlineCount = state.devices.filter(isOnline).length;
-  const total = state.devices.length;
-  const devBadge = $("#navCountDevices");
-  if (devBadge) devBadge.textContent = total > 0 ? `${onlineCount}/${total}` : "0";
-
-  const groupBadge = $("#navCountGroups");
-  if (groupBadge) groupBadge.textContent = String(state.groups.length);
-
-  const siteBadge = $("#navCountSites");
-  if (siteBadge) siteBadge.textContent = String(state.sites.length);
-
-  const plBadge = $("#navCountPlaylists");
-  if (plBadge) plBadge.textContent = String(state.playlists.length);
-
-  const radioBadge = $("#navCountRadio");
-  if (radioBadge) radioBadge.textContent = String(state.stations.length);
-
-  const movieBadge = $("#navCountMovies");
-  if (movieBadge) movieBadge.textContent = String(state.movies.length);
-
-  const appBadge = $("#navCountApps");
-  if (appBadge) appBadge.textContent = String(state.apps.length);
-
-  const liveBadge = $("#navLiveBadge");
-  if (liveBadge) {
-    const activeEvents = (state.events || []).filter(isEventActive).length;
-    liveBadge.textContent = activeEvents > 0 ? `● ${activeEvents} LIVE` : "● LIVE";
-    liveBadge.classList.toggle("hidden", activeEvents === 0);
-  }
-
-  const fleetText = $("#fleetHealthText");
-  if (fleetText) {
-    fleetText.textContent = total > 0
-      ? `${onlineCount} of ${total} Online · v1.53.3.55`
-      : "Fleet Ready · v1.53.3.55";
-  }
-}
 
 function renderSettings() {
   const s = getSettings();
   if ($("#hubRefreshInterval")) $("#hubRefreshInterval").value = String(s.refreshInterval);
 
-  if ($("#defaultStartDestination")) $("#defaultStartDestination").value = s.startDestination;
-  if ($("#defaultThemeMode")) $("#defaultThemeMode").value = s.themeMode;
+  if ($("#defaultStartDestination")) $("#defaultStartDestination").value = s.startDestination === "Live" ? "Live" : "Home";
   if ($("#defaultOsdTimeout")) $("#defaultOsdTimeout").value = String(s.osdTimeout);
   if ($("#defaultCaptionsLanguage")) $("#defaultCaptionsLanguage").value = s.captionsLanguage;
   if ($("#defaultAppLanguage")) $("#defaultAppLanguage").value = s.appLanguage || "en";
@@ -1480,14 +1069,7 @@ function renderSettings() {
   if ($("#providerPostBuffer")) $("#providerPostBuffer").value = s.providerPostBuffer;
   if ($("#streamHealthTimeout")) $("#streamHealthTimeout").value = s.streamHealthTimeout;
 
-  if ($("#hubDensityMode")) $("#hubDensityMode").value = s.hubDensity;
-
-  $$(".theme-choice-card").forEach((card) => {
-    card.classList.toggle("active", card.dataset.themePick === s.hubTheme);
-  });
-  $$(".accent-pill-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.accentPick === s.hubAccent);
-  });
+  setUnsaved("settings", false);
 }
 
 /* ----- Command Palette System ----- */
@@ -1519,20 +1101,20 @@ function renderCommandResults(query = "") {
   const items = [];
 
   const navViews = [
-    { id: "devices", title: "Devices Fleet", sub: "View and manage all active televisions", icon: "screens", category: "Navigation" },
-    { id: "settings", title: "Hub Settings", sub: "Fleet templates, Live Events, appearance, health", icon: "settings", category: "Navigation" },
-    { id: "studio", title: "Playlists & EPG Studio", sub: "Lineups, Big Source Channel Pool, and XMLTV guides", icon: "studio", category: "Navigation" },
-    { id: "epg", title: "EPG Guide", sub: "Inspect, filter, match, and publish XMLTV schedules", icon: "epg", category: "Navigation" },
-    { id: "events", title: "Live Event Channels", sub: "Auto-synced temporary live sports channels", icon: "events", category: "Navigation" },
-    { id: "movies", title: "Movies", sub: "Manage on-demand movie library and metadata", icon: "play", category: "Navigation" },
-    { id: "experience", title: "Home Branding", sub: "Portal branding, Wi-Fi info, quick info cards", icon: "experience", category: "Navigation" },
-    { id: "groups", title: "Device Groups", sub: "Group assignments and channel policies", icon: "groups", category: "Navigation" },
-    { id: "sites", title: "Locations", sub: "Households, locations, and shared sync profiles", icon: "property", category: "Navigation" },
-    { id: "web-viewers", title: "Web Viewers", sub: "Manage tv.glztech.com subscriber logins", icon: "shield", category: "Navigation" },
-    { id: "radio", title: "Radio Streams", sub: "Public radio station catalog", icon: "radio", category: "Navigation" },
-    { id: "apps", title: "App Library", sub: "Managed Play Store and APK apps", icon: "apps", category: "Navigation" },
-    { id: "pair", title: "Pair a TV", sub: "Enroll a new television and choose its initial playlist", icon: "pair", category: "Navigation" }
-  ];
+    { id: "devices", title: "TVs", sub: "", icon: "screens" },
+    { id: "groups", title: "Groups", sub: "TVs that share a lineup", icon: "groups" },
+    { id: "sites", title: "Locations", sub: "And their Home screen", icon: "property" },
+    { id: "studio", title: "Lineups", sub: "Channel lists", icon: "studio" },
+    { id: "epg", title: "Guide", sub: "Listings and matching", icon: "epg" },
+    { id: "events", title: "Events", sub: "Live games and pay-per-view", icon: "events" },
+    { id: "pool", title: "Source", sub: "All channels from your provider", icon: "download" },
+    { id: "movies", title: "Movies", sub: "", icon: "play" },
+    { id: "radio", title: "Radio", sub: "", icon: "radio" },
+    { id: "apps", title: "Apps", sub: "Apps you can install on TVs", icon: "apps" },
+    { id: "web-viewers", title: "Viewers", sub: "Logins for web TV", icon: "shield" },
+    { id: "settings", title: "Settings", sub: "", icon: "settings" },
+    { id: "pair", title: "Pair a TV", sub: "", icon: "pair" }
+  ].map((view) => ({ ...view, category: "Pages" }));
 
   navViews.forEach((v) => {
     if (!q || v.title.toLowerCase().includes(q) || v.sub.toLowerCase().includes(q)) {
@@ -1548,12 +1130,11 @@ function renderCommandResults(query = "") {
   });
 
   const actions = [
-    { title: "Toggle Sidebar", sub: "Collapse or expand the left navigation rail (Ctrl+B)", icon: "sidebar", category: "Actions", action: () => { closeCommandPalette(); toggleDesktopRail(); } },
-    { title: "Publish EPG for All Playlists", sub: "Rebuild and push fresh guides from Master EPG", icon: "epg", category: "Actions", action: () => { closeCommandPalette(); publishAllPlaylistsEpg(); } },
-    { title: "Sync Entire Fleet", sub: "Push latest configurations to all online TVs", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
-    { title: "Refresh Dashboard", sub: "Query latest device telemetry and heartbeats", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Fleet refreshed"); } },
-    { title: "Toggle Dark / Light Theme", sub: "Switch color scheme", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
-    { title: "Export Hub Snapshot", sub: "Download JSON snapshot of Hub preferences & inventory", icon: "download", category: "Actions", action: () => { closeCommandPalette(); exportHubBackup(); } }
+    { title: "Publish all guides", sub: "", icon: "epg", category: "Actions", action: () => { closeCommandPalette(); publishAllPlaylistsEpg(); } },
+    { title: "Send settings to all TVs", sub: "", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
+    { title: "Refresh", sub: "", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Refreshed"); } },
+    { title: "Switch between dark and light", sub: "", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
+    { title: "Download backup", sub: "", icon: "download", category: "Actions", action: () => { closeCommandPalette(); exportHubBackup(); } }
   ];
 
   actions.forEach((a) => {
@@ -1571,8 +1152,8 @@ function renderCommandResults(query = "") {
         title: d.name || "Untitled Screen",
         sub: `${d.room_number ? `${d.room_number} · ` : ""}${site} (${isOnline(d) ? "Online" : "Offline"})`,
         icon: "screens",
-        category: "Televisions",
-        badge: isOnline(d) ? "ONLINE" : "OFFLINE",
+        category: "TVs",
+        badge: isOnline(d) ? "Online" : "Offline",
         action: () => { closeCommandPalette(); openDevice(d.id); }
       });
     }
@@ -1586,8 +1167,8 @@ function renderCommandResults(query = "") {
         title: pl.title,
         sub: `${(pl.playlist_items || []).length} channels · ${pl.category || "TV"}`,
         icon: "studio",
-        category: "Playlists",
-        action: () => { closeCommandPalette(); showView("studio"); }
+        category: "Lineups",
+        action: () => { closeCommandPalette(); state.selectedStudioPlaylistId = pl.id; showView("studio"); }
       });
     }
   });
@@ -1600,8 +1181,8 @@ function renderCommandResults(query = "") {
         title: ev.title,
         sub: `${ev.sport_league} · CH ${ev.channel_number || "30-01"}`,
         icon: "events",
-        category: "Live Events",
-        badge: isEventActive(ev) ? "LIVE" : "SCHEDULED",
+        category: "Events",
+        badge: isEventActive(ev) ? "Live" : "Later",
         action: () => { closeCommandPalette(); showView("events"); }
       });
     }
@@ -1707,29 +1288,28 @@ async function pingGateway() {
     const dur = Math.round(performance.now() - start);
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.ok) {
-      if (el) el.textContent = `${dur}ms · Healthy (${data.service})`;
-      showToast(`Gateway ping: ${dur}ms (Healthy)`, "success");
+      if (el) el.textContent = `Working, ${dur} ms`;
+      showToast(`Connection works`, "success");
     } else {
       if (el) el.textContent = `Error ${res.status}`;
-      showToast(`Gateway returned status ${res.status}`, "warning");
+      showToast(`The server answered with error ${res.status}`, "warning");
     }
   } catch (err) {
     if (el) el.textContent = "Offline / Failed";
-    showToast(`Gateway ping failed: ${err.message}`, "error");
+    showToast(`No connection: ${err.message}`, "error");
   }
 }
 
 async function applyDefaultsToFleet() {
+  saveSettingsForm(); // What's on the page is what gets applied.
   const s = getSettings();
   const count = state.devices.length;
   if (!count) {
-    showToast("No televisions connected to apply baseline to.", "warning");
+    showToast("There are no TVs yet.", "warning");
     return;
   }
-  if (pilot("administration")) {
-    if (!await reviewOperatorAction({ title: "Apply provisioning baseline", summary: `Save baseline settings and queue sync for ${count} devices in this account.`, action: "Apply baseline" })) return;
-  } else if (!confirm(`Apply provisioning baseline across all ${count} connected televisions?`)) return;
-  showToast(`Applying baseline to ${count} televisions…`, "info");
+  if (!confirm(`Apply these settings to all ${count} TVs?`)) return;
+  showToast(`Applying to ${count} TVs…`, "info");
   let updatedCount = 0;
   for (const device of state.devices) {
     try {
@@ -1737,7 +1317,7 @@ async function applyDefaultsToFleet() {
         method: "PATCH",
         body: JSON.stringify({
           start_destination: s.startDestination,
-          theme_mode: s.themeMode,
+          theme_mode: "dark",
           osd_timeout_seconds: Number(s.osdTimeout),
           captions_language: s.captionsLanguage,
           app_language: s.appLanguage || "en",
@@ -1756,16 +1336,15 @@ async function applyDefaultsToFleet() {
     }
   }
   await loadDevices();
-  showToast(`Baseline saved for ${updatedCount} of ${count} devices · ${count - updatedCount} failed.`, updatedCount === count ? "success" : "warning");
+  showToast(updatedCount === count ? `Applied to ${count} TVs.` : `Applied to ${updatedCount} of ${count} TVs. The rest failed.`, updatedCount === count ? "success" : "warning");
 }
 
 async function syncAllDevices() {
   const btn = $("#syncAllScreensButton");
   if (btn) btn.disabled = true;
   try {
-    if (!await reviewScope("fleet", "fleet", "Queue full fleet sync", "Queue fleet sync")) return;
     const res = await api("/api/v1/admin/devices/sync-all", { method: "POST" });
-    showToast(`Broadcast sync queued for ${res.syncedCount ?? res.queued ?? state.devices.length} screens`, "success");
+    showToast(`Settings sent to ${res.syncedCount ?? res.queued ?? state.devices.length} TVs.`, "success");
     await loadDevices();
   } catch (error) {
     showToast(error.message, "error");
@@ -1774,12 +1353,7 @@ async function syncAllDevices() {
   }
 }
 
-applyTheme(localStorage.getItem("glzhub-theme") || "dark", localStorage.getItem("glzhub-accent") || "sapphire");
-$$("#themeToggle, #themeToggleMobile").forEach((btn) => btn.addEventListener("click", (event) => {
-  event.stopPropagation();
-  toggleTheme();
-}));
-
+applyTheme(document.documentElement.getAttribute("data-theme"));
 $("#deviceSearchInput")?.addEventListener("input", (event) => {
   deviceSearchQuery = event.target.value;
   renderDevices();
@@ -1787,8 +1361,6 @@ $("#deviceSearchInput")?.addEventListener("input", (event) => {
 
 $$("#deviceFilterPills .filter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
-    $$("#deviceFilterPills .filter-pill").forEach((p) => p.classList.remove("active"));
-    pill.classList.add("active");
     activeDeviceFilter = pill.dataset.filter || "all";
     renderDevices();
   });
@@ -1797,7 +1369,7 @@ $$("#deviceFilterPills .filter-pill").forEach((pill) => {
 $("#refreshDashboardButton")?.addEventListener("click", async () => {
   try {
     await loadDevices();
-    showToast("Dashboard refreshed", "info");
+    showToast("List refreshed", "info");
   } catch (error) {
     showToast(error.message, "error");
   }
@@ -1842,7 +1414,7 @@ $("#pairForm").addEventListener("submit", async (event) => {
   const boxGroupId = $("#pairBoxGroup")?.value || null;
   const selectedGroup = (state.groups || []).find((g) => g.id === boxGroupId);
   if (!assignedPlaylistId && !selectedGroup?.playlist_id) {
-    $("#pairError").textContent = "Please choose a TV playlist to load on initial sync.";
+    $("#pairError").textContent = "Choose a lineup for this TV.";
     $("#pairPlaylist")?.focus();
     return;
   }
@@ -1863,7 +1435,7 @@ $("#pairForm").addEventListener("submit", async (event) => {
     closePairDialog();
     await loadDevices();
     showView("devices");
-    toast("Television paired & playlist queued for initial sync");
+    toast("TV paired. It’s getting its channels now.");
   } catch (error) {
     $("#pairError").textContent = error.message;
   }
@@ -1878,7 +1450,7 @@ async function saveDeviceSettings(syncToTv = true) {
       body: JSON.stringify({
         config_version: Number($("#configVersion").value),
         name: $("#deviceName").value,
-        guest_name: $("#guestName").value,
+        guest_name: $("#guestName").value.trim() || "Viewer",
         site_id: $("#deviceSite").value || null,
         assigned_playlist_id: $("#deviceAssignedPlaylist").value || null,
         box_group_id: $("#deviceBoxGroup").value || null,
@@ -1892,7 +1464,7 @@ async function saveDeviceSettings(syncToTv = true) {
         custom_connection_label: $("#customConnectionLabel").value || null,
         custom_isp_name: $("#customIspName").value || null,
         start_destination: $("#startDestination").value,
-        theme_mode: $("#themeMode").value,
+        theme_mode: "dark", // The older color themes clash with the current look; TVs choose theirs under Settings > Theme.
         osd_timeout_seconds: Number($("#osdTimeoutSeconds").value || 8),
         app_language: $("#appLanguage") ? $("#appLanguage").value : "en",
         captions_enabled: $("#captionsEnabled").checked,
@@ -1908,7 +1480,8 @@ async function saveDeviceSettings(syncToTv = true) {
         queue_sync: syncToTv
       })
     });
-    showToast(syncToTv ? "Configuration saved & queued for TV sync" : "Configuration saved (TV sync postponed)", "success");
+    showToast(syncToTv ? "Saved. The TV is getting its new settings." : "Saved. The TV gets it the next time settings are sent.", "success");
+    setUnsaved("device-editor", false);
     await loadDevices();
     showView("devices");
   } catch (error) {
@@ -1917,6 +1490,11 @@ async function saveDeviceSettings(syncToTv = true) {
   }
 }
 
+// A field that stops the save may be on another tab: open that tab, or Save looks dead.
+$("#deviceForm").addEventListener("invalid", (event) => {
+  const pane = event.target.closest(".tab-pane");
+  if (pane && !pane.classList.contains("active")) $(`.editor-tab[data-tab="${pane.id}"]`)?.click();
+}, true);
 $("#deviceForm").addEventListener("submit", (event) => {
   event.preventDefault();
   saveDeviceSettings(true);
@@ -1927,37 +1505,13 @@ $("#saveDeviceNoSyncBtn")?.addEventListener("click", (event) => {
   saveDeviceSettings(false);
 });
 
-$("#saveDeviceNoSyncTopBtn")?.addEventListener("click", (event) => {
-  event.preventDefault();
-  saveDeviceSettings(false);
-});
-
-$("#saveDeviceTopBtn")?.addEventListener("click", () => saveDeviceSettings(true));
-
 $("#forceRefreshDevice").addEventListener("click", async () => {
   const id = $("#deviceId").value;
   if (!id) return;
   $("#deviceError").textContent = "";
   try {
     await api(`/api/v1/admin/devices/${id}/force-refresh`, { method: "POST" });
-    showToast("Force refresh signal sent to TV", "success");
-  } catch (error) {
-    $("#deviceError").textContent = error.message;
-    showToast(error.message, "error");
-  }
-});
-
-$("#checkUpdateDevice")?.addEventListener("click", async () => {
-  const id = $("#deviceId").value;
-  if (!id) return;
-  $("#deviceError").textContent = "";
-  try {
-    const channel = $("#updateChannel") ? $("#updateChannel").value : "production";
-    await api(`/api/v1/admin/devices/${id}/check-update`, {
-      method: "POST",
-      body: JSON.stringify({ updateChannel: channel })
-    });
-    showToast(`OTA update check (${channel}) queued for TV`, "success");
+    showToast("The TV is refreshing.", "success");
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
@@ -1970,7 +1524,7 @@ $("#updateNowDevice")?.addEventListener("click", async () => {
   $("#deviceError").textContent = "";
   try {
     await api(`/api/v1/admin/devices/${id}/update-now`, { method: "POST", body: JSON.stringify({}) });
-    showToast("Update queued · the TV installs it and restarts GLZ TV", "success");
+    showToast("The TV is updating. GLZ TV restarts when it’s done.", "success");
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
@@ -1991,8 +1545,7 @@ $("#updateAllScreensButton")?.addEventListener("click", async () => {
   }
 });
 
-$("#backToDevicesBtn")?.addEventListener("click", () => showView("devices"));
-$("#cancelDeviceEditorBtn")?.addEventListener("click", () => showView("devices"));
+$("#headerBackBtn").addEventListener("click", () => showView(VIEWS[currentView].back || "devices"));
 
 $$(".editor-tab").forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -2007,7 +1560,7 @@ $$(".editor-tab").forEach((tab) => {
 function openSite(id = "") {
   const site = state.sites.find((item) => item.id === id);
   $("#siteId").value = site?.id || "";
-  $("#siteDialogTitle").textContent = site ? `Edit Location · ${site.name}` : "Add New Location";
+  $("#siteDialogTitle").textContent = site ? site.name : "Add location";
   $("#siteName").value = site?.name || "";
   $("#siteAddress").value = site?.address || "";
   $("#siteFlightsEnabled").value = site?.flights_enabled === false ? "false" : "true";
@@ -2026,7 +1579,7 @@ function openSite(id = "") {
       return `
         <label class="site-device-option" data-search="${escapeHtml([device.name, device.room_number].filter(Boolean).join(' ').toLowerCase())}">
           <input type="checkbox" value="${device.id}" ${isChecked ? "checked" : ""}>
-          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number || "No label")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
+          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml([device.room_number, isDevOnline ? "online" : "offline"].filter(Boolean).join(", "))}</small></span>
         </label>
       `;
     }).join("");
@@ -2056,7 +1609,7 @@ $("#clearAllSiteBoxesBtn")?.addEventListener("click", () => {
 
 $("#deleteSiteBtn")?.addEventListener("click", async () => {
   const id = $("#siteId").value;
-  if (!id || !confirm("Delete this location? Assigned screens will be set to Unassigned.")) return;
+  if (!id || !confirm("Delete this location? Its TVs stay, without a location.")) return;
   try {
     await api(`/api/v1/admin/sites/${id}`, { method: "DELETE" });
     $("#siteDialog").close();
@@ -2073,8 +1626,9 @@ $("#deleteSiteBtn")?.addEventListener("click", async () => {
 
 $("#addServiceTileBtn")?.addEventListener("click", () => {
   const current = getServiceTilesFromUI();
-  current.push({ title: "New Info Card", subtitle: "Details & help", actionUrl: "https://" });
+  current.push({ title: "New card", subtitle: "", actionUrl: "" });
   renderServiceTiles(current);
+  setUnsaved("experience", true);
 });
 
 $$(".exp-tab").forEach((tab) => {
@@ -2152,7 +1706,6 @@ async function saveGuestExperience(syncToTvs = true) {
   const siteId = state.selectedSiteId;
   const siteName = state.sites.find((site) => site.id === siteId)?.name || "Selected location";
   try {
-    if (syncToTvs && !await reviewScope("administration", "location", `Publish branding · ${siteName}`, "Publish and queue", siteId)) return;
     if (state.selectedSiteId !== siteId) return;
     const result = await api("/api/v1/admin/guest-experience", {
       method: "PATCH",
@@ -2172,12 +1725,15 @@ async function saveGuestExperience(syncToTvs = true) {
         queue_sync: syncToTvs
       })
     });
-    if (state.selectedSiteId === siteId) state.experience = result.profile;
+    if (state.selectedSiteId === siteId) {
+      state.experience = result.profile;
+      setUnsaved("experience", false);
+    }
     if (syncToTvs) {
       const count = result.pushedDevices || 0;
-      showToast(count > 0 ? `Home branding published & queued on ${count} online TV${count === 1 ? "" : "s"}.` : `Home branding saved (no online TVs currently assigned to this location).`, "success");
+      showToast(count > 0 ? `Saved. ${count} TV${count === 1 ? " is" : "s are"} getting it now.` : "Saved. No TVs are online at this location.", "success");
     } else {
-      showToast("Home branding saved · immediate TV sync postponed", "success");
+      showToast("Saved. TVs get it the next time settings are sent.", "success");
     }
   } catch (error) {
     $("#experienceError").textContent = error.message;
@@ -2190,14 +1746,13 @@ $("#experienceForm").addEventListener("submit", (event) => {
   saveGuestExperience(true);
 });
 
-$("#saveExperienceTopBtn")?.addEventListener("click", () => saveGuestExperience(true));
-$("#saveExperienceDraftTopBtn")?.addEventListener("click", () => saveGuestExperience(false));
 $("#saveExperienceDraftBtn")?.addEventListener("click", () => saveGuestExperience(false));
 
 $("#experienceSite").addEventListener("change", async (event) => {
+  if (!canLeave()) { event.target.value = state.selectedSiteId || ""; return; }
   state.selectedSiteId = event.target.value || null;
-  renderOperatorScope();
   $("#experienceError").textContent = "";
+  setUnsaved("experience", false);
   try {
     await loadExperience();
     renderExperience();
@@ -2259,11 +1814,12 @@ $("#siteForm").addEventListener("submit", async (event) => {
 $("#unpairDevice").addEventListener("click", async () => {
   const id = $("#deviceId").value;
   const device = state.devices.find((item) => item.id === id);
-  if (!device || !confirm(`Remove pairing for ${device.name}? The TV will need a new pairing code to reconnect.`)) return;
+  if (!device || !confirm(`Remove ${device.name}? It needs a new pairing code to come back.`)) return;
   $("#deviceError").textContent = "";
   try {
     await api(`/api/v1/admin/devices/${id}`, { method: "DELETE" });
-    showToast("Device pairing removed", "success");
+    showToast("TV removed", "success");
+    setUnsaved("device-editor", false);
     await loadDevices();
     showView("devices");
   } catch (error) {
@@ -2311,13 +1867,10 @@ $("#deployButton").addEventListener("click", async () => {
   try {
     const device = state.devices.find((item) => item.id === deviceId);
     const app = state.apps.find((item) => item.id === appId);
-    if ((pilot("fleet") || pilot("administration")) && !await reviewOperatorAction({
-      title: `Queue install · ${app?.name || "Managed app"}`, summary: `1 device · ${device?.name || "Selected device"}`, action: "Queue install"
-    })) return;
     await api(`/api/v1/admin/devices/${deviceId}/commands`, {
       method: "POST", body: JSON.stringify({ appId })
     });
-    toast("Install request queued for the TV");
+    toast("The TV is installing it.");
   } catch (error) { $("#deviceError").textContent = error.message; }
 });
 
@@ -2328,23 +1881,38 @@ $("#signOut").addEventListener("click", () => {
 });
 $("#pairButton").addEventListener("click", () => showView("pair"));
 $$("[data-open-pair]").forEach((button) => button.addEventListener("click", () => showView("pair")));
-$$("[data-view-button]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewButton)));
-$$("[data-view-jump]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewJump)));
 $$("[data-trigger-click]").forEach((button) => button.addEventListener("click", () => $(button.dataset.triggerClick)?.click()));
-$$(".nav[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
+$$(".nav").forEach((button) => button.addEventListener("click", () => showView(SECTION_HOME[button.dataset.section])));
+$$(".tabs").forEach((row) => {
+  const tabs = [...row.querySelectorAll(".tab")];
+  tabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
+  row.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(event.target);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (index < 0 || next === undefined) return;
+    event.preventDefault();
+    const tab = tabs[(next + tabs.length) % tabs.length];
+    showView(tab.dataset.view);
+    tab.focus();
+  });
+});
 
-// User Profile & Settings navigation
-$("#userChipBtn")?.addEventListener("click", () => showView("settings"));
-$("#userChipBtn")?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    showView("settings");
-  }
+// Menus close when an item is picked, on a tap anywhere else, and with Escape.
+document.addEventListener("click", (event) => {
+  const inside = event.target.closest("details.menu");
+  $$("details.menu[open]").forEach((menu) => {
+    if (menu !== inside || event.target.closest(".menu-list :is(button, a)")) menu.open = false;
+  });
+});
+document.addEventListener("keydown", (event) => {
+  const open = event.key === "Escape" && $("details.menu[open]");
+  if (!open) return;
+  open.open = false;
+  open.querySelector("summary").focus();
 });
 
 // Command Palette Navigation & Search
 $("#globalSearchTriggerBtn")?.addEventListener("click", openCommandPalette);
-$("#mobileSearchBtn")?.addEventListener("click", openCommandPalette);
 $("#closeCommandPaletteBtn")?.addEventListener("click", closeCommandPalette);
 $("#commandSearchInput")?.addEventListener("input", (e) => renderCommandResults(e.target.value));
 
@@ -2394,27 +1962,7 @@ $$(".settings-tab").forEach((tab) => {
   });
 });
 
-$$(".theme-choice-card").forEach((card) => {
-  card.addEventListener("click", () => {
-    const theme = card.dataset.themePick;
-    applyTheme(theme);
-    showToast(`Theme switched to ${theme === "dark" ? "Dark Luxury" : (theme === "midnight" ? "Midnight OLED" : "Clean Light")}`, "info");
-  });
-});
-
-$$(".accent-pill-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const accent = btn.dataset.accentPick;
-    const curTheme = document.documentElement.getAttribute("data-theme") || "dark";
-    applyTheme(curTheme, accent);
-    showToast(`Accent palette updated to ${accent}`, "info");
-  });
-});
-
-$("#hubDensityMode")?.addEventListener("change", (e) => {
-  const density = e.target.value || "comfortable";
-  applyTheme(undefined, undefined, density);
-});
+$$("[data-theme-pick]").forEach((button) => button.addEventListener("click", () => applyTheme(button.dataset.themePick)));
 
 $("#hubRefreshInterval")?.addEventListener("change", (e) => {
   const raw = Number(e.target.value);
@@ -2423,13 +1971,12 @@ $("#hubRefreshInterval")?.addEventListener("change", (e) => {
   restartPollingIntervals();
 });
 
-$("#saveAllSettingsBtn")?.addEventListener("click", () => {
+function saveSettingsForm() {
   const rawRefresh = Number($("#hubRefreshInterval")?.value ?? DEFAULT_SETTINGS.refreshInterval);
   const normalizedRefresh = rawRefresh === 0 ? 0 : Math.max(3, Number.isFinite(rawRefresh) ? rawRefresh : 5);
   const updated = {
     refreshInterval: normalizedRefresh,
     startDestination: $("#defaultStartDestination")?.value || DEFAULT_SETTINGS.startDestination,
-    themeMode: $("#defaultThemeMode")?.value || DEFAULT_SETTINGS.themeMode,
     osdTimeout: Number($("#defaultOsdTimeout")?.value || 8),
     captionsLanguage: $("#defaultCaptionsLanguage")?.value || "en",
     appLanguage: $("#defaultAppLanguage")?.value || "en",
@@ -2444,14 +1991,15 @@ $("#saveAllSettingsBtn")?.addEventListener("click", () => {
     providerFeedUrl: $("#providerFeedUrl")?.value || DEFAULT_SETTINGS.providerFeedUrl,
     providerPreBuffer: Number($("#providerPreBuffer")?.value ?? 0.5),
     providerPostBuffer: Number($("#providerPostBuffer")?.value ?? 0.5),
-    streamHealthTimeout: Number($("#streamHealthTimeout")?.value || 6),
-
-    hubDensity: $("#hubDensityMode")?.value || "comfortable"
+    streamHealthTimeout: Number($("#streamHealthTimeout")?.value || 6)
   };
   saveSettings(updated);
-  applyTheme(undefined, undefined, updated.hubDensity);
   restartPollingIntervals();
-  showToast("All Hub settings saved successfully!", "success");
+  setUnsaved("settings", false);
+}
+$("#saveAllSettingsBtn").addEventListener("click", () => {
+  saveSettingsForm();
+  showToast("Saved.", "success");
 });
 
 $("#pingHealthBtn")?.addEventListener("click", pingGateway);
@@ -2464,10 +2012,9 @@ $("#importSettingsFileInput")?.addEventListener("change", (e) => {
 });
 
 $("#clearCacheBtn")?.addEventListener("click", () => {
-  if (confirm("Reset local storage and restore default preferences?")) {
+  if (confirm("Reset the settings on this page to the standard ones?")) {
     localStorage.removeItem(SETTINGS_KEY);
     localStorage.removeItem("glzhub-theme");
-    localStorage.removeItem("glzhub-accent");
     location.reload();
   }
 });
@@ -2483,7 +2030,6 @@ restartPollingIntervals();
 await loadPublicConfig();
 restoreSession();
 showApp();
-renderOperatorScope();
 if (state.session) {
   loadDevices().catch((err) => {
     console.warn("Session expired or rejected:", err);
@@ -2512,74 +2058,20 @@ async function loadRadioStations() {
 function renderRadioStations() {
   const container = $("#radioList");
   const empty = $("#radioEmpty");
-  container.innerHTML = "";
   empty.classList.toggle("hidden", state.stations.length > 0);
-
   const stations = state.stations.filter((station) => matchesCatalog("radio", station.name, station.station_code, station.genre));
-  if (state.stations.length && !stations.length) container.innerHTML = '<p class="operator-empty">No stations match your search.</p>';
-  if (stations.length > 0) {
-    const card = document.createElement("article");
-    card.className = "editor-card";
-    card.style.padding = "0";
-    card.style.overflow = "hidden";
-
-    card.innerHTML = `
-      <div style="padding: 14px 20px; background: var(--panel-header); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <div class="card-glyph-badge" style="width:34px; height:34px;">
-            <svg class="icon"><use href="#icon-radio"/></svg>
-          </div>
-          <div>
-            <h4 style="margin: 0; font-size: 14px;">Radio stations (${stations.length} of ${state.stations.length})</h4>
-            <small style="color: var(--text-muted); font-size: 11.5px;">Live audio streams broadcasted to GLZ Radio mobile and web engines</small>
-          </div>
-        </div>
-      </div>
-      <div style="max-height: 520px; overflow-y: auto;">
-        <table class="studio-table">
-          <thead>
-            <tr>
-              <th>Station Name</th>
-              <th style="width: 140px;">Station Code</th>
-              <th style="width: 130px;">Genre</th>
-              <th>Audio Stream URL</th>
-              <th style="width: 150px; text-align: right;">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${stations.map((station) => `
-              <tr>
-                <td style="font-weight: 600; color: var(--text-main);">
-                  <div style="display: flex; align-items: center; gap: 10px;">
-                    ${station.logo_url ? `<img src="${escapeHtml(station.logo_url)}" style="width: 24px; height: 24px; object-fit: contain; border-radius: 4px;" onerror="this.style.display='none'">` : ''}
-                    <span>${escapeHtml(station.name)}${station.is_active === false ? ' <small class="meta-pill">Inactive</small>' : ""}</span>
-                  </div>
-                </td>
-                <td><code style="color: var(--accent); font-weight: 700;">${escapeHtml(station.station_code)}</code></td>
-                <td><span class="meta-pill">${escapeHtml(station.genre)}</span></td>
-                <td>
-                  <a href="${escapeHtml(station.stream_url)}" target="_blank" style="font-family: var(--font-mono); font-size: 11.5px; max-width: 300px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(station.stream_url)}</a>
-                </td>
-                <td style="text-align: right;">
-                  <div style="display: flex; gap: 6px; justify-content: flex-end; align-items: center;">
-                    <button type="button" class="secondary small-btn preview-radio-stream" data-url="${escapeHtml(station.stream_url)}" data-name="${escapeHtml(station.name)}">Listen</button>
-                    <button type="button" class="secondary small-btn edit-radio" data-id="${station.id}">Edit</button>
-                    <button type="button" class="danger-button small-btn delete-radio" data-id="${station.id}">Delete</button>
-                  </div>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-    container.appendChild(card);
-  }
+  const html = stations.map((station) => listRow({
+    cls: "edit-radio", attrs: `data-id="${station.id}"`,
+    lead: station.logo_url ? `<img class="row-logo" src="${escapeHtml(station.logo_url)}" alt="" loading="lazy">` : '<span class="row-logo"><svg class="icon"><use href="#icon-radio"/></svg></span>',
+    title: escapeHtml(station.name), sub: escapeHtml([station.genre, station.station_code, station.is_active === false && "hidden"].filter(Boolean).join(", ")),
+    actions: `<button type="button" class="secondary preview-radio-stream" data-url="${escapeHtml(station.stream_url)}" data-name="${escapeHtml(station.name)}">Listen</button>`,
+    menu: `<button type="button" class="danger delete-radio" data-id="${station.id}">Delete</button>`
+  })).join("");
+  if (!setHtml(container, html || (state.stations.length ? '<p class="list-empty">No stations match.</p>' : ""))) return;
 
   $$(".preview-radio-stream").forEach((btn) => btn.addEventListener("click", () => previewStream(btn.dataset.url, btn.dataset.name, true)));
   $$(".edit-radio").forEach((btn) => btn.addEventListener("click", () => openRadioDialog(btn.dataset.id)));
   $$(".delete-radio").forEach((btn) => btn.addEventListener("click", () => deleteRadioStation(btn.dataset.id)));
-  updateNavBadges();
 }
 
 function openRadioDialog(id = null) {
@@ -2592,9 +2084,8 @@ function openRadioDialog(id = null) {
   $("#radioBitrate").value = station ? station.bitrate : 128;
   $("#radioStreamUrl").value = station ? station.stream_url : "";
   $("#radioLogoUrl").value = station ? station.logo_url || "" : "";
-  $("#radioActiveField").classList.toggle("hidden", !pilot("library"));
   $("#radioActive").checked = station?.is_active !== false;
-  $("#radioDialogTitle").textContent = station ? "Edit radio station" : "Add radio station";
+  $("#radioDialogTitle").textContent = station ? "Edit station" : "Add station";
   $("#radioError").textContent = "";
   dialog.showModal();
 }
@@ -2613,10 +2104,9 @@ $("#radioForm")?.addEventListener("submit", async (event) => {
     bitrate: Number($("#radioBitrate").value),
     streamUrl: $("#radioStreamUrl").value,
     logoUrl: $("#radioLogoUrl").value || null,
-    ...(pilot("library") ? { is_active: $("#radioActive").checked } : {})
+    is_active: $("#radioActive").checked
   };
   try {
-    if (!await reviewScope("library", "shared", "Save radio station", "Save station")) return;
     if (id) {
       await api(`/api/v1/admin/radio-stations/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
     } else {
@@ -2631,9 +2121,8 @@ $("#radioForm")?.addEventListener("submit", async (event) => {
 });
 
 async function deleteRadioStation(id) {
-  if (!pilot("library") && !confirm("Are you sure you want to delete this radio station?")) return;
+  if (!confirm("Delete this station?")) return;
   try {
-    if (!await reviewScope("library", "shared", "Delete radio station", "Delete station")) return;
     await api(`/api/v1/admin/radio-stations/${id}`, { method: "DELETE" });
     toast("Radio station deleted.");
     await loadRadioStations();
@@ -2658,24 +2147,20 @@ function renderMovies() {
   if (!container || !empty) return;
   empty.classList.toggle("hidden", state.movies.length > 0);
   const movies = state.movies.filter((movie) => matchesCatalog("movies", movie.title, movie.release_year, ...(movie.genres || [])));
-  container.innerHTML = movies.map((movie) => `
-    <article class="movie-admin-card ${movie.is_active && movie.show_on_home ? "" : "movie-muted"}">
-      <div class="movie-admin-poster">
-        ${movie.poster_url ? `<img src="${escapeHtml(movie.poster_url)}" alt="" loading="lazy">` : `<div class="movie-poster-placeholder"><svg class="icon-lg"><use href="#icon-play"/></svg></div>`}
-        <span class="movie-visibility-badge">${movie.is_active ? (movie.show_on_home ? "On Home" : "Hidden from Home") : "Inactive"}</span>
-      </div>
-      <div class="movie-admin-copy">
-        <h4>${escapeHtml(movie.title)}${youtubeLinkKind(movie.stream_url) ? ` <span class="movie-source-badge">${{ video: "YouTube", live: "YouTube Live", playlist: "YouTube Playlist" }[youtubeLinkKind(movie.stream_url)]}</span>` : ""}</h4>
-        <p>${[movie.release_year, movie.runtime_minutes ? `${movie.runtime_minutes} min` : "", ...(movie.genres || []).slice(0, 2)].filter(Boolean).map((value) => escapeHtml(String(value))).join(" · ") || "Movie stream"}</p>
-        <small>${escapeHtml(movie.description || "No description yet.")}</small>
-        <div class="movie-admin-actions">
-          <button class="secondary small-btn preview-movie" data-id="${movie.id}">Preview</button>
-          <button class="secondary small-btn toggle-movie-home" data-id="${movie.id}">${movie.show_on_home ? "Take off Home" : "Show on Home"}</button>
-          <button class="primary small-btn edit-movie" data-id="${movie.id}">Edit</button>
-        </div>
-      </div>
-    </article>
-  `).join("") || (state.movies.length ? '<p class="operator-empty">No movies match your search.</p>' : "");
+  const html = movies.map((movie) => {
+    const kind = { video: "YouTube", live: "YouTube live", playlist: "YouTube playlist" }[youtubeLinkKind(movie.stream_url)];
+    const attrs = `data-id="${movie.id}"`;
+    return listRow({
+      cls: "edit-movie", attrs,
+      lead: movie.poster_url ? `<img class="row-poster" src="${escapeHtml(movie.poster_url)}" alt="" loading="lazy">` : '<span class="row-poster"><svg class="icon"><use href="#icon-play"/></svg></span>',
+      title: escapeHtml(movie.title),
+      sub: escapeHtml([movie.release_year, movie.runtime_minutes && `${movie.runtime_minutes} min`, ...(movie.genres || []).slice(0, 2), kind].filter(Boolean).join(", ")),
+      cells: `<span class="tag${movie.is_active && movie.show_on_home ? " tag-on" : ""}">${movie.is_active ? (movie.show_on_home ? "On Home" : "Not on Home") : "Off"}</span>`,
+      menu: `<button type="button" class="preview-movie" ${attrs}>Play</button>
+        <button type="button" class="toggle-movie-home" ${attrs}>${movie.show_on_home ? "Take off Home" : "Show on Home"}</button>`
+    });
+  }).join("");
+  if (!setHtml(container, html || (state.movies.length ? '<p class="list-empty">No movies match.</p>' : ""))) return;
   $$(".edit-movie").forEach((button) => button.addEventListener("click", () => openMovieDialog(button.dataset.id)));
   $$(".preview-movie").forEach((button) => button.addEventListener("click", () => {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
@@ -2688,13 +2173,11 @@ function renderMovies() {
     const movie = state.movies.find((item) => item.id === button.dataset.id);
     if (!movie) return;
     try {
-      if (!await reviewScope("library", "fleet", "Change Home movie visibility", "Save visibility")) return;
       await api(`/api/v1/admin/movies/${movie.id}`, { method: "PATCH", body: JSON.stringify({ showOnHome: !movie.show_on_home }) });
       await loadMovies();
       showToast(movie.show_on_home ? "Movie removed from TV Home." : "Movie added to TV Home.", "success");
     } catch (error) { showToast(error.message, "error"); }
   }));
-  updateNavBadges();
 }
 
 function openMovieDialog(id = null) {
@@ -2715,7 +2198,7 @@ function openMovieDialog(id = null) {
   $("#movieYouTubeLive").checked = (movie?.genres || []).some((g) => /^live( stream)?$/i.test(g)) || youtubeLinkKind(movie?.stream_url) === "live";
   syncYouTubeRow();
   $("#movieDialogTitle").textContent = movie ? "Edit movie" : "Add movie";
-  $("#movieMetadataStatus").textContent = "Searches TMDB for current movie data; every field remains editable.";
+  $("#movieMetadataStatus").textContent = "From TMDB. You can still change everything.";
   $("#movieMetadataResults").classList.add("hidden");
   state.movieMetadataResults = [];
   $("#movieError").textContent = "";
@@ -2793,7 +2276,7 @@ $("#movieMetadataResults")?.addEventListener("change", (event) => {
   const match = state.movieMetadataResults[Number(event.target.value)];
   if (!match) return;
   applyMovieMetadata(match);
-  $("#movieMetadataStatus").textContent = "Selected TMDB match applied. Review before saving.";
+  $("#movieMetadataStatus").textContent = "Filled in. Check it before saving.";
 });
 
 function applyMovieMetadata(match, fallbackTitle = "") {
@@ -2831,19 +2314,17 @@ $("#movieForm")?.addEventListener("submit", async (event) => {
     showOnHome: $("#movieShowOnHome").checked
   };
   try {
-    if (!await reviewScope("library", "fleet", "Save movie", "Save movie")) return;
     await api(id ? `/api/v1/admin/movies/${id}` : "/api/v1/admin/movies", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
     $("#movieDialog").close();
     await loadMovies();
-    showToast("Movie saved. Device catalog versions updated.", "success");
+    showToast("Movie saved.", "success");
   } catch (error) { $("#movieError").textContent = error.message; }
 });
 
 $("#deleteMovieButton")?.addEventListener("click", async () => {
   const id = $("#movieId").value;
-  if (!id || (!pilot("library") && !confirm("Delete this movie from GLZ Hub?"))) return;
+  if (!id || !confirm("Delete this movie?")) return;
   try {
-    if (!await reviewScope("library", "fleet", "Delete movie", "Delete movie")) return;
     await api(`/api/v1/admin/movies/${id}`, { method: "DELETE" });
     $("#movieDialog").close();
     await loadMovies();
@@ -2913,32 +2394,32 @@ async function sortAndPersistPlaylistByChannelNumber(playlistId, { silent = fals
   sorted.forEach((item, idx) => { item.position = idx + 1; });
   playlist.playlist_items = sorted;
   renderPlaylists();
-  if (!silent) toast("Playlist sorted by channel number.");
+  if (!silent) toast("Sorted by channel number.");
   return true;
 }
 
 function getPlaylistUsageSummary(playlistId) {
   const parts = [];
   const tvCount = (state.devices || []).filter((d) => d.assigned_playlist_id === playlistId).length;
-  const groupCount = (state.boxGroups || []).filter((g) => g.playlist_id === playlistId).length;
+  const groupCount = (state.groups || []).filter((g) => g.playlist_id === playlistId).length;
   const viewerCount = (state.webViewers || []).filter((v) => v.playlist_id === playlistId).length;
   if (tvCount > 0) parts.push(`${tvCount} TV${tvCount === 1 ? "" : "s"}`);
   if (groupCount > 0) parts.push(`${groupCount} group${groupCount === 1 ? "" : "s"}`);
-  if (viewerCount > 0) parts.push(`${viewerCount} web`);
-  return parts.join(" • ");
+  if (viewerCount > 0) parts.push(`${viewerCount} viewer${viewerCount === 1 ? "" : "s"}`);
+  return parts.length ? `on ${parts.join(", ")}` : "";
 }
 
 async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeline = false } = {}) {
   const playlist = state.playlists.find((p) => p.id === playlistId);
   const items = playlist?.playlist_items || [];
   if (!playlist || !items.length) {
-    const msg = "Add channels to this playlist first before syncing EPG.";
+    const msg = "Add channels to this lineup first.";
     showToast(msg, "error");
     if (onStatus) onStatus(msg, true);
     return null;
   }
-  showToast(`Syncing EPG for ${playlist.title}…`, "info");
-  if (onStatus) onStatus(`Streaming & matching Master + Big EPG sources for ${playlist.title}…`, false);
+  showToast(`Updating the guide of ${playlist.title}…`, "info");
+  if (onStatus) onStatus(`Updating the guide of ${playlist.title}…`, false);
   try {
     if (typeof DecompressionStream !== "undefined") {
       const [poolRes, guideRes] = await Promise.all([
@@ -2988,7 +2469,7 @@ async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeli
       await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" }).catch(() => {});
       const autoNote = filtered.autoMatchedItems.size > 0 ? ` · auto-matched ${filtered.autoMatchedItems.size} tvg-id${filtered.autoMatchedItems.size === 1 ? "" : "s"}` : "";
       const normNote = filtered.rewrittenCount > 0 ? ` · ${filtered.rewrittenCount} normalized` : "";
-      const summary = `EPG synced: ${filtered.matchedItemCount}/${filtered.totalItems} channels · ${filtered.programmeCount} programmes${normNote}${autoNote}.`;
+      const summary = `Guide updated: ${filtered.matchedItemCount} of ${filtered.totalItems} channels${normNote}${autoNote}.`;
       showToast(summary, "success");
       await loadPlaylists();
       if (reloadTimeline && epgState.playlistId === playlistId) {
@@ -3001,13 +2482,13 @@ async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeli
 
     const res = await api(`/api/v1/admin/playlists/${playlistId}/sync-pool-epg`, { method: "POST", body: JSON.stringify({}) });
     const autoNote = res.autoMatchedTvgIds > 0 ? ` · auto-matched ${res.autoMatchedTvgIds} tvg-id${res.autoMatchedTvgIds === 1 ? "" : "s"}` : "";
-    const summary = `EPG synced: ${res.channelCount} channels · ${res.programmeCount} programmes${autoNote}.`;
+    const summary = `Guide updated: ${res.channelCount} channels${autoNote}.`;
     showToast(summary, "success");
     await loadPlaylists();
     if (reloadTimeline && epgState.playlistId === playlistId) await loadManagedEpg(playlistId);
     return res;
   } catch (error) {
-    const errMsg = error.message || "Failed to sync EPG from Master/Big Sources.";
+    const errMsg = error.message || "Could not update the guide.";
     showToast(errMsg, "error");
     if (onStatus) onStatus(errMsg, true);
     return null;
@@ -3026,36 +2507,15 @@ async function showEpgPublishReport(results) {
 
 async function publishAllPlaylistsEpg() {
   if (!state.playlists.length) await loadPlaylists().catch(() => {});
-  const reviewed = guidePilot();
-  const targets = (state.playlists || []).filter((p) => (!reviewed || p.target_app !== "radio") &&
-    Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
+  const targets = (state.playlists || []).filter((p) => Array.isArray(p.playlist_items) && p.playlist_items.length > 0);
   if (!targets.length) {
-    showToast("No playlists with channels found to publish EPG.", "error");
+    showToast("No lineup has channels yet.", "error");
     return;
   }
   const btn = $("#studioPublishAllEpgBtn");
   if (btn) btn.disabled = true;
   try {
-    if (reviewed) {
-      if (!await reviewOperatorAction({
-        title: "Rebuild and publish guides", summary: `${targets.length} playlists · Device pushes are reviewed separately.`,
-        targets: targets.map((playlist) => playlist.title), action: "Publish guides"
-      })) return;
-      const results = [];
-      for (const [index, playlist] of targets.entries()) {
-        showToast(`Publishing ${index + 1} of ${targets.length} · ${playlist.title}`, "info");
-        try {
-          const res = await api(`/api/v1/admin/playlists/${playlist.id}/sync-pool-epg`, { method: "POST", body: "{}" });
-          results.push({ title: playlist.title, matched: res.matchedItemCount, total: res.totalItems, failedSources: res.failedSources });
-        } catch (error) {
-          results.push({ title: playlist.title, error: error.message });
-        }
-      }
-      await loadPlaylists();
-      await showEpgPublishReport(results);
-      return;
-    }
-    showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
+    showToast(`Publishing ${targets.length} guide${targets.length === 1 ? "" : "s"}…`, "info");
     if (typeof DecompressionStream !== "undefined") {
       const poolRes = await api("/api/v1/admin/channel-pool/sources").catch(() => ({ sources: [] }));
       const baseUrls = [GLZ_MASTER_EPG_URL];
@@ -3075,7 +2535,7 @@ async function publishAllPlaylistsEpg() {
       for (let i = 0; i < targets.length; i++) {
         const pl = targets[i];
         const items = pl.playlist_items || [];
-        showToast(`Publishing EPG (${i + 1}/${targets.length}): ${pl.title}…`, "info");
+        showToast(`Publishing ${i + 1} of ${targets.length}: ${pl.title}…`, "info");
         try {
           const guideRes = await api(`/api/v1/admin/playlists/${pl.id}/guide`).catch(() => ({ guide: null }));
           const urlSet = new Set(baseUrls);
@@ -3125,9 +2585,11 @@ async function publishAllPlaylistsEpg() {
         }
       }
       await loadPlaylists();
-      if (epgState.playlistId && !$("#studioEpgPanel")?.classList.contains("hidden")) {
+      if (epgState.playlistId && currentView === "epg" && !$("#guideDetail").classList.contains("hidden")) {
         await loadManagedEpg(epgState.playlistId);
       }
+      epgState.doc = null;
+      if (currentView === "epg" && $("#guideDetail").classList.contains("hidden")) openGuideHome();
       await showEpgPublishReport(results);
       return;
     }
@@ -3138,7 +2600,7 @@ async function publishAllPlaylistsEpg() {
       title: r.title, error: r.ok ? "" : r.error || "Unknown error.", matched: r.matchedItemCount, total: r.totalItems
     })));
   } catch (error) {
-    showToast(error.message || "Failed to publish EPG for all playlists.", "error");
+    showToast(error.message || "Could not publish the guides.", "error");
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3169,11 +2631,17 @@ function playlistPolicyLabel(policy) {
   return "Regional Auto";
 }
 
+const phoneWidth = window.matchMedia("(max-width: 768px)");
+phoneWidth.addEventListener("change", () => { if (currentView === "studio") renderPlaylists(); });
+$("#studioLineupSelect").addEventListener("change", (event) => {
+  state.selectedStudioPlaylistId = event.target.value;
+  renderPlaylists();
+});
+
 function renderPlaylists() {
   const container = $("#playlistList");
   const sidebar = $("#studioSidebar");
   const workspace = $("#studioWorkspace");
-  const countBadge = $("#studioPlaylistCount");
   const selector = $("#studioPlaylistSelector");
   const empty = $("#studioEmpty");
   const pageScroll = { x: window.scrollX, y: window.scrollY };
@@ -3190,16 +2658,15 @@ function renderPlaylists() {
     }
   ]));
   container.innerHTML = "";
+  $("#studioLineupActions").innerHTML = "";
   empty.classList.toggle("hidden", state.playlists.length > 0);
-  if (countBadge) countBadge.textContent = String(state.playlists.length);
-  if ($("#studioTabLineupsCount")) $("#studioTabLineupsCount").textContent = String(state.playlists.length);
   if (typeof renderBigPoolTargetChips === "function") renderBigPoolTargetChips();
 
+  $("#studioLineupPicker").classList.toggle("hidden", state.playlists.length < 2);
   if (!state.playlists.length) {
     if (sidebar) sidebar.classList.add("hidden");
     if (workspace) workspace.classList.add("no-sidebar");
     if (selector) selector.innerHTML = "";
-    updateNavBadges();
     return;
   }
 
@@ -3209,34 +2676,18 @@ function renderPlaylists() {
 
   if (sidebar) sidebar.classList.remove("hidden");
   if (workspace) workspace.classList.remove("no-sidebar");
-  if (selector) {
-    selector.innerHTML = state.playlists.map((pl) => {
-      const count = Array.isArray(pl.playlist_items) ? pl.playlist_items.length : 0;
-      const isActive = state.selectedStudioPlaylistId === pl.id;
-      const usage = getPlaylistUsageSummary(pl.id);
-      return `
-        <button type="button" class="studio-playlist-tab${isActive ? " is-active" : ""}" data-select-playlist="${escapeHtml(pl.id)}" aria-pressed="${isActive}">
-          <div class="studio-playlist-tab-top">
-            <span class="studio-playlist-tab-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>
-            <span class="studio-badge ${usage ? "published" : ""}">${usage ? "In Use" : "Unassigned"}</span>
-          </div>
-          <div class="studio-playlist-tab-meta">
-            <span><strong>${count}</strong> ch</span>
-            ${usage ? `<span>• ${escapeHtml(usage)}</span>` : ""}
-          </div>
-        </button>
-      `;
-    }).join("");
-
-    selector.querySelectorAll("[data-select-playlist]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.selectedStudioPlaylistId = btn.dataset.selectPlaylist;
-        const wasFocused = document.activeElement === btn;
-        renderPlaylists();
-        if (wasFocused) selector.querySelector("[aria-pressed='true']")?.focus();
-      });
-    });
-  }
+  selector.innerHTML = state.playlists.map((entry) => `
+    <button type="button" class="studio-playlist-tab" data-select-playlist="${escapeHtml(entry.id)}" aria-pressed="${state.selectedStudioPlaylistId === entry.id}">
+      <strong>${escapeHtml(entry.title)}</strong>
+      <small>${(entry.playlist_items || []).length} channels, ${escapeHtml(getPlaylistUsageSummary(entry.id) || "not in use")}</small>
+    </button>`).join("");
+  $("#studioLineupSelect").innerHTML = state.playlists.map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.title)}, ${(entry.playlist_items || []).length} channels</option>`).join("");
+  $("#studioLineupSelect").value = state.selectedStudioPlaylistId;
+  selector.querySelectorAll("[data-select-playlist]").forEach((btn) => btn.addEventListener("click", () => {
+    state.selectedStudioPlaylistId = btn.dataset.selectPlaylist;
+    renderPlaylists();
+    selector.querySelector("[aria-pressed='true']")?.focus();
+  }));
 
   const pl = state.playlists.find((entry) => entry.id === state.selectedStudioPlaylistId) || state.playlists[0];
   const card = document.createElement("article");
@@ -3244,95 +2695,84 @@ function renderPlaylists() {
   card.dataset.playlistId = pl.id;
   const items = sortPlaylistItemsByChannelNumber(pl.playlist_items);
   const usage = getPlaylistUsageSummary(pl.id);
-  const policy = resolvePlaylistPolicyClient(pl);
   const epgMappedCount = items.filter((i) => String(i.metadata?.tvg_id || "").trim()).length;
   const groups = [...new Set(items.map((i) => String(i.metadata?.group || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
+  const missingIds = items.length - epgMappedCount;
+  $("#studioLineupActions").innerHTML = `
+    <details class="menu"><summary class="primary">Add</summary><div class="menu-list">
+      <button type="button" class="add-channel-item" data-id="${pl.id}">A channel</button>
+      <button type="button" class="add-from-pool" data-id="${pl.id}">Channels from the source</button>
+      <button type="button" class="add-from-playlist" data-id="${pl.id}">Channels from another lineup</button>
+      <button type="button" class="import-playlist" data-id="${pl.id}">Channels from an M3U file</button>
+      <hr>
+      <button type="button" class="new-lineup">A new lineup</button>
+    </div></details>
+    ${moreMenu(`
+      <button type="button" class="push-playlist" data-id="${pl.id}">Send to its TVs</button>
+      <button type="button" class="sync-pool-epg" data-id="${pl.id}">Update its guide</button>
+      <button type="button" class="edit-guide" data-id="${pl.id}">Open its guide</button>
+      <hr>
+      <button type="button" class="edit-playlist" data-id="${pl.id}">Lineup settings</button>
+      <button type="button" class="bulk-number-playlist" data-id="${pl.id}">Number channels automatically</button>
+      <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort by number</button>
+      <button type="button" class="duplicate-playlist" data-id="${pl.id}">Duplicate</button>
+      <hr>
+      <button type="button" class="live-export-playlist" data-id="${pl.id}">Link for other apps</button>
+      <button type="button" class="export-playlist" data-id="${pl.id}">Download as M3U</button>
+      <hr>
+      <button type="button" class="danger delete-playlist" data-id="${pl.id}">Delete this lineup</button>`)}`;
   card.innerHTML = `
-    <div class="studio-card-head">
-      <div style="display: flex; align-items: center; gap: 14px; min-width: 0;">
-        <div class="card-glyph-badge"><svg class="icon"><use href="#icon-studio"/></svg></div>
-        <div style="min-width: 0;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <h4 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text-main);">${escapeHtml(pl.title)}</h4>
-            <span class="playlist-policy-badge ${policy === "curated" ? "is-curated" : policy === "regional" ? "is-regional" : ""}">${escapeHtml(playlistPolicyLabel(policy))}</span>
-            <span class="status-pill ${usage ? "online" : "offline"}">${usage ? escapeHtml(usage) : "Unassigned"}</span>
-          </div>
-          <small style="color: var(--text-muted); margin-top: 4px; display: block;">${escapeHtml(pl.description || "No description")} • <strong>${items.length} channels</strong> • ${epgMappedCount}/${items.length} EPG IDs${pl.epg_url ? " • Guide live" : ""}</small>
-        </div>
-      </div>
-      <div class="studio-card-actions">
-        <details class="studio-actions-menu studio-menu-primary">
-          <summary>+ Add ▾</summary>
-          <div class="studio-actions-dropdown">
-            <button type="button" class="add-channel-item" data-id="${pl.id}">Add Channel Manually</button>
-            <button type="button" class="add-from-playlist" data-id="${pl.id}">Add from Another Playlist…</button>
-            <button type="button" class="add-from-pool" data-id="${pl.id}">Add from Channel Pool…</button>
-            <div class="studio-menu-divider"></div>
-            <button type="button" class="import-playlist" data-id="${pl.id}">Import M3U File…</button>
-          </div>
-        </details>
-        <details class="studio-actions-menu">
-          <summary>EPG ▾</summary>
-          <div class="studio-actions-dropdown">
-            <button type="button" class="sync-pool-epg" data-id="${pl.id}">${guidePilot() ? "Review Master guide preview" : "Sync EPG Now (Master + Pool)"}</button>
-            <button type="button" class="edit-guide" data-id="${pl.id}">Open in EPG Guide Tab</button>
-            <div class="studio-menu-divider"></div>
-            <button type="button" class="publish-all-epg">Publish EPG for All Playlists</button>
-          </div>
-        </details>
-        <button type="button" class="secondary push-playlist" data-id="${pl.id}">${guidePilot() ? "Review device push" : "Push to Fleet"}</button>
-        <details class="studio-actions-menu">
-          <summary>More ▾</summary>
-          <div class="studio-actions-dropdown">
-            <button type="button" class="edit-playlist" data-id="${pl.id}">Playlist Settings</button>
-            <button type="button" class="bulk-number-playlist" data-id="${pl.id}">Automatic Numbering (Preview)…</button>
-            <button type="button" class="sort-playlist-chno" data-id="${pl.id}">Sort Channels by CH #</button>
-            <button type="button" class="duplicate-playlist" data-id="${pl.id}">Duplicate Playlist</button>
-            <div class="studio-menu-divider"></div>
-            <button type="button" class="live-export-playlist" data-id="${pl.id}">Live M3U URL</button>
-            <button type="button" class="export-playlist" data-id="${pl.id}">Download M3U</button>
-            <div class="studio-menu-divider"></div>
-            <button type="button" class="studio-menu-danger delete-playlist" data-id="${pl.id}">Delete Playlist</button>
-          </div>
-        </details>
-      </div>
-    </div>
+    <p class="page-status">${escapeHtml([`${items.length} channels`, usage || "not in use", missingIds && `${missingIds} not matched to the guide`].filter(Boolean).join(", "))}</p>
     <div class="studio-toolbar">
-      <input class="playlist-filter" type="search" placeholder="Search channels, CH #, callsign, group, EPG ID, or URL…" autocomplete="off">
+      <input class="playlist-filter" type="search" placeholder="Find a channel" aria-label="Find a channel" autocomplete="off">
       <select class="playlist-group-filter" aria-label="Filter by group">
-        <option value="">All Groups (${groups.length})</option>
+        <option value="">All categories</option>
         ${groups.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("")}
       </select>
       <select class="playlist-vis-filter" aria-label="Filter by visibility">
-        <option value="">All Status</option>
-        <option value="visible">Visible</option>
+        <option value="">Shown and hidden</option>
+        <option value="visible">Shown</option>
         <option value="hidden">Hidden</option>
       </select>
-      <span class="studio-toolbar-count" data-total="${items.length}">Showing ${items.length} of ${items.length}</span>
+      <span class="studio-toolbar-count" data-total="${items.length}"></span>
     </div>
     <div>
       ${items.length === 0 ? `
         <div style="padding: 36px 24px; text-align: center; color: var(--text-muted); font-size: 13px;">
           <p style="margin:0 0 14px;">No channels in this lineup yet.</p>
           <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-            <button type="button" class="primary add-from-pool" data-id="${pl.id}">Pick from Channel Pool</button>
-            <button type="button" class="secondary import-playlist" data-id="${pl.id}">Import M3U File</button>
-            <button type="button" class="secondary add-channel-item" data-id="${pl.id}">+ Add Channel Manually</button>
+            <button type="button" class="primary add-from-pool" data-id="${pl.id}">Pick from the source</button>
+            <button type="button" class="secondary import-playlist" data-id="${pl.id}">Import an M3U file</button>
+            <button type="button" class="secondary add-channel-item" data-id="${pl.id}">Add a channel</button>
           </div>
         </div>
+      ` : phoneWidth.matches ? `
+        <div class="list">${items.map((item) => {
+          const meta = item.metadata || {};
+          const group = String(meta.group || "").trim();
+          const tvgId = String(meta.tvg_id || "").trim();
+          const number = String(meta.tvg_chno ?? meta.tvgChno ?? "");
+          const search = [item.title, item.media_url, group, tvgId, number, meta.callsign].filter(Boolean).join(" ").toLowerCase();
+          return `<div class="row studio-channel-row" data-search="${escapeHtml(search).replace(/"/g, "&quot;")}" data-group="${escapeHtml(group.toLowerCase())}" data-vis="${meta.hidden === true ? "hidden" : "visible"}">
+            <button type="button" class="row-main edit-playlist-item" data-item-id="${item.id}" data-playlist-id="${pl.id}">
+              <span class="row-number">${escapeHtml(number || "–")}</span>
+              <span class="row-text"><strong>${escapeHtml(item.title)}</strong><small${tvgId ? "" : ' class="tone-wait"'}>${escapeHtml([group, !tvgId && "not matched to the guide", meta.hidden && "hidden"].filter(Boolean).join(", ") || "No category")}</small></span>
+            </button>
+          </div>`;
+        }).join("")}</div>
       ` : `
         <div class="studio-table-wrap">
           <table class="studio-table">
             <thead>
               <tr>
-                <th>CH #</th>
+                <th>Number</th>
                 <th>Channel</th>
-                <th class="col-callsign-desktop" style="width:104px;">Callsign</th>
-                <th style="width:136px;">Group</th>
-                <th style="width:176px;">EPG ID</th>
-                <th style="width:88px;">Status</th>
-                <th style="width:112px;">Actions</th>
+                <th class="col-callsign-desktop" style="width:104px;">Call sign</th>
+                <th style="width:136px;">Category</th>
+                <th style="width:176px;">Guide ID</th>
+                <th style="width:88px;">On TVs</th>
+                <th style="width:76px;"></th>
               </tr>
             </thead>
             <tbody>
@@ -3345,13 +2785,12 @@ function renderPlaylists() {
                 return `<tr class="studio-channel-row" draggable="true" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-search="${escapeHtml(searchable).replace(/"/g, "&quot;")}" data-group="${escapeHtml(groupVal.toLowerCase())}" data-vis="${meta.hidden === true ? "hidden" : "visible"}">
                   <td><input class="studio-inline-field inline-channel-number" data-playlist-id="${pl.id}" data-item-id="${item.id}" size="${Math.max(4, channelNumber.length)}" value="${escapeHtml(channelNumber).replace(/"/g, "&quot;")}" aria-label="Channel number" placeholder="—" maxlength="20"></td>
                   <td><div class="studio-channel-title">${meta.tvg_logo ? `<img class="channel-logo-thumb" src="${escapeHtml(meta.tvg_logo)}" alt="">` : `<span class="channel-logo-thumb" style="display:inline-grid;place-items:center;"><svg class="icon" style="width:14px;height:14px;color:var(--text-muted);"><use href="#icon-screens"/></svg></span>`}<input class="studio-inline-field inline-channel-name" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(item.title)}" aria-label="Channel name" maxlength="120"></div></td>
-                  <td class="col-callsign-desktop"><input class="studio-inline-field inline-channel-callsign" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.callsign || "")}" aria-label="EPG Callsign" placeholder="Auto" maxlength="32"></td>
+                  <td class="col-callsign-desktop"><input class="studio-inline-field inline-channel-callsign" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(meta.callsign || "")}" aria-label="Call sign" placeholder="Auto" maxlength="32"></td>
                   <td><input class="studio-inline-field inline-channel-group" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(groupVal)}" aria-label="Channel group" placeholder="—" maxlength="100"></td>
-                  <td><div class="epg-id-cell"><span class="epg-dot ${tvgIdVal ? "epg-dot-ok" : "epg-dot-missing"}" title="${tvgIdVal ? "EPG ID mapped" : "No EPG ID mapped"}"></span><input class="studio-inline-field inline-channel-epg" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(tvgIdVal)}" aria-label="EPG ID" placeholder="—" maxlength="120"></div></td>
-                  <td><button type="button" class="status-pill ${meta.hidden ? "offline" : "online"} channel-visibility" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-hidden="${meta.hidden === true}">${meta.hidden ? "Hidden" : "Visible"}</button></td>
+                  <td><div class="epg-id-cell"><span class="epg-dot ${tvgIdVal ? "epg-dot-ok" : "epg-dot-missing"}" title="${tvgIdVal ? "Matched to the guide" : "Not matched to the guide"}"></span><input class="studio-inline-field inline-channel-epg" data-playlist-id="${pl.id}" data-item-id="${item.id}" value="${escapeHtml(tvgIdVal)}" aria-label="EPG ID" placeholder="—" maxlength="120"></div></td>
+                  <td><button type="button" class="status-pill ${meta.hidden ? "offline" : "online"} channel-visibility" data-playlist-id="${pl.id}" data-item-id="${item.id}" data-hidden="${meta.hidden === true}">${meta.hidden ? "Hidden" : "Shown"}</button></td>
                   <td>
                     <div style="display:flex;gap:6px;align-items:center;">
-                      <button type="button" class="secondary preview-channel-stream" data-url="${escapeHtml(item.media_url)}" data-title="${escapeHtml(item.title)}" style="padding:4px 8px;" title="Test Stream">Test</button>
                       <button type="button" class="secondary edit-playlist-item" data-item-id="${item.id}" data-playlist-id="${pl.id}" style="padding:4px 8px;">Edit</button>
                     </div>
                   </td>
@@ -3380,7 +2819,7 @@ function renderPlaylists() {
       if (ok) shown++;
     });
     const counter = targetCard.querySelector(".studio-toolbar-count");
-    if (counter) counter.textContent = `Showing ${shown} of ${counter.dataset.total || rows.length}`;
+    if (counter) counter.textContent = shown === rows.length ? "" : `${shown} of ${rows.length}`;
   };
 
   tableScroll.forEach((position, playlistId) => {
@@ -3398,31 +2837,22 @@ function renderPlaylists() {
   requestAnimationFrame(() => window.scrollTo(pageScroll.x, pageScroll.y));
 
   // Close Actions menu when clicking any item inside it
-  const closeMenus = () => $$(".studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
+  const closeMenus = () => $$("details.menu[open]").forEach((m) => m.removeAttribute("open"));
 
   $$(".preview-channel-stream").forEach((btn) => btn.addEventListener("click", (e) => {
     e.stopPropagation();
     previewStream(btn.dataset.url, btn.dataset.title, false);
   }));
-  card.querySelectorAll(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(card.dataset.playlistId); }));
+  $$(".bulk-number-playlist").forEach(btn => btn.addEventListener("click", () => { closeMenus(); openBulkNumbering(card.dataset.playlistId); }));
   $$(".edit-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openPlaylistDialog(btn.dataset.id); }));
   $$(".duplicate-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "duplicate", sourceId: btn.dataset.id }); }));
   $$(".add-from-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCopyFromPlaylistDialog(btn.dataset.id); }));
   $$(".add-from-pool").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); openCreatePlaylistDialog({ mode: "pool", targetPlaylistId: btn.dataset.id }); }));
   $$(".sync-pool-epg").forEach((btn) => btn.addEventListener("click", async () => {
     closeMenus();
-    if (guidePilot()) {
-      state.selectedStudioPlaylistId = btn.dataset.id;
-      switchStudioTab("epg");
-      epgNotice("Select Refresh Master preview to review updated listings.");
-      return;
-    }
     await syncSinglePlaylistEpg(btn.dataset.id);
   }));
-  $$(".publish-all-epg").forEach((btn) => btn.addEventListener("click", async () => {
-    closeMenus();
-    await publishAllPlaylistsEpg();
-  }));
+  $(".new-lineup")?.addEventListener("click", () => openCreatePlaylistDialog());
   $$(".add-channel-item").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
     $("#playlistId").value = btn.dataset.id;
@@ -3475,20 +2905,16 @@ function renderPlaylists() {
   $$(".export-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); exportPlaylist(btn.dataset.id); }));
   $$(".edit-guide").forEach((btn) => btn.addEventListener("click", () => {
     closeMenus();
-    state.selectedStudioPlaylistId = btn.dataset.id;
-    switchStudioTab("epg");
+    showView("epg");
+    openGuideDetail(btn.dataset.id);
   }));
   $$(".push-playlist").forEach((btn) => btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
-      if (guidePilot()) {
-        await guideDeliveryReview(btn.dataset.id, btn);
-        return;
-      }
       const result = await api(`/api/v1/admin/playlists/${btn.dataset.id}/push`, { method: "POST" });
       const count = result.totalDevices || result.pushedDevices || 0;
       const onlineCount = result.onlineDevices || 0;
-      showToast(count > 0 ? `Lineup queued for sync on ${count} TV${count === 1 ? "" : "s"} (${onlineCount} active now).` : `No TVs assigned to this lineup.`, count > 0 ? "success" : "warning");
+      showToast(count > 0 ? `Lineup sent to ${count} TV${count === 1 ? "" : "s"} (${onlineCount} active now).` : `No TV uses this lineup.`, count > 0 ? "success" : "warning");
       await loadDevices();
     } catch (error) { showToast(error.message, "error"); }
     finally { btn.disabled = false; }
@@ -3505,7 +2931,6 @@ function renderPlaylists() {
   $$(".playlist-group-filter, .playlist-vis-filter").forEach((sel) => sel.addEventListener("change", () => applyCardFilters(sel.closest(".studio-playlist-card"))));
   $$(".delete-playlist").forEach((btn) => btn.addEventListener("click", () => { closeMenus(); deletePlaylist(btn.dataset.id); }));
   wirePlaylistDragging();
-  updateNavBadges();
 }
 
 async function saveInlineChannelField(input) {
@@ -3700,7 +3125,7 @@ async function openLiveM3uExportDialog(playlistId = "") {
   if (!state.playlists.length) {
     await loadPlaylists().catch(() => {});
   }
-  scopeSelect.innerHTML = `<option value="">Current Working Lineup (All Published TV Playlists)</option>` + (state.playlists || []).map((pl) =>
+  scopeSelect.innerHTML = `<option value="">All lineups together</option>` + (state.playlists || []).map((pl) =>
     `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)} (${(pl.playlist_items || []).length} channels${pl.is_published ? "" : " · Draft"})</option>`
   ).join("");
   scopeSelect.value = playlistId || "";
@@ -3708,7 +3133,6 @@ async function openLiveM3uExportDialog(playlistId = "") {
   await refreshLiveM3uExportUrl();
 }
 
-$("#openLiveM3uExportBtn")?.addEventListener("click", () => openLiveM3uExportDialog(""));
 $$("[data-close-live-m3u]").forEach((btn) => btn.addEventListener("click", () => $("#liveM3uExportDialog")?.close()));
 $("#liveM3uScopeSelect")?.addEventListener("change", () => refreshLiveM3uExportUrl());
 $("#liveM3uIncludeEvents")?.addEventListener("change", () => refreshLiveM3uExportUrl());
@@ -3729,11 +3153,11 @@ $("#copyLiveM3uEpgBtn")?.addEventListener("click", async () => {
   if (!value) return;
   try {
     await navigator.clipboard.writeText(value);
-    showToast("XMLTV EPG URL copied to clipboard.", "success");
+    showToast("Guide link copied.", "success");
   } catch {
     $("#liveM3uEpgOutput")?.select();
     document.execCommand("copy");
-    showToast("XMLTV EPG URL copied.", "success");
+    showToast("Guide link copied.", "success");
   }
 });
 
@@ -3812,7 +3236,7 @@ function openPlaylistDialog(id = null) {
   $("#playlistArtworkUrl").value = pl ? pl.artwork_url || "" : "";
   $("#playlistEpgUrl").value = pl ? pl.epg_url || "" : "";
   $("#playlistPublished").checked = pl ? pl.is_published !== false : true;
-  $("#playlistDialogTitle").textContent = pl ? "Playlist settings" : "Add playlist";
+  $("#playlistDialogTitle").textContent = pl ? "Lineup settings" : "New lineup";
   $("#playlistError").textContent = "";
   dialog.showModal();
 }
@@ -3842,7 +3266,7 @@ $("#playlistForm")?.addEventListener("submit", async (event) => {
       if (created?.playlist?.id) state.selectedStudioPlaylistId = created.playlist.id;
     }
     $("#playlistDialog").close();
-    toast("TV playlist saved.");
+    toast("Lineup saved.");
     await loadPlaylists();
   } catch (error) {
     $("#playlistError").textContent = error.message;
@@ -3959,7 +3383,7 @@ async function renderStudioChannelPool() {
 
   // Server-backed Big Source Pool (fast search & group filter across 6,700+ channels)
   const reqId = ++studioModalPoolReqId;
-  listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12.5px;">Searching Big Source channel pool…</div>`;
+  listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:12.5px;">Searching…</div>`;
   try {
     const params = new URLSearchParams({ limit: "120", page: "1" });
     if (query) params.set("q", query);
@@ -3970,7 +3394,7 @@ async function renderStudioChannelPool() {
     const groupSel = $("#poolGroupFilter");
     if (groupSel && Array.isArray(data.groups)) {
       const prev = groupSel.value;
-      groupSel.innerHTML = `<option value="">All Groups (${data.groups.length})</option>` +
+      groupSel.innerHTML = `<option value="">All categories (${data.groups.length})</option>` +
         data.groups.map((g) => `<option value="${escapeHtml(g.name.toLowerCase())}">${escapeHtml(g.name)} (${g.count})</option>`).join("");
       groupSel.value = prev;
     }
@@ -3988,11 +3412,11 @@ async function renderStudioChannelPool() {
     }));
     const shownText = data.filtered > mapped.length
       ? `Showing top ${mapped.length} of ${data.filtered.toLocaleString()} matches (${data.total.toLocaleString()} total — narrow with search/group)`
-      : `Showing ${mapped.length} of ${data.total.toLocaleString()} Big Source channels`;
+      : `Showing ${mapped.length} of ${data.total.toLocaleString()} channels`;
     renderPoolModalRows(mapped, shownText);
   } catch (err) {
     if (reqId !== studioModalPoolReqId) return;
-    listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--danger);font-size:12.5px;">${escapeHtml(err.message || "Could not load Big Source pool.")}</div>`;
+    listEl.innerHTML = `<div style="padding:24px;text-align:center;color:var(--danger);font-size:12.5px;">${escapeHtml(err.message || "Could not load the source.")}</div>`;
   }
 }
 
@@ -4020,12 +3444,12 @@ function setCreatePlaylistMode(mode) {
   const submitBtn = $("#createPlaylistSubmitBtn");
   if (submitBtn) {
     submitBtn.textContent = isAddingToExisting
-      ? "Add Selected Channels"
+      ? "Add channels"
       : effectiveMode === "duplicate"
-        ? "Create Copy"
+        ? "Create lineup"
         : effectiveMode === "pool"
           ? "Create with Selected Channels"
-          : "Create Empty Playlist";
+          : "Create lineup";
   }
   if (effectiveMode === "pool") {
     renderStudioChannelPool();
@@ -4041,7 +3465,7 @@ function syncDuplicateSourcePreview() {
     return;
   }
   const count = Array.isArray(source.playlist_items) ? source.playlist_items.length : 0;
-  if (noteEl) noteEl.textContent = `Clones all ${count} channel${count === 1 ? "" : "s"}, EPG URL, channel numbers, callsigns, and logos from "${source.title}".`;
+  if (noteEl) noteEl.textContent = `Copies its ${count} channel${count === 1 ? "" : "s"}, with their numbers, logos and guide.`;
 }
 
 const copyFromPlaylistState = {
@@ -4095,7 +3519,7 @@ function refreshCopyPlaylistGroupOptions() {
     if (g) groups.add(g);
   }
   const sorted = [...groups].sort((a, b) => a.localeCompare(b));
-  select.innerHTML = `<option value="">All Groups (${sorted.length})</option>` +
+  select.innerHTML = `<option value="">All categories (${sorted.length})</option>` +
     sorted.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("");
   if (prev && sorted.some((g) => g.toLowerCase() === prev)) select.value = prev;
 }
@@ -4108,8 +3532,8 @@ function updateCopyPlaylistSummary() {
   const targetSummaryEl = $("#copyPlTargetSummary");
   if (targetSummaryEl) {
     targetSummaryEl.textContent = targetCount === 0
-      ? "Select at least 1 target playlist"
-      : `${targetCount} target playlist${targetCount === 1 ? "" : "s"} selected`;
+      ? "Choose a lineup"
+      : `${targetCount} lineup${targetCount === 1 ? "" : "s"} chosen`;
   }
   const submitBtn = $("#copyPlSubmitBtn");
   if (submitBtn) {
@@ -4145,7 +3569,7 @@ function renderCopyPlaylistChannels() {
   );
 
   if (!visible.length) {
-    listEl.innerHTML = `<div style="padding:28px 16px;text-align:center;color:var(--text-muted);font-size:13px;">${allCandidates.length ? "No channels match your filter." : "No channels available in the selected source playlist."}</div>`;
+    listEl.innerHTML = `<div style="padding:28px 16px;text-align:center;color:var(--text-muted);font-size:13px;">${allCandidates.length ? "No channels match your filter." : "That lineup has no channels."}</div>`;
     updateCopyPlaylistSummary();
     return;
   }
@@ -4170,7 +3594,7 @@ function renderCopyPlaylistChannels() {
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${chno ? `<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:rgba(59,130,246,0.18);color:#93c5fd;">CH ${escapeHtml(chno)}</span>` : ""}
             <strong style="font-size:13px;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.title || "Untitled")}</strong>
-            ${inTarget ? `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.15);color:#fbbf24;">Already in target</span>` : ""}
+            ${inTarget ? `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.15);color:#fbbf24;">Already there</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);margin-top:2px;">
             ${group ? `<span>${escapeHtml(group)}</span>` : ""}
@@ -4234,7 +3658,7 @@ function openCopyFromPlaylistDialog(targetPlaylistId) {
 
   const playlists = state.playlists || [];
   if (playlists.length < 2) {
-    showToast("Create at least one other playlist first, or use Channel Pool to add channels.", "info");
+    showToast("There is no other lineup yet.", "info");
     return;
   }
 
@@ -4246,15 +3670,15 @@ function openCopyFromPlaylistDialog(targetPlaylistId) {
   const subtitleEl = $("#copyPlSubtitle");
   if (subtitleEl) {
     subtitleEl.textContent = targetPl
-      ? `Cherry-pick channels from any playlist (or switch sources to combine multiple) and batch-add into "${targetPl.title}" or multiple playlists at once.`
-      : "Select channels from one or more existing playlists and batch-add them into target playlists.";
+      ? `Pick the channels, then the lineups to add them to.`
+      : "Pick the channels, then the lineups to add them to.";
   }
 
   const sourceSelect = $("#copyPlSourceSelect");
   const otherPlaylists = playlists.filter((p) => p.id !== copyFromPlaylistState.primaryTargetId);
   const totalOtherChannels = otherPlaylists.reduce((acc, p) => acc + (Array.isArray(p.playlist_items) ? p.playlist_items.length : 0), 0);
   sourceSelect.innerHTML =
-    `<option value="__all_others__">All Other Playlists (${totalOtherChannels} channels)</option>` +
+    `<option value="__all_others__">All other lineups (${totalOtherChannels} channels)</option>` +
     playlists.map((p) => {
       const cnt = Array.isArray(p.playlist_items) ? p.playlist_items.length : 0;
       const suffix = p.id === copyFromPlaylistState.primaryTargetId ? " (current)" : "";
@@ -4312,7 +3736,7 @@ if ($("#copyFromPlaylistDialog")) {
       return;
     }
     if (!targetIds.length) {
-      errorEl.textContent = "Select at least one target playlist.";
+      errorEl.textContent = "Choose a lineup to add to.";
       return;
     }
 
@@ -4381,13 +3805,11 @@ function openCreatePlaylistDialog({ mode = null, sourceId = null, targetPlaylist
   if ($("#createPlaylistNumberingPolicy")) $("#createPlaylistNumberingPolicy").value = "regional";
 
   if (isAddingToExisting && targetPl) {
-    $("#createPlaylistEyebrow").textContent = "CHANNEL POOL";
-    $("#createPlaylistHeading").textContent = `Add Channels to "${targetPl.title}"`;
-    $("#createPlaylistSubtitle").textContent = "Search your Big Source M3U or existing playlists and add channels with automatic EPG matching.";
+    $("#createPlaylistHeading").textContent = `Add to "${targetPl.title}"`;
+    $("#createPlaylistSubtitle").textContent = "Pick channels from the source or from another lineup.";
   } else {
-    $("#createPlaylistEyebrow").textContent = "NEW TV PLAYLIST";
-    $("#createPlaylistHeading").textContent = "Create Playlist";
-    $("#createPlaylistSubtitle").textContent = "Duplicate an existing lineup, cherry-pick channels from your Big Source pool, or start blank.";
+    $("#createPlaylistHeading").textContent = "Create lineup";
+    $("#createPlaylistSubtitle").textContent = "Copy a lineup, pick channels, or start empty.";
   }
 
   const sourceSelect = $("#createPlaylistSourceSelect");
@@ -4457,7 +3879,7 @@ $("#poolOriginSelect")?.addEventListener("change", () => {
   if ($("#poolGroupFilter")) {
     if (origin === "playlists") {
       const poolGroups = [...new Set(studioChannelPool.map((c) => c.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      $("#poolGroupFilter").innerHTML = `<option value="">All Groups (${poolGroups.length})</option>` +
+      $("#poolGroupFilter").innerHTML = `<option value="">All categories (${poolGroups.length})</option>` +
         poolGroups.map((g) => `<option value="${escapeHtml(g.toLowerCase())}">${escapeHtml(g)}</option>`).join("");
     }
     $("#poolGroupFilter").value = "";
@@ -4495,7 +3917,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
   const errorEl = $("#createPlaylistError");
   errorEl.textContent = "";
 
-  const prevText = submitBtn?.textContent || "Create Playlist";
+  const prevText = submitBtn?.textContent || "Create lineup";
   if (submitBtn) {
     submitBtn.disabled = true;
     submitBtn.textContent = "Working…";
@@ -4533,14 +3955,14 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     }
 
     const title = $("#createPlaylistTitle").value.trim();
-    if (!title) throw new Error("Please enter a playlist title.");
+    if (!title) throw new Error("Give the lineup a name.");
     const category = $("#createPlaylistCategory").value.trim() || "Live TV";
     const description = $("#createPlaylistDescription").value.trim() || null;
     const numbering_policy = $("#createPlaylistNumberingPolicy")?.value || "regional";
 
     if (mode === "duplicate") {
       const sourceId = $("#createPlaylistSourceSelect").value;
-      if (!sourceId) throw new Error("Select a source playlist to duplicate.");
+      if (!sourceId) throw new Error("Choose a lineup to copy.");
       const result = await api(`/api/v1/admin/playlists/${sourceId}/duplicate`, {
         method: "POST",
         body: JSON.stringify({ title, category, description, numbering_policy, is_published: true })
@@ -4555,7 +3977,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
     }
 
     if (mode === "pool") {
-      if (!selectedChannels.length) throw new Error("Select at least one channel from the channel pool.");
+      if (!selectedChannels.length) throw new Error("Choose at least one channel.");
       const created = await api("/api/v1/admin/playlists", {
         method: "POST",
         body: JSON.stringify({
@@ -4568,7 +3990,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
         })
       });
       const newId = created?.playlist?.id;
-      if (!newId) throw new Error("Failed to create playlist.");
+      if (!newId) throw new Error("Could not create the lineup.");
       const res = await api("/api/v1/admin/channel-pool/add-to-playlists", {
         method: "POST",
         body: JSON.stringify({
@@ -4578,7 +4000,7 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
         })
       });
       state.selectedStudioPlaylistId = newId;
-      switchStudioTab("lineups");
+      showView("studio");
       $("#createPlaylistDialog").close();
       const epgMsg = res.epgQueued ? " · EPG auto-matching & building in background" : "";
       showToast(`Created "${title}" with ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"}${epgMsg}.`, "success");
@@ -4599,9 +4021,9 @@ $("#createPlaylistForm")?.addEventListener("submit", async (event) => {
       })
     });
     if (created?.playlist?.id) state.selectedStudioPlaylistId = created.playlist.id;
-    switchStudioTab("lineups");
+    showView("studio");
     $("#createPlaylistDialog").close();
-    showToast(`Created empty playlist "${title}".`, "success");
+    showToast(`${title} created.`, "success");
     await loadPlaylists();
   } catch (error) {
     errorEl.textContent = error.message;
@@ -4627,64 +4049,6 @@ const bigPoolState = {
   reqId: 0
 };
 
-function switchStudioTab(tab) {
-  const activeTab = tab === "pool" || tab === "epg" ? tab : "lineups";
-  $$("[data-studio-tab]").forEach((button) => {
-    const active = button.dataset.studioTab === activeTab;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-selected", String(active));
-    button.tabIndex = active ? 0 : -1;
-  });
-  if (!$("#studioView").classList.contains("hidden")) {
-    const title = { lineups: "Lineups", pool: "Channel Pool", epg: "Guide" }[activeTab];
-    $("#pageTitle").textContent = title;
-    $("#bcCurrent").textContent = title;
-    setActiveRailLink(activeTab === "epg" ? "epg" : "studio");
-    operatorView = activeTab === "epg" ? "epg" : "studio";
-    renderOperatorScope();
-  }
-  const revisedGuide = activeTab === "epg" && guidePilot();
-  $("#studioView").classList.toggle("guide-pilot", revisedGuide);
-  $("#guideDelivery")?.classList.toggle("hidden", !revisedGuide);
-  if (activeTab === "epg") {
-    $("#epgSyncMasterBtn span").textContent = revisedGuide ? "Refresh Master preview" : "Sync Master EPG";
-    $("#epgSyncMasterBtn").title = revisedGuide ? "Review fresh listings from Master EPG" : "Sync this playlist from the Master EPG + configured pool feeds";
-  }
-  $("#studioLineupsPanel")?.classList.toggle("hidden", activeTab !== "lineups");
-  $("#studioLineupActions")?.classList.toggle("hidden", activeTab === "epg");
-  $("#studioBigPoolPanel")?.classList.toggle("hidden", activeTab !== "pool");
-  $("#studioEpgPanel")?.classList.toggle("hidden", activeTab !== "epg");
-  if (activeTab === "pool") {
-    renderBigPoolTargetChips();
-    if (!bigPoolState.loadedOnce) {
-      loadBigPoolChannels({ page: 1 });
-    }
-  } else if (activeTab === "epg") {
-    openEpgStudio();
-  } else {
-    renderPlaylists();
-  }
-}
-
-$$("[data-studio-tab]").forEach((btn) =>
-  btn.addEventListener("click", () => switchStudioTab(btn.dataset.studioTab))
-);
-$(".studio-subtabs")?.addEventListener("keydown", (event) => {
-  const tabs = $$("[data-studio-tab]");
-  const index = tabs.indexOf(event.target);
-  if (index < 0) return;
-  const target = {
-    ArrowLeft: (index + tabs.length - 1) % tabs.length,
-    ArrowRight: (index + 1) % tabs.length,
-    Home: 0,
-    End: tabs.length - 1
-  }[event.key];
-  if (target === undefined) return;
-  event.preventDefault();
-  switchStudioTab(tabs[target].dataset.studioTab);
-  tabs[target].focus();
-});
-
 function getPlaylistMembershipMap() {
   const byUrl = new Map();
   (state.playlists || []).forEach((pl) => {
@@ -4705,7 +4069,7 @@ function renderBigPoolTargetChips() {
   const previouslyChecked = new Set($$("#bigPoolTargetPlaylists input:checked").map((el) => el.value));
   const pls = state.playlists || [];
   if (!pls.length) {
-    host.innerHTML = `<span style="font-size:12px;color:var(--text-muted);">No playlists yet — use "+ New Playlist from Selection"</span>`;
+    host.innerHTML = `<span style="font-size:12px;color:var(--text-muted);">No lineups yet</span>`;
     return;
   }
   host.innerHTML = pls.map((pl) => {
@@ -4737,7 +4101,7 @@ async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
   if (!tbody) return;
   const reqId = ++bigPoolState.reqId;
   bigPoolState.page = page;
-  tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">${refresh ? "Refreshing Big Source M3U from upstream…" : "Loading Big Source channels…"}</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">${refresh ? "Refreshing the source…" : "Loading channels…"}</td></tr>`;
   $("#bigPoolErrors")?.classList.add("hidden");
 
   try {
@@ -4765,10 +4129,9 @@ async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
     bigPoolState.totalPages = Number(data.totalPages || 1);
 
     if ($("#bigPoolTotalBadge")) $("#bigPoolTotalBadge").textContent = `${bigPoolState.total.toLocaleString()} channels`;
-    if ($("#studioTabPoolCount")) $("#studioTabPoolCount").textContent = bigPoolState.total.toLocaleString();
     if ($("#bigPoolSyncedMeta")) {
       $("#bigPoolSyncedMeta").textContent = data.lastSyncedAt
-        ? `Cached ${new Date(data.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+        ? `Read at ${new Date(data.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
         : "";
     }
 
@@ -4776,7 +4139,7 @@ async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
     const srcSel = $("#bigPoolSourceSelect");
     if (srcSel && Array.isArray(data.sources)) {
       const prev = srcSel.value;
-      srcSel.innerHTML = `<option value="">All Pool Sources (${data.sources.filter((s) => s.enabled).length})</option>` +
+      srcSel.innerHTML = `<option value="">All sources (${data.sources.filter((s) => s.enabled).length})</option>` +
         data.sources.filter((s) => s.enabled).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");
       srcSel.value = prev;
     }
@@ -4785,7 +4148,7 @@ async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
     const grpSel = $("#bigPoolGroupSelect");
     if (grpSel && Array.isArray(data.groups)) {
       const prev = grpSel.value;
-      grpSel.innerHTML = `<option value="">All Groups (${data.groups.length})</option>` +
+      grpSel.innerHTML = `<option value="">All categories (${data.groups.length})</option>` +
         data.groups.map((g) => `<option value="${escapeHtml(g.name.toLowerCase())}">${escapeHtml(g.name)} (${g.count.toLocaleString()})</option>`).join("");
       grpSel.value = prev;
     }
@@ -4800,7 +4163,7 @@ async function loadBigPoolChannels({ page = 1, refresh = false } = {}) {
     renderBigPoolTable();
   } catch (err) {
     if (reqId !== bigPoolState.reqId) return;
-    tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--danger);">${escapeHtml(err.message || "Failed to load Big Source channel pool.")}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--danger);">${escapeHtml(err.message || "Could not load the source.")}</td></tr>`;
   }
 }
 
@@ -4898,7 +4261,7 @@ $("#bigPoolAddToPlaylistsBtn")?.addEventListener("click", async () => {
   const targetIds = $$("#bigPoolTargetPlaylists input:checked").map((el) => el.value);
   const selected = [...bigPoolState.selectedMap.values()];
   if (!selected.length) return showToast("Select at least one channel first.", "warning");
-  if (!targetIds.length) return showToast("Check at least one target playlist.", "warning");
+  if (!targetIds.length) return showToast("Choose a lineup to add to.", "warning");
 
   const btn = $("#bigPoolAddToPlaylistsBtn");
   const prev = btn.textContent;
@@ -4916,7 +4279,7 @@ $("#bigPoolAddToPlaylistsBtn")?.addEventListener("click", async () => {
     });
     const skipNote = res.totalSkipped > 0 ? ` (${res.totalSkipped} duplicate${res.totalSkipped === 1 ? "" : "s"} skipped)` : "";
     const epgNote = res.epgQueued ? " · Smart EPG matching & rebuild running" : "";
-    showToast(`Added ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"} across ${targetIds.length} playlist${targetIds.length === 1 ? "" : "s"}${skipNote}${epgNote}.`, "success");
+    showToast(`Added ${res.totalAdded} channel${res.totalAdded === 1 ? "" : "s"} to ${targetIds.length} lineup${targetIds.length === 1 ? "" : "s"}${skipNote}${epgNote}.`, "success");
     bigPoolState.selectedMap.clear();
     await loadPlaylists();
     renderBigPoolTable();
@@ -4934,31 +4297,31 @@ $("#bigPoolCreateFromSelBtn")?.addEventListener("click", () => {
   openCreatePlaylistDialog({ mode: "pool", preselectedChannels: selected });
 });
 
-// ── Manage Pool Sources Modal ────────────────────────────────────────────────
+// ── Sources Modal ────────────────────────────────────────────────
 let poolSourcesDraft = [];
 
 function renderPoolSourcesEditor() {
   const list = $("#poolSourcesEditorList");
   if (!list) return;
   if (!poolSourcesDraft.length) {
-    list.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">No external pool sources configured. Click "+ Add External Source" below.</div>`;
+    list.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">No sources yet.</div>`;
     return;
   }
   list.innerHTML = poolSourcesDraft.map((src, idx) => `
     <div class="pool-source-card" data-source-idx="${idx}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
         <div style="display:flex;align-items:center;gap:10px;flex:1;">
-          <input type="text" class="ps-name" value="${escapeHtml(src.name || "")}" placeholder="Source Name (e.g. Starlite Big Source)" required style="flex:1;">
+          <input type="text" class="ps-name" value="${escapeHtml(src.name || "")}" placeholder="Name" required style="flex:1;">
           <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px;">
             <input type="checkbox" class="ps-enabled" ${src.enabled !== false ? "checked" : ""}> Enabled
           </label>
         </div>
         <button type="button" class="danger-button small-btn ps-remove" data-idx="${idx}" style="margin:0;">Remove</button>
       </div>
-      <label style="margin:0;">M3U Source URL (HTTPS)
+      <label style="margin:0;">Channel link (M3U)
         <input type="url" class="ps-m3u" value="${escapeHtml(src.m3uUrl || "")}" placeholder="https://example.com/list.m3u8" required>
       </label>
-      <label style="margin:0;">Big EPG XMLTV URLs (one per line, priority order — up to 6)
+      <label style="margin:0;">Guide links, one per line, best first (up to 6)
         <textarea class="ps-epg" rows="4" placeholder="https://epg.starlite.best/utc.xml.gz&#10;https://storage.cablerebel.com/eee/files/utc.xml.gz&#10;https://vcicio.github.io/US-EPG/merged_epg.xml.gz">${escapeHtml((src.epgUrls || []).join("\n"))}</textarea>
       </label>
       ${src.channelCount != null ? `<small style="color:var(--text-muted);">Cached: ${Number(src.channelCount).toLocaleString()} channels</small>` : ""}
@@ -4989,7 +4352,7 @@ async function openPoolSourcesModal() {
   const dialog = $("#poolSourcesDialog");
   if (!dialog) return;
   $("#poolSourcesError").textContent = "";
-  $("#poolSourcesEditorList").innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Loading pool sources…</div>`;
+  $("#poolSourcesEditorList").innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Loading…</div>`;
   dialog.showModal();
   try {
     const data = await api("/api/v1/admin/channel-pool/sources");
@@ -5024,7 +4387,7 @@ $("#poolSourcesForm")?.addEventListener("submit", async (e) => {
       body: JSON.stringify({ sources: poolSourcesDraft })
     });
     $("#poolSourcesDialog").close();
-    showToast("Channel Pool & Big EPG sources saved.", "success");
+    showToast("Sources saved.", "success");
     bigPoolState.loadedOnce = false;
     if (!$("#studioBigPoolPanel")?.classList.contains("hidden")) {
       loadBigPoolChannels({ page: 1, refresh: true });
@@ -5038,16 +4401,16 @@ $("#poolSourcesForm")?.addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", (event) => {
-  $$(".studio-actions-menu[open]").forEach((menu) => {
+  $$("details.menu[open]").forEach((menu) => {
     if (!menu.contains(event.target)) menu.removeAttribute("open");
   });
 });
 
 async function deletePlaylist(id) {
-  if (!confirm("Are you sure you want to delete this playlist?")) return;
+  if (!confirm("Delete this lineup? TVs that use it are left without channels.")) return;
   try {
     await api(`/api/v1/admin/playlists/${id}`, { method: "DELETE" });
-    showToast("Playlist deleted.");
+    showToast("Lineup deleted.");
     loadPlaylists();
   } catch (error) {
     showToast(error.message);
@@ -5058,7 +4421,7 @@ async function deletePlaylist(id) {
 async function openBulkNumbering(playlistId) {
   const playlist = state.playlists.find((p) => p.id === playlistId);
   if (!playlist || playlistId !== state.selectedStudioPlaylistId) {
-    showToast("Playlist selection changed. Select the playlist again.");
+    showToast("The lineup changed. Try again.");
     return;
   }
 
@@ -5070,7 +4433,7 @@ async function openBulkNumbering(playlistId) {
   existing?.remove();
 
   const initialPolicy = resolvePlaylistPolicyClient(playlist);
-  const curatedPilot = pilot("broadcast") && initialPolicy === "curated";
+  const fillOnly = initialPolicy === "curated";
   const dialog = document.createElement("dialog");
   dialog.className = "bulk-numbering-dialog";
   dialog.setAttribute("aria-labelledby", "bnDialogTitle");
@@ -5078,18 +4441,18 @@ async function openBulkNumbering(playlistId) {
     <header class="bn-header">
       <div class="bn-header-main">
         <div class="bn-eyebrow-row">
-          <span class="bn-eyebrow">PLAYLIST STUDIO · CHANNEL NUMBERING</span>
+          <span class="bn-eyebrow">Channel numbers</span>
           <span id="bnPolicyBadge" class="playlist-policy-badge ${initialPolicy === "curated" ? "is-curated" : initialPolicy === "regional" ? "is-regional" : ""}">${escapeHtml(playlistPolicyLabel(initialPolicy))}</span>
         </div>
         <div class="bn-title-row">
           <h3 id="bnDialogTitle"></h3>
         </div>
-        <p class="bn-subtitle">Review proposed channel numbers before saving. Only this playlist is affected; stream URLs &amp; EPG mappings are preserved.</p>
+        <p class="bn-subtitle">Check the new numbers before they are saved. Only this playlist is affected; stream URLs &amp; EPG mappings are preserved.</p>
       </div>
       <div class="bn-header-right">
         <div class="bn-mode-switch" role="tablist" aria-label="Numbering scope">
-          <button type="button" class="bn-mode-btn${curatedPilot ? " is-active" : ""}" data-mode="missing_only" role="tab" aria-selected="${curatedPilot}">${curatedPilot ? "Fill eligible blanks" : "Missing / Invalid Only"}</button>
-          <button type="button" class="bn-mode-btn${curatedPilot ? "" : " is-active"}" data-mode="reorganize" role="tab" aria-selected="${!curatedPilot}" ${curatedPilot ? "hidden" : ""}>Full Reorganize</button>
+          <button type="button" class="bn-mode-btn${fillOnly ? " is-active" : ""}" data-mode="missing_only" role="tab" aria-selected="${fillOnly}">Only missing numbers</button>
+          <button type="button" class="bn-mode-btn${fillOnly ? "" : " is-active"}" data-mode="reorganize" role="tab" aria-selected="${!fillOnly}">Renumber everything</button>
         </div>
         <button type="button" data-cancel aria-label="Close preview" class="bn-close">×</button>
       </div>
@@ -5104,7 +4467,7 @@ async function openBulkNumbering(playlistId) {
     </details>
     <div class="bn-tools">
       <div class="bn-search-wrap">
-        <input data-search type="search" placeholder="Search channel, callsign, number, market, or group…" aria-label="Search preview">
+        <input data-search type="search" placeholder="Find a channel" aria-label="Search preview">
       </div>
       <select data-filter aria-label="Filter preview">
         <option value="all">All channels</option>
@@ -5137,7 +4500,7 @@ async function openBulkNumbering(playlistId) {
       </div>
     </footer>`;
 
-  dialog.querySelector("#bnDialogTitle").textContent = "Auto Number — " + playlist.title;
+  dialog.querySelector("#bnDialogTitle").textContent = "Number " + playlist.title;
   document.body.append(dialog);
 
   const statusBar = dialog.querySelector("[data-status-bar]");
@@ -5160,7 +4523,7 @@ async function openBulkNumbering(playlistId) {
   const overrides = Object.create(null);
   const lockOverrides = Object.create(null);
   const metaOverrides = Object.create(null);
-  let planMode = curatedPilot ? "missing_only" : "reorganize";
+  let planMode = fillOnly ? "missing_only" : "reorganize";
   let activeTierFilter = "";
   let token = null;
   let busy = false;
@@ -5641,13 +5004,13 @@ async function openBulkNumbering(playlistId) {
       if (seq !== requestSeq || !dialog.open) return;
       if (data.playlistId !== playlistId || state.selectedStudioPlaylistId !== playlistId || !Array.isArray(data.plan) || data.plan.length !== data.channelCount) {
         rowsWrap.replaceChildren();
-        throw new Error("Playlist scope mismatch. Close the preview and select the intended playlist again.");
+        throw new Error("This preview is for another lineup. Close it and try again.");
       }
       const expectedIds = new Set((playlist.playlist_items || []).map((item) => String(item.id)));
       const returnedIds = new Set(data.plan.map((row) => String(row.id)));
       if (expectedIds.size !== returnedIds.size || returnedIds.size !== data.plan.length || [...returnedIds].some((id) => !expectedIds.has(id))) {
         rowsWrap.replaceChildren();
-        throw new Error("Playlist membership changed or does not match the selected lineup. Close the preview and reload playlists.");
+        throw new Error("The lineup changed. Close this and try again.");
       }
       lastData = data;
       token = data.token;
@@ -5855,7 +5218,7 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemTvgLogo").value = metadata.tvg_logo || "";
   $("#itemHidden").checked = metadata.hidden === true;
   $("#itemPosition").value = String(item?.position || (playlist?.playlist_items?.length || 0) + 1);
-  $("#playlistItemDialogTitle").textContent = item ? "Edit channel" : "Add channel to playlist";
+  $("#playlistItemDialogTitle").textContent = item ? "Edit channel" : "Add channel";
   $("#deleteCurrentChannel").classList.toggle("hidden", !item);
   $("#itemError").textContent = "";
   $("#playlistItemDialog").showModal();
@@ -5985,7 +5348,7 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     toast(
       itemId
         ? (reordered ? "Channel updated & sorted by CH #." : "Channel updated.")
-        : (reordered ? "Channel added & sorted by CH #." : "Channel added to playlist.")
+        : (reordered ? "Channel added & sorted by CH #." : "Channel added.")
     );
   } catch (error) {
     $("#itemError").textContent = error.message;
@@ -6028,38 +5391,22 @@ function renderBoxGroups() {
 
   $("#boxGroupEmpty").classList.toggle("hidden", state.groups.length > 0);
   if (!filtered.length && state.groups.length > 0) {
-    container.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:30px;">No box groups match "${escapeHtml(groupSearchQuery)}".</div>`;
+    setHtml(container, '<p class="list-empty">No groups match.</p>');
     return;
   }
 
-  container.innerHTML = filtered.map((group) => {
+  if (!setHtml(container, filtered.map((group) => {
     const playlist = state.playlists.find((item) => item.id === group.playlist_id);
     const devices = state.devices.filter((device) => device.box_group_id === group.id);
-    const onlineCount = devices.filter(isOnline).length;
-    const isBlockPolicy = group.default_channel_policy === "block";
-
-    return `
-      <article class="group-card" data-id="${group.id}">
-        <div class="card-main-info">
-          <div class="card-glyph-badge"><svg class="icon"><use href="#icon-groups"/></svg></div>
-          <div class="card-details">
-            <h4>${escapeHtml(group.name)}</h4>
-            <p>${escapeHtml(playlist ? `${playlist.title} (${(playlist.playlist_items || []).length} channels)` : "No master playlist")}</p>
-            <div class="card-meta-pills">
-              <span class="meta-pill">${devices.length} Box${devices.length === 1 ? "" : "es"}</span>
-              <span class="status-pill ${onlineCount > 0 ? "online" : "offline"}">${onlineCount} Online</span>
-              <span class="policy-badge ${isBlockPolicy ? "block" : "allow"}">${isBlockPolicy ? "Strict Whitelist" : "Open Lineup"}</span>
-            </div>
-          </div>
-        </div>
-        <div class="card-action-bar">
-          <button type="button" class="secondary edit-group-policy" data-id="${group.id}">Channel Policy</button>
-          <button type="button" class="secondary push-group-boxes" data-id="${group.id}" ${devices.length === 0 ? "disabled title='No boxes assigned'" : ""}>Push to Fleet</button>
-          <button type="button" class="secondary edit-box-group" data-id="${group.id}">Edit</button>
-        </div>
-      </article>
-    `;
-  }).join("");
+    const tvs = devices.length ? `${devices.length} TV${devices.length === 1 ? "" : "s"}, ${devices.filter(isOnline).length} online` : "No TVs";
+    const attrs = `data-id="${group.id}"`;
+    return listRow({
+      cls: "edit-box-group", attrs, title: escapeHtml(group.name),
+      sub: escapeHtml([playlist?.title || "No lineup", tvs, group.default_channel_policy === "block" && "only allowed channels"].filter(Boolean).join(", ")),
+      menu: `<button type="button" class="edit-group-policy" ${attrs}>Allowed channels</button>
+        <button type="button" class="push-group-boxes" ${attrs} ${devices.length ? "" : "disabled"}>Send lineup to its TVs</button>`
+    });
+  }).join(""))) return;
 
   $$(".edit-box-group").forEach((button) => button.addEventListener("click", () => openBoxGroup(button.dataset.id)));
   $$(".edit-group-policy").forEach((button) => button.addEventListener("click", () => openChannelPolicy("group", button.dataset.id)));
@@ -6070,13 +5417,9 @@ function renderBoxGroups() {
       if (!group) return;
       const groupBoxes = state.devices.filter((d) => d.box_group_id === group.id);
       if (!groupBoxes.length) {
-        showToast("No boxes assigned to this group.", "warning");
+        showToast("This group has no TVs.", "warning");
         return;
       }
-      if (pilot("fleet") && !await reviewOperatorAction({
-        title: `Refresh lineup · ${group.name}`, summary: `Queue ${groupBoxes.length} assigned devices.`,
-        targets: groupBoxes.map((device) => device.name || "Unnamed device"), action: "Queue refresh"
-      })) return;
       const token = new Date().toISOString();
       const onlineBoxes = groupBoxes.filter(isOnline);
       await Promise.all(groupBoxes.map((d) => api(`/api/v1/admin/devices/${d.id}`, {
@@ -6088,7 +5431,7 @@ function renderBoxGroups() {
           queue_sync: true
         })
       })));
-      showToast(`Lineup refresh queued for ${groupBoxes.length} TV${groupBoxes.length === 1 ? "" : "s"} (${onlineBoxes.length} active now).`, "success");
+      showToast(`Lineup sent to ${groupBoxes.length} TV${groupBoxes.length === 1 ? "" : "s"} (${onlineBoxes.length} active now).`, "success");
       await loadDevices();
     } catch (err) {
       showToast(err.message, "error");
@@ -6096,7 +5439,6 @@ function renderBoxGroups() {
       btn.disabled = false;
     }
   }));
-  updateNavBadges();
 }
 
 function openBoxGroup(id = "") {
@@ -6119,13 +5461,13 @@ function openBoxGroup(id = "") {
       return `
         <label class="group-device-option" data-search="${escapeHtml([device.name, device.room_number].filter(Boolean).join(' ').toLowerCase())}">
           <input type="checkbox" value="${device.id}" ${isChecked ? "checked" : ""}>
-          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml(device.room_number || "No label")} · <span style="color:${isDevOnline ? "var(--success)" : "var(--text-muted)"};font-weight:700">${isDevOnline ? "ONLINE" : "OFFLINE"}</span></small></span>
+          <span><strong>${escapeHtml(device.name || "Untitled")}</strong> <small>${escapeHtml([device.room_number, isDevOnline ? "online" : "offline"].filter(Boolean).join(", "))}</small></span>
         </label>
       `;
     }).join("");
   }
 
-  $("#boxGroupDialogTitle").textContent = group ? `Edit Device Group · ${group.name}` : "Add New Device Group";
+  $("#boxGroupDialogTitle").textContent = group ? group.name : "Add group";
   $("#deleteBoxGroup").classList.toggle("hidden", !group);
   $("#boxGroupError").textContent = "";
   $("#boxGroupDialog").showModal();
@@ -6156,11 +5498,6 @@ async function saveBoxGroupData(syncToBoxes = true) {
   const selected = new Set($$("#boxGroupDevices input:checked").map((input) => input.value));
   const affectedDevices = state.devices.filter((device) => selected.has(device.id) || (oldId && device.box_group_id === oldId));
   try {
-    if (syncToBoxes && pilot("fleet") && !await reviewOperatorAction({
-      title: `Save assignments · ${$("#boxGroupName").value}`, summary: `Save group settings and queue ${affectedDevices.length} devices.`,
-      targets: affectedDevices.map((device) => `${device.name || "Unnamed device"} · ${selected.has(device.id) ? "Assign to group" : "Remove membership"}`),
-      action: "Save and queue"
-    })) return;
     const result = await api(oldId ? `/api/v1/admin/box-groups/${oldId}` : "/api/v1/admin/box-groups", {
       method: oldId ? "PATCH" : "POST",
       body: JSON.stringify({
@@ -6183,14 +5520,14 @@ async function saveBoxGroupData(syncToBoxes = true) {
       const failed = results.filter((result) => result.status === "rejected").length;
       if (failed) {
         if (!oldId) $("#boxGroupId").value = groupId;
-        throw new Error(`Group saved. ${failed} of ${affectedDevices.length} device assignments failed. Review membership and retry.`);
+        throw new Error(`Group saved. ${failed} of ${affectedDevices.length} TVs could not be changed. Try again.`);
       }
     }
 
     $("#boxGroupDialog").close();
     await loadDevices();
-    await loadBoxGroups();
-    showToast(syncToBoxes ? `Group saved. Sync queued for ${affectedDevices.length} devices.` : "Group saved · immediate device sync postponed.", "success");
+    await loadDevices();
+    showToast(syncToBoxes ? `Group saved.` : "Group saved. Its TVs get it the next time settings are sent.", "success");
   } catch (error) {
     $("#boxGroupError").textContent = error.message;
     showToast(error.message, "error");
@@ -6217,12 +5554,12 @@ $$('[data-close-box-group]').forEach((button) => button.addEventListener("click"
 
 $("#deleteBoxGroup")?.addEventListener("click", async () => {
   const id = $("#boxGroupId").value;
-  if (!id || !confirm("Delete this box group? Devices will keep their individual policy rules.")) return;
+  if (!id || !confirm("Delete this group? Its TVs stay, without the group’s lineup.")) return;
   await api(`/api/v1/admin/box-groups/${id}`, { method: "DELETE" });
   $("#boxGroupDialog").close();
   await loadDevices();
-  await loadBoxGroups();
-  showToast("Box group deleted.", "success");
+  await loadDevices();
+  showToast("Group deleted.", "success");
 });
 
 let activePolicy = null;
@@ -6233,31 +5570,31 @@ async function openChannelPolicy(targetType, targetId) {
     const group = targetType === "device" ? state.groups.find((item) => item.id === target?.box_group_id) : target;
     const playlistId = targetType === "group" ? target?.playlist_id : (target?.assigned_playlist_id || group?.playlist_id);
     const playlist = state.playlists.find((item) => item.id === playlistId);
-    if (!target) { showToast("That box group could not be found — reload and try again.", "warning"); return; }
-    if (!playlist) { showToast("Assign a master TV playlist to this group before setting channel policy.", "warning"); return; }
+    if (!target) { showToast("That group is gone. Reload the page.", "warning"); return; }
+    if (!playlist) { showToast("Give this group a lineup first.", "warning"); return; }
     const own = await api(`/api/v1/admin/channel-policy/${targetType}/${targetId}`);
     let inherited = { rules: [], defaultPolicy: "allow" };
     if (targetType === "device" && group) inherited = await api(`/api/v1/admin/channel-policy/group/${group.id}`);
     activePolicy = { targetType, targetId, playlist, ownRules: new Map((own.rules || []).filter((rule) => rule.playlist_id === playlist.id).map((rule) => [rule.playlist_item_id, rule.decision])), ownDefault: own.defaultPolicy || (targetType === "group" ? "allow" : "inherit"), groupRules: new Map((inherited.rules || []).filter((rule) => rule.playlist_id === playlist.id).map((rule) => [rule.playlist_item_id, rule.decision])), groupDefault: inherited.defaultPolicy || "allow", groupName: group?.name || "" };
     $("#channelPolicyTargetType").value = targetType; $("#channelPolicyTargetId").value = targetId; $("#channelPolicyPlaylistId").value = playlist.id;
-    $("#channelPolicyTitle").textContent = `${target.name} Channel Policy`; $("#channelPolicySubtitle").textContent = `${playlist.title} · Individual box decisions always have final precedence.`;
-    $("#channelPolicyDefault").innerHTML = targetType === "group" ? `<option value="allow">Allow all unless blocked</option><option value="block">Block all unless allowed</option>` : `<option value="inherit">Inherit group/default</option><option value="allow">Allow all unless this box blocks</option><option value="block">Block all unless this box allows</option>`;
+    $("#channelPolicyTitle").textContent = `${target.name}: allowed channels`; $("#channelPolicySubtitle").textContent = `${playlist.title}. What you set on a single TV wins.`;
+    $("#channelPolicyDefault").innerHTML = targetType === "group" ? `<option value="allow">Every channel, except the ones you block</option><option value="block">Block all unless allowed</option>` : `<option value="inherit">Same as the group</option><option value="allow">Every channel, except the ones you block</option><option value="block">Only the channels you allow</option>`;
     $("#channelPolicyDefault").value = activePolicy.ownDefault; $("#channelPolicySearch").value = "";
     const groups = [...new Set((playlist.playlist_items || []).map((item) => item.metadata?.group).filter(Boolean))].sort();
-    $("#channelPolicyGroupFilter").innerHTML = `<option value="">All channel groups</option>` + groups.map((name) => `<option>${escapeHtml(name)}</option>`).join("");
+    $("#channelPolicyGroupFilter").innerHTML = `<option value="">All categories</option>` + groups.map((name) => `<option>${escapeHtml(name)}</option>`).join("");
     renderChannelPolicy(); $("#channelPolicyError").textContent = "";
     $("#channelPolicyDialog").showModal();
   } catch (error) {
     console.error("openChannelPolicy failed", error);
-    showToast(`Could not open channel policy: ${error.message}`, "error");
+    showToast(`Could not open the allowed channels: ${error.message}`, "error");
   }
 }
 
 function policyEffective(itemId) {
   const own = activePolicy.ownRules.get(itemId); if (own) return { decision: own, reason: activePolicy.targetType === "device" ? "This box" : "This group" };
-  if (activePolicy.ownDefault !== "inherit") return { decision: activePolicy.ownDefault, reason: "Default policy" };
+  if (activePolicy.ownDefault !== "inherit") return { decision: activePolicy.ownDefault, reason: "Not set here" };
   const group = activePolicy.groupRules.get(itemId); if (group) return { decision: group, reason: activePolicy.groupName || "Box group" };
-  return { decision: activePolicy.groupDefault || "allow", reason: activePolicy.groupName ? `${activePolicy.groupName} default` : "Playlist default" };
+  return { decision: activePolicy.groupDefault || "allow", reason: activePolicy.groupName ? `${activePolicy.groupName} default` : "Lineup" };
 }
 
 function renderChannelPolicy() {
@@ -6265,7 +5602,7 @@ function renderChannelPolicy() {
   const items = [...(activePolicy.playlist.playlist_items || [])].sort((a, b) => Number(a.position) - Number(b.position)).filter((item) => { const meta = item.metadata || {}; return (!groupFilter || meta.group === groupFilter) && [item.title, meta.tvg_chno, meta.group, meta.tvg_id].filter(Boolean).join(" ").toLowerCase().includes(query); });
   let allowed = 0; let blocked = 0;
   const headHtml = `<div class="policy-channel-head"><span>CH</span><span>Channel</span><span>Group</span><span>Effective</span><span>Rule</span></div>`;
-  $("#channelPolicyList").innerHTML = headHtml + (items.length ? items.map((item) => { const meta = item.metadata || {}; const effective = policyEffective(item.id); effective.decision === "block" ? blocked++ : allowed++; return `<div class="policy-channel-row" data-item-id="${item.id}"><strong>${escapeHtml(meta.tvg_chno || item.position || "—")}</strong><span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(meta.tvg_id || "No EPG ID")}</small></span><span>${escapeHtml(meta.group || "Ungrouped")}</span><span class="policy-result ${effective.decision === "block" ? "blocked" : "allowed"}">${effective.decision.toUpperCase()}<small>${escapeHtml(effective.reason)}</small></span><select class="policy-rule"><option value="">Inherit</option><option value="allow">Allow</option><option value="block">Block</option></select></div>`; }).join("") : `<div class="policy-empty">No channels match this filter.</div>`);
+  $("#channelPolicyList").innerHTML = headHtml + (items.length ? items.map((item) => { const meta = item.metadata || {}; const effective = policyEffective(item.id); effective.decision === "block" ? blocked++ : allowed++; return `<div class="policy-channel-row" data-item-id="${item.id}"><strong>${escapeHtml(meta.tvg_chno || item.position || "—")}</strong><span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(meta.tvg_id || "")}</small></span><span>${escapeHtml(meta.group || "Ungrouped")}</span><span class="policy-result ${effective.decision === "block" ? "blocked" : "allowed"}">${effective.decision === "block" ? "Blocked" : "Allowed"}<small>${escapeHtml(effective.reason)}</small></span><select class="policy-rule"><option value="">Not set</option><option value="allow">Allow</option><option value="block">Block</option></select></div>`; }).join("") : `<div class="policy-empty">No channels match this filter.</div>`);
   $$(".policy-channel-row").forEach((row) => { const select = row.querySelector("select"); select.value = activePolicy.ownRules.get(row.dataset.itemId) || ""; select.addEventListener("change", () => { select.value ? activePolicy.ownRules.set(row.dataset.itemId, select.value) : activePolicy.ownRules.delete(row.dataset.itemId); renderChannelPolicy(); }); });
   $("#channelPolicySummary").textContent = `${allowed} allowed · ${blocked} blocked · ${items.length} visible in this filter`;
 }
@@ -6282,10 +5619,6 @@ $$('[data-close-channel-policy]').forEach((button) => button.addEventListener("c
 async function saveChannelPolicyData(syncToDevices = true) {
   $("#channelPolicyError").textContent = "";
   try {
-    const targets = activePolicy.targetType === "group" ? state.devices.filter((device) => device.box_group_id === activePolicy.targetId).length : 1;
-    if (syncToDevices && pilot("fleet") && !await reviewOperatorAction({
-      title: "Save channel policy", summary: `${activePolicy.playlist.title} · Queue ${targets} devices.`, action: "Save and queue"
-    })) return;
     const result = await api(`/api/v1/admin/channel-policy/${activePolicy.targetType}/${activePolicy.targetId}`, {
       method: "PUT",
       body: JSON.stringify({
@@ -6297,12 +5630,12 @@ async function saveChannelPolicyData(syncToDevices = true) {
     });
     $("#channelPolicyDialog").close();
     await loadDevices();
-    await loadBoxGroups();
+    await loadDevices();
     const count = result.pushedDevices || 0;
     if (syncToDevices) {
-      showToast(count > 0 ? `Channel policy saved and queued for ${count} device${count === 1 ? "" : "s"}.` : `Channel policy saved.`, "success");
+      showToast(count > 0 ? `Saved and sent to ${count} TV${count === 1 ? "" : "s"}.` : `Saved.`, "success");
     } else {
-      showToast("Channel policy saved as draft (No sync).", "success");
+      showToast("Saved. TVs get it the next time settings are sent.", "success");
     }
   } catch (error) {
     $("#channelPolicyError").textContent = error.message;
@@ -6323,17 +5656,102 @@ $("#editDeviceChannelPolicy")?.addEventListener("click", () => openChannelPolicy
 $("#deviceAssignedPlaylist")?.addEventListener("change", () => $("#editDeviceChannelPolicy").disabled = !($("#deviceAssignedPlaylist").value || state.groups.find((group) => group.id === $("#deviceBoxGroup").value)?.playlist_id));
 $("#deviceBoxGroup")?.addEventListener("change", () => $("#editDeviceChannelPolicy").disabled = !($("#deviceAssignedPlaylist").value || state.groups.find((group) => group.id === $("#deviceBoxGroup").value)?.playlist_id));
 
-async function openEpgStudio() {
-  if (!state.playlists.length) await loadPlaylists();
-  const select = $("#epgPlaylistSelect");
-  if (!select) return;
-  const preferred = state.selectedStudioPlaylistId || state.playlists[0]?.id || "";
-  select.innerHTML = `<option value="">Select a TV playlist…</option>` + state.playlists.map((playlist) =>
-    `<option value="${playlist.id}">${escapeHtml(playlist.title)} · ${(playlist.playlist_items || []).length} channels</option>`
-  ).join("");
-  if (preferred && state.playlists.some((playlist) => playlist.id === preferred)) select.value = preferred;
-  if (epgState.playlistId !== select.value || (!epgState.doc && select.value)) await loadManagedEpg(select.value);
+/** Listings per lineup, read once per published guide: { updatedAt, total, missing: [item] }. */
+const guideCoverage = new Map();
+let guideCoverageRun = 0;
+
+async function readGuideCoverage(playlist) {
+  const { guide } = await api(`/api/v1/admin/playlists/${playlist.id}/guide`);
+  const items = sortPlaylistItemsByChannelNumber(playlist.playlist_items);
+  const key = `${guide?.updated_at || ""}|${items.map((item) => `${item.id}:${item.metadata?.tvg_id || ""}`).join()}`;
+  if (guideCoverage.get(playlist.id)?.key === key) return;
+  let missing = items;
+  if (guide) {
+    const response = await fetch(`/api/v1/admin/playlists/${playlist.id}/guide.xml`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
+    if (!response.ok) throw new Error("Could not read this guide.");
+    const xml = await response.text();
+    const listed = channelsWithListings(xml);
+    const channels = parseXmlTv(`<tv>${(xml.match(/<channel\b[\s\S]*?<\/channel>/g) || []).join("")}</tv>`);
+    const match = buildEpgChannelMatcher([...channels.querySelectorAll("channel")]);
+    missing = items.filter((item) => !listed.has((match(item)?.getAttribute("id") || item.metadata?.tvg_id || "").toLowerCase()));
+  }
+  guideCoverage.set(playlist.id, { key, updatedAt: guide?.updated_at || "", total: items.length, missing });
 }
+
+/** The Guide page: how complete each lineup's guide is, then every channel that has no listings. */
+async function openGuideHome() {
+  $("#guideDetail").classList.add("hidden");
+  $("#guideHome").classList.remove("hidden");
+  if (!state.playlists.length) await loadPlaylists();
+  renderGuideHome();
+  const run = ++guideCoverageRun;
+  await Promise.all(state.playlists.map(async (playlist) => {
+    try { await readGuideCoverage(playlist); }
+    catch (error) { guideCoverage.set(playlist.id, { error: error.message, total: 0, missing: [] }); }
+    if (run === guideCoverageRun) renderGuideHome();
+  }));
+}
+
+function renderGuideHome() {
+  const rows = state.playlists.map((playlist) => {
+    const info = guideCoverage.get(playlist.id);
+    const matched = info ? info.total - info.missing.length : 0;
+    const updated = info?.updatedAt ? `, updated ${formatRelativeTime(info.updatedAt)}` : "";
+    const sub = !info ? "Checking…" : info.error ? info.error : !info.total ? "No channels"
+      : !info.updatedAt ? "Not published yet"
+      : `${info.missing.length ? `${matched} of ${info.total} channels have listings` : "Every channel has listings"}${updated}`;
+    return listRow({
+      cls: "open-guide", attrs: `data-id="${playlist.id}"`, title: escapeHtml(playlist.title), sub: escapeHtml(sub), tone: info?.error ? "bad" : "",
+      cells: `<span class="meter" aria-hidden="true"><span style="width:${info?.total ? Math.round(matched / info.total * 100) : 0}%"></span></span>`
+    });
+  }).join("");
+  if (setHtml($("#guideCoverage"), rows || '<p class="list-empty">Add a lineup first.</p>')) {
+    $$(".open-guide").forEach((button) => button.addEventListener("click", () => openGuideDetail(button.dataset.id)));
+  }
+  // A channel that is in several lineups shows once, with the lineups named.
+  const gaps = new Map();
+  for (const playlist of state.playlists) {
+    for (const item of guideCoverage.get(playlist.id)?.missing || []) {
+      const key = `${item.metadata?.tvg_chno || ""}|${item.title}`.toLowerCase();
+      if (gaps.has(key)) gaps.get(key).lineups.push(playlist.title);
+      else gaps.set(key, { item, playlistId: playlist.id, lineups: [playlist.title] });
+    }
+  }
+  $("#guideGapsTitle").classList.toggle("hidden", !gaps.size);
+  $("#guideGaps").classList.toggle("hidden", !gaps.size);
+  if (setHtml($("#guideGaps"), [...gaps.values()].map(({ item, playlistId, lineups }) => `<div class="row">
+      <span class="row-main"><span class="row-number">${escapeHtml(item.metadata?.tvg_chno || "–")}</span>
+        <span class="row-text"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(lineups.join(", "))}</small></span></span>
+      <button type="button" class="secondary match-channel" data-item-id="${item.id}" data-id="${playlistId}">Match</button>
+    </div>`).join(""))) {
+    $$(".match-channel").forEach((button) => button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        if (epgState.playlistId !== button.dataset.id || !epgState.doc) await loadManagedEpg(button.dataset.id);
+        openEpgAssignDialog(button.dataset.itemId);
+      } finally { button.disabled = false; }
+    }));
+  }
+}
+
+/** One lineup's guide, hour by hour. */
+async function openGuideDetail(playlistId) {
+  guideCoverageRun++;
+  $("#guideHome").classList.add("hidden");
+  $("#guideDetail").classList.remove("hidden");
+  window.scrollTo(0, 0);
+  const select = $("#epgPlaylistSelect");
+  select.innerHTML = state.playlists.map((playlist) => `<option value="${playlist.id}">${escapeHtml(playlist.title)}</option>`).join("");
+  select.value = playlistId;
+  state.selectedStudioPlaylistId = playlistId;
+  if (epgState.playlistId !== playlistId || !epgState.doc) await loadManagedEpg(playlistId);
+}
+$("#guideBackBtn").addEventListener("click", () => {
+  if (epgState.dirty && !confirm("Leave without publishing your guide changes?")) return;
+  if (epgState.dirty) epgState.doc = null;
+  epgState.dirty = false;
+  openGuideHome();
+});
 
 function epgNotice(message, error = false) {
   const el = $("#epgNotice");
@@ -6395,89 +5813,10 @@ function scrollEpgTimelineToNow(smooth = false) {
   timeline.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
 }
 
-const guideReceipts = new Map();
-
-function guideProgrammeKeys(doc) {
-  const serializer = new XMLSerializer();
-  return new Set([...doc.querySelectorAll("programme")].map((node) => serializer.serializeToString(node)));
-}
-
-function guideChanges(doc) {
-  const previous = epgState.publishedProgrammes || new Set();
-  const next = guideProgrammeKeys(doc);
-  let added = 0;
-  let removed = 0;
-  for (const key of next) if (!previous.has(key)) added++;
-  for (const key of previous) if (!next.has(key)) removed++;
-  return `${added} new or changed listings · ${removed} replaced or removed listings`;
-}
-
-function renderGuideDeliveryStatus() {
-  if (!guidePilot()) return;
-  const published = epgState.publishedGuide;
-  const receipt = guideReceipts.get(epgState.playlistId);
-  const pending = epgState.doc && (!epgState.isPublishedView || epgState.dirty);
-  const status = published?.programme_count > 0
-    ? `Published ${new Date(published.updated_at).toLocaleString()}` : "Awaiting first publish";
-  $("#guideDeliveryStatus").textContent = status +
-    (pending ? " · Guide preview ready for review" : "") +
-    (receipt ? ` · Last push queued for ${receipt.ids.length} device${receipt.ids.length === 1 ? "" : "s"}` : "") +
-    (published?.refresh_error ? ` · Source warning: ${published.refresh_error}` : "");
-  $("#guideReviewPush").disabled = !epgState.playlistId;
-  $("#epgPublish").disabled = !pending || !epgState.doc?.querySelector("programme");
-}
-
-const deliveryLabels = {
-  queued: "Queued · awaiting a revision receipt",
-  syncing: "Device syncing · awaiting a revision receipt",
-  confirmed: "Device acknowledged this refresh",
-  unverified_complete: "Device reported a sync · push receipt pending",
-  superseded: "A newer refresh was queued",
-  reported_failure: "Device reported a sync failure"
-};
-
-async function guideDeliveryReview(id, button) {
-  if (!id) return;
-  button.disabled = true;
-  const endpoint = `/api/v1/admin/playlists/${encodeURIComponent(id)}/delivery`;
-  try {
-    const delivery = await api(endpoint);
-    if (button.id === "guideReviewPush" && epgState.playlistId !== id) return;
-    const expected = new Set(delivery.lastDelivery?.deviceIds || []);
-    if (expected.size) guideReceipts.set(id, { ids: [...expected] });
-    const targets = delivery.devices.map((device) => {
-      const status = expected.has(device.id) ? deliveryLabels[device.receiptStatus] : "";
-      return [device.name, device.platform, device.assignment, status].filter(Boolean).join(" · ");
-    });
-    const missingReceipts = [...expected].filter((id) => !delivery.devices.some((device) => device.id === id)).length;
-    const webCount = delivery.viewers.length;
-    const summary = `${delivery.playlist.title} · ${delivery.devices.length} device targets · ${webCount} Web TV accounts read the guide when they open it.` +
-      (delivery.guideTime ? ` Published ${new Date(delivery.guideTime).toLocaleString()}.` : " Publish a guide before queueing devices.") +
-      (missingReceipts ? ` ${missingReceipts} previously queued devices have since left this assignment.` : "");
-    if (!await reviewOperatorAction({
-      title: "Review playlist delivery", summary, targets, action: "Queue push",
-      disabled: !delivery.guideTime || !delivery.devices.length
-    })) return;
-    const queued = await api(endpoint, { method: "POST", body: JSON.stringify({
-      guideTime: delivery.guideTime, deviceIds: delivery.devices.map((device) => device.id)
-    }) });
-    guideReceipts.set(id, { ids: queued.devices.map((device) => device.id) });
-    showToast(`Push queued for ${queued.devices.length} device${queued.devices.length === 1 ? "" : "s"}. Open delivery to review device reports.`, "success");
-  } catch (error) {
-    showToast(error.message, "error");
-  } finally {
-    button.disabled = false;
-    renderGuideDeliveryStatus();
-  }
-}
-$("#guideReviewPush")?.addEventListener("click", (event) => guideDeliveryReview(epgState.playlistId, event.currentTarget));
-
-function setEpgDocument(doc, message, { published = false, sourceWarning = "" } = {}) {
+function setEpgDocument(doc, message, { published = false } = {}) {
   epgState.doc = doc;
   epgState.dirty = false;
   epgState.isPublishedView = published;
-  epgState.sourceWarning = sourceWarning;
-  if (published && guidePilot()) epgState.publishedProgrammes = guideProgrammeKeys(doc);
   const programmeDates = [...doc.querySelectorAll("programme")].flatMap((node) => [xmlTvDate(node.getAttribute("start")), xmlTvDate(node.getAttribute("stop"))]).filter(Boolean).sort((a, b) => a - b);
   const now = new Date();
   const initialDate = programmeDates.length && (now < programmeDates[0] || now > programmeDates.at(-1)) ? programmeDates[0] : now;
@@ -6489,7 +5828,6 @@ function setEpgDocument(doc, message, { published = false, sourceWarning = "" } 
   const dates = [...doc.querySelectorAll("programme")].flatMap((node) => [xmlTvDate(node.getAttribute("start")), xmlTvDate(node.getAttribute("stop"))]).filter(Boolean).sort((a, b) => a - b);
   const coverage = dates.length ? ` Coverage: ${dates[0].toLocaleString()} through ${dates.at(-1).toLocaleString()}.` : " This guide contains no programmes.";
   epgNotice(message + coverage);
-  renderGuideDeliveryStatus();
 }
 
 const GLZ_MASTER_EPG_URL = "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz";
@@ -6506,16 +5844,14 @@ async function loadManagedEpg(playlistId) {
   epgState.playlistId = playlistId;
   epgState.doc = null;
   epgState.publishedGuide = null;
-  epgState.publishedProgrammes = null;
   epgState.sourceUrl = "";
   epgState.dirty = false;
   ["#epgPublish", "#epgExportXml", "#epgExportGz", "#epgAutoMatch", "#epgAddChannel", "#epgAddProgramme"].forEach((id) => {
     const control = $(id);
     if (control) control.disabled = true;
   });
-  renderGuideDeliveryStatus();
   if (!playlistId) {
-    $("#epgTimeline").innerHTML = `<div class="epg-empty">Select a TV playlist to begin.</div>`;
+    $("#epgTimeline").innerHTML = `<div class="epg-empty">Choose a lineup.</div>`;
     return;
   }
   $("#epgTimeline").innerHTML = '<div class="epg-empty">Loading managed guide…</div>';
@@ -6531,7 +5867,7 @@ async function loadManagedEpg(playlistId) {
         $("#epgFetchUrl").value = DEFAULT_SMART_EPG_URLS;
       }
       epgState.doc.documentElement.setAttribute("generator-info-name", "GLZ Hub EPG Studio");
-      setEpgDocument(epgState.doc, "No managed guide yet. Click Fetch & Merge to auto-filter & normalize channels from the US/Big EPG sources.");
+      setEpgDocument(epgState.doc, "No guide yet. Update the listings to make one.");
       return;
     }
     epgState.sourceUrl = meta.guide.source_url || "";
@@ -6712,13 +6048,13 @@ function buildEpgChannelMatcher(guideChannels) {
 
 async function autoMatchPlaylistEpgIds() {
   if (!epgState.doc || !epgState.playlistId) {
-    toast("Load an XMLTV / epg.best guide for a playlist first.");
+    toast("This lineup has no guide yet.");
     return;
   }
   const playlist = state.playlists.find((item) => item.id === epgState.playlistId);
-  if (!playlist) { toast("Select a playlist first."); return; }
+  if (!playlist) { toast("Choose a lineup first."); return; }
   const guideChannels = [...epgState.doc.querySelectorAll("channel")];
-  if (!guideChannels.length) { toast("No channels in loaded XMLTV guide."); return; }
+  if (!guideChannels.length) { toast("This guide has no channels."); return; }
 
   const btn = $("#epgAutoMatch");
   if (btn) { btn.disabled = true; btn.textContent = "Matching…"; }
@@ -6768,7 +6104,7 @@ async function autoMatchPlaylistEpgIds() {
   } catch (error) {
     epgNotice(error.message || "Auto-match failed.", true);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Auto-Match tvg-id"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Match automatically"; }
   }
 }
 
@@ -6796,7 +6132,7 @@ function openEpgAssignDialog(itemId) {
     const list = needle ? guideChannels.filter((c) => c.search.includes(needle)) : guideChannels;
     selectEl.innerHTML = list.length
       ? list.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join("")
-      : `<option disabled value="">No matching channels in loaded epg.best XMLTV</option>`;
+      : `<option disabled value="">No matching channels in this guide</option>`;
   };
   searchEl.value = item.title.split(/[–\-|(]/)[0].trim();
   renderOptions(searchEl.value);
@@ -6857,9 +6193,6 @@ function renderEpgTimeline() {
   if ($("#epgCountAll")) $("#epgCountAll").textContent = String(channelRows.length);
   if ($("#epgCountMatched")) $("#epgCountMatched").textContent = String(matchedTotal);
   if ($("#epgCountUnmatched")) $("#epgCountUnmatched").textContent = String(unmatchedTotal);
-  if ($("#studioTabEpgBadge") && channelRows.length) {
-    $("#studioTabEpgBadge").textContent = `${matchedTotal}/${channelRows.length}`;
-  }
 
   const filterMode = epgState.matchFilter || "all";
   const channels = channelRows.filter(({ channel, item, id, hasGuide }) => {
@@ -6875,11 +6208,11 @@ function renderEpgTimeline() {
   }).join("");
   const rows = channels.map(({ channel, item, id, programmes, hasGuide }) => {
     const name = item?.title || channel?.querySelector("display-name")?.textContent || id || "Unmapped channel";
-    const number = item?.metadata?.tvg_chno || (guidePilot() ? "—" : item?.position || "—");
+    const number = item?.metadata?.tvg_chno || (item?.position || "—");
     const icon = item?.metadata?.tvg_logo || channel?.querySelector("icon")?.getAttribute("src");
     const canAssign = Boolean(item && !hasGuide);
     return `<div class="epg-channel-line${hasGuide ? "" : " is-unmatched"}">
-      <button class="epg-channel-label" data-channel-id="${escapeHtml(channel && hasGuide ? id : "")}" data-assign-item-id="${escapeHtml(canAssign ? item.id : "")}" ${channel || canAssign ? "" : "disabled"}>${icon ? `<img src="${escapeHtml(icon)}" alt="">` : "<span>▣</span>"}<span><strong>CH ${escapeHtml(number)} · ${escapeHtml(name)}</strong><small>${hasGuide ? escapeHtml(id) : `${id ? `${escapeHtml(id)} · ` : ""}No schedule · click to assign tvg-id`}</small></span></button>
+      <button class="epg-channel-label" data-channel-id="${escapeHtml(channel && hasGuide ? id : "")}" data-assign-item-id="${escapeHtml(canAssign ? item.id : "")}" ${channel || canAssign ? "" : "disabled"}>${icon ? `<img src="${escapeHtml(icon)}" alt="">` : "<span>▣</span>"}<span><strong>CH ${escapeHtml(number)} · ${escapeHtml(name)}</strong><small>${hasGuide ? escapeHtml(id) : `${id ? `${escapeHtml(id)} · ` : ""}No listings. Match it`}</small></span></button>
       <div class="epg-programmes">${programmes.map(({ node, index, start, stop }) => {
         const clippedStart = Math.max(start.getTime(), dayStart.getTime()); const clippedStop = Math.min(stop.getTime(), dayEnd.getTime());
         const left = (clippedStart - dayStart.getTime()) / 36_000; const width = Math.max(28, (clippedStop - clippedStart) / 36_000);
@@ -6890,19 +6223,7 @@ function renderEpgTimeline() {
   }).join("");
   const now = new Date();
   const nowLine = now >= dayStart && now < dayEnd ? `<div class="epg-now-line" style="left:${240 + (now - dayStart) / 36_000}px"></div>` : "";
-  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid" style="--epg-day-width:${dayHours * 100}px">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "ASSIGNED CH" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">${filterMode === "unmatched" && !query ? "Every channel in this playlist has schedule data!" : "No channels match this filter."}</div>`;
-  if (guidePilot() && channels.length) {
-    $("#epgTimeline").insertAdjacentHTML("beforeend", `<div class="operator-programmes">${channels.map(({channel, item, id, programmes, hasGuide}) => {
-      const title = item?.title || channel?.querySelector("display-name")?.textContent || id;
-      const number = item?.metadata?.tvg_chno || "—";
-      const entries = [...programmes].sort((a, b) => a.start - b.start).map(({ node, index, start }) =>
-        `<li><time datetime="${start.toISOString()}">${start.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time><button type="button" class="secondary" data-mobile-programme="${index}">${escapeHtml(node.querySelector("title")?.textContent || "Untitled programme")}</button></li>`).join("");
-      const mapping = item ? `<button type="button" class="secondary operator-mobile-mapping" data-mobile-mapping="${escapeHtml(item.id)}">EPG mapping</button>` : "";
-      return `<details><summary>${escapeHtml(number)} · ${escapeHtml(title)}${hasGuide ? "" : " · Unmatched"}</summary>${entries ? `<ol>${entries}</ol>` : "<p>No guide listings for this date.</p>"}${mapping}</details>`;
-    }).join("")}</div>`);
-    $$("[data-mobile-programme]").forEach((button) => button.addEventListener("click", () => openEpgProgrammeEditor(Number(button.dataset.mobileProgramme))));
-    $$("[data-mobile-mapping]").forEach((button) => button.addEventListener("click", () => openEpgAssignDialog(button.dataset.mobileMapping)));
-  }
+  $("#epgTimeline").innerHTML = channels.length ? `<div class="epg-grid" style="--epg-day-width:${dayHours * 100}px">${nowLine}<div class="epg-hours"><div class="epg-corner">${playlist ? "Channel" : "CHANNEL"}</div><div class="epg-hour-scale">${hours}</div></div>${rows}</div>` : `<div class="epg-empty">${filterMode === "unmatched" && !query ? "Every channel has listings." : "No channels match this filter."}</div>`;
   $$(".epg-channel-label:not([disabled])").forEach((button) => button.addEventListener("click", () => {
     if (button.dataset.assignItemId) openEpgAssignDialog(button.dataset.assignItemId);
     else if (button.dataset.channelId) openEpgChannelEditor(button.dataset.channelId);
@@ -6912,9 +6233,8 @@ function renderEpgTimeline() {
 
 function markEpgDirty() {
   epgState.dirty = true;
-  epgNotice("Unsaved guide changes · Publish EPG when ready.");
+  epgNotice("You have changes that aren’t published yet.");
   renderEpgTimeline();
-  renderGuideDeliveryStatus();
 }
 
 function openEpgChannelEditor(channelId = "") {
@@ -6923,7 +6243,7 @@ function openEpgChannelEditor(channelId = "") {
   $("#epgChannelId").value = channelId;
   $("#epgChannelName").value = channel?.querySelector("display-name")?.textContent || "";
   $("#epgChannelIcon").value = channel?.querySelector("icon")?.getAttribute("src") || "";
-  $("#epgChannelDialogTitle").textContent = channel ? "Edit EPG channel" : "Add EPG channel";
+  $("#epgChannelDialogTitle").textContent = channel ? "Edit guide channel" : "Add guide channel";
   $("#epgDeleteChannel").classList.toggle("hidden", !channel);
   $("#epgChannelError").textContent = "";
   $("#epgChannelDialog").showModal();
@@ -6946,7 +6266,7 @@ function openEpgProgrammeEditor(index = -1) {
   $("#epgProgrammeDialogTitle").textContent = node ? "Edit programme" : "Add programme";
   $("#epgDeleteProgramme").classList.toggle("hidden", !node);
   $("#epgProgrammeError").textContent = "";
-  if (!channels.length) { toast("Add an EPG channel first."); return; }
+  if (!channels.length) { toast("Add a channel first."); return; }
   $("#epgProgrammeDialog").showModal();
 }
 
@@ -6966,13 +6286,12 @@ function downloadEpgDocument(gzip) {
 
 $("#epgPlaylistSelect")?.addEventListener("change", (event) => {
   state.selectedStudioPlaylistId = event.target.value;
-  renderOperatorScope();
   loadManagedEpg(event.target.value);
 });
 $("#epgScheduleDate")?.addEventListener("change", renderEpgTimeline);
 $("#epgChannelFilter")?.addEventListener("input", renderEpgTimeline);
 $("#epgOpenButton")?.addEventListener("click", () => {
-  $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
+  $$("#studioEpgPanel details.menu[open]").forEach((m) => m.removeAttribute("open"));
   $("#epgOpenInput").click();
 });
 $("#epgOpenInput")?.addEventListener("change", async (event) => {
@@ -6983,9 +6302,9 @@ $("#epgOpenInput")?.addEventListener("change", async (event) => {
   try {
     const guide = parseXmlTv(await readGuideFile(file));
     if (read !== managedEpgRead) return;
-    if (guidePilot() && !guide.querySelector("programme")) throw new Error("No programmes found. The previous guide remains available.");
+    if (!guide.querySelector("programme")) throw new Error("No programmes found in that file. The published guide is unchanged.");
     epgState.sourceUrl = "";
-    setEpgDocument(guide, `Loaded ${file.name} · review and publish when ready.`);
+    setEpgDocument(guide, `Loaded ${file.name}. Publish it to use it.`);
   } catch (error) {
     if (read === managedEpgRead) epgNotice(error.message, true);
   }
@@ -7560,7 +6879,7 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
   const guideRead = managedEpgRead;
   const raw = $("#epgFetchUrl").value.trim();
   const urls = raw.split(/[\r\n]+/).map((u) => u.trim()).filter(Boolean);
-  if (!urls.length) return epgNotice("Enter one or more HTTPS XMLTV URLs (one per line).", true);
+  if (!urls.length) return epgNotice("Enter at least one guide link.", true);
   const btn = $("#epgFetchButton");
   const prevLabel = btn?.textContent || "Fetch & Merge";
   if (btn) { btn.disabled = true; btn.textContent = "Filtering…"; }
@@ -7582,13 +6901,12 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
       const rewriteNote = filtered.rewrittenCount > 0 ? ` (${filtered.rewrittenCount} ID${filtered.rewrittenCount === 1 ? "" : "s"} normalized)` : "";
       setEpgDocument(
         parseXmlTv(filtered.xml),
-        `Matched ${filtered.matchedItemCount}/${filtered.totalItems} channels${rewriteNote} · ${filtered.programmeCount} programmes from ${hosts}${failedNote} · review and click Publish EPG.`,
-        { sourceWarning: filtered.failedSources.join("; ") }
+        `Matched ${filtered.matchedItemCount}/${filtered.totalItems} channels${rewriteNote} · ${filtered.programmeCount} programmes from ${hosts}${failedNote} · review and click Publish EPG.`
       );
       return;
     }
 
-    epgNotice(urls.length > 1 ? `Fetching & merging ${urls.length} EPG sources…` : "Fetching and validating guide…");
+    epgNotice(urls.length > 1 ? `Reading ${urls.length} guide sources…` : "Fetching and validating guide…");
     const query = new URLSearchParams({ url: normalizedMulti });
     if (playlistId) query.set("playlistId", playlistId);
     const response = await fetch(`/api/v1/admin/epg/fetch?${query.toString()}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
@@ -7604,7 +6922,7 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
     const guide = parseXmlTv(xmlText);
     if (!guide.querySelector("programme")) throw new Error("No matching programmes were found. The published guide remains available.");
     const failed = response.headers.get("x-epg-failed-sources") || "";
-    setEpgDocument(guide, `Merged ${urls.length} sources (${hosts})${failed ? ` · Sources skipped: ${failed}` : ""} · review and publish when ready.`, { sourceWarning: failed });
+    setEpgDocument(guide, `Merged ${urls.length} sources (${hosts})${failed ? ` · Sources skipped: ${failed}` : ""}. Publish it to use it.`);
   } catch (error) {
     if (guideRead === managedEpgRead) epgNotice(error.message, true);
   } finally {
@@ -7612,41 +6930,22 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
   }
 });
 $("#epgPublish")?.addEventListener("click", async () => {
-  if (!epgState.playlistId || !epgState.doc) return epgNotice("Select a playlist and load a guide first.", true);
+  if (!epgState.playlistId || !epgState.doc) return epgNotice("Choose a lineup with a guide first.", true);
   const { playlistId, sourceUrl } = epgState;
   const guideRead = managedEpgRead;
   $("#epgPublish").disabled = true;
   try {
     const serialized = serializeEpg();
     if (!serialized.includes("<programme")) {
-      throw new Error("Guide contains 0 current programmes — fetch fresh EPG sources before publishing.");
+      throw new Error("This guide has nothing current. Update the listings first.");
     }
-    const reviewed = guidePilot();
-    if (reviewed) {
-      const playlist = state.playlists.find((item) => item.id === playlistId);
-      if (!await reviewOperatorAction({
-        title: "Publish reviewed guide",
-        summary: `${playlist?.title || "Selected playlist"} · ${guideChanges(epgState.doc)}.`,
-        targets: epgState.sourceWarning ? [`Source warning: ${epgState.sourceWarning}`] : [],
-        action: "Publish guide"
-      }) || guideRead !== managedEpgRead) return;
-    }
-    const shouldIncludeXml = reviewed || !epgState.sourceUrl || epgState.dirty || serialized.length <= 25_000_000;
+    const shouldIncludeXml = !epgState.sourceUrl || epgState.dirty || serialized.length <= 25_000_000;
     const payload = {
       name: `${state.playlists.find((p) => p.id === playlistId)?.title || "GLZ TV"} Guide`,
       sourceUrl: sourceUrl || null,
-      ...(reviewed && epgState.sourceWarning ? { sourceWarning: epgState.sourceWarning.slice(0, 500) } : {}),
       ...(shouldIncludeXml ? { xml: serialized } : {})
     };
     const result = await api(`/api/v1/admin/playlists/${playlistId}/guide`, { method: "PUT", body: JSON.stringify(payload) });
-    if (reviewed) {
-      if (guideRead === managedEpgRead) {
-        epgState.publishedGuide = result.guide;
-        setEpgDocument(epgState.doc, "Guide published. Review device delivery to queue a push.", { published: true });
-      }
-      showToast("Guide published.", "success");
-      return;
-    }
     const pushed = await api(`/api/v1/admin/playlists/${playlistId}/push`, { method: "POST" });
     if (guideRead !== managedEpgRead) return;
     epgState.dirty = false;
@@ -7656,27 +6955,18 @@ $("#epgPublish")?.addEventListener("click", async () => {
     }
     if (guideRead !== managedEpgRead) return;
     epgNotice(`${result.guide.channel_count} channels · ${result.guide.programme_count} programmes published and pushed to ${pushed.pushedDevices} TV${pushed.pushedDevices === 1 ? "" : "s"}.${sourceUrl ? " Automatic 6h source refresh is active." : ""}`);
-    toast("EPG published.");
+    toast("Guide published.");
   } catch (error) {
     if (guideRead === managedEpgRead) epgNotice(error.message, true);
     else showToast(error.message, "error");
   } finally {
-    if (guideRead === managedEpgRead) {
-      if (guidePilot()) renderGuideDeliveryStatus();
-      else $("#epgPublish").disabled = false;
-    }
+    if (guideRead === managedEpgRead) $("#epgPublish").disabled = false;
   }
 });
-const closeEpgMenus = () => $$("#studioEpgPanel .studio-actions-menu[open]").forEach((m) => m.removeAttribute("open"));
+const closeEpgMenus = () => $$("#studioEpgPanel details.menu[open]").forEach((m) => m.removeAttribute("open"));
 $("#epgSyncMasterBtn")?.addEventListener("click", async () => {
   const playlistId = $("#epgPlaylistSelect")?.value || epgState.playlistId;
-  if (!playlistId) return epgNotice("Select a TV playlist first.", true);
-  if (guidePilot()) {
-    const current = $("#epgFetchUrl").value;
-    $("#epgFetchUrl").value = [...new Set([GLZ_MASTER_EPG_URL, ...current.split(/[\r\n]+/).filter(Boolean)])].join("\n");
-    $("#epgFetchButton").click();
-    return;
-  }
+  if (!playlistId) return epgNotice("Choose a lineup first.", true);
   const btn = $("#epgSyncMasterBtn");
   if (btn) btn.disabled = true;
   try {
@@ -7697,9 +6987,8 @@ $("#epgSourcesToggle")?.addEventListener("click", () => {
 });
 $("#epgResetDefaultSourcesBtn")?.addEventListener("click", () => {
   if ($("#epgFetchUrl")) $("#epgFetchUrl").value = DEFAULT_SMART_EPG_URLS;
-  epgNotice("Reset source list to Master EPG + CableRebel + US2 defaults. Click Fetch & Merge URLs to preview.");
+  epgNotice("Standard sources are back. Load them to see the result.");
 });
-$("#epgOpenLocalInlineBtn")?.addEventListener("click", () => $("#epgOpenInput")?.click());
 $("#epgJumpNowBtn")?.addEventListener("click", () => scrollEpgTimelineToNow(true));
 $$("[data-epg-match-filter]").forEach((pill) => {
   pill.addEventListener("click", () => {
@@ -7722,7 +7011,7 @@ $("#epgAssignForm")?.addEventListener("submit", async (event) => {
   const item = playlist?.playlist_items?.find((entry) => entry.id === itemId);
   if (!playlist || !item) return;
   if (!tvgId) {
-    $("#epgAssignError").textContent = "Pick a guide channel or enter a tvg-id.";
+    $("#epgAssignError").textContent = "Pick a channel from the guide.";
     return;
   }
   const saveBtn = $("#epgAssignSave");
@@ -7737,9 +7026,10 @@ $("#epgAssignForm")?.addEventListener("submit", async (event) => {
     item.metadata = nextMeta;
     $("#epgAssignDialog").close();
     renderEpgTimeline();
-    toast(`Saved tvg-id "${tvgId}" for ${item.title}.`);
+    if (!$("#guideHome").classList.contains("hidden")) openGuideHome();
+    toast(`${item.title} is matched. Publish to fill in its listings.`);
   } catch (error) {
-    $("#epgAssignError").textContent = error.message || "Could not save tvg-id.";
+    $("#epgAssignError").textContent = error.message || "Could not save.";
   } finally {
     if (saveBtn) saveBtn.disabled = false;
   }
@@ -7794,7 +7084,6 @@ async function loadEventChannels() {
     const data = await api("/api/v1/admin/event-channels");
     state.events = data.events || [];
     renderEventChannels();
-    updateNavBadges();
   } catch (error) {
     showToast(`Failed to load event channels: ${error.message}`, "error");
   }
@@ -7842,93 +7131,41 @@ function renderEventChannels() {
     return searchStr.includes(query);
   });
 
-  const activeCount = (state.events || []).filter(isEventActive).length;
-  if ($("#eventCount")) $("#eventCount").textContent = state.events.length;
-  if ($("#activeEventCount")) $("#activeEventCount").textContent = activeCount;
-  const providerSourceEl = $("#eventsProviderSource");
-  if (providerSourceEl) {
-    providerSourceEl.textContent = (getSettings().providerFeedUrl || DEFAULT_SETTINGS.providerFeedUrl).replace(/^https?:\/\//i, "");
-  }
-  updateNavBadges();
-
   if ($("#eventsEmpty")) $("#eventsEmpty").classList.toggle("hidden", state.events.length > 0);
   if (!filtered.length && state.events.length > 0) {
     const emptyMsg = eventSearchQuery
-      ? `No live events match "${escapeHtml(eventSearchQuery)}".`
-      : `No live events match the "${escapeHtml(activeSportFilter)}" filter.`;
-    container.innerHTML = `<div class="events-filter-empty">${emptyMsg}</div>`;
+      ? `No events match.`
+      : `No ${escapeHtml(activeSportFilter === "CUSTOM" ? "events of your own" : `${activeSportFilter} events`)} right now.`;
+    setHtml(container, `<p class="list-empty">${emptyMsg}</p>`);
     return;
   }
 
-  container.innerHTML = filtered.map((event) => {
-    const active = isEventActive(event);
-    const startDate = new Date(event.start_time);
-    const endDate = new Date(event.end_time);
-
-    let statusBadge = `<span class="status-pill online">Active on TVs</span>`;
-    if (event.status === "disabled") {
-      statusBadge = `<span class="status-pill offline">Disabled</span>`;
-    } else if (event.status === "expired" || Date.now() > endDate.getTime() + (event.post_buffer_hours * 3600_000)) {
-      statusBadge = `<span class="status-pill offline">Expired</span>`;
-    } else if (!active) {
-      statusBadge = `<span class="status-pill queued">Scheduled</span>`;
-    }
-
+  const html = filtered.map((event) => {
+    const start = new Date(event.start_time);
+    const end = new Date(event.end_time);
+    const over = event.status === "expired" || Date.now() > end.getTime() + event.post_buffer_hours * 3600_000;
     const hasBackup = typeof event.backup_stream_url === "string" && /^https?:\/\//i.test(event.backup_stream_url.trim());
-    const checkedAt = event.last_checked_at ? formatRelativeTime(event.last_checked_at) : "";
-    const checkedSuffix = checkedAt && checkedAt !== "Never" ? ` · ${checkedAt}` : "";
-    const rawHealth = String(event.health_status || "").trim();
-    const isFailoverActive = event.is_online === false && hasBackup && !rawHealth.toLowerCase().includes("primary + backup");
-
-    let healthLabel = "Unchecked";
-    let healthClass = "status-pill queued";
-    if (!event.last_checked_at && !rawHealth) {
-      healthLabel = "Unchecked";
-      healthClass = "status-pill queued";
-    } else if (isFailoverActive) {
-      healthLabel = `Failover Online${checkedSuffix}`;
-      healthClass = "status-pill attention";
-    } else if (event.is_online === false || String(event.is_online) === "false") {
-      healthLabel = `Offline${checkedSuffix}`;
-      healthClass = "status-pill offline";
-    } else {
-      healthLabel = `Online${checkedSuffix}`;
-      healthClass = "status-pill online";
-    }
-    const healthTitle = rawHealth ? ` title="${escapeHtml(rawHealth)}"` : "";
-    const healthBadge = `<span class="${healthClass}"${healthTitle}>${escapeHtml(healthLabel)}</span>`;
-    const backupBadge = hasBackup
-      ? `<span class="meta-pill">${isFailoverActive ? "Failover Active" : "Backup Ready"}</span>`
-      : "";
-
-    const leagueBadge = `<span class="meta-pill font-mono">${escapeHtml(event.sport_league || "SPORTS")}</span>`;
-    const chnoBadge = `<span class="meta-pill font-mono">CH ${escapeHtml(event.channel_number || "30-01")}</span>`;
-
-    return `
-      <article class="group-card" data-id="${event.id}">
-        <div class="card-main-info">
-          <div class="card-glyph-badge"><svg class="icon"><use href="#icon-events"/></svg></div>
-          <div class="card-details">
-            <h4>${chnoBadge} ${escapeHtml(event.title)} ${leagueBadge}</h4>
-            <p>${escapeHtml(event.group_title || "Major League Sports (Events)")} · tvg-id: <code>${escapeHtml(event.tvg_id)}</code></p>
-            <div class="card-meta-pills" style="margin-top:6px;">
-              ${statusBadge}
-              ${healthBadge}
-              ${backupBadge}
-              <span class="meta-pill">Game: ${startDate.toLocaleDateString()} ${startDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} - ${endDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-              <span class="meta-pill">Window: -${event.pre_buffer_hours}h / +${event.post_buffer_hours}h</span>
-            </div>
-          </div>
-        </div>
-        <div class="card-action-bar">
-          <button type="button" class="secondary check-event-health-btn" data-id="${event.id}">Check Health</button>
-          <button type="button" class="secondary extend-event-btn" data-id="${event.id}">+1h Window</button>
-          <button type="button" class="secondary edit-event-btn" data-id="${event.id}">Edit</button>
-          <button type="button" class="danger-button delete-event-btn" data-id="${event.id}">Delete</button>
-        </div>
-      </article>
-    `;
+    const down = event.is_online === false || String(event.is_online) === "false";
+    const onBackup = down && hasBackup && !String(event.health_status || "").toLowerCase().includes("primary + backup");
+    const status = event.status === "disabled" ? ["off", "Off"]
+      : over ? ["off", "Over"]
+      : onBackup ? ["wait", "On the backup stream"]
+      : down ? ["bad", "Stream is down"]
+      : isEventActive(event) ? ["ok", "On TVs now"]
+      : ["off", "Later"];
+    const day = start.toDateString() === new Date().toDateString() ? "Today" : start.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    const time = (date) => date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const attrs = `data-id="${event.id}"`;
+    return listRow({
+      cls: "edit-event-btn", attrs, lead: `<span class="row-number">${escapeHtml(event.channel_number || "–")}</span>`,
+      title: escapeHtml(event.title), sub: escapeHtml([event.sport_league, `${day} ${time(start)} to ${time(end)}`].filter(Boolean).join(", ")),
+      cells: `<span class="event-status tone-${status[0]}">${status[1]}</span>`,
+      menu: `<button type="button" class="check-event-health-btn" ${attrs}>Check its stream</button>
+        <button type="button" class="extend-event-btn" ${attrs}>Keep one hour longer</button>
+        <button type="button" class="danger delete-event-btn" ${attrs}>Delete</button>`
+    });
   }).join("");
+  if (!setHtml(container, html)) return;
 
   $$(".check-event-health-btn").forEach((btn) => btn.addEventListener("click", () => checkSingleEventHealth(btn.dataset.id, btn)));
   $$(".edit-event-btn").forEach((btn) => btn.addEventListener("click", () => openEventDialog(btn.dataset.id)));
@@ -7939,7 +7176,7 @@ function renderEventChannels() {
 async function openBrowseProviderDialog() {
   const dialog = $("#browseProviderDialog");
   if (!dialog) return;
-  $("#providerStreamsList").innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted);">Loading provider feed from starlite.best…</div>`;
+  $("#providerStreamsList").innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-muted);">Loading games…</div>`;
   dialog.showModal();
 
   try {
@@ -7990,8 +7227,8 @@ function renderProviderStreams() {
     const chnoBadge = `<span class="meta-pill font-mono">CH ${escapeHtml(stream.channelNumber || "30-01")}</span>`;
 
     const injectBtn = alreadyInjected
-      ? `<button type="button" class="secondary small-btn" disabled>Injected</button>`
-      : `<button type="button" class="primary small-btn inject-single-btn" data-idx="${idx}">Inject Stream</button>`;
+      ? `<button type="button" class="secondary small-btn" disabled>Added</button>`
+      : `<button type="button" class="primary small-btn inject-single-btn" data-idx="${idx}">Add</button>`;
 
     return `
       <div class="channel-item-row">
@@ -8020,7 +7257,6 @@ function renderProviderStreams() {
       btn.disabled = true;
       btn.textContent = "Injecting…";
       try {
-        if (!await reviewScope("library", "shared", "Add provider stream", "Add stream")) { btn.disabled = false; btn.textContent = "Inject Stream"; return; }
         const s = getSettings();
         await api("/api/v1/admin/event-channels/inject-single", {
           method: "POST",
@@ -8030,14 +7266,14 @@ function renderProviderStreams() {
             postBufferHours: Number(s.providerPostBuffer ?? DEFAULT_SETTINGS.providerPostBuffer)
           })
         });
-        showToast(`Successfully injected "${stream.title}" into live channels!`, "success");
+        showToast(`Added "${stream.title}" into live channels!`, "success");
         stream.alreadyInjected = true;
         renderProviderStreams();
         await loadEventChannels();
       } catch (err) {
-        showToast(`Injection failed: ${err.message}`, "error");
+        showToast(`Could not add it: ${err.message}`, "error");
         btn.disabled = false;
-        btn.textContent = "Inject Stream";
+        btn.textContent = "Add";
       }
     });
   });
@@ -8063,19 +7299,18 @@ $("#injectAllVisibleBtn")?.addEventListener("click", async () => {
   const toInject = visible.filter(s => !s.alreadyInjected && !existingTvgIds.has(s.tvgId));
 
   if (!toInject.length) {
-    showToast("All visible streams in this filter are already injected!", "info");
+    showToast("They are all added already.", "info");
     return;
   }
 
   try {
-    if (!await reviewScope("library", "shared", `Add ${toInject.length} provider streams`, "Add streams")) return;
   } catch (error) {
     showToast(error.message, "error");
     return;
   }
   const btn = $("#injectAllVisibleBtn");
   if (btn) btn.disabled = true;
-  showToast(`Injecting ${toInject.length} streams...`, "info");
+  showToast(`Adding ${toInject.length} games…`, "info");
 
   const s = getSettings();
   const preBufferHours = Number(s.providerPreBuffer ?? DEFAULT_SETTINGS.providerPreBuffer);
@@ -8094,7 +7329,7 @@ $("#injectAllVisibleBtn")?.addEventListener("click", async () => {
     }
   }
 
-  showToast(`Successfully injected ${successCount} streams into GLZ TV!`, "success");
+  showToast(`Added ${successCount} games.`, "success");
   if (btn) btn.disabled = false;
   renderProviderStreams();
   await loadEventChannels();
@@ -8113,9 +7348,8 @@ async function ingestConMeFeed() {
   const feedUrl = s.providerFeedUrl || DEFAULT_SETTINGS.providerFeedUrl;
   const preBufferHours = Number(s.providerPreBuffer ?? DEFAULT_SETTINGS.providerPreBuffer);
   const postBufferHours = Number(s.providerPostBuffer ?? DEFAULT_SETTINGS.providerPostBuffer);
-  showToast("Syncing provider feed…", "info");
+  showToast("Getting events…", "info");
   try {
-    if (!await reviewScope("library", "shared", "Import live feed", "Import feed")) return;
     const res = await api("/api/v1/admin/event-channels/ingest", {
       method: "POST",
       body: JSON.stringify({ url: feedUrl, preBufferHours, postBufferHours })
@@ -8123,7 +7357,7 @@ async function ingestConMeFeed() {
     showToast(`Successfully ingested ${res.ingestedCount} live event channels from provider!`, "success");
     await loadEventChannels();
   } catch (err) {
-    showToast(`Sync failed: ${err.message}`, "error");
+    showToast(`Could not get events: ${err.message}`, "error");
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -8135,7 +7369,6 @@ async function checkAllStreamHealth() {
   const timeoutMs = getConfiguredHealthTimeoutMs();
   showToast(`Checking live stream health (${Math.round(timeoutMs / 1000)}s timeout)…`, "info");
   try {
-    if (!await reviewScope("library", "shared", "Check live stream health and publish results", "Check streams")) return;
     const res = await api(`/api/v1/admin/event-channels/check-health?timeoutMs=${timeoutMs}`, {
       method: "POST",
       body: JSON.stringify({ timeoutMs })
@@ -8159,13 +7392,12 @@ async function checkSingleEventHealth(eventId, btn = null) {
   }
   const timeoutMs = getConfiguredHealthTimeoutMs();
   try {
-    if (!await reviewScope("library", "shared", "Check event health and publish the result", "Check stream")) return;
     const res = await api(`/api/v1/admin/event-channels/check-health?timeoutMs=${timeoutMs}`, {
       method: "POST",
       body: JSON.stringify({ eventId, timeoutMs })
     });
     if (res.failoverCount > 0) {
-      showToast("Primary stream offline — backup failover stream is Online!", "warning");
+      showToast("The main stream is down. TVs use the backup.", "warning");
     } else if (res.onlineCount > 0) {
       showToast("Stream health check passed: Online.", "success");
     } else {
@@ -8188,7 +7420,6 @@ async function extendEventWindow(eventId) {
   const currentEnd = new Date(event.end_time);
   const newEnd = new Date(currentEnd.getTime() + 60 * 60_000).toISOString();
   try {
-    if (!await reviewScope("library", "shared", "Extend live event", "Extend event")) return;
     await api(`/api/v1/admin/event-channels/${eventId}`, {
       method: "PATCH",
       body: JSON.stringify({ endTime: newEnd, status: "active" })
@@ -8222,7 +7453,7 @@ function openEventDialog(id = "") {
   $("#eventPostBuffer").value = event?.post_buffer_hours ?? (s.providerPostBuffer ?? DEFAULT_SETTINGS.providerPostBuffer);
   $("#eventStatus").value = event?.status || "active";
 
-  $("#eventDialogTitle").textContent = event ? "Edit Event Channel" : "Add Custom Event Channel";
+  $("#eventDialogTitle").textContent = event ? "Edit event" : "Add event";
   $("#deleteEventBtn").classList.toggle("hidden", !event);
   $("#eventError").textContent = "";
   $("#eventDialog").showModal();
@@ -8247,7 +7478,6 @@ async function saveEventChannel(e) {
   };
 
   try {
-    if (!await reviewScope("library", "shared", "Save live event", "Save event")) return;
     if (id) {
       await api(`/api/v1/admin/event-channels/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
       showToast("Event channel updated.", "success");
@@ -8263,9 +7493,8 @@ async function saveEventChannel(e) {
 }
 
 async function deleteEventChannel(id) {
-  if (!pilot("library") && !confirm("Delete this temporary event channel?")) return;
+  if (!confirm("Delete this event?")) return;
   try {
-    if (!await reviewScope("library", "shared", "Delete live event", "Delete event")) return;
     await api(`/api/v1/admin/event-channels/${id}`, { method: "DELETE" });
     showToast("Event channel deleted.", "success");
     if ($("#eventDialog").open) $("#eventDialog").close();
@@ -8327,8 +7556,6 @@ async function saveEventChannelRanges() {
     ppv: Number($("#eventRangePpv")?.value || 29)
   };
   try {
-    const workflow = pilot("administration") ? "administration" : "library";
-    if (!await reviewScope(workflow, "shared", "Save ranges and renumber live events", "Save ranges")) return;
     const res = await api("/api/v1/admin/event-channels/ranges", {
       method: "PUT",
       body: JSON.stringify(payload)
@@ -8368,7 +7595,7 @@ $("#useGlzAmbientVideoBtn")?.addEventListener("click", () => {
   input.value = `${window.location.origin}/assets/glztv-ambient-wallpaper.mp4`;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   updateBrandingPreview();
-  showToast("GlzTV Ambient Wallpaper Video selected — click Save to apply to devices.", "info");
+  showToast("GlzTV video chosen. Save to use it.", "info");
 });
 
 // ── Web Viewers (tv.glztech.com managed logins) ──────────────────────────────
@@ -8382,11 +7609,11 @@ let webViewersPollTimer = null;
 
 function webViewerPresence(viewer) {
   const seen = viewer.last_seen_at ? new Date(viewer.last_seen_at).getTime() : 0;
-  if (!seen) return { key: "never", label: "Never signed in", color: "#64748b", order: 3 };
+  if (!seen) return { key: "never", order: 3 };
   const age = Date.now() - seen;
-  if (age < WEB_PRESENCE_ONLINE_MS) return { key: "online", label: "Online", color: "#22c55e", order: 0 };
-  if (age < WEB_PRESENCE_IDLE_MS) return { key: "idle", label: "Idle", color: "#f59e0b", order: 1 };
-  return { key: "inactive", label: "Inactive", color: "#64748b", order: 2 };
+  if (age < WEB_PRESENCE_ONLINE_MS) return { key: "online", order: 0 };
+  if (age < WEB_PRESENCE_IDLE_MS) return { key: "idle", order: 1 };
+  return { key: "inactive", order: 2 };
 }
 
 function startWebViewersPolling() {
@@ -8415,8 +7642,6 @@ async function loadWebViewers() {
     ]);
     state.webViewers = wvRes.viewers || [];
     if (plRes.playlists) state.playlists = plRes.playlists;
-    const badge = $("#navCountWebViewers");
-    if (badge) badge.textContent = String(state.webViewers.length);
     renderWebViewers();
   } catch (err) {
     showToast(`Failed to load web viewers: ${err.message}`, "error");
@@ -8441,7 +7666,7 @@ function populateWebViewerPreviewChannels(playlistId = "", selectedChannelId = "
         group: it.metadata?.group || p.title || ""
       }))
   );
-  chSel.innerHTML = `<option value="__none__">No Preview Channel (GLZ TV Ambient Loop)</option><option value="">Auto (Last Watched / First Channel)</option>` +
+  chSel.innerHTML = `<option value="__none__">No channel, show the GlzTV video</option><option value="">The last one watched</option>` +
     items.map((it) => {
       const label = `${it.num ? `CH ${it.num} · ` : ""}${it.title}${it.group ? ` (${it.group})` : ""}`;
       return `<option value="${escapeHtml(it.key)}">${escapeHtml(label)}</option>`;
@@ -8460,11 +7685,11 @@ function populateWebViewerSelects(viewer = null) {
   const siteSel = $("#wvSiteId");
   const plSel = $("#wvPlaylistId");
   if (siteSel) {
-    siteSel.innerHTML = `<option value="">Default Location</option>` +
+    siteSel.innerHTML = `<option value="">No location</option>` +
       (state.sites || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name || s.guest_name || s.id)}</option>`).join("");
   }
   if (plSel) {
-    plSel.innerHTML = `<option value="">None (No Playlist — Ships Blank)</option>` +
+    plSel.innerHTML = `<option value="">No lineup</option>` +
       (state.playlists || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title || p.id)}</option>`).join("");
   }
   populateWebViewerPreviewChannels(viewer?.playlist_id || "", viewer?.home_preview_channel_id || "");
@@ -8472,7 +7697,7 @@ function populateWebViewerSelects(viewer = null) {
 
 function openWebViewerModal(viewer = null) {
   populateWebViewerSelects(viewer);
-  $("#webViewerModalTitle").textContent = viewer ? `Edit ${viewer.display_name}` : "Add Web Viewer";
+  $("#webViewerModalTitle").textContent = viewer ? viewer.display_name : "Add viewer";
   $("#wvId").value = viewer?.id || "";
   $("#wvDisplayName").value = viewer?.display_name || "";
   $("#wvUsername").value = viewer?.username || "";
@@ -8528,14 +7753,13 @@ function renderWebViewers() {
   const empty = $("#webViewersEmpty");
   if (!list || !empty) return;
   if (!state.webViewers.length) {
-    list.innerHTML = "";
+    setHtml(list, "");
     empty.classList.remove("hidden");
-    renderOperatorScope();
     return;
   }
   empty.classList.add("hidden");
   const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
-  const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "Unassigned (Blank)";
+  const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "No lineup";
   const channelLabel = (key) => {
     if (key === "__none__") return "GLZ TV Ambient Loop";
     if (!key) return "Auto Preview";
@@ -8552,87 +7776,37 @@ function renderWebViewers() {
   const viewers = state.webViewers.filter((viewer) => matchesCatalog(
     "web-viewers", viewer.display_name, viewer.username, siteName(viewer.site_id), playlistName(viewer.playlist_id), viewer.status
   ));
-  renderOperatorScope();
   if (!viewers.length) {
-    list.innerHTML = '<p class="operator-empty">No web viewers match your search.</p>';
+    setHtml(list, '<p class="list-empty">No viewers match.</p>');
     return;
   }
-  const counts = { online: 0, idle: 0, inactive: 0, never: 0 };
-  for (const v of viewers) counts[webViewerPresence(v).key]++;
   const sorted = [...viewers].sort((a, b) => {
     const pa = webViewerPresence(a), pb = webViewerPresence(b);
     if (pa.order !== pb.order) return pa.order - pb.order;
     return new Date(b.last_seen_at || 0).getTime() - new Date(a.last_seen_at || 0).getTime();
   });
-  list.innerHTML = `
-    <div class="web-presence-summary" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin:0 0 10px 2px;">
-      <span><span class="presence-dot online"></span> <strong>${counts.online}</strong> online</span>
-      <span><span class="presence-dot idle"></span> <strong>${counts.idle}</strong> idle</span>
-      <span><span class="presence-dot inactive"></span> <strong>${counts.inactive + counts.never}</strong> inactive</span>
-      <span style="opacity:0.6;">Live · updates every ${WEB_PRESENCE_POLL_MS / 1000}s</span>
-    </div>
-    <div class="panel" style="overflow-x:auto;">
-      <table style="width:100%;border-collapse:collapse;font-size:13px;">
-        <thead>
-          <tr style="text-align:left;border-bottom:1px solid var(--border);">
-            <th style="padding:10px;">Viewer</th>
-            <th style="padding:10px;">Username</th>
-            <th style="padding:10px;">Location · Playlist · Preview</th>
-            <th style="padding:10px;">Streams</th>
-            <th style="padding:10px;">Status &amp; Activity</th>
-            <th style="padding:10px;text-align:right;">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${sorted.map((v) => {
-            const magicUrl = `https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`;
-            const statusColor = v.status === "paused" ? "#f59e0b" : "#ef4444";
-            const presence = webViewerPresence(v);
-            const seenExact = v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : "";
-            const activity = v.current_activity || "";
-            const activityLine = presence.key === "online"
-              ? escapeHtml(activity || "Browsing")
-              : presence.key === "never"
-                ? "—"
-                : `Last seen ${escapeHtml(formatRelativeTime(v.last_seen_at))}${activity ? ` · ${escapeHtml(activity)}` : ""}`;
-            return `
-              <tr style="border-bottom:1px solid var(--border);">
-                <td style="padding:10px;">
-                  <div style="font-weight:600;">${escapeHtml(v.display_name)}</div>
-                  ${v.notes ? `<small style="opacity:0.65;">${escapeHtml(v.notes)}</small>` : ""}
-                </td>
-                <td style="padding:10px;font-family:var(--font-mono);">${escapeHtml(v.username)}</td>
-                <td style="padding:10px;">
-                  <div>${escapeHtml(siteName(v.site_id))} · ${escapeHtml(playlistName(v.playlist_id))}</div>
-                  <small style="opacity:0.75;">📍 ${escapeHtml(v.weather_location || "Location Default")} · 📺 ${escapeHtml(channelLabel(v.home_preview_channel_id))}</small>
-                </td>
-                <td style="padding:10px;">${v.max_streams} max</td>
-                <td style="padding:10px;">
-                  <span class="presence-pill" style="color:${presence.color};font-weight:700;text-transform:uppercase;font-size:11px;">
-                    <span class="presence-dot ${presence.key}"></span> ${presence.label}
-                  </span>
-                  ${v.status !== "active" ? `<span style="color:${statusColor};font-weight:700;text-transform:uppercase;font-size:10.5px;margin-left:6px;">${escapeHtml(v.status)}</span>` : ""}
-                  <div style="font-size:11.5px;opacity:0.8;" title="${escapeHtml(seenExact)}">${activityLine}</div>
-                </td>
-                <td style="padding:10px;text-align:right;white-space:nowrap;">
-                  <button type="button" class="secondary small-btn wv-copy-link" data-url="${escapeHtml(magicUrl)}" title="Copy 1-tap iOS/Web Magic Login Link">Copy Link</button>
-                  <button type="button" class="secondary small-btn wv-edit" data-id="${escapeHtml(v.id)}">Edit</button>
-                  <button type="button" class="secondary small-btn wv-revoke" data-id="${escapeHtml(v.id)}">Sign Out</button>
-                  <button type="button" class="secondary small-btn wv-delete" data-id="${escapeHtml(v.id)}" style="color:#ef4444;">Delete</button>
-                </td>
-              </tr>
-            `;
-          }).join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
+  const html = sorted.map((v) => {
+    const presence = webViewerPresence(v);
+    const doing = presence.key === "online" ? v.current_activity || "Browsing"
+      : presence.key === "never" ? "Never signed in" : `Last seen ${formatRelativeTime(v.last_seen_at)}`;
+    const blocked = v.status && v.status !== "active";
+    const attrs = `data-id="${escapeHtml(v.id)}"`;
+    return listRow({
+      cls: "wv-edit", attrs, lead: `<span class="dot dot-${{ online: "ok", idle: "wait" }[presence.key] || "off"}"></span>`,
+      title: escapeHtml(v.display_name), sub: escapeHtml(blocked ? `${v.status === "paused" ? "Paused" : "Blocked"}. ${doing}` : doing), tone: blocked ? "bad" : "",
+      cells: `<span class="viewer-lineup">${escapeHtml([playlistName(v.playlist_id), siteName(v.site_id)].filter(Boolean).join(", "))}</span>`,
+      menu: `<button type="button" class="wv-copy-link" data-url="${escapeHtml(`https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`)}">Copy sign-in link</button>
+        <button type="button" class="wv-revoke" ${attrs}>Sign out everywhere</button>
+        <button type="button" class="danger wv-delete" ${attrs}>Delete</button>`
+    });
+  }).join("");
+  if (!setHtml(list, html)) return;
 
   list.querySelectorAll(".wv-copy-link").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(btn.dataset.url);
-        showToast("1-tap tv.glztech.com magic login link copied!", "success");
+        showToast("Sign-in link copied.", "success");
       } catch {
         prompt("Copy magic login link:", btn.dataset.url);
       }
@@ -8648,7 +7822,7 @@ function renderWebViewers() {
     btn.addEventListener("click", async () => {
       try {
         await api(`/api/v1/admin/web-viewers/${btn.dataset.id}/revoke`, { method: "POST" });
-        showToast("All active web sessions signed out.", "info");
+        showToast("Signed out everywhere.", "info");
       } catch (err) {
         showToast(err.message, "error");
       }

@@ -29,8 +29,24 @@ export function epgPublishReport(results) {
   if (sources.length) lines.push(`Sources that couldn't be read: ${sources.join(", ")}`);
   return {
     ok: published.length > 0 && !failed.length,
-    summary: `Published ${published.length} of ${plural(results.length, "playlist")}.` +
+    summary: `Published ${published.length} of ${plural(results.length, "lineup")}.` +
       (missing > 0 ? ` ${plural(missing, "channel")} without listings.` : allKnown ? " Every channel has listings." : ""),
     lines
   };
+}
+
+/**
+ * Ids (lower case) of the channels that still have something to show in an XMLTV text. Read with a pattern,
+ * not a parser: a guide holds tens of thousands of programmes and the page reads one per lineup.
+ */
+export function channelsWithListings(xml, now = Date.now()) {
+  const current = new Date(now).toISOString().replace(/\D/g, "").slice(0, 14);
+  const ids = new Set();
+  for (const [tag] of xml.matchAll(/<programme\b[^>]*>/g)) {
+    const id = tag.match(/\bchannel="([^"]*)"/)?.[1];
+    const [, stop, zone] = tag.match(/\bstop="(\d{14})\s*([^"]*)"/) || [];
+    // Published guides are in UTC. A stop time in another zone counts as current.
+    if (id && (!stop || !/^(|Z|\+0000)$/.test(zone) || stop > current)) ids.add(id.replaceAll("&amp;", "&").toLowerCase());
+  }
+  return ids;
 }

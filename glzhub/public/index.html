@@ -4,9 +4,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff" id="themeColorMeta">
-  <title>GLZ Hub | Fleet Management &amp; TV Studio Control Center</title>
-  <meta name="description" content="Centralized device management, device groups, playlist studio, home branding, and XMLTV EPG schedule editor for GLZ TV.">
+  <meta name="theme-color" content="#0a2c2f" id="themeColorMeta">
+  <title>GLZ Hub</title>
+  <meta name="description" content="Manage GLZ TV: televisions, channels, guide, library and viewers.">
   <link rel="icon" type="image/png" href="/assets/glzhub_favicon.png">
   <link rel="apple-touch-icon" href="/assets/glzhub_icon_192.png">
   <link rel="manifest" href="/manifest.json">
@@ -17,8 +17,9 @@
     (function () {
       try {
         var t = localStorage.getItem("glzhub-theme");
-        if (t !== "light" && t !== "dark" && t !== "midnight") {
-          t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (t === "midnight") t = "dark";
+        if (t !== "light" && t !== "dark") {
+          t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         }
         document.documentElement.setAttribute("data-theme", t);
       } catch (e) {
@@ -28,7 +29,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=1.53.3.55">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
@@ -183,196 +184,78 @@
     <symbol id="icon-chevron-right" viewBox="0 0 24 24">
       <polyline points="9 18 15 12 9 6"/>
     </symbol>
+    <symbol id="icon-more" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="1.6" fill="currentColor"/>
+      <circle cx="12" cy="12" r="1.6" fill="currentColor"/>
+      <circle cx="19" cy="12" r="1.6" fill="currentColor"/>
+    </symbol>
     <symbol id="icon-check" viewBox="0 0 24 24">
       <polyline points="20 6 9 17 4 12"/>
     </symbol>
   </svg>
 
   <div class="shell">
-    <div id="railBackdrop" class="rail-backdrop hidden"></div>
-    <aside class="rail hidden" id="mainRail" aria-label="Hub sidebar">
-      <div class="rail-header">
-        <a class="brand" href="/" title="GLZ Hub Control Center">
-          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="brand-mark-img">
-          <div class="brand-text">
-            <div class="brand-title-wrap">
-              <strong>GLZ Hub</strong>
-              <span class="brand-badge">CONTROL</span>
-            </div>
-            <small class="brand-sub">Fleet &amp; TV Studio</small>
-          </div>
-        </a>
-        <button id="desktopRailCollapseBtn" class="icon-button desktop-only" type="button" data-toggle-desktop-rail title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar" aria-controls="mainRail" aria-expanded="true">
-          <svg class="icon"><use href="#icon-sidebar"/></svg>
-        </button>
-        <button id="closeRailButton" class="icon-button mobile-only" aria-label="Close Menu">
-          <svg class="icon"><use href="#icon-close"/></svg>
-        </button>
-      </div>
+    <aside class="rail hidden" id="mainRail">
+      <a class="brand" href="/">
+        <img src="/assets/glzhub_icon_192.png" alt="" class="brand-mark-img">
+        <strong>GLZ Hub</strong>
+      </a>
       <nav aria-label="Hub navigation">
-        <div class="nav-group">
-          <div class="nav-group-title">
-            <span>Fleet</span>
-          </div>
-          <button class="nav active" data-view="devices" aria-current="page">
-            <svg class="icon"><use href="#icon-screens"/></svg>
-            <span>Devices</span>
-            <span class="nav-badge" id="navCountDevices">0</span>
-          </button>
-          <button class="nav" data-view="groups">
-            <svg class="icon"><use href="#icon-groups"/></svg>
-            <span>Device groups</span>
-            <span class="nav-badge" id="navCountGroups">0</span>
-          </button>
-          <button class="nav" data-view="sites">
-            <svg class="icon"><use href="#icon-property"/></svg>
-            <span>Locations</span>
-            <span class="nav-badge" id="navCountSites">0</span>
-          </button>
-          <button class="nav" data-view="web-viewers">
-            <svg class="icon"><use href="#icon-shield"/></svg>
-            <span>Web viewers</span>
-            <span class="nav-badge" id="navCountWebViewers">0</span>
-          </button>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-title">
-            <span>Broadcast</span>
-          </div>
-          <a class="nav" href="https://tv.glztech.com" target="_blank" rel="noopener" style="text-decoration:none;" title="Open tv.glztech.com Web Interface">
-            <svg class="icon"><use href="#icon-screens"/></svg>
-            <span>tv.glztech.com</span>
-            <span class="nav-badge-accent">WEB TV</span>
-          </a>
-          <button class="nav" data-view="studio">
-            <svg class="icon"><use href="#icon-studio"/></svg>
-            <span>Lineups</span>
-            <span class="nav-badge" id="navCountPlaylists">0</span>
-          </button>
-          <button class="nav" data-view="epg">
-            <svg class="icon"><use href="#icon-epg"/></svg>
-            <span>Guide</span>
-          </button>
-          <button class="nav" data-view="events">
-            <svg class="icon"><use href="#icon-events"/></svg>
-            <span>Live events</span>
-            <span class="nav-badge-live hidden" id="navLiveBadge">● LIVE</span>
-          </button>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-title">
-            <span>Library</span>
-          </div>
-          <button class="nav" data-view="movies">
-            <svg class="icon"><use href="#icon-play"/></svg>
-            <span>Movies</span>
-            <span class="nav-badge" id="navCountMovies">0</span>
-          </button>
-          <button class="nav" data-view="radio">
-            <svg class="icon"><use href="#icon-radio"/></svg>
-            <span>Radio streams</span>
-            <span class="nav-badge" id="navCountRadio">0</span>
-          </button>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-title">
-            <span>Administration</span>
-          </div>
-          <button class="nav" data-view="experience">
-            <svg class="icon"><use href="#icon-experience"/></svg>
-            <span>Home branding</span>
-          </button>
-          <button class="nav" data-view="apps">
-            <svg class="icon"><use href="#icon-apps"/></svg>
-            <span>App library</span>
-            <span class="nav-badge" id="navCountApps">0</span>
-          </button>
-          <button class="nav" data-view="settings">
-            <svg class="icon"><use href="#icon-settings"/></svg>
-            <span>Settings</span>
-            <span class="nav-badge">v1.51.2</span>
-          </button>
-        </div>
+        <button class="nav" type="button" data-section="tvs">
+          <svg class="icon"><use href="#icon-screens"/></svg>
+          <span>TVs</span>
+        </button>
+        <button class="nav" type="button" data-section="channels">
+          <svg class="icon"><use href="#icon-epg"/></svg>
+          <span>Channels</span>
+        </button>
+        <button class="nav" type="button" data-section="library">
+          <svg class="icon"><use href="#icon-play"/></svg>
+          <span>Library</span>
+        </button>
+        <button class="nav" type="button" data-section="viewers">
+          <svg class="icon"><use href="#icon-groups"/></svg>
+          <span>Viewers</span>
+        </button>
+        <button class="nav" type="button" data-section="settings">
+          <svg class="icon"><use href="#icon-settings"/></svg>
+          <span>Settings</span>
+        </button>
       </nav>
-      <div class="rail-foot">
-        <div class="user-chip" id="userChipBtn" role="button" tabindex="0" title="Open Settings &amp; Profile">
-          <div class="user-avatar" id="userAvatar">A</div>
-          <div class="user-info">
-            <span id="accountEmail">Not signed in</span>
-            <small id="connectionStatus" class="connection-status">Online</small>
-          </div>
-          <button id="themeToggle" class="icon-button" type="button" title="Switch theme" aria-label="Switch theme">
-            <svg class="icon"><use href="#icon-sun"/></svg>
-          </button>
-        </div>
-        <div class="rail-foot-actions">
-          <a id="hubInterfaceLink" class="text-button hidden" href="?interface=all">Try redesigned Hub</a>
-          <button id="signOut" class="text-button hidden" style="width:100%;justify-content:center;">
-            <svg class="icon-sm"><use href="#icon-logout"/></svg>
-            <span>Sign out</span>
-          </button>
-        </div>
-      </div>
     </aside>
 
     <main>
-      <div class="mobile-top-bar mobile-only hidden">
-        <button id="mobileNavToggle" class="mobile-menu-btn" aria-label="Open navigation" aria-controls="mainRail" aria-expanded="false">
-          <svg class="icon"><use href="#icon-menu"/></svg>
-        </button>
-        <div class="mobile-brand">
-          <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="brand-mark-sm-img">
-          <strong>GLZ Hub</strong>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button id="themeToggleMobile" class="icon-button" type="button" title="Switch light / dark theme" aria-label="Switch light / dark theme">
-            <svg class="icon"><use href="#icon-sun"/></svg>
-          </button>
-          <button id="mobileSearchBtn" class="icon-button" title="Quick Search">
-            <svg class="icon"><use href="#icon-search"/></svg>
-          </button>
-          <button id="mobileRefreshBtn" class="icon-button" title="Refresh">
-            <svg class="icon"><use href="#icon-refresh"/></svg>
-          </button>
-        </div>
-      </div>
-
       <section id="authView" class="auth-wrap">
-        <div class="auth-card" style="max-width: 420px; margin: 40px auto; padding: 32px; background: var(--panel-card); border: 1px solid var(--line); border-radius: var(--radius-lg);">
+        <div class="auth-card">
           <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="auth-hub-icon">
-          <div class="eyebrow">GLZ TV BROADCAST CONTROL CENTER</div>
-          <h1>Every screen.<br><em>One calm place.</em></h1>
-          <p>Manage channels, EPG guides, movies, web viewers, and entertainment apps across every GLZ TV device.</p>
-          <form id="authForm" style="display:flex; flex-direction:column; gap:16px; margin-top:20px;">
-            <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">Email
+          <h1>GLZ Hub</h1>
+          <p>Sign in to manage your TVs.</p>
+          <form id="authForm">
+            <label>Email
               <input id="email" type="email" autocomplete="email" required placeholder="admin@example.com">
             </label>
-            <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">Password
+            <label>Password
               <input id="password" type="password" autocomplete="current-password" required placeholder="••••••••••••">
             </label>
-            <button class="primary" type="submit" style="margin-top:4px;">Sign in to GLZ Hub</button>
+            <button class="primary" type="submit" style="margin-top:4px;">Sign in</button>
             <p id="authError" class="error"></p>
           </form>
         </div>
       </section>
 
       <section id="inviteView" class="auth-wrap hidden">
-        <div class="auth-card" style="max-width: 420px; margin: 40px auto; padding: 32px; background: var(--panel-card); border: 1px solid var(--line); border-radius: var(--radius-lg);">
+        <div class="auth-card">
           <img src="/assets/glzhub_icon_192.png" alt="GLZ Hub" class="auth-hub-icon">
-          <div class="eyebrow">WELCOME TO GLZ HUB</div>
-          <h1>Choose your<br><em>admin password.</em></h1>
+          <h1>Choose your password</h1>
           <p>Your email has been verified. Create the password you’ll use to manage your televisions.</p>
-          <form id="inviteForm" style="display:flex; flex-direction:column; gap:16px; margin-top:20px;">
-            <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">New password
+          <form id="inviteForm">
+            <label>New password
               <input id="invitePassword" type="password" autocomplete="new-password" minlength="10" required placeholder="At least 10 characters">
             </label>
-            <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--text-secondary);">Confirm password
+            <label>Confirm password
               <input id="invitePasswordConfirm" type="password" autocomplete="new-password" minlength="10" required placeholder="Repeat new password">
             </label>
-            <button class="primary" type="submit">Activate administrator account</button>
+            <button class="primary" type="submit">Save password</button>
             <p id="inviteError" class="error"></p>
           </form>
         </div>
@@ -380,179 +263,154 @@
 
       <section id="appView" class="hidden">
         <header id="mainAppHeader">
-          <div class="header-left-cluster">
-            <button id="desktopRailToggleBtn" class="rail-toggle-btn desktop-only" type="button" data-toggle-desktop-rail title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-expanded="true">
-              <svg class="icon"><use href="#icon-sidebar"/></svg>
-            </button>
-            <div class="header-main-group">
-              <div class="header-breadcrumbs" id="headerBreadcrumbs">
-                <button class="bc-root" type="button" data-view-jump="devices">GLZ Hub</button>
-                <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
-                <span class="bc-section" id="bcSection">Fleet</span>
-                <svg class="icon-sm bc-sep"><use href="#icon-chevron-right"/></svg>
-                <span class="bc-current" id="bcCurrent">Your TVs</span>
+          <button id="headerBackBtn" type="button" class="icon-button hidden" aria-label="Back" title="Back"><svg class="icon"><use href="#icon-arrow-left"/></svg></button>
+          <h1 id="pageTitle" tabindex="-1">TVs</h1>
+          <button id="globalSearchTriggerBtn" class="global-search-btn" type="button" aria-label="Find anything" title="Find anything (Ctrl+K)">
+            <svg class="icon"><use href="#icon-search"/></svg>
+            <span>Find anything</span>
+          </button>
+          <div class="view-actions hidden" data-actions-for="devices">
+            <button id="pairButton" type="button" class="primary">Pair a TV</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="refreshDashboardButton" type="button">Refresh this list</button>
+                <button id="syncAllScreensButton" type="button">Send settings to all TVs</button>
+                <button id="updateAllScreensButton" type="button">Update the app on all TVs</button>
               </div>
-              <div class="header-title-row">
-                <h2 id="pageTitle" tabindex="-1">Your TVs</h2>
-                <span id="fleetHealthIndicator" class="fleet-health-indicator">
-                  <span class="status-dot"></span>
-                  <span id="fleetHealthText">Fleet Ready · v1.53.3.55</span>
-                </span>
-              </div>
-            </div>
+            </details>
           </div>
-          <div class="header-search-and-actions">
-            <button id="globalSearchTriggerBtn" class="global-search-btn" type="button" title="Quick navigator &amp; command palette (Cmd+K)">
-              <svg class="icon"><use href="#icon-search"/></svg>
-              <span class="search-placeholder">Quick search screens, channels, settings…</span>
-              <kbd class="search-kbd">⌘K</kbd>
-            </button>
-            <div class="header-actions">
-              <button id="refreshDashboardButton" type="button" class="secondary" title="Refresh device status">
-                <svg class="icon"><use href="#icon-refresh"/></svg>
-                <span>Refresh</span>
-              </button>
-              <button id="updateAllScreensButton" type="button" class="secondary" title="Install the latest GLZ TV on every online Android TV now (restarts the app)">
-                <svg class="icon"><use href="#icon-download"/></svg>
-                <span>Update All</span>
-              </button>
-              <button id="syncAllScreensButton" type="button" class="secondary" title="Broadcast configuration sync to all devices">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Sync Fleet</span>
-              </button>
-              <button id="pairButton" class="primary">
-                <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>Pair a TV</span>
-              </button>
-            </div>
+          <div class="view-actions hidden" data-actions-for="device-editor">
+            <button id="forceRefreshDevice" type="button" class="secondary">Refresh TV</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="saveDeviceNoSyncBtn" type="button">Save without sending to the TV</button>
+                <button id="updateNowDevice" type="button">Update the app now</button>
+                <hr>
+                <button id="unpairDevice" type="button" class="danger">Remove this TV</button>
+              </div>
+            </details>
+          </div>
+          <div class="view-actions hidden" data-actions-for="groups">
+            <button id="addBoxGroup" type="button" class="primary">Add group</button>
+          </div>
+          <div class="view-actions hidden" data-actions-for="sites">
+            <button id="addSiteButton" type="button" class="primary">Add location</button>
+          </div>
+          <div class="view-actions hidden" data-actions-for="experience">
+            <button id="previewExperienceBtn" type="button" class="secondary">Preview</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="saveExperienceDraftBtn" type="button">Save without sending to TVs</button>
+              </div>
+            </details>
+          </div>
+          <div class="view-actions hidden" data-actions-for="studio" id="studioLineupActions"></div>
+          <div class="view-actions hidden" data-actions-for="epg">
+            <button id="studioPublishAllEpgBtn" type="button" class="primary">Publish all</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button type="button" data-trigger-click="#openPoolSourcesBtn">Guide sources</button>
+              </div>
+            </details>
+          </div>
+          <div class="view-actions hidden" data-actions-for="events">
+            <button id="browseProviderStreamsBtn" type="button" class="primary">Add</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="addEventChannelBtn" type="button">Add your own event</button>
+                <button id="syncConMeFeedBtn" type="button">Get events from the provider</button>
+                <button id="checkStreamHealthBtn" type="button">Check all streams</button>
+                <button id="openEventRangesBtn" type="button">Channel numbers</button>
+              </div>
+            </details>
+          </div>
+          <div class="view-actions hidden" data-actions-for="pool">
+            <button id="bigPoolRefreshBtn" type="button" class="secondary">Refresh</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="openPoolSourcesBtn" type="button">Sources</button>
+              </div>
+            </details>
+          </div>
+          <div class="view-actions hidden" data-actions-for="movies">
+            <button id="addMovieButton" type="button" class="primary">Add movie</button>
+          </div>
+          <div class="view-actions hidden" data-actions-for="radio">
+            <button id="addRadioStationButton" type="button" class="primary">Add station</button>
+          </div>
+          <div class="view-actions hidden" data-actions-for="apps">
+            <button id="addAppButton" type="button" class="primary">Add app</button>
+          </div>
+          <div class="view-actions hidden" data-actions-for="web-viewers">
+            <button id="addWebViewerButton" type="button" class="primary">Add viewer</button>
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <a href="https://tv.glztech.com" target="_blank" rel="noopener">Open web TV</a>
+              </div>
+            </details>
           </div>
         </header>
 
-        <div id="operatorScope" class="operator-scope hidden">
-          <span id="operatorScopeType"></span>
-          <strong id="operatorScopeName"></strong>
-          <span id="operatorScopeDetail"></span>
+        <div class="tabs hidden" role="tablist" aria-label="TVs" data-tabs-for="tvs">
+          <button type="button" class="tab" role="tab" data-view="devices">TVs</button>
+          <button type="button" class="tab" role="tab" data-view="groups">Groups</button>
+          <button type="button" class="tab" role="tab" data-view="sites">Locations</button>
+        </div>
+        <div class="tabs hidden" role="tablist" aria-label="Channels" data-tabs-for="channels">
+          <button type="button" class="tab" role="tab" data-view="studio" id="studioTabLineups">Lineups</button>
+          <button type="button" class="tab" role="tab" data-view="epg" id="studioTabEpg">Guide</button>
+          <button type="button" class="tab" role="tab" data-view="events">Events</button>
+          <button type="button" class="tab" role="tab" data-view="pool" id="studioTabPool">Source</button>
+        </div>
+        <div class="tabs hidden" role="tablist" aria-label="Library" data-tabs-for="library">
+          <button type="button" class="tab" role="tab" data-view="movies">Movies</button>
+          <button type="button" class="tab" role="tab" data-view="radio">Radio</button>
+          <button type="button" class="tab" role="tab" data-view="apps">Apps</button>
         </div>
 
         <!-- Devices List View -->
         <section id="devicesView">
-          <div class="stats">
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Managed screens</span>
-                <strong id="deviceCount">0</strong>
-              </div>
-              <div class="stat-badge" id="fleetScoreBadge">FLEET READY</div>
-            </article>
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Online now</span>
-                <strong id="onlineCount" class="text-emerald">0</strong>
-              </div>
-              <div class="stat-badge text-emerald">CONNECTED</div>
-            </article>
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Sync pending</span>
-                <strong id="syncingCount" style="color:var(--accent);">0</strong>
-              </div>
-              <div class="stat-badge" id="syncingBadge">IN SYNC</div>
-            </article>
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Needs attention</span>
-                <strong id="attentionCount" class="text-amber">0</strong>
-              </div>
-              <div class="stat-badge text-amber" id="attentionIndicator">ALL CLEAR</div>
-            </article>
-            <article class="stat-card" id="streamUsageCard" title="Live streams in use on the provider account">
-              <div class="stat-meta">
-                <span>Live streams</span>
-                <strong id="streamUsageCount">– / 5</strong>
-              </div>
-              <div class="stat-badge" id="streamUsageBadge">WEB –</div>
-            </article>
-          </div>
-          <div id="streamUsageDetail" class="stream-usage-detail hidden"></div>
-
           <div class="device-toolbar">
             <div class="search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="deviceSearchInput" type="search" placeholder="Search devices by name, viewer, label, model, or status…" autocomplete="off">
+              <input id="deviceSearchInput" type="search" placeholder="Find a TV" aria-label="Find a TV" autocomplete="off">
             </div>
             <div class="filter-pills" id="deviceFilterPills">
-              <button class="filter-pill active" data-filter="all">All</button>
-              <button class="filter-pill" data-filter="online">Online</button>
-              <button class="filter-pill" data-filter="syncing">Syncing</button>
-              <button class="filter-pill" data-filter="offline">Offline</button>
-              <button class="filter-pill" data-filter="attention">Attention</button>
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="online">Online</button>
+              <button type="button" class="filter-pill" data-filter="offline">Offline</button>
+              <button type="button" class="filter-pill" data-filter="attention">Needs help</button>
             </div>
           </div>
 
-          <div id="deviceGrid" class="device-list"></div>
+          <div id="deviceGrid" class="list"></div>
+          <details id="streamUsage" class="stream-usage hidden">
+            <summary id="streamUsageCount"></summary>
+            <div id="streamUsageDetail"></div>
+          </details>
           <div id="emptyState" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-screens"/></svg>
-            </div>
             <h3>Pair your first TV</h3>
-            <p>Open GLZ TV settings on the television and enter its pairing code here.</p>
-            <button class="primary" data-open-pair>Pair a TV</button>
+            <p>Open Settings in GLZ TV on the television, then enter its pairing code here.</p>
+            <button type="button" class="primary" data-open-pair>Pair a TV</button>
           </div>
         </section>
 
         <!-- Dedicated Full-Page Device Editor Studio -->
         <section id="deviceEditorView" class="hidden">
-          <div class="editor-header">
-            <div class="editor-breadcrumb">
-              <button type="button" class="back-link" id="backToDevicesBtn">
-                <svg class="icon"><use href="#icon-arrow-left"/></svg>
-                <span>Back to TV Fleet</span>
-              </button>
-              <div class="device-hero">
-                <div>
-                  <div class="eyebrow" id="editorDeviceEyebrow">DEVICE CONTROL STUDIO</div>
-                  <h2 id="editorDeviceTitle">Living Room TV</h2>
-                  <div class="device-quick-meta">
-                    <span id="editorDeviceStatus" class="status-pill online"><span class="status-dot"></span>ONLINE</span>
-                    <span id="editorDeviceModel" class="meta-pill">Android TV</span>
-                    <span id="editorDeviceSite" class="meta-pill">Main Location</span>
-                    <span id="editorDeviceVersion" class="meta-pill">App v1.53.3.55</span>
-                    <span id="editorDeviceUpdateRing" class="meta-pill">PRODUCTION RING</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="header-actions">
-              <button id="checkUpdateDevice" type="button" class="secondary" title="Trigger an immediate remote APK update check on this TV">
-                <svg class="icon"><use href="#icon-download"/></svg>
-                <span>Check Update</span>
-              </button>
-              <button id="updateNowDevice" type="button" class="secondary" title="Download and install the latest GLZ TV on this TV now. Android 12+ installs without a prompt and the app restarts.">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Update Now</span>
-              </button>
-              <button id="forceRefreshDevice" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-refresh"/></svg>
-                <span>Force Refresh</span>
-              </button>
-              <button id="unpairDevice" type="button" class="danger-button">
-                <svg class="icon"><use href="#icon-trash"/></svg>
-                <span>Remove Pairing</span>
-              </button>
-              <button id="saveDeviceNoSyncTopBtn" type="button" class="secondary">Save Draft</button>
-              <button id="saveDeviceTopBtn" type="button" class="primary">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Save &amp; Sync to TV</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="editor-nav-tabs" data-operator-tabs aria-label="Device settings">
-            <button type="button" class="editor-tab active" data-tab="tab-general">General &amp; Location</button>
-            <button type="button" class="editor-tab" data-tab="tab-lineup">Channels &amp; Guide</button>
-            <button type="button" class="editor-tab" data-tab="tab-playback">Playback &amp; Display</button>
-            <button type="button" class="editor-tab" data-tab="tab-apps">Managed Apps</button>
-            <button type="button" class="editor-tab" data-tab="tab-network">Network &amp; Diagnostics</button>
+          <p id="editorDeviceStatus" class="page-status"></p>
+          <div class="editor-nav-tabs" data-page-tabs aria-label="Device settings">
+            <button type="button" class="editor-tab active" data-tab="tab-general">General</button>
+            <button type="button" class="editor-tab" data-tab="tab-lineup">Channels</button>
+            <button type="button" class="editor-tab" data-tab="tab-playback">Playback</button>
+            <button type="button" class="editor-tab" data-tab="tab-apps">Apps</button>
+            <button type="button" class="editor-tab" data-tab="tab-network">App and network</button>
           </div>
 
           <form id="deviceForm" class="editor-form" style="display:flex; flex-direction:column; gap:16px; margin-top:4px;">
@@ -562,20 +420,20 @@
             <!-- Tab 1: General & Location -->
             <div class="tab-pane active" id="tab-general">
               <div class="editor-card">
-                <h4 class="card-title">Identity &amp; Location</h4>
+                <h4 class="card-title">Name and place</h4>
                 <div class="form-grid">
-                  <label>Device Name<input id="deviceName" required placeholder="e.g. Living Room TV"></label>
-                  <label>Viewer Display Name<input id="guestName" required placeholder="e.g. Viewer"></label>
-                  <label class="wide">Assigned Location<select id="deviceSite"></select></label>
-                  <label>Unit / Screen Label (Optional)<input id="roomNumber" maxlength="30" placeholder="e.g. Main / Studio"></label>
-                  <label>Weather Location<input id="weatherLocation" placeholder="ZIP or City, ST — e.g. 33844, 00901, San Juan, PR" title="Enter a 5-digit ZIP (Puerto Rico 006xx–009xx works) or City, ST / City, PR"></label>
+                  <label>Name<input id="deviceName" required placeholder="e.g. Living Room TV"></label>
+                  <label>Viewer name<input id="guestName" placeholder="e.g. Viewer"></label>
+                  <label class="wide">Location<select id="deviceSite"></select></label>
+                  <label>Room or label (optional)<input id="roomNumber" maxlength="30" placeholder="e.g. Main / Studio"></label>
+                  <label>Weather for<input id="weatherLocation" placeholder="ZIP or City, ST — e.g. 33844, 00901, San Juan, PR" title="Enter a 5-digit ZIP (Puerto Rico 006xx–009xx works) or City, ST / City, PR"></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Service Window (Optional)</h4>
+                <h4 class="card-title">Dates (optional)</h4>
                 <div class="form-grid">
-                  <label>Start Date<input id="arrivalDate" type="date"></label>
-                  <label>End Date<input id="departureDate" type="date"></label>
+                  <label>From<input id="arrivalDate" type="date"></label>
+                  <label>Until<input id="departureDate" type="date"></label>
                 </div>
               </div>
             </div>
@@ -583,34 +441,34 @@
             <!-- Tab 2: Channels & Lineup -->
             <div class="tab-pane" id="tab-lineup">
               <div class="editor-card">
-                <h4 class="card-title">Assigned TV Lineup</h4>
+                <h4 class="card-title">Lineup</h4>
                 <div class="form-grid">
-                  <label class="wide">Assigned TV Playlist Lineup
+                  <label class="wide">Lineup
                     <select id="deviceAssignedPlaylist">
-                      <option value="">None (No Playlist — Ships Blank)</option>
+                      <option value="">No lineup</option>
                     </select>
                   </label>
-                  <label class="wide">Device Group (Shared Lineup &amp; Policy)
+                  <label class="wide">Group
                     <select id="deviceBoxGroup"><option value="">No device group</option></select>
                   </label>
                   <div class="wide" style="display:flex; justify-content:space-between; align-items:center; padding:14px; background:var(--panel-card-hover); border:1px solid var(--line); border-radius:var(--radius-sm); margin-top:4px;">
                     <div>
-                      <strong style="display:block; font-size:13px;">Granular Channel Access Rules</strong>
-                      <p style="font-size:12px; margin:0; color:var(--text-muted);">Override group policy to allow or block specific channels on this box.</p>
+                      <strong style="display:block; font-size:13px;">Allowed channels</strong>
+                      <p style="font-size:12px; margin:0; color:var(--text-muted);">Allow or block single channels on this TV.</p>
                     </div>
-                    <button id="editDeviceChannelPolicy" type="button" class="secondary">Configure Policy</button>
+                    <button id="editDeviceChannelPolicy" type="button" class="secondary">Choose</button>
                   </div>
-                  <label class="wide">Home Screen Hero Preview Channel
+                  <label class="wide">Channel on the Home screen
                     <select id="homePreviewChannel"><option value="">No live preview</option></select>
-                    <small class="field-help">Muted live TV channel played inside the GLZ TV Home hero banner.</small>
+                    <small class="field-help">Plays without sound on Home.</small>
                   </label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Direct Stream &amp; XMLTV Overrides</h4>
+                <h4 class="card-title">Use other links</h4>
                 <div class="form-grid">
-                  <label class="wide">Custom M3U Playlist URL (Optional Override)<input id="playlistUrl" type="url" placeholder="https://…"></label>
-                  <label class="wide">Custom XMLTV EPG URL (Optional Override)<input id="epgUrl" type="url" placeholder="https://…"></label>
+                  <label class="wide">Playlist link (M3U), instead of the lineup<input id="playlistUrl" type="url" placeholder="https://…"></label>
+                  <label class="wide">Guide link (XMLTV), instead of the lineup’s guide<input id="epgUrl" type="url" placeholder="https://…"></label>
                 </div>
               </div>
             </div>
@@ -618,28 +476,15 @@
             <!-- Tab 3: Playback & Display -->
             <div class="tab-pane" id="tab-playback">
               <div class="editor-card">
-                <h4 class="card-title">Startup &amp; Interface Experience</h4>
+                <h4 class="card-title">Start and language</h4>
                 <div class="form-grid">
-                  <label>Start Screen Destination
+                  <label>Opens on
                     <select id="startDestination">
-                      <option value="Home">Home (Main Portal)</option>
-                      <option value="Live">Live TV Guide</option>
-                      <option value="You">You (Account / Apps)</option>
+                      <option value="Home">Home</option>
+                      <option value="Live">Guide</option>
                     </select>
                   </label>
-                  <label>Visual Theme Mode
-                    <select id="themeMode">
-                      <option value="adaptive">Adaptive</option>
-                      <option value="dark">Dark Luxury</option>
-                      <option value="light">Light</option>
-                      <option value="ocean">Ocean Blue</option>
-                      <option value="sunset">Sunset Amber</option>
-                      <option value="emerald">Emerald Green</option>
-                      <option value="cyberpunk">Cyberpunk Neon</option>
-                      <option value="midnight">Midnight OLED</option>
-                    </select>
-                  </label>
-                  <label>OSD Banner Timeout
+                  <label>Channel info stays for
                     <select id="osdTimeoutSeconds">
                       <option value="5">5 seconds</option>
                       <option value="7">7 seconds</option>
@@ -647,23 +492,23 @@
                       <option value="10">10 seconds</option>
                     </select>
                   </label>
-                  <label>App Interface Language
+                  <label>App language
                     <select id="appLanguage">
                       <option value="en">English (en)</option>
                       <option value="es">Español (es)</option>
                     </select>
                   </label>
-                  <label>Closed Captions Language<input id="captionsLanguage" maxlength="12" placeholder="en"></label>
+                  <label>Captions language<input id="captionsLanguage" maxlength="12" placeholder="en"></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Display &amp; Power Behaviors</h4>
+                <h4 class="card-title">Screen and power</h4>
                 <div class="checkbox-grid">
-                  <label class="check-card"><input id="captionsEnabled" type="checkbox"> <div><strong>Enable Closed Captions</strong><small>Show subtitles on supported video streams</small></div></label>
-                  <label class="check-card"><input id="autoStart" type="checkbox"> <div><strong>Auto-Start on Boot</strong><small>Launch GLZ TV when television turns on</small></div></label>
-                  <label class="check-card"><input id="resumeLastChannel" type="checkbox"> <div><strong>Resume Last Channel</strong><small>Automatically start the last watched stream</small></div></label>
-                  <label class="check-card"><input id="keepAwakeHome" type="checkbox"> <div><strong>Keep Screen Awake on Home</strong><small>Prevent TV screensaver while Home screen is displayed</small></div></label>
-                  <label class="check-card"><input id="sportsBarKioskEnabled" type="checkbox"> <div><strong>Enable Sports Bar Kiosk</strong><small>Allow muted TV with GLZ Radio audio background</small></div></label>
+                  <label class="check-card"><input id="captionsEnabled" type="checkbox"> <div><strong>Captions</strong><small>Show subtitles on supported video streams</small></div></label>
+                  <label class="check-card"><input id="autoStart" type="checkbox"> <div><strong>Open when the TV turns on</strong><small>Launch GLZ TV when television turns on</small></div></label>
+                  <label class="check-card"><input id="resumeLastChannel" type="checkbox"> <div><strong>Resume last channel</strong><small>Automatically start the last watched stream</small></div></label>
+                  <label class="check-card"><input id="keepAwakeHome" type="checkbox"> <div><strong>Keep the screen on at Home</strong><small>Prevent TV screensaver while Home screen is displayed</small></div></label>
+                  <label class="check-card"><input id="sportsBarKioskEnabled" type="checkbox"> <div><strong>Sports bar mode</strong><small>Allow muted TV with GLZ Radio audio background</small></div></label>
                 </div>
               </div>
             </div>
@@ -671,15 +516,15 @@
             <!-- Tab 4: Managed Apps -->
             <div class="tab-pane" id="tab-apps">
               <div class="editor-card">
-                <h4 class="card-title">Visible Entertainment Apps</h4>
+                <h4 class="card-title">Apps shown on this TV</h4>
                 <p class="field-help" style="margin-bottom:14px;">Select the entertainment apps shown on the GLZ TV Home dashboard.</p>
                 <div id="visibleApps" class="checkbox-grid"></div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Deploy App to this Screen</h4>
+                <h4 class="card-title">Install an app on this TV</h4>
                 <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                   <select id="deployApp" style="flex:1; min-width:240px;"></select>
-                  <button id="deployButton" type="button" class="secondary">Push to TV</button>
+                  <button id="deployButton" type="button" class="secondary">Install</button>
                 </div>
                 <small class="field-help" style="margin-top:8px; display:block;">Sends a remote installation trigger to open the Play Store package or secure APK installer.</small>
               </div>
@@ -688,152 +533,107 @@
             <!-- Tab 5: Network & System -->
             <div class="tab-pane" id="tab-network">
               <div class="editor-card">
-                <h4 class="card-title">Network &amp; Connectivity Overrides</h4>
+                <h4 class="card-title">Names shown for the connection</h4>
                 <div class="form-grid">
-                  <label>Custom Connection Label<input id="customConnectionLabel" maxlength="80" placeholder="e.g. Home Fiber Wi-Fi"></label>
-                  <label>Custom ISP / Provider Name<input id="customIspName" maxlength="100" placeholder="e.g. Liberty Fiber"></label>
+                  <label>Connection name<input id="customConnectionLabel" maxlength="80" placeholder="e.g. Home Fiber Wi-Fi"></label>
+                  <label>Internet provider<input id="customIspName" maxlength="100" placeholder="e.g. Liberty Fiber"></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">App Updates &amp; Diagnostics</h4>
+                <h4 class="card-title">App updates</h4>
                 <div class="form-grid" style="margin-bottom:14px;">
-                  <label class="wide">Release Update Ring
+                  <label class="wide">Which updates
                     <select id="updateChannel">
-                      <option value="production">Production (Stable Release)</option>
-                      <option value="weekly">Weekly (Family &amp; Feature Ring)</option>
-                      <option value="biweekly">Bi-Weekly (Release Candidate)</option>
-                      <option value="monthly">Monthly (Scheduled Milestone)</option>
-                      <option value="testing">Testing (Beta / Nightly Preview)</option>
+                      <option value="production">Finished releases</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="biweekly">Every two weeks</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="testing">Test releases</option>
                     </select>
                   </label>
                 </div>
                 <div class="checkbox-grid">
-                  <label class="check-card"><input id="autoUpdate" type="checkbox"> <div><strong>Auto-Update GLZ TV</strong><small>Download release APK updates automatically</small></div></label>
-                  <label class="check-card"><input id="wifiOnly" type="checkbox"> <div><strong>Wi-Fi Only Downloads</strong><small>Do not use mobile or metered data</small></div></label>
+                  <label class="check-card"><input id="autoUpdate" type="checkbox"> <div><strong>Update GLZ TV automatically</strong><small>Download release APK updates automatically</small></div></label>
+                  <label class="check-card"><input id="wifiOnly" type="checkbox"> <div><strong>Download only on Wi-Fi</strong><small>Do not use mobile or metered data</small></div></label>
                 </div>
               </div>
             </div>
 
             <p id="deviceError" class="error"></p>
 
-            <div class="editor-footer-bar">
-              <button type="button" class="secondary" id="cancelDeviceEditorBtn">Cancel &amp; Back</button>
-              <button type="button" class="secondary" id="saveDeviceNoSyncBtn">Save Draft</button>
-              <button type="submit" class="primary" id="saveDeviceSyncBtn">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Save &amp; Sync to TV</span>
-              </button>
+            <div class="save-bar hidden" id="deviceSaveBar">
+              <span>Unsaved changes</span>
+              <button type="button" class="secondary" data-discard>Discard</button>
+              <button type="submit" class="primary" id="saveDeviceSyncBtn">Save</button>
             </div>
           </form>
         </section>
 
-        <!-- Box Groups Studio View -->
+        <!-- Groups Studio View -->
         <section id="groupsView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">CHANNEL ACCESS CONTROL &amp; FLEET CLUSTERS</div>
-              <h3>Box Groups</h3>
-              <p>Assign shared TV lineups and granular channel policy to clusters of televisions.</p>
-            </div>
-            <div class="header-actions">
-              <button id="addBoxGroup" class="primary">
-                <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>Add box group</span>
-              </button>
-            </div>
-          </div>
           <div class="device-toolbar">
             <div class="search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="groupSearchInput" type="search" placeholder="Search box groups by name or master lineup…" autocomplete="off">
+              <input id="groupSearchInput" type="search" placeholder="Find a group" aria-label="Find a group" autocomplete="off">
             </div>
           </div>
-          <div id="boxGroupList"></div>
+          <div id="boxGroupList" class="list"></div>
           <div id="boxGroupEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-groups"/></svg>
-            </div>
-            <h3>No device groups yet</h3>
-            <p>Create a group such as Main TVs, Living Rooms, or Sports Lineup.</p>
-            <button type="button" class="primary" data-trigger-click="#addBoxGroup">Add Device Group</button>
+            <h3>No groups yet</h3>
+            <p>TVs in a group share a lineup and channel rules.</p>
+            <button type="button" class="primary" data-trigger-click="#addBoxGroup">Add group</button>
           </div>
         </section>
 
         <!-- App Library View -->
         <section id="appsView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">ENTERTAINMENT &amp; UTILITIES</div>
-              <h3>Managed App Library</h3>
-              <p>Publish Play Store listings or HTTPS APKs from your repository to paired TVs.</p>
+          <div class="device-toolbar">
+            <div class="search-wrap">
+              <svg class="icon search-icon"><use href="#icon-search"/></svg>
+              <input id="appSearchInput" type="search" placeholder="Find an app" aria-label="Find an app" autocomplete="off">
             </div>
-            <button id="addAppButton" class="primary">
-              <svg class="icon"><use href="#icon-pair"/></svg>
-              <span>Add app</span>
-            </button>
           </div>
-          <div class="operator-search hidden">
-            <label for="appSearchInput">Search apps</label>
-            <input id="appSearchInput" type="search" placeholder="Name or package" autocomplete="off">
-          </div>
-          <div id="appList"></div>
+          <div id="appList" class="list"></div>
           <div id="appEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-apps"/></svg>
-            </div>
-            <h3>No managed apps yet</h3>
-            <p>Add an app once, then deploy it to any paired television.</p>
+            <h3>No apps yet</h3>
+            <p>Add an app once, then install it on any TV.</p>
           </div>
         </section>
 
         <!-- Web Viewers View (tv.glztech.com logins managed by GLZ Hub) -->
         <section id="webViewersView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">TV.GLZTECH.COM ACCESS</div>
-              <h3>Web &amp; iOS Viewers</h3>
-              <p>Create Username + PIN logins and 1-tap magic links for <strong>tv.glztech.com</strong> (iPhone, iPad, and desktop browsers).</p>
+          <div class="device-toolbar">
+            <div class="search-wrap">
+              <svg class="icon search-icon"><use href="#icon-search"/></svg>
+              <input id="viewerSearchInput" type="search" placeholder="Find a viewer" aria-label="Find a viewer" autocomplete="off">
             </div>
-            <button id="addWebViewerButton" class="primary">
-              <svg class="icon"><use href="#icon-pair"/></svg>
-              <span>Add web viewer</span>
-            </button>
           </div>
-          <div class="operator-search hidden">
-            <label for="viewerSearchInput">Search web viewers</label>
-            <input id="viewerSearchInput" type="search" placeholder="Name, username, location, or playlist" autocomplete="off">
-          </div>
-          <div id="webViewersList"></div>
+          <div id="webViewersList" class="list"></div>
           <div id="webViewersEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-shield"/></svg>
-            </div>
-            <h3>No web viewers yet</h3>
+            <h3>No viewers yet</h3>
             <p>Create a Username + PIN login to grant access to <strong>tv.glztech.com</strong>.</p>
           </div>
 
           <!-- Web Viewer Create/Edit Modal -->
           <dialog id="webViewerModal" aria-labelledby="webViewerModalTitle">
-            <div class="web-viewer-modal-card" style="width:100%;max-width:640px;max-height:90vh;overflow-y:auto;padding:0;background:var(--panel-bg-solid);color:var(--text-main);border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 24px 64px rgba(0,0,0,0.55);">
+            <div class="web-viewer-modal-card">
               <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:var(--panel-header);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2;">
                 <div>
-                  <div class="eyebrow" style="margin-bottom:2px;">TV.GLZTECH.COM VIEWER</div>
-                  <h3 id="webViewerModalTitle" style="margin:0;color:var(--text-main);">Add Web Viewer</h3>
+                  <h3 id="webViewerModalTitle" style="margin:0;color:var(--text-main);">Add viewer</h3>
                 </div>
-                <button type="button" id="closeWebViewerModal" class="secondary small-btn">✕ Close</button>
+                <button type="button" id="closeWebViewerModal" class="secondary small-btn">Close</button>
               </div>
               <form id="webViewerForm" style="display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:var(--panel-bg-solid);">
                 <input type="hidden" id="wvId">
 
                 <!-- 1. Identity & Credentials -->
                 <div style="display:flex;flex-direction:column;gap:10px;">
-                  <div class="eyebrow">1. Identity &amp; Credentials</div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Display Name <input id="wvDisplayName" required placeholder="e.g. Frankie iPhone"></label>
+                    <label>Name <input id="wvDisplayName" required placeholder="e.g. Frankie iPhone"></label>
                     <label>Username <input id="wvUsername" required placeholder="e.g. frankie" autocapitalize="none"></label>
                   </div>
                   <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:end;">
-                    <label>PIN (4+ chars)
+                    <label>PIN (4 or more)
                       <div style="display:flex;gap:6px;">
                         <input id="wvPin" type="text" placeholder="Leave blank to keep" style="flex:1;min-width:0;">
                         <button type="button" id="wvGenPinBtn" class="secondary small-btn" title="Generate 6-digit PIN">Random</button>
@@ -846,38 +646,37 @@
                         <option value="revoked">Revoked</option>
                       </select>
                     </label>
-                    <label>Expires (Optional)
+                    <label>Expires (optional)
                       <input id="wvExpiresAt" type="date">
                     </label>
                   </div>
                   <div id="wvMagicLinkBox" class="hidden" style="background:var(--panel-header);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
                     <div style="min-width:0;flex:1;">
-                      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">1-Tap Magic Login Link</div>
+                      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Sign-in link</div>
                       <div id="wvMagicLinkText" style="font-family:var(--font-mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-main);"></div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0;">
                       <button type="button" id="wvCopyMagicBtn" class="secondary small-btn">Copy</button>
-                      <button type="button" id="wvRotateMagicBtn" class="secondary small-btn" title="Invalidate old link and generate a new one">Rotate</button>
+                      <button type="button" id="wvRotateMagicBtn" class="secondary small-btn" title="Invalidate old link and generate a new one">New link</button>
                     </div>
                   </div>
                 </div>
 
                 <!-- 2. Lineup, Preview Channel & Location -->
                 <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <div class="eyebrow">2. Lineup, Preview Channel &amp; Location</div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Location / Site
-                      <select id="wvSiteId"><option value="">Default Location</option></select>
+                    <label>Location
+                      <select id="wvSiteId"><option value="">No location</option></select>
                     </label>
-                    <label>Assigned Playlist
-                      <select id="wvPlaylistId"><option value="">None (No Playlist — Ships Blank)</option></select>
+                    <label>Lineup
+                      <select id="wvPlaylistId"><option value="">No lineup</option></select>
                     </label>
                   </div>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Home Preview Channel
-                      <select id="wvPreviewChannelId"><option value="">Auto (Last Watched / First)</option></select>
+                    <label>Channel on Home
+                      <select id="wvPreviewChannelId"><option value="">The last one watched</option></select>
                     </label>
-                    <label>Weather &amp; Traffic Location
+                    <label>Weather and traffic for
                       <input id="wvWeatherLocation" type="text" placeholder="ZIP or City, ST — e.g. 33850, 00901 (overrides Location)">
                     </label>
                   </div>
@@ -888,10 +687,10 @@
                         <option value="es">Español</option>
                       </select>
                     </label>
-                    <label>Default Live Ticker
+                    <label>Ticker
                       <select id="wvDefaultTicker">
-                        <option value="true">ON by default</option>
-                        <option value="false">OFF by default</option>
+                        <option value="true">On</option>
+                        <option value="false">Off</option>
                       </select>
                     </label>
                   </div>
@@ -899,14 +698,13 @@
 
                 <!-- 3. Permissions & Stream Limits -->
                 <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <div class="eyebrow">3. Permissions &amp; Stream Limits</div>
                   <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px;align-items:center;">
-                    <label>Max Concurrent Streams
+                    <label>Streams at once
                       <select id="wvMaxStreams">
-                        <option value="1">1 Stream (Default)</option>
-                        <option value="2">2 Streams (Allows Multi-View)</option>
-                        <option value="3">3 Streams</option>
-                        <option value="4">4 Streams</option>
+                        <option value="1">1</option>
+                        <option value="2">2 (allows multi-view)</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
                       </select>
                     </label>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:10px;">
@@ -920,16 +718,15 @@
 
                 <!-- 4. Appearance & Ticker Controls (Modify or Force) -->
                 <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <div class="eyebrow">4. Appearance &amp; Live Ticker Controls</div>
                   <label class="check-card wide" style="margin:0;">
                     <input type="checkbox" id="wvForceSettings">
                     <div>
-                      <strong>Force &amp; Lock Settings from GLZ Hub</strong>
-                      <small>When enabled, these Appearance &amp; Ticker settings override and lock local controls on tv.glztech.com. When off, saving pushes these values while still allowing the viewer to adjust them.</small>
+                      <strong>Lock these settings</strong>
+                      <small>The viewer can’t change them on tv.glztech.com.</small>
                     </div>
                   </label>
                   <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 0;">
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvHolidayTheme"> Holiday Theme</label>
+                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvHolidayTheme"> Holiday theme</label>
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowSports" checked> Ticker: Sports</label>
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTime" checked> Ticker: Time</label>
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowLocation" checked> Ticker: Location</label>
@@ -938,7 +735,7 @@
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowFlights" checked> Ticker: Flights</label>
                     <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowNews" checked> Ticker: News</label>
                   </div>
-                  <label>Admin Notes (Optional)
+                  <label>Your notes (optional)
                     <input id="wvNotes" type="text" placeholder="e.g. Living room iPad or Bedroom TV">
                   </label>
                 </div>
@@ -946,7 +743,7 @@
                 <div id="wvFormError" style="color:#ef4444;font-size:12.5px;min-height:16px;"></div>
                 <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
                   <button type="button" id="cancelWebViewerModal" class="secondary">Cancel</button>
-                  <button type="submit" class="primary">Save Viewer</button>
+                  <button type="submit" class="primary">Save</button>
                 </div>
               </form>
             </div>
@@ -955,144 +752,68 @@
 
         <!-- Radio Streams View -->
         <section id="radioView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">AUDIO BROADCASTS</div>
-              <h3>GLZ Radio Streams</h3>
-              <p>Manage audio broadcast streams and metadata consumed by glz-radio.</p>
+          <div class="device-toolbar">
+            <div class="search-wrap">
+              <svg class="icon search-icon"><use href="#icon-search"/></svg>
+              <input id="radioSearchInput" type="search" placeholder="Find a station" aria-label="Find a station" autocomplete="off">
             </div>
-            <button id="addRadioStationButton" class="primary">
-              <svg class="icon"><use href="#icon-pair"/></svg>
-              <span>Add radio station</span>
-            </button>
           </div>
-          <div class="operator-search hidden">
-            <label for="radioSearchInput">Search radio stations</label>
-            <input id="radioSearchInput" type="search" placeholder="Station name, code, or genre" autocomplete="off">
-          </div>
-          <div id="radioList"></div>
+          <div id="radioList" class="list"></div>
           <div id="radioEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-radio"/></svg>
-            </div>
-            <h3>No radio streams configured</h3>
-            <p>Create live audio stations to broadcast across GLZ Radio app.</p>
+            <h3>No stations yet</h3>
+            <p>Stations you add show up on TVs and in GLZ Radio.</p>
           </div>
         </section>
 
-        <!-- Playlist Studio View -->
+        <!-- Lineups View -->
         <section id="moviesView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">VIDEO ON DEMAND</div>
-              <h3>Movie Library</h3>
-              <p>Add HLS movies, enrich them with current TMDB metadata, and choose what appears on TV home screens.</p>
+          <div class="device-toolbar">
+            <div class="search-wrap">
+              <svg class="icon search-icon"><use href="#icon-search"/></svg>
+              <input id="movieSearchInput" type="search" placeholder="Find a movie" aria-label="Find a movie" autocomplete="off">
             </div>
-            <button id="addMovieButton" class="primary">
-              <svg class="icon"><use href="#icon-pair"/></svg>
-              <span>Add movie</span>
-            </button>
           </div>
-          <div class="operator-search hidden">
-            <label for="movieSearchInput">Search movies</label>
-            <input id="movieSearchInput" type="search" placeholder="Title, year, or genre" autocomplete="off">
-          </div>
-          <div id="movieList" class="movie-admin-grid"></div>
+          <div id="movieList" class="list"></div>
           <div id="movieEmpty" class="empty hidden">
-            <div class="empty-icon"><svg class="icon-lg"><use href="#icon-play"/></svg></div>
             <h3>No movies yet</h3>
-            <p>Add an M3U8 stream and publish it to the poster carousel on paired TVs.</p>
+            <p>Add a stream link and it shows up on your TVs.</p>
           </div>
         </section>
 
         <!-- Unified Playlists & EPG Studio View -->
         <section id="studioView" class="hidden">
-          <div class="editor-header" style="margin-bottom:14px;">
-            <div>
-              <div class="eyebrow">CHANNELS, LINEUPS &amp; GUIDE</div>
-              <h3>Playlists &amp; EPG Studio</h3>
-              <p>Manage channel lineups, browse Big Source feeds, and inspect or publish XMLTV schedules in one workspace.</p>
-            </div>
-            <div class="header-actions" id="studioLineupActions">
-              <button id="studioPublishAllEpgBtn" type="button" class="secondary" title="Rebuild and publish fresh EPG guides across all TV playlists">
-                <svg class="icon"><use href="#icon-epg"/></svg>
-                <span>Publish All EPGs</span>
-              </button>
-              <button id="openPoolSourcesBtn" type="button" class="secondary">
-                <span>Pool Sources</span>
-              </button>
-              <button id="openLiveM3uExportBtn" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-studio"/></svg>
-                <span>Live M3U URL</span>
-              </button>
-              <button id="addPlaylistButton" type="button" class="primary">
-                <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>+ New Playlist</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="studio-subtabs" role="tablist" aria-label="Broadcast studio">
-            <button type="button" id="studioTabLineups" class="studio-subtab is-active" data-studio-tab="lineups" role="tab" aria-controls="studioLineupsPanel" aria-selected="true">
-              Lineups <span id="studioTabLineupsCount" class="studio-badge">0</span>
-            </button>
-            <button type="button" id="studioTabPool" class="studio-subtab" data-studio-tab="pool" role="tab" aria-controls="studioBigPoolPanel" aria-selected="false" tabindex="-1">
-              Channel Pool <span id="studioTabPoolCount" class="studio-badge">Big Source</span>
-            </button>
-            <button type="button" id="studioTabEpg" class="studio-subtab" data-studio-tab="epg" role="tab" aria-controls="studioEpgPanel" aria-selected="false" tabindex="-1">
-              EPG Guide <span id="studioTabEpgBadge" class="studio-badge">XMLTV</span>
-            </button>
-          </div>
 
           <input id="m3uFileInput" class="hidden" type="file" accept=".m3u,.m3u8,audio/x-mpegurl">
 
           <!-- Tab 1: Lineups (Master-Detail) -->
-          <div id="studioLineupsPanel" role="tabpanel" aria-labelledby="studioTabLineups">
+          <div id="studioLineupsPanel">
             <div id="studioWorkspace" class="studio-workspace">
+              <label id="studioLineupPicker" class="lineup-picker hidden">Lineup <select id="studioLineupSelect"></select></label>
               <aside id="studioSidebar" class="studio-sidebar hidden">
-                <div class="studio-sidebar-head">
-                  <span>LINEUPS (<span id="studioPlaylistCount">0</span>)</span>
-                </div>
                 <div id="studioPlaylistSelector" class="studio-sidebar-list"></div>
               </aside>
               <div id="playlistList" class="studio-main"></div>
             </div>
             <div id="studioEmpty" class="empty hidden">
-              <div class="empty-icon">
-                <svg class="icon-lg"><use href="#icon-studio"/></svg>
-              </div>
-              <h3>No TV playlists yet</h3>
-              <p>Create a channel lineup, then assign it to a television, device group, or web viewer.</p>
-              <button type="button" class="primary" data-trigger-click="#addPlaylistButton">+ New Playlist</button>
+              <h3>No lineups yet</h3>
+              <p>A lineup is the list of channels a TV or viewer gets.</p>
+              <button type="button" class="primary" id="addPlaylistButton">New lineup</button>
             </div>
           </div>
 
           <!-- Tab 2: Big Source Channel Pool Browser -->
-          <div id="studioBigPoolPanel" role="tabpanel" aria-labelledby="studioTabPool" class="hidden">
+          <div id="studioBigPoolPanel" class="hidden">
             <article class="studio-playlist-card">
-              <div class="studio-card-head">
-                <div>
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <h4 style="margin:0;font-size:16px;font-weight:700;color:var(--text-main);">Big Source Channel Pool</h4>
-                    <span id="bigPoolTotalBadge" class="meta-pill">Loading…</span>
-                    <span id="bigPoolSyncedMeta" style="font-size:12px;color:var(--text-muted);"></span>
-                  </div>
-                  <small style="color:var(--text-muted);margin-top:4px;display:block;">Browse all channels from your external M3U source(s), test streams, and batch-add selected channels to playlists with automatic EPG matching.</small>
-                </div>
-                <div class="studio-card-actions">
-                  <button type="button" id="bigPoolRefreshBtn" class="secondary">Refresh Source</button>
-                </div>
-              </div>
-
+              <p class="page-status"><span id="bigPoolTotalBadge">Loading…</span> <span id="bigPoolSyncedMeta"></span></p>
               <div class="studio-toolbar">
-                <select id="bigPoolSourceSelect" aria-label="Pool Source" style="min-width:170px;">
-                  <option value="">All Pool Sources</option>
+                <select id="bigPoolSourceSelect" aria-label="Source" style="min-width:170px;">
+                  <option value="">All sources</option>
                 </select>
-                <input id="bigPoolSearchInput" class="playlist-filter" type="search" placeholder="Search channels by name, group, or tvg-id…" autocomplete="off">
+                <input id="bigPoolSearchInput" class="playlist-filter" type="search" placeholder="Find a channel" autocomplete="off">
                 <select id="bigPoolGroupSelect" aria-label="Filter by group" style="min-width:170px;">
-                  <option value="">All Groups</option>
+                  <option value="">All categories</option>
                 </select>
-                <button type="button" id="bigPoolSelectPageBtn" class="secondary small-btn">Select Page</button>
+                <button type="button" id="bigPoolSelectPageBtn" class="secondary small-btn">Select all on this page</button>
                 <button type="button" id="bigPoolClearSelectionBtn" class="secondary small-btn">Clear</button>
               </div>
 
@@ -1102,13 +823,13 @@
                   <strong id="bigPoolSelectedLabel">0 channels selected</strong>
                   <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--text-muted);">
                     <input type="checkbox" id="bigPoolAutoSyncEpg" checked>
-                    Auto-match &amp; rebuild EPG
+                    Match them to the guide
                   </label>
                 </div>
                 <div class="studio-bulk-right">
                   <div id="bigPoolTargetPlaylists" class="studio-target-chips"></div>
-                  <button type="button" id="bigPoolAddToPlaylistsBtn" class="primary">Add to Selected Playlists</button>
-                  <button type="button" id="bigPoolCreateFromSelBtn" class="secondary">+ New Playlist from Selection</button>
+                  <button type="button" id="bigPoolAddToPlaylistsBtn" class="primary">Add to these lineups</button>
+                  <button type="button" id="bigPoolCreateFromSelBtn" class="secondary">Make a new lineup</button>
                 </div>
               </div>
 
@@ -1120,14 +841,14 @@
                     <tr>
                       <th style="width:40px;"><input type="checkbox" id="bigPoolCheckAllPage" aria-label="Select all on page"></th>
                       <th>Channel</th>
-                      <th style="width:150px;">Group</th>
-                      <th style="width:210px;">EPG ID (tvg-id)</th>
-                      <th style="width:160px;">In Playlists</th>
+                      <th style="width:150px;">Category</th>
+                      <th style="width:210px;">Guide ID</th>
+                      <th style="width:160px;">Lineups</th>
                       <th style="width:90px;">Preview</th>
                     </tr>
                   </thead>
                   <tbody id="bigPoolTableBody">
-                    <tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">Open this tab to load channels from your Big Source…</td></tr>
+                    <tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-muted);">Loading channels…</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1144,61 +865,66 @@
           </div>
 
           <!-- Tab 3: Streamlined EPG Guide Editor -->
-          <div id="studioEpgPanel" role="tabpanel" aria-labelledby="studioTabEpg" class="hidden">
-            <article class="studio-playlist-card">
+          <div id="studioEpgPanel" class="hidden">
+            <div id="guideHome">
+              <div id="guideCoverage" class="list"></div>
+              <p class="page-status">Guides refresh on their own. Publish all does it now.</p>
+              <h2 id="guideGapsTitle" class="hidden">Channels without listings</h2>
+              <div id="guideGaps" class="list hidden"></div>
+            </div>
+            <article id="guideDetail" class="studio-playlist-card hidden">
               <div class="epg-command-bar">
                 <div class="epg-command-left">
-                  <select id="epgPlaylistSelect" aria-label="TV playlist"><option value="">Select a TV playlist…</option></select>
-                  <button id="epgSyncMasterBtn" type="button" class="secondary" title="Sync this playlist from the Master EPG + configured pool feeds">
-                    <svg class="icon"><use href="#icon-refresh"/></svg>
-                    <span>Sync Master EPG</span>
-                  </button>
+                  <button id="guideBackBtn" type="button" class="secondary">All guides</button>
+                  <button id="epgSyncMasterBtn" type="button" class="secondary">Update listings</button>
+                  <select id="epgPlaylistSelect" aria-label="Lineup"><option value="">Choose a lineup</option></select>
                   <button id="epgSourcesToggle" type="button" class="secondary" aria-expanded="false" aria-controls="epgSourcesDrawer">
-                    <span>Sources ▾</span>
+                    <span>Sources</span>
                   </button>
                 </div>
                 <div class="epg-command-right">
-                  <details class="studio-actions-menu">
-                    <summary>Export ▾</summary>
-                    <div class="studio-actions-dropdown">
-                      <button id="epgExportXml" type="button" disabled>Download XMLTV (.xml)</button>
-                      <button id="epgExportGz" type="button" disabled>Download Gzipped (.xml.gz)</button>
-                      <div class="studio-menu-divider"></div>
-                      <button id="epgOpenButton" type="button">Import Local XMLTV File…</button>
+                  <details class="menu"><summary class="icon-button" aria-label="More guide actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+                    <div class="menu-list">
+                      <button id="epgExportXml" type="button" disabled>Download as XML</button>
+                      <button id="epgExportGz" type="button" disabled>Download compressed</button>
+                      <hr>
+                      <button id="epgOpenButton" type="button">Open a guide file</button>
+                      <hr>
+                      <button id="epgAddChannel" type="button" disabled>Add a channel to the guide</button>
+                      <button id="epgAddProgramme" type="button" disabled>Add a programme</button>
                     </div>
                   </details>
                   <button id="epgPublish" type="button" class="primary" disabled>
                     <svg class="icon"><use href="#icon-upload"/></svg>
-                    <span>Publish EPG</span>
+                    <span>Publish this guide</span>
                   </button>
                 </div>
                 <input id="epgOpenInput" class="hidden" type="file" accept=".xml,.gz,.xml.gz,application/xml,text/xml,application/gzip">
               </div>
 
-              <!-- Collapsible Custom XMLTV Sources Drawer -->
+              <!-- Collapsible Guide sources for this lineup Drawer -->
               <div id="epgSourcesDrawer" class="epg-sources-drawer hidden">
                 <div class="epg-sources-drawer-head">
                   <div>
-                    <strong>Custom XMLTV Sources</strong>
-                    <small>One HTTPS XMLTV URL per line (priority order). Master EPG is automatically prioritized first.</small>
+                    <strong>Guide sources for this lineup</strong>
+                    <small>One link per line, the best one first.</small>
                   </div>
-                  <button id="epgResetDefaultSourcesBtn" type="button" class="secondary small-btn">Reset to Master Defaults</button>
+                  <button id="epgResetDefaultSourcesBtn" type="button" class="secondary small-btn">Use the standard sources</button>
                 </div>
                 <div class="epg-sources-drawer-body">
-                  <textarea id="epgFetchUrl" rows="3" placeholder="One HTTPS XMLTV URL per line…" aria-label="Guide URLs"></textarea>
+                  <textarea id="epgFetchUrl" rows="3" placeholder="One link per line" aria-label="Guide URLs"></textarea>
                   <div class="epg-sources-drawer-actions">
-                    <button id="epgFetchButton" type="button" class="primary">Fetch &amp; Merge URLs</button>
-                    <button id="epgOpenLocalInlineBtn" type="button" class="secondary">Open Local File…</button>
+                    <button id="epgFetchButton" type="button" class="primary">Get listings</button>
                   </div>
                 </div>
               </div>
 
               <div id="epgNotice" role="status" class="epg-notice epg-notice-inline">
-                Select a playlist to inspect its managed guide, or click Sync Master EPG.
+                Choose a lineup.
               </div>
 
               <div class="studio-toolbar epg-toolbar-clean">
-                <input id="epgChannelFilter" class="playlist-filter" type="search" placeholder="Filter channels by name, CH #, or tvg-id…" autocomplete="off">
+                <input id="epgChannelFilter" class="playlist-filter" type="search" placeholder="Find a channel" autocomplete="off">
                 <div class="epg-filter-pills" role="group" aria-label="Filter by guide match status">
                   <button type="button" class="epg-filter-pill is-active" data-epg-match-filter="all">All <span id="epgCountAll">0</span></button>
                   <button type="button" class="epg-filter-pill" data-epg-match-filter="matched">Matched <span id="epgCountMatched">0</span></button>
@@ -1209,28 +935,12 @@
                   <button id="epgJumpNowBtn" type="button" class="secondary small-btn" title="Scroll timeline to current time">Now</button>
                 </div>
                 <div class="epg-edit-actions">
-                  <button id="epgAutoMatch" type="button" class="secondary small-btn" disabled title="Auto-match unmatched channels and save tvg-id">Auto-Match</button>
-                  <details class="studio-actions-menu">
-                    <summary>+ Edit ▾</summary>
-                    <div class="studio-actions-dropdown">
-                      <button id="epgAddChannel" type="button" disabled>+ Add EPG Channel</button>
-                      <button id="epgAddProgramme" type="button" disabled>+ Add Programme</button>
-                    </div>
-                  </details>
+                  <button id="epgAutoMatch" type="button" class="secondary small-btn" disabled>Match automatically</button>
                 </div>
               </div>
 
-              <div id="guideDelivery" class="operator-delivery hidden">
-                <div>
-                  <strong>Guide delivery</strong>
-                  <p id="guideDeliveryStatus" role="status">Load a guide to see its publication and delivery status.</p>
-                </div>
-                <div class="header-actions">
-                  <button id="guideReviewPush" type="button" class="secondary">Review device push</button>
-                </div>
-              </div>
               <div id="epgTimeline" class="epg-timeline epg-timeline-embedded" role="region" aria-label="Programme timeline" tabindex="0">
-                <div class="epg-empty">Select a playlist to view its 24-hour programme schedule.</div>
+                <div class="epg-empty">Choose a lineup to see its guide.</div>
               </div>
             </article>
           </div>
@@ -1238,97 +948,53 @@
 
         <!-- Locations / Sites Studio View -->
         <section id="sitesView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div>
-              <div class="eyebrow">SITES &amp; HOUSEHOLDS</div>
-              <h3>Locations</h3>
-              <p>Organize televisions and web viewers by household, location, or shared sync profile.</p>
-            </div>
-            <div class="header-actions">
-              <button id="addSiteButton" class="primary">
-                <svg class="icon"><use href="#icon-pair"/></svg>
-                <span>Add location</span>
-              </button>
-            </div>
-          </div>
           <div class="device-toolbar">
             <div class="search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="siteSearchInput" type="search" placeholder="Search locations by name or address…" autocomplete="off">
+              <input id="siteSearchInput" type="search" placeholder="Find a location" aria-label="Find a location" autocomplete="off">
             </div>
           </div>
-          <div id="siteList"></div>
+          <div id="siteList" class="list"></div>
           <div id="siteEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-property"/></svg>
-            </div>
             <h3>No locations yet</h3>
-            <p>Create a location to group televisions and share Favorites, Continue Watching, and Home Branding.</p>
-            <button type="button" class="primary" data-trigger-click="#addSiteButton">Add Location</button>
+            <p>TVs in the same location share favorites, weather and the Home screen’s look.</p>
+            <button type="button" class="primary" data-trigger-click="#addSiteButton">Add location</button>
           </div>
         </section>
 
         <!-- Home Branding Studio View -->
         <section id="experienceView" class="hidden">
-          <div class="editor-header" style="margin-bottom:16px;">
-            <div class="editor-breadcrumb">
-              <div class="device-hero">
-                <div>
-                  <div class="eyebrow">HOME PORTAL &amp; BRANDING STUDIO</div>
-                  <h2 id="experiencePropertyTitle">Home Branding</h2>
-                  <div class="device-quick-meta">
-                    <span id="experienceScreensCount" class="meta-pill">0 Screens Assigned</span>
-                    <span id="experienceOnlineCount" class="status-pill online"><span class="status-dot"></span>0 ONLINE</span>
-                    <span class="meta-pill">GLZ TV Home Portal</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="header-actions">
-              <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:12px; font-weight:600; color:var(--text-muted); margin:0;">Location:
-                  <select id="experienceSite" style="padding:6px 10px; width:auto; min-width:160px;"></select>
-                </label>
-              </div>
-              <button id="previewExperienceBtn" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-play"/></svg>
-                <span>TV Preview</span>
-              </button>
-              <button id="saveExperienceDraftTopBtn" type="button" class="secondary">Save Draft</button>
-              <button id="saveExperienceTopBtn" type="button" class="primary">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Save &amp; Publish</span>
-              </button>
-            </div>
-          </div>
 
-          <div class="editor-nav-tabs" data-operator-tabs aria-label="Home branding">
-            <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Branding &amp; Welcome</button>
-            <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Wi-Fi &amp; Support</button>
-            <button type="button" class="exp-tab" data-tab="exp-tab-notices">Notices &amp; Announcements</button>
-            <button type="button" class="exp-tab" data-tab="exp-tab-services">Quick Info Cards</button>
+          <p id="experienceStatus" class="page-status"></p>
+          <div class="device-toolbar"><label class="inline-field">Location <select id="experienceSite"></select></label></div>
+
+          <div class="editor-nav-tabs" data-page-tabs aria-label="Home branding">
+            <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Name and picture</button>
+            <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Wi-Fi and help</button>
+            <button type="button" class="exp-tab" data-tab="exp-tab-notices">Notice</button>
+            <button type="button" class="exp-tab" data-tab="exp-tab-services">Info cards</button>
           </div>
 
           <form id="experienceForm" class="editor-form" style="display:flex; flex-direction:column; gap:16px; margin-top:4px;">
             <!-- Tab 1: Branding & Welcome -->
             <div class="exp-pane active" id="exp-tab-branding">
               <div class="editor-card">
-                <h4 class="card-title">Network Brand &amp; Welcome Headline</h4>
+                <h4 class="card-title">Name and welcome</h4>
                 <div class="form-grid">
-                  <label>Brand / Location Name<input id="propertyName" required maxlength="100" placeholder="e.g. GLZ TV"></label>
-                  <label>Welcome Message / Tagline<input id="welcomeMessage" required maxlength="180" placeholder="e.g. Live TV, Movies, Sports &amp; Radio."></label>
-                  <label class="wide">Logo URL (PNG / SVG)<input id="logoUrl" type="url" placeholder="https://…/logo.png"><small class="field-help">High-resolution transparent logo displayed on the TV Home bar.</small></label>
-                  <label class="wide">Hero Background Image or Video URL (16:9 JPG / PNG / MP4)
+                  <label>Name on the TV<input id="propertyName" required maxlength="100" placeholder="e.g. GLZ TV"></label>
+                  <label>Welcome message<input id="welcomeMessage" required maxlength="180" placeholder="e.g. Live TV, Movies, Sports &amp; Radio."></label>
+                  <label class="wide">Logo link<input id="logoUrl" type="url" placeholder="https://…/logo.png"><small class="field-help">A logo with a clear background looks best.</small></label>
+                  <label class="wide">Background picture or video link
                     <div style="display:flex; gap:8px; align-items:center;">
-                      <input id="heroImageUrl" type="url" placeholder="https://…/hero.jpg or /assets/glztv-ambient-wallpaper.mp4" style="flex:1;">
-                      <button id="useGlzAmbientVideoBtn" type="button" class="secondary" style="white-space:nowrap;">Use GlzTV Ambient Video</button>
+                      <input id="heroImageUrl" type="url" placeholder="https://…/picture.jpg or video.mp4" style="flex:1;">
+                      <button id="useGlzAmbientVideoBtn" type="button" class="secondary" style="white-space:nowrap;">Use the GlzTV video</button>
                     </div>
-                    <small class="field-help">Supports 16:9 images or looping MP4 ambient videos displayed behind the Home portal (Roku automatically uses the matching still backdrop).</small>
+                    <small class="field-help">A wide picture or a silent MP4. Roku shows a still picture.</small>
                   </label>
                 </div>
               </div>
               <div class="editor-card" id="brandingPreviewCard">
-                <h4 class="card-title">Live Branding Preview</h4>
+                <h4 class="card-title">Preview</h4>
                 <div style="border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden; background:var(--panel-card-hover); padding:16px;">
                   <div style="position:relative; aspect-ratio:16/9; background:#000000; border-radius:var(--radius-sm); overflow:hidden; display:flex; align-items:flex-end; padding:24px;" id="heroPreviewBackdrop">
                     <div style="display:flex; align-items:center; gap:16px; background:rgba(0,0,0,0.6); padding:14px 18px; border-radius:var(--radius-sm); backdrop-filter:blur(4px);">
@@ -1346,17 +1012,17 @@
             <!-- Tab 2: Wi-Fi & Support -->
             <div class="exp-pane" id="exp-tab-wifi">
               <div class="editor-card">
-                <h4 class="card-title">Network Wi-Fi Information</h4>
+                <h4 class="card-title">Wi-Fi</h4>
                 <div class="form-grid">
-                  <label>Wi-Fi Network Name (SSID)<input id="wifiName" maxlength="100" placeholder="e.g. GLZ-Home-5G"></label>
-                  <label class="wide">Wi-Fi Access Details<textarea id="wifiInstructions" rows="3" maxlength="300" placeholder="e.g. Select GLZ-Home-5G or connect via Ethernet for best HD streaming."></textarea></label>
+                  <label>Network name<input id="wifiName" maxlength="100" placeholder="e.g. GLZ-Home-5G"></label>
+                  <label class="wide">How to connect<textarea id="wifiInstructions" rows="3" maxlength="300" placeholder="e.g. Select GLZ-Home-5G or connect via Ethernet for best HD streaming."></textarea></label>
                 </div>
               </div>
               <div class="editor-card">
-                <h4 class="card-title">Support Contact &amp; Hours</h4>
+                <h4 class="card-title">Help</h4>
                 <div class="form-grid">
-                  <label>Support Hours<input id="checkoutTime" placeholder="e.g. Daily 8 AM – 10 PM" maxlength="40"></label>
-                  <label>Support Contact<input id="frontDesk" placeholder="e.g. support@glztech.com or 787-555-0199" maxlength="100"></label>
+                  <label>Hours<input id="checkoutTime" placeholder="e.g. Daily 8 AM – 10 PM" maxlength="40"></label>
+                  <label>Contact<input id="frontDesk" placeholder="e.g. support@glztech.com or 787-555-0199" maxlength="100"></label>
                 </div>
               </div>
             </div>
@@ -1364,11 +1030,11 @@
             <!-- Tab 3: Notices & Announcements -->
             <div class="exp-pane" id="exp-tab-notices">
               <div class="editor-card">
-                <h4 class="card-title">Broadcast Notice</h4>
+                <h4 class="card-title">Notice on the Home screen</h4>
                 <p class="field-help" style="margin-bottom:14px;">Displays an announcement card or alert notice on the TV Home screen.</p>
                 <div class="form-grid">
-                  <label class="wide">Notice Title<input id="noticeTitle" maxlength="100" placeholder="e.g. New Sports Channels Added"></label>
-                  <label class="wide">Notice Body / Details<textarea id="noticeBody" rows="4" maxlength="500" placeholder="e.g. Check the Guide for new HD sports and movie channels."></textarea></label>
+                  <label class="wide">Title<input id="noticeTitle" maxlength="100" placeholder="e.g. New Sports Channels Added"></label>
+                  <label class="wide">Message<textarea id="noticeBody" rows="4" maxlength="500" placeholder="e.g. Check the Guide for new HD sports and movie channels."></textarea></label>
                 </div>
               </div>
             </div>
@@ -1378,10 +1044,10 @@
               <div class="editor-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
                   <div>
-                    <h4 class="card-title" style="margin:0;">Quick Info &amp; Support Cards</h4>
+                    <h4 class="card-title" style="margin:0;">Info cards</h4>
                     <p class="field-help" style="margin:2px 0 0;">Helpful info cards and support links delivered directly to televisions assigned to this location.</p>
                   </div>
-                  <button type="button" id="addServiceTileBtn" class="primary small-btn">+ Add Info Card</button>
+                  <button type="button" id="addServiceTileBtn" class="primary small-btn">Add card</button>
                 </div>
                 <div id="serviceTilesList" class="checkbox-grid"></div>
                 <textarea id="guestServices" class="hidden"></textarea>
@@ -1390,12 +1056,10 @@
 
             <p id="experienceError" class="error"></p>
 
-            <div class="editor-footer-bar">
-              <button type="button" class="secondary" id="saveExperienceDraftBtn">Save Draft</button>
-              <button type="submit" class="primary" id="saveExperiencePublishBtn">
-                <svg class="icon"><use href="#icon-upload"/></svg>
-                <span>Save &amp; Publish to TVs</span>
-              </button>
+            <div class="save-bar hidden" id="experienceSaveBar">
+              <span>Unsaved changes</span>
+              <button type="button" class="secondary" data-discard>Discard</button>
+              <button type="submit" class="primary" id="saveExperiencePublishBtn">Save</button>
             </div>
           </form>
         </section>
@@ -1404,9 +1068,8 @@
         <dialog id="experienceSimulatorDialog" style="max-width: 860px; width: 94vw;">
           <div class="dialog-head">
             <div>
-              <div class="eyebrow">GLZ TV HOME PREVIEW</div>
-              <h3 id="simDialogTitle">TV Screen Simulation</h3>
-              <p class="field-help">Live preview of the subscriber Home interface on television displays.</p>
+              <h3 id="simDialogTitle">Home screen preview</h3>
+              <p class="field-help">Roughly what the TV shows.</p>
             </div>
             <button class="icon-button" type="button" id="closeSimDialogBtn">
               <svg class="icon"><use href="#icon-close"/></svg>
@@ -1445,208 +1108,127 @@
             </div>
           </div>
           <div class="form-actions" style="padding:16px 20px;">
-            <button type="button" class="secondary" id="closeSimDialogBtnBottom">Close Preview</button>
+            <button type="button" class="secondary" id="closeSimDialogBtnBottom">Close</button>
           </div>
         </dialog>
 
         <!-- Live Event Channels View -->
         <section id="eventsView" class="hidden">
-          <div class="editor-header view-header-spaced">
-            <div>
-              <div class="eyebrow">LIVE EVENT CHANNELS &amp; TEMPORARY SCHEDULE</div>
-              <h2>Temporary Live Event Channels</h2>
-              <p class="field-help">Auto-syncs live event streams from provider feed. Schedules game active windows and injects XMLTV EPG data.</p>
-            </div>
-            <div class="header-actions">
-              <button id="browseProviderStreamsBtn" type="button" class="primary">
-                <svg class="icon"><use href="#icon-search"/></svg>
-                <span>Browse &amp; Inject</span>
-              </button>
-              <button id="syncConMeFeedBtn" type="button" class="secondary">
-                <svg class="icon"><use href="#icon-refresh"/></svg>
-                <span>Sync Feed</span>
-              </button>
-              <button id="checkStreamHealthBtn" type="button" class="secondary">Check Health</button>
-              <button id="openEventRangesBtn" type="button" class="secondary">Channel Ranges</button>
-              <button id="addEventChannelBtn" type="button" class="secondary">+ Add Custom Event</button>
-            </div>
-          </div>
-
-          <div class="stats stats-spaced">
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Total Live Events</span>
-                <strong id="eventCount">0</strong>
-              </div>
-            </article>
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Active on TVs Now</span>
-                <strong id="activeEventCount" class="text-emerald">0</strong>
-              </div>
-            </article>
-            <article class="stat-card">
-              <div class="stat-meta">
-                <span>Provider Source</span>
-                <strong id="eventsProviderSource" class="events-provider-source">starlite.best/api/list/mygbb8/167848</strong>
-              </div>
-            </article>
-          </div>
 
           <div class="device-toolbar events-toolbar">
             <div class="search-wrap events-search-wrap">
               <svg class="icon search-icon"><use href="#icon-search"/></svg>
-              <input id="eventSearchInput" type="search" placeholder="Search live events by title, team, or league…" autocomplete="off">
+              <input id="eventSearchInput" type="search" placeholder="Find an event" aria-label="Find an event" autocomplete="off">
             </div>
             <div id="eventSportFilterBar" class="events-filter-bar">
-              <button type="button" class="filter-pill active" data-sport-filter="ALL">All Sports</button>
+              <button type="button" class="filter-pill active" data-sport-filter="ALL">All</button>
               <button type="button" class="filter-pill" data-sport-filter="MLB">MLB</button>
               <button type="button" class="filter-pill" data-sport-filter="NFL">NFL</button>
               <button type="button" class="filter-pill" data-sport-filter="NBA">NBA</button>
-              <button type="button" class="filter-pill" data-sport-filter="NCAA">NCAA Football</button>
+              <button type="button" class="filter-pill" data-sport-filter="NCAA">NCAA</button>
               <button type="button" class="filter-pill" data-sport-filter="NHL">NHL</button>
-              <button type="button" class="filter-pill" data-sport-filter="UFC">UFC / Combat</button>
-              <button type="button" class="filter-pill" data-sport-filter="PPV">PPV Specials</button>
-              <button type="button" class="filter-pill" data-sport-filter="CUSTOM">Custom</button>
+              <button type="button" class="filter-pill" data-sport-filter="UFC">Fights</button>
+              <button type="button" class="filter-pill" data-sport-filter="PPV">PPV</button>
+              <button type="button" class="filter-pill" data-sport-filter="CUSTOM">Your own</button>
             </div>
           </div>
 
-          <div id="eventsList"></div>
+          <div id="eventsList" class="list"></div>
           <div id="eventsEmpty" class="empty hidden">
-            <div class="empty-icon">
-              <svg class="icon-lg"><use href="#icon-events"/></svg>
-            </div>
-            <h3>No Live Events Scheduled</h3>
-            <p>Sync approved MLB, NBA, NFL, NCAA football, NHL, UFC, and boxing event channels, or browse the provider feed for a manual injection.</p>
+            <h3>No events yet</h3>
+            <p>Get the games your provider carries today, or add your own.</p>
             <div class="empty-actions">
-              <button type="button" class="primary" id="browseEventsEmptyBtn">Browse &amp; Inject</button>
-              <button type="button" class="secondary" id="syncEventsEmptyBtn">Sync Feed</button>
+              <button type="button" class="primary" id="browseEventsEmptyBtn">Add</button>
+              <button type="button" class="secondary" id="syncEventsEmptyBtn">Get events from the provider</button>
             </div>
           </div>
         </section>
 
         <!-- Dedicated Hub Settings & System Administration View -->
         <section id="settingsView" class="hidden">
-          <div class="editor-header">
-            <div>
-              <div class="eyebrow">SYSTEM CONFIGURATION &amp; FLEET TEMPLATES</div>
-              <h2>Hub Settings &amp; Administration</h2>
-              <p class="field-help">Manage bulk fleet templates, Live Event channel ranges, Hub themes, and Cloudflare Worker diagnostics.</p>
-            </div>
-            <div class="header-actions">
-              <input type="file" id="importSettingsFileInput" accept=".json,application/json" class="hidden">
-              <button id="saveAllSettingsBtn" type="button" class="primary">
-                <svg class="icon"><use href="#icon-check"/></svg>
-                <span>Save All Settings</span>
-              </button>
-            </div>
+          <input type="file" id="importSettingsFileInput" accept=".json,application/json" class="hidden">
+          <div class="editor-nav-tabs" data-page-tabs aria-label="Settings">
+            <button type="button" class="settings-tab active" data-set-tab="set-pane-general">This Hub</button>
+            <button type="button" class="settings-tab" data-set-tab="set-pane-fleet">Every TV</button>
+            <button type="button" class="settings-tab" data-set-tab="set-pane-streaming">Events</button>
+            <button type="button" class="settings-tab" data-set-tab="set-pane-system">About</button>
           </div>
 
-          <div class="editor-nav-tabs" data-operator-tabs aria-label="Hub settings">
-            <button type="button" class="settings-tab active" data-set-tab="set-pane-general">
-              <svg class="icon-sm"><use href="#icon-sliders"/></svg>
-              <span>Telemetry</span>
-            </button>
-            <button type="button" class="settings-tab" data-set-tab="set-pane-fleet">
-              <svg class="icon-sm"><use href="#icon-screens"/></svg>
-              <span>Fleet Template</span>
-            </button>
-            <button type="button" class="settings-tab" data-set-tab="set-pane-streaming">
-              <svg class="icon-sm"><use href="#icon-events"/></svg>
-              <span>Streaming &amp; Events</span>
-            </button>
-            <button type="button" class="settings-tab" data-set-tab="set-pane-appearance">
-              <svg class="icon-sm"><use href="#icon-palette"/></svg>
-              <span>Appearance &amp; Theme</span>
-            </button>
-            <button type="button" class="settings-tab" data-set-tab="set-pane-system">
-              <svg class="icon-sm"><use href="#icon-shield"/></svg>
-              <span>System &amp; Health</span>
-            </button>
-          </div>
-
-          <div class="settings-panes-wrapper" style="margin-top:16px;">
-            <!-- Pane 1: Telemetry -->
-            <div class="settings-pane active" id="set-pane-general">
+          <div class="settings-pane" id="set-pane-general">
               <div class="editor-card">
-                <h4 class="card-title">Live Dashboard Polling</h4>
-                <p class="field-help" style="margin-bottom:14px;">Controls how frequently GLZ Hub refreshes device online status and sync progress in this browser.</p>
+                <h4 class="card-title">Account</h4>
+                <div class="settings-row"><span id="accountEmail">Not signed in</span><button id="signOut" type="button" class="secondary">Sign out</button></div>
+              </div>
+              <div class="editor-card">
+                <h4 class="card-title">Look</h4>
+                <div class="filter-pills" role="group" aria-label="Look">
+                  <button type="button" class="filter-pill" data-theme-pick="dark">Dark</button>
+                  <button type="button" class="filter-pill" data-theme-pick="light">Light</button>
+                </div>
+              </div>
+              <div class="editor-card">
+                <h4 class="card-title">Refreshing</h4>
                 <div class="form-grid">
-                  <label>Fleet Telemetry Auto-Refresh Rate
+                  <label>Check on TVs
                     <select id="hubRefreshInterval">
-                      <option value="3">Ultra Fast (Every 3s)</option>
-                      <option value="5" selected>Fast (Every 5s)</option>
-                      <option value="15">High Frequency (Every 15s)</option>
-                      <option value="30">Balanced (Every 30s)</option>
-                      <option value="60">Low Bandwidth (Every 60s)</option>
-                      <option value="0">Manual Refresh Only</option>
+                      <option value="3">Every 3 seconds</option>
+                      <option value="5" selected>Every 5 seconds</option>
+                      <option value="15">Every 15 seconds</option>
+                      <option value="30">Every 30 seconds</option>
+                      <option value="60">Every minute</option>
+                      <option value="0">Only when I ask</option>
                     </select>
                   </label>
                 </div>
               </div>
-            </div>
+          </div>
 
-            <!-- Pane 2: Fleet Bulk Apply Template -->
-            <div class="settings-pane hidden" id="set-pane-fleet">
+          <div class="settings-pane hidden" id="set-pane-fleet">
               <div class="editor-card">
-                <h4 class="card-title">Fleet Bulk Apply Template</h4>
-                <p class="field-help" style="margin-bottom:14px;">Configure standard TV settings below, then click <strong>Apply Template to Fleet</strong> to push them to every paired television at once.</p>
+                <h4 class="card-title">Settings for every TV</h4>
+                <p class="field-help">Set these once, then apply them to all your TVs. Each TV can still be changed on its own page.</p>
                 <div class="form-grid">
-                  <label>Default Startup Destination
+                  <label>Opens on
                     <select id="defaultStartDestination">
-                      <option value="Home">Home (Main Portal)</option>
-                      <option value="Live">Live TV Guide</option>
-                      <option value="You">You (Account / Apps)</option>
+                      <option value="Home">Home</option>
+                      <option value="Live">Guide</option>
                     </select>
                   </label>
-                  <label>Default TV Theme Preset
-                    <select id="defaultThemeMode">
-                      <option value="dark">Dark Luxury</option>
-                      <option value="midnight">Midnight OLED</option>
-                      <option value="adaptive">Adaptive to Daytime</option>
-                      <option value="ocean">Ocean Blue</option>
-                      <option value="sunset">Sunset Amber</option>
-                      <option value="emerald">Emerald Green</option>
-                      <option value="cyberpunk">Cyberpunk Neon</option>
-                      <option value="light">Light</option>
-                    </select>
-                  </label>
-                  <label>Default OSD Timeout
+                  <label>Channel info stays for
                     <select id="defaultOsdTimeout">
                       <option value="5">5 seconds</option>
                       <option value="7">7 seconds</option>
-                      <option value="8" selected>8 seconds (Recommended)</option>
+                      <option value="8" selected>8 seconds</option>
                       <option value="10">10 seconds</option>
                     </select>
                   </label>
-                  <label>Default Subtitle / Captions Language
+                  <label>Captions language
                     <input id="defaultCaptionsLanguage" maxlength="12" value="en" placeholder="en">
                   </label>
-                  <label>Default App UI Language
+                  <label>App language
                     <select id="defaultAppLanguage">
                       <option value="en" selected>English (en)</option>
                       <option value="es">Español (es)</option>
                     </select>
                   </label>
-                  <label>Default Update Ring
+                  <label>App updates
                     <select id="defaultUpdateChannel">
-                      <option value="production" selected>Production (Stable Releases)</option>
-                      <option value="weekly">Weekly (Family &amp; Feature Ring)</option>
-                      <option value="biweekly">Bi-Weekly (Release Candidate)</option>
-                      <option value="monthly">Monthly (Scheduled Milestone)</option>
-                      <option value="testing">Testing (Beta / Nightly Preview)</option>
+                      <option value="production" selected>Finished releases</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="biweekly">Every two weeks</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="testing">Test releases</option>
                     </select>
                   </label>
                 </div>
               </div>
-
               <div class="editor-card">
-                <h4 class="card-title">Display &amp; Power Policies</h4>
+                <h4 class="card-title">Screen and power</h4>
                 <div class="toggle-list">
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Auto-Start on Boot</strong>
-                      <small>Launch GLZ TV automatically whenever the television is powered on</small>
+                      <strong>Open when the TV turns on</strong>
+                      <small>GLZ TV starts with the TV</small>
                     </div>
                     <label class="switch">
                       <input id="defaultAutoStart" type="checkbox" checked>
@@ -1655,8 +1237,8 @@
                   </div>
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Resume Last Channel</strong>
-                      <small>Automatically start playback on the previously watched live channel</small>
+                      <strong>Resume last channel</strong>
+                      <small>Start on the last channel watched</small>
                     </div>
                     <label class="switch">
                       <input id="defaultResumeLastChannel" type="checkbox" checked>
@@ -1665,8 +1247,8 @@
                   </div>
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Keep Screen Awake on Home</strong>
-                      <small>Prevent TV screensaver from taking over while Home screen is displayed</small>
+                      <strong>Keep the screen on at Home</strong>
+                      <small>The screensaver doesn’t start there</small>
                     </div>
                     <label class="switch">
                       <input id="defaultKeepAwakeHome" type="checkbox">
@@ -1675,7 +1257,7 @@
                   </div>
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Enable Sports Bar Kiosk Mode</strong>
+                      <strong>Sports bar mode</strong>
                       <small>Permit muted background TV channels with GLZ Radio audio broadcast</small>
                     </div>
                     <label class="switch">
@@ -1685,13 +1267,12 @@
                   </div>
                 </div>
               </div>
-
               <div class="editor-card">
-                <h4 class="card-title">App Update Policies &amp; Push</h4>
+                <h4 class="card-title">Updates</h4>
                 <div class="toggle-list">
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Auto-Update GLZ TV</strong>
+                      <strong>Update GLZ TV automatically</strong>
                       <small>Allow televisions to automatically download and prompt new release builds</small>
                     </div>
                     <label class="switch">
@@ -1701,7 +1282,7 @@
                   </div>
                   <div class="switch-row">
                     <div class="switch-meta">
-                      <strong>Wi-Fi Only Downloads</strong>
+                      <strong>Download only on Wi-Fi</strong>
                       <small>Block large APK updates on metered or cellular fallback connections</small>
                     </div>
                     <label class="switch">
@@ -1710,43 +1291,32 @@
                     </label>
                   </div>
                 </div>
-                <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                  <div>
-                    <strong style="font-size:13px; display:block;">Fleet-Wide Alignment</strong>
-                    <small style="color:var(--text-muted);">Push this template across all connected televisions in your fleet.</small>
-                  </div>
-                  <button id="applyDefaultsToFleetBtn" type="button" class="secondary">
-                    <svg class="icon-sm"><use href="#icon-upload"/></svg>
-                    <span>Apply Template to Fleet</span>
-                  </button>
-                </div>
               </div>
-            </div>
+              <div class="settings-row"><span></span><button id="applyDefaultsToFleetBtn" type="button" class="primary">Apply to all TVs</button></div>
+          </div>
 
-            <!-- Pane 3: Streaming & Events -->
-            <div class="settings-pane hidden" id="set-pane-streaming">
+          <div class="settings-pane hidden" id="set-pane-streaming">
               <div class="editor-card">
-                <h4 class="card-title">Live Events Provider Source Feed</h4>
-                <p class="field-help" style="margin-bottom:14px;">Provider feed settings used during manual Live Events ingestion and stream health probing.</p>
+                <h4 class="card-title">Where events come from</h4>
+                
                 <div class="form-grid">
-                  <label class="wide">Provider Sports Feed URL
+                  <label class="wide">Provider link
                     <input id="providerFeedUrl" type="url" value="https://starlite.best/api/list/mygbb8/167848" placeholder="https://starlite.best/api/list/…">
                   </label>
-                  <label>Pre-Game Active Buffer (Hours)
+                  <label>Show before the game (hours)
                     <input id="providerPreBuffer" type="number" min="0" max="24" step="0.5" value="0.5">
                   </label>
-                  <label>Post-Game Active Buffer (Hours)
+                  <label>Keep after the game (hours)
                     <input id="providerPostBuffer" type="number" min="0" max="24" step="0.5" value="0.5">
                   </label>
-                  <label>Stream Health Probe Timeout (Seconds)
+                  <label>Give up on a stream after (seconds)
                     <input id="streamHealthTimeout" type="number" min="2" max="30" value="6">
                   </label>
                 </div>
               </div>
-
               <div class="editor-card" id="eventChannelRangesCard">
-                <h4 class="card-title">Live Event Channel Ranges</h4>
-                <p class="field-help" style="margin-bottom:14px;">Customize which channel numbers auto-ingested Live Events use so they never collide with your main lineup. Saving immediately renumbers existing auto-ingested events and pushes the update to all TVs.</p>
+                <h4 class="card-title">Event channel numbers</h4>
+                <p class="field-help">Pick numbers your lineups don’t use. Saving renumbers the events you have now and updates every TV.</p>
                 <div class="form-grid">
                   <label class="wide">Numbering Format
                     <select id="eventRangeMode">
@@ -1766,182 +1336,39 @@
                 </div>
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; flex-wrap:wrap;">
                   <div id="eventRangePreview" class="field-help" style="margin:0; font-family:monospace;">MLB: 31-01, 31-02 · Major: 30-01, 30-02 · PPV: 29-01, 29-02</div>
-                  <button id="saveEventRangesBtn" type="button" class="primary">Save &amp; Renumber Live Events</button>
+                  <button id="saveEventRangesBtn" type="button" class="primary">Save and renumber</button>
                 </div>
               </div>
-            </div>
+          </div>
 
-            <!-- Pane 4: Appearance & Theme Studio -->
-            <div class="settings-pane hidden" id="set-pane-appearance">
+          <div class="settings-pane hidden" id="set-pane-system">
               <div class="editor-card">
-                <h4 class="card-title">Hub Interface Theme</h4>
-                <p class="field-help" style="margin-bottom:14px;">Select the visual palette for the GLZ Hub control center.</p>
-                <div class="theme-picker-grid">
-                  <article class="theme-choice-card" data-theme-pick="dark">
-                    <div class="theme-preview-box dark-preview">
-                      <div class="tp-rail"></div>
-                      <div class="tp-main">
-                        <div class="tp-header"></div>
-                        <div class="tp-cards"><div class="tp-c"></div><div class="tp-c"></div></div>
-                      </div>
-                    </div>
-                    <div class="theme-choice-info">
-                      <strong>Dark Luxury</strong>
-                      <small>Deep slate &amp; glowing sapphire</small>
-                    </div>
-                  </article>
-
-                  <article class="theme-choice-card" data-theme-pick="midnight">
-                    <div class="theme-preview-box midnight-preview">
-                      <div class="tp-rail"></div>
-                      <div class="tp-main">
-                        <div class="tp-header"></div>
-                        <div class="tp-cards"><div class="tp-c"></div><div class="tp-c"></div></div>
-                      </div>
-                    </div>
-                    <div class="theme-choice-info">
-                      <strong>Midnight OLED</strong>
-                      <small>Pure black &amp; razor sharp contrast</small>
-                    </div>
-                  </article>
-
-                  <article class="theme-choice-card" data-theme-pick="light">
-                    <div class="theme-preview-box light-preview">
-                      <div class="tp-rail"></div>
-                      <div class="tp-main">
-                        <div class="tp-header"></div>
-                        <div class="tp-cards"><div class="tp-c"></div><div class="tp-c"></div></div>
-                      </div>
-                    </div>
-                    <div class="theme-choice-info">
-                      <strong>Clean Light</strong>
-                      <small>Executive studio bright mode</small>
-                    </div>
-                  </article>
+                <h4 class="card-title">GLZ Hub 1.53.3.55</h4>
+                <div class="settings-row"><span id="pingHealthResult">Connection not tested</span><button id="pingHealthBtn" type="button" class="secondary">Test connection</button></div>
+                <div class="settings-row"><span>Web TV for browsers and iPhone</span><a class="secondary" href="https://tv.glztech.com" target="_blank" rel="noopener">Open web TV</a></div>
+              </div>
+              <div class="editor-card">
+                <h4 class="card-title">Backup</h4>
+                <p class="field-help">The file holds your lineups, locations, groups and these settings. Restoring brings back only the settings.</p>
+                <div class="button-row">
+                  <button id="exportSettingsBackupBtn" type="button" class="secondary">Download backup</button>
+                  <button id="importSettingsBackupBtn" type="button" class="secondary">Restore settings</button>
+                  <button id="clearCacheBtn" type="button" class="danger-button">Reset settings</button>
                 </div>
               </div>
-
               <div class="editor-card">
-                <h4 class="card-title">Brand Accent Palette</h4>
-                <p class="field-help" style="margin-bottom:14px;">Choose the primary highlight color for buttons, active indicators, and focus rings.</p>
-                <div class="accent-palette-picker">
-                  <button type="button" class="accent-pill-btn active" data-accent-pick="sapphire">
-                    <span class="accent-dot" style="background:#2563eb;"></span>
-                    <span>Sapphire Blue</span>
-                  </button>
-                  <button type="button" class="accent-pill-btn" data-accent-pick="violet">
-                    <span class="accent-dot" style="background:#8b5cf6;"></span>
-                    <span>Cyberpunk Violet</span>
-                  </button>
-                  <button type="button" class="accent-pill-btn" data-accent-pick="emerald">
-                    <span class="accent-dot" style="background:#059669;"></span>
-                    <span>Emerald Green</span>
-                  </button>
-                  <button type="button" class="accent-pill-btn" data-accent-pick="amber">
-                    <span class="accent-dot" style="background:#d97706;"></span>
-                    <span>Sunset Amber</span>
-                  </button>
-                  <button type="button" class="accent-pill-btn" data-accent-pick="crimson">
-                    <span class="accent-dot" style="background:#dc2626;"></span>
-                    <span>Crimson Rose</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Display Density</h4>
-                <div class="toggle-list">
-                  <div class="switch-row">
-                    <div class="switch-meta">
-                      <strong>Interface Density Mode</strong>
-                      <small>Comfortable adds generous breathing room; Compact maximizes screens per page</small>
-                    </div>
-                    <select id="hubDensityMode" style="width:160px;">
-                      <option value="comfortable" selected>Comfortable</option>
-                      <option value="compact">Compact Studio</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Pane 5: System, Cloudflare & Security -->
-            <div class="settings-pane hidden" id="set-pane-system">
-              <div class="editor-card">
-                <h4 class="card-title">Cloudflare Worker &amp; Edge Infrastructure</h4>
-                <div class="stats" style="margin:14px 0 10px;">
-                  <article class="stat-card">
-                    <div class="stat-meta">
-                      <span>Service Architecture</span>
-                      <strong style="font-size:16px;">Cloudflare Worker</strong>
-                    </div>
-                    <div class="stat-badge text-emerald">RUNNING</div>
-                  </article>
-                  <article class="stat-card">
-                    <div class="stat-meta">
-                      <span>Hub Version</span>
-                      <strong style="font-size:16px;">v1.53.3.55 (Production)</strong>
-                    </div>
-                    <div class="stat-badge">LATEST</div>
-                  </article>
-                  <article class="stat-card">
-                    <div class="stat-meta">
-                      <span>Live Edge Latency</span>
-                      <strong id="pingHealthResult" style="font-size:16px; font-family:var(--font-mono);">Ready to test</strong>
-                    </div>
-                    <button id="pingHealthBtn" type="button" class="secondary small-btn">Ping Gateway</button>
-                  </article>
-                </div>
-              </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Security &amp; Auth Specs</h4>
-                <div class="form-grid">
-                  <div class="info-block">
-                    <span class="info-label">Device &amp; Viewer Token Storage</span>
-                    <strong class="info-value">SHA-256 Token Hashes</strong>
-                    <p class="info-sub">Raw tokens live only on the client device; only SHA-256 digests are stored in Supabase.</p>
-                  </div>
-                  <div class="info-block">
-                    <span class="info-label">Administrator Auth Session</span>
-                    <strong class="info-value">Supabase JWT</strong>
-                    <p class="info-sub">Secured via HTTPS bearer tokens and automatic session refresh.</p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Movie Metadata Credits</h4>
+                <h4 class="card-title">Movie information</h4>
                 <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer" aria-label="Visit The Movie Database">
                   <img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" style="width:70px; height:auto; margin:10px 0;">
                 </a>
                 <p class="field-help">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
               </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Hub Preferences Export &amp; Import</h4>
-                <p class="field-help" style="margin-bottom:14px;">Download a JSON snapshot of your current Hub inventory and local preferences, or restore local Hub preferences from JSON.</p>
-                <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                  <button id="exportSettingsBackupBtn" type="button" class="secondary">
-                    <svg class="icon-sm"><use href="#icon-download"/></svg>
-                    <span>Download Hub JSON Snapshot</span>
-                  </button>
-                  <button id="importSettingsBackupBtn" type="button" class="secondary">
-                    <svg class="icon-sm"><use href="#icon-upload"/></svg>
-                    <span>Restore Hub Preferences JSON</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="editor-card">
-                <h4 class="card-title">Local Browser Cache Reset</h4>
-                <p class="field-help" style="margin-bottom:14px;">Clear cached local Hub preferences in this browser and reset to defaults.</p>
-                <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                  <button id="clearCacheBtn" type="button" class="danger-button small-btn">Clear Local Storage Cache</button>
-                </div>
-              </div>
-            </div>
           </div>
+            <div class="save-bar hidden" id="settingsSaveBar">
+              <span>Unsaved changes</span>
+              <button type="button" class="secondary" data-discard>Discard</button>
+              <button type="button" class="primary" id="saveAllSettingsBtn">Save</button>
+            </div>
         </section>
       </section>
     </main>
@@ -1952,8 +1379,7 @@
     <form id="eventForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">EVENT CHANNEL SCHEDULER</div>
-          <h3 id="eventDialogTitle">Edit Event Channel</h3>
+          <h3 id="eventDialogTitle">Edit event</h3>
         </div>
         <button class="icon-button" type="button" data-close-event>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -1961,8 +1387,8 @@
       </div>
       <input id="eventId" type="hidden">
       <div class="form-grid">
-        <label class="wide">Event Title &amp; Matchup<input id="eventTitle" required maxlength="180" placeholder="e.g. MLB | Athletics @ Tampa Bay Rays"></label>
-        <label>League / Category
+        <label class="wide">Title<input id="eventTitle" required maxlength="180" placeholder="e.g. MLB | Athletics @ Tampa Bay Rays"></label>
+        <label>League
           <select id="eventSportLeague">
             <option value="MLB">MLB (Baseball)</option>
             <option value="NFL">NFL (Football)</option>
@@ -1975,29 +1401,29 @@
             <option value="SPORTS">Other Sports</option>
           </select>
         </label>
-        <label>Group Title<input id="eventGroupTitle" required maxlength="120" value="Major League Sports (Events)"></label>
-        <label>Channel Number<input id="eventChannelNumber" required maxlength="20" value="30-01" placeholder="e.g. 30-01"></label>
-        <label class="wide">Stream URL (HLS / m3u8)<input id="eventStreamUrl" type="url" required placeholder="https://starlite.best/api/stream/..."></label>
-        <label class="wide">Backup Stream URL (Failover, optional)<input id="eventBackupStreamUrl" type="url" placeholder="https://backup.example/stream.m3u8"></label>
-        <label class="wide">Logo URL (optional)<input id="eventLogoUrl" type="url" placeholder="https://media.starlite.best/...png"></label>
-        <label>Game Start Time (UTC / Local)<input id="eventStartTime" type="datetime-local" required></label>
-        <label>Game End Time (UTC / Local)<input id="eventEndTime" type="datetime-local" required></label>
-        <label>Pre-Game Buffer (Hours)<input id="eventPreBuffer" type="number" value="0.5" min="0" max="24" step="0.5"></label>
-        <label>Post-Game Buffer (Hours)<input id="eventPostBuffer" type="number" value="0.5" min="0" max="24" step="0.5"></label>
+        <label>Category<input id="eventGroupTitle" required maxlength="120" value="Major League Sports (Events)"></label>
+        <label>Channel number<input id="eventChannelNumber" required maxlength="20" value="30-01" placeholder="e.g. 30-01"></label>
+        <label class="wide">Stream link<input id="eventStreamUrl" type="url" required placeholder="https://starlite.best/api/stream/..."></label>
+        <label class="wide">Backup stream link (optional)<input id="eventBackupStreamUrl" type="url" placeholder="https://backup.example/stream.m3u8"></label>
+        <label class="wide">Logo link (optional)<input id="eventLogoUrl" type="url" placeholder="https://media.starlite.best/...png"></label>
+        <label>Starts<input id="eventStartTime" type="datetime-local" required></label>
+        <label>Ends<input id="eventEndTime" type="datetime-local" required></label>
+        <label>Show this many hours before<input id="eventPreBuffer" type="number" value="0.5" min="0" max="24" step="0.5"></label>
+        <label>Keep this many hours after<input id="eventPostBuffer" type="number" value="0.5" min="0" max="24" step="0.5"></label>
         <label class="wide">Status
           <select id="eventStatus">
-            <option value="active">Active (Shows on TVs during window)</option>
+            <option value="active">On</option>
             <option value="scheduled">Scheduled</option>
-            <option value="disabled">Disabled / Hidden</option>
+            <option value="disabled">Off</option>
             <option value="expired">Expired</option>
           </select>
         </label>
       </div>
       <p id="eventError" class="error"></p>
       <div class="form-actions">
-        <button id="deleteEventBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Event</button>
+        <button id="deleteEventBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete</button>
         <button type="button" class="secondary" data-close-event>Cancel</button>
-        <button class="primary" type="submit">Save Event Schedule</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2006,28 +1432,27 @@
   <dialog id="browseProviderDialog" style="max-width: 880px; width: 94vw;">
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">PROVIDER FEED EXPLORER</div>
-        <h3>Browse &amp; Inject Live Streams</h3>
+        <h3>Events from the provider</h3>
       </div>
       <button class="icon-button" type="button" data-close-browse-provider>
         <svg class="icon"><use href="#icon-close"/></svg>
       </button>
     </div>
     <div style="padding: 16px 20px;">
-      <p class="field-help" style="margin-bottom:12px;">Browse all live game streams directly from your provider feed (<code>starlite.best</code>). Select a sport category and click <strong>Inject Stream</strong> on any game to add it to GLZ TV.</p>
+      <p class="field-help" style="margin-bottom:12px;">Browse all live game streams directly from your provider feed (<code>starlite.best</code>). Select a sport category and click <strong>Add</strong> on any game to add it to GLZ TV.</p>
       <div id="providerSportFilterBar" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-        <button type="button" class="filter-pill active" data-prov-sport="ALL">All Sports</button>
+        <button type="button" class="filter-pill active" data-prov-sport="ALL">All</button>
         <button type="button" class="filter-pill" data-prov-sport="MLB">MLB</button>
         <button type="button" class="filter-pill" data-prov-sport="NFL">NFL</button>
         <button type="button" class="filter-pill" data-prov-sport="NBA">NBA</button>
-        <button type="button" class="filter-pill" data-prov-sport="NCAA">NCAA Football</button>
+        <button type="button" class="filter-pill" data-prov-sport="NCAA">NCAA</button>
         <button type="button" class="filter-pill" data-prov-sport="NHL">NHL</button>
-        <button type="button" class="filter-pill" data-prov-sport="UFC">UFC / Combat</button>
+        <button type="button" class="filter-pill" data-prov-sport="UFC">Fights</button>
         <button type="button" class="filter-pill" data-prov-sport="OTHER">Other Sports</button>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
-        <input id="providerStreamSearch" type="search" placeholder="Filter provider streams by team, title, or matchup…" style="flex:1; min-width:240px;" autocomplete="off">
-        <button id="injectAllVisibleBtn" type="button" class="primary small-btn">Inject All Visible</button>
+        <input id="providerStreamSearch" type="search" placeholder="Find a game" style="flex:1; min-width:240px;" autocomplete="off">
+        <button id="injectAllVisibleBtn" type="button" class="primary small-btn">Add all shown</button>
       </div>
       <div id="providerStreamsList" style="max-height: 440px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
         <div style="text-align:center; padding:30px; color:var(--text-muted);">Loading provider feed…</div>
@@ -2035,13 +1460,12 @@
     </div>
   </dialog>
 
-  <!-- Box Group Dialog -->
+  <!-- Group Dialog -->
   <dialog id="boxGroupDialog" style="max-width: 780px; width: 92vw;">
     <form id="boxGroupForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">BOX GROUP STUDIO</div>
-          <h3 id="boxGroupDialogTitle">Add box group</h3>
+          <h3 id="boxGroupDialogTitle">Add group</h3>
         </div>
         <button class="icon-button" type="button" data-close-box-group>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2049,20 +1473,20 @@
       </div>
       <input id="boxGroupId" type="hidden">
       <div class="form-grid">
-        <label>Group Name<input id="boxGroupName" required maxlength="100" placeholder="e.g. Main Lineup TVs"></label>
-        <label>Master TV Playlist<select id="boxGroupPlaylist" required></select></label>
-        <label class="wide">Default Channel Access Policy
+        <label>Name<input id="boxGroupName" required maxlength="100" placeholder="e.g. Main Lineup TVs"></label>
+        <label>Lineup<select id="boxGroupPlaylist" required></select></label>
+        <label class="wide">Channels it can show
           <select id="boxGroupDefaultPolicy">
-            <option value="allow">Allow all channels in playlist (unless explicitly blocked)</option>
-            <option value="block">Block all channels in playlist (only show explicitly allowed)</option>
+            <option value="allow">Every channel, except the ones you block</option>
+            <option value="block">Only the channels you allow</option>
           </select>
         </label>
-        <fieldset class="wide" style="border:1px solid var(--line); border-radius:var(--radius-sm); padding:12px;">
-          <legend style="padding:0 6px; font-size:12px; font-weight:700; color:var(--text-muted);">Member Televisions in this Group</legend>
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-            <input id="boxGroupDeviceSearch" placeholder="Filter screens…" style="flex:1;" autocomplete="off">
+        <fieldset class="wide">
+          <legend>TVs in this group</legend>
+          <div class="find-tvs">
+            <input id="boxGroupDeviceSearch" placeholder="Find a TV" style="flex:1;" autocomplete="off">
             <div style="display:flex; gap:6px;">
-              <button type="button" id="selectAllBoxesBtn" class="secondary small-btn">Select All</button>
+              <button type="button" id="selectAllBoxesBtn" class="secondary small-btn">Select all</button>
               <button type="button" id="clearAllBoxesBtn" class="secondary small-btn">Clear</button>
             </div>
           </div>
@@ -2071,21 +1495,20 @@
       </div>
       <p id="boxGroupError" class="error"></p>
       <div class="form-actions">
-        <button id="deleteBoxGroup" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Group</button>
+        <button id="deleteBoxGroup" type="button" class="danger-button hidden" style="margin-right: auto;">Delete</button>
         <button type="button" class="secondary" data-close-box-group>Cancel</button>
-        <button type="button" class="secondary" id="saveBoxGroupNoSyncBtn">Save Draft</button>
-        <button class="primary" type="submit" id="saveBoxGroupSyncBtn">Save &amp; Push to Devices</button>
+        <button type="button" class="secondary" id="saveBoxGroupNoSyncBtn">Save, send later</button>
+        <button class="primary" type="submit" id="saveBoxGroupSyncBtn">Save</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Channel Policy Dialog -->
+  <!--: allowed channels Dialog -->
   <dialog id="channelPolicyDialog" class="dialog-wide">
     <form id="channelPolicyForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">CHANNEL ACCESS CONTROL</div>
-          <h3 id="channelPolicyTitle">Channel Policy</h3>
+          <h3 id="channelPolicyTitle">Allowed channels</h3>
           <p id="channelPolicySubtitle" class="policy-subtitle"></p>
         </div>
         <button class="icon-button" type="button" data-close-channel-policy>
@@ -2096,13 +1519,13 @@
       <input id="channelPolicyTargetId" type="hidden">
       <input id="channelPolicyPlaylistId" type="hidden">
       <div class="policy-controls-grid">
-        <label class="policy-field">Default behavior<select id="channelPolicyDefault"></select></label>
-        <label class="policy-field">Channel group<select id="channelPolicyGroupFilter"><option value="">All channel groups</option></select></label>
+        <label class="policy-field">It can show<select id="channelPolicyDefault"></select></label>
+        <label class="policy-field">Category<select id="channelPolicyGroupFilter"><option value="">All categories</option></select></label>
         <div class="policy-search-row">
-          <input id="channelPolicySearch" placeholder="Filter by channel number, name, or group…">
+          <input id="channelPolicySearch" placeholder="Find a channel">
           <div class="policy-bulk-actions">
-            <button id="policyAllowVisible" type="button" class="secondary small-btn">Allow Filtered</button>
-            <button id="policyBlockVisible" type="button" class="secondary small-btn">Block Filtered</button>
+            <button id="policyAllowVisible" type="button" class="secondary small-btn">Allow all shown</button>
+            <button id="policyBlockVisible" type="button" class="secondary small-btn">Block all shown</button>
             <button id="policyInheritVisible" type="button" class="secondary small-btn">Reset</button>
           </div>
         </div>
@@ -2110,14 +1533,14 @@
       <div id="channelPolicySummary" class="policy-summary"></div>
       <div id="channelPolicyList" class="policy-list">
         <div class="policy-channel-head">
-          <span>CH</span><span>Channel</span><span>Group</span><span>Effective</span><span>Rule</span>
+          <span>CH</span><span>Channel</span><span>Group</span><span>Now</span><span>Rule</span>
         </div>
       </div>
       <p id="channelPolicyError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-channel-policy>Cancel</button>
-        <button type="button" class="secondary" id="savePolicyDraftBtn">Save Draft</button>
-        <button class="primary" type="submit">Save &amp; Push Policy</button>
+        <button type="button" class="secondary" id="savePolicyDraftBtn">Save, send later</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2127,7 +1550,6 @@
     <form id="siteForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">LOCATION STUDIO</div>
           <h3 id="siteDialogTitle">Add location</h3>
         </div>
         <button class="icon-button" type="button" data-close-site>
@@ -2136,17 +1558,17 @@
       </div>
       <input id="siteId" type="hidden">
       <div class="form-grid">
-        <label>Location Name<input id="siteName" required maxlength="100" placeholder="e.g. San Juan Home"></label>
+        <label>Name<input id="siteName" required maxlength="100" placeholder="e.g. San Juan Home"></label>
         <label>Address or City<input id="siteAddress" maxlength="240" placeholder="ZIP or City, ST — e.g. 33844 or San Juan, PR"></label>
         <label>Flights on ticker<select id="siteFlightsEnabled"><option value="true">Show flights</option><option value="false">Hide flights</option></select></label>
-        <label>Airport board (IATA)<input id="siteFlightAirport" maxlength="3" placeholder="e.g. MCO" style="text-transform:uppercase"></label>
-        <label>Overhead radius (nm)<input id="siteFlightRadius" type="number" min="3" max="50" step="1" placeholder="15"></label>
-        <fieldset class="wide" style="border:1px solid var(--line); border-radius:var(--radius-sm); padding:12px;">
-          <legend style="padding:0 6px; font-size:12px; font-weight:700; color:var(--text-muted);">Assign Screens to this Location</legend>
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-            <input id="siteDeviceSearch" placeholder="Filter screens…" style="flex:1;" autocomplete="off">
+        <label>Airport code<input id="siteFlightAirport" maxlength="3" placeholder="e.g. MCO" style="text-transform:uppercase"></label>
+        <label>Planes within (nautical miles)<input id="siteFlightRadius" type="number" min="3" max="50" step="1" placeholder="15"></label>
+        <fieldset class="wide">
+          <legend>TVs at this location</legend>
+          <div class="find-tvs">
+            <input id="siteDeviceSearch" placeholder="Find a TV" style="flex:1;" autocomplete="off">
             <div style="display:flex; gap:6px;">
-              <button type="button" id="selectAllSiteBoxesBtn" class="secondary small-btn">Select All</button>
+              <button type="button" id="selectAllSiteBoxesBtn" class="secondary small-btn">Select all</button>
               <button type="button" id="clearAllSiteBoxesBtn" class="secondary small-btn">Clear</button>
             </div>
           </div>
@@ -2155,9 +1577,9 @@
       </div>
       <p id="siteError" class="error"></p>
       <div class="form-actions">
-        <button id="deleteSiteBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete Location</button>
+        <button id="deleteSiteBtn" type="button" class="danger-button hidden" style="margin-right: auto;">Delete</button>
         <button type="button" class="secondary" data-close-site>Cancel</button>
-        <button class="primary" type="submit">Save Location</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2167,8 +1589,7 @@
     <form id="appForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">APP LIBRARY</div>
-          <h3 id="appDialogTitle">Add a managed app</h3>
+          <h3 id="appDialogTitle">Add app</h3>
         </div>
         <button class="icon-button" type="button" data-close-app>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2179,18 +1600,18 @@
         <label>Display name<input id="appName" required maxlength="100"></label>
         <label>Android package<input id="appPackage" required placeholder="com.example.tv"></label>
         <label>Source<select id="appSource">
-            <option value="play_store">Google Play Store</option>
-            <option value="repository">My HTTPS repository</option>
+            <option value="play_store">Google Play</option>
+            <option value="repository">A link</option>
           </select></label>
         <label>Version (optional)<input id="appVersion" maxlength="40"></label>
-        <label class="wide">APK URL for repository apps<input id="appUrl" type="url" placeholder="https://repo.example.com/app.apk"></label>
+        <label class="wide">App file link (APK)<input id="appUrl" type="url" placeholder="https://repo.example.com/app.apk"></label>
         <label class="wide">SHA-256 checksum (recommended)<input id="appSha" maxlength="64"></label>
       </div>
       <p id="appError" class="error"></p>
       <div class="form-actions">
         <button id="deleteApp" type="button" class="danger-button hidden" style="margin-right:auto;">Delete app</button>
         <button type="button" class="secondary" data-close-app>Cancel</button>
-        <button id="saveApp" class="primary" type="submit">Add to library</button>
+        <button id="saveApp" class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2200,7 +1621,6 @@
     <form id="radioForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">RADIO STREAMS</div>
           <h3 id="radioDialogTitle">Add radio station</h3>
         </div>
         <button class="icon-button" type="button" data-close-radio>
@@ -2213,14 +1633,14 @@
         <label>Station code<input id="radioCode" required maxlength="40" placeholder="GLZ-LOUNGE"></label>
         <label>Genre<input id="radioGenre" required maxlength="60" placeholder="Chillout / Lounge"></label>
         <label>Bitrate (kbps)<input id="radioBitrate" type="number" value="128" min="32" max="320"></label>
-        <label class="check-card wide hidden" id="radioActiveField"><input id="radioActive" type="checkbox" checked> Active in the radio catalog</label>
-        <label class="wide">Audio stream URL<input id="radioStreamUrl" type="url" required placeholder="https://stream.glztech.com/lounge"></label>
-        <label class="wide">Logo URL (optional)<input id="radioLogoUrl" type="url" placeholder="https://…/logo.png"></label>
+        <label class="check-card wide hidden" id="radioActiveField"><input id="radioActive" type="checkbox" checked> Show this station</label>
+        <label class="wide">Stream link<input id="radioStreamUrl" type="url" required placeholder="https://stream.glztech.com/lounge"></label>
+        <label class="wide">Logo link (optional)<input id="radioLogoUrl" type="url" placeholder="https://…/logo.png"></label>
       </div>
       <p id="radioError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-radio>Cancel</button>
-        <button class="primary" type="submit">Save radio station</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2229,9 +1649,8 @@
   <dialog id="pairDialog" style="max-width: 680px; width: 94vw;">
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">ENROLLMENT &amp; ADOPTION</div>
-        <h3>Pair a GLZ TV</h3>
-        <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Open Settings → GLZ Hub on the television, then choose the playlist to load on initial sync.</p>
+        <h3>Pair a TV</h3>
+        <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">On the TV, open Settings, then GLZ Hub, to see its code.</p>
       </div>
       <button class="icon-button" type="button" data-close-pair>
         <svg class="icon"><use href="#icon-close"/></svg>
@@ -2239,42 +1658,41 @@
     </div>
     <div class="pair-discovery-box">
       <div class="pair-discovery-head">
-        <strong>Nearby pairing requests</strong>
-        <span id="pairingScanStatus" class="meta-pill">Looking for televisions…</span>
+        <strong>TVs waiting to pair</strong>
+        <span id="pairingScanStatus" class="meta-pill">Looking for TVs…</span>
       </div>
       <div id="pairingRequestList"></div>
     </div>
     <form id="pairForm" class="form-grid" style="margin-top:12px;">
       <label>Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
-      <label>Device name<input id="pairDeviceName" placeholder="Living Room TV"></label>
-      <label>Viewer display name<input id="pairGuestName" placeholder="Viewer"></label>
+      <label>Name<input id="pairDeviceName" placeholder="Living Room TV"></label>
+      <label>Viewer name<input id="pairGuestName" placeholder="Viewer"></label>
       <label>Location<select id="pairSite"></select></label>
-      <label class="wide">TV Playlist (Initial Sync)
+      <label class="wide">Lineup
         <select id="pairPlaylist" required>
-          <option value="">Select a TV playlist…</option>
+          <option value="">Choose a lineup</option>
         </select>
-        <small class="field-help">Loaded automatically on the TV right after pairing completes.</small>
+        <small class="field-help">The TV gets it right after pairing.</small>
       </label>
-      <label class="wide">Device Group (Optional)
+      <label class="wide">Group (optional)
         <select id="pairBoxGroup">
-          <option value="">None (use playlist selected above)</option>
+          <option value="">No group</option>
         </select>
       </label>
       <p id="pairError" class="error wide"></p>
       <div class="wide form-actions">
         <button type="button" class="secondary" data-close-pair>Cancel</button>
-        <button type="submit" class="primary">Pair &amp; Load Playlist</button>
+        <button type="submit" class="primary">Pair this TV</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Playlist Settings Dialog (Metadata Only — channels are edited inline in Playlist Studio) -->
+  <!-- Playlist Settings Dialog (Metadata Only — channels are edited inline in Lineups) -->
   <dialog id="playlistDialog" style="max-width: 620px; width: 92vw;">
     <form id="playlistForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">PLAYLIST SETTINGS</div>
-          <h3 id="playlistDialogTitle">Playlist settings</h3>
+          <h3 id="playlistDialogTitle">Lineup settings</h3>
         </div>
         <button class="icon-button" type="button" data-close-playlist>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2284,17 +1702,17 @@
       <div class="form-grid">
         <label>Title<input id="playlistTitle" required maxlength="120" placeholder="Main TV Lineup"></label>
         <label>Category<input id="playlistCategory" required maxlength="60" placeholder="Live TV"></label>
-        <label class="wide">Channel Numbering Policy<select id="playlistNumberingPolicy"><option value="regional">Regional Auto-Numbering (11XX local + national tiers)</option><option value="curated">Curated / Protected (Main lineup — block bulk auto-numbering)</option><option value="manual">Manual Only (preserve numbers, no auto-assignment)</option></select></label>
+        <label class="wide">Channel numbers<select id="playlistNumberingPolicy"><option value="regional">Number new channels automatically</option><option value="curated">Protect my numbers</option><option value="manual">I set them myself (keep numbers, no auto-assignment)</option></select></label>
         <input id="playlistTargetApp" type="hidden" value="tv">
-        <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Primary M3U channel stream lineup for television screens."></textarea></label>
-        <label class="wide">Artwork / Group Logo URL<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
-        <label class="wide">XMLTV EPG URL<input id="playlistEpgUrl" type="url" placeholder="https://glzhub.glztech.com/api/v1/guides/…"></label>
+        <label class="wide">Description<textarea id="playlistDescription" rows="2" maxlength="500" placeholder="Optional"></textarea></label>
+        <label class="wide">Picture link<input id="playlistArtworkUrl" type="url" placeholder="https://…/logo.png"></label>
+        <label class="wide">Guide link<input id="playlistEpgUrl" type="url" placeholder="https://glzhub.glztech.com/api/v1/guides/…"></label>
         <input id="playlistPublished" type="hidden" value="true">
       </div>
       <p id="playlistError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-playlist>Cancel</button>
-        <button class="primary" type="submit">Save settings</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2304,9 +1722,8 @@
     <form id="createPlaylistForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow" id="createPlaylistEyebrow">NEW TV PLAYLIST</div>
-          <h3 id="createPlaylistHeading">Create Playlist</h3>
-          <p id="createPlaylistSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Duplicate an existing lineup, cherry-pick channels from your channel pool, or start blank.</p>
+          <h3 id="createPlaylistHeading">Create lineup</h3>
+          <p id="createPlaylistSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Copy a lineup, pick channels, or start empty.</p>
         </div>
         <button class="icon-button" type="button" data-close-create-playlist>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2318,46 +1735,46 @@
 
       <div id="createPlaylistModeTabs" class="studio-mode-tabs" role="tablist">
         <button type="button" class="studio-mode-tab is-active" data-create-mode="duplicate" role="tab">
-          <strong>Duplicate Existing</strong>
-          <small>Clone an entire lineup</small>
+          <strong>Copy a lineup</strong>
+          <small>Everything in it</small>
         </button>
         <button type="button" class="studio-mode-tab" data-create-mode="pool" role="tab">
-          <strong>Pick from Channel Pool</strong>
-          <small>Choose specific channels</small>
+          <strong>Pick channels</strong>
+          <small>Only the ones you want</small>
         </button>
         <button type="button" class="studio-mode-tab" data-create-mode="empty" role="tab">
-          <strong>Start Empty</strong>
-          <small>Blank or import M3U later</small>
+          <strong>Start empty</strong>
+          <small>Start empty</small>
         </button>
       </div>
 
       <div id="createPlaylistMetaGrid" class="form-grid" style="margin-top:14px;">
-        <label>Playlist Title<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Main Cable Lineup, Sports HD, Family Pack"></label>
+        <label>Name<input id="createPlaylistTitle" required maxlength="120" placeholder="e.g. Main Cable Lineup, Sports HD, Family Pack"></label>
         <label>Category<input id="createPlaylistCategory" maxlength="50" placeholder="Live TV"></label>
-        <label class="wide">Channel Numbering Policy<select id="createPlaylistNumberingPolicy"><option value="regional">Regional Auto-Numbering (11XX local + national tiers)</option><option value="curated">Curated / Protected (Main lineup — block bulk auto-numbering)</option><option value="manual">Manual Only (preserve numbers, no auto-assignment)</option></select></label>
+        <label class="wide">Channel numbers<select id="createPlaylistNumberingPolicy"><option value="regional">Number new channels automatically</option><option value="curated">Protect my numbers</option><option value="manual">I set them myself (keep numbers, no auto-assignment)</option></select></label>
         <label class="wide">Description<input id="createPlaylistDescription" maxlength="500" placeholder="Optional note about which TVs or viewers use this lineup"></label>
       </div>
 
       <!-- Mode: Duplicate Existing -->
       <div id="createPlaylistDuplicateSection" style="margin-top:12px;">
-        <label style="display:block;">Source Playlist to Duplicate
+        <label style="display:block;">Copy from
           <select id="createPlaylistSourceSelect" style="margin-top:6px; width:100%;"></select>
         </label>
         <p id="createPlaylistDuplicateNote" style="font-size:12px; color:var(--text-muted); margin:6px 0 0;"></p>
       </div>
 
-      <!-- Mode: Pick from Channel Pool -->
+      <!-- Mode: Pick channels -->
       <div id="createPlaylistPoolSection" class="hidden" style="margin-top:12px;">
         <div class="studio-pool-toolbar">
-          <select id="poolOriginSelect" aria-label="Channel Pool Origin">
-            <option value="big">Big Source Pool (External M3U)</option>
-            <option value="playlists">My Existing Playlists</option>
+          <select id="poolOriginSelect" aria-label="Take channels from">
+            <option value="big">The source</option>
+            <option value="playlists">My lineups</option>
           </select>
-          <input id="poolSearchInput" type="search" placeholder="Search channel pool by name, CH #, group, or EPG ID…" autocomplete="off">
+          <input id="poolSearchInput" type="search" placeholder="Find a channel" autocomplete="off">
           <select id="poolGroupFilter">
-            <option value="">All Groups</option>
+            <option value="">All categories</option>
           </select>
-          <button type="button" id="poolSelectVisibleBtn" class="secondary small-btn">Select Visible</button>
+          <button type="button" id="poolSelectVisibleBtn" class="secondary small-btn">Select all shown</button>
           <button type="button" id="poolClearBtn" class="secondary small-btn">Clear</button>
         </div>
         <div class="studio-pool-meta">
@@ -2367,26 +1784,25 @@
         <div id="poolChannelList" class="studio-pool-list"></div>
         <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--text-muted);">
           <input type="checkbox" id="poolAutoSyncEpg" checked>
-          Auto-match &amp; build filtered EPG from Big EPG sources
+          Match them to the guide
         </label>
       </div>
 
       <p id="createPlaylistError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-create-playlist>Cancel</button>
-        <button id="createPlaylistSubmitBtn" class="primary" type="submit">Create Playlist</button>
+        <button id="createPlaylistSubmitBtn" class="primary" type="submit">Create lineup</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Batch Add Channels from Another Playlist Dialog -->
+  <!-- Batch Add channels from another lineup Dialog -->
   <dialog id="copyFromPlaylistDialog" style="max-width: 820px; width: 95vw;">
     <form id="copyFromPlaylistForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">BATCH COPY CHANNELS</div>
-          <h3>Add Channels from Another Playlist</h3>
-          <p id="copyPlSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Select channels from one or more existing playlists and batch-add them into one or multiple target playlists.</p>
+          <h3>Add channels from another lineup</h3>
+          <p id="copyPlSubtitle" style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Pick the channels, then the lineups to add them to.</p>
         </div>
         <button class="icon-button" type="button" data-close-copy-playlist>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2394,10 +1810,10 @@
       </div>
 
       <div class="studio-pool-toolbar" style="margin-top:10px; flex-wrap:wrap; gap:8px;">
-        <select id="copyPlSourceSelect" aria-label="Source Playlist" style="min-width:210px; flex:1 1 210px;"></select>
-        <input id="copyPlSearchInput" type="search" placeholder="Search name, CH #, callsign, group, EPG ID, or URL…" autocomplete="off" style="flex:2 1 220px;">
+        <select id="copyPlSourceSelect" aria-label="From" style="min-width:210px; flex:1 1 210px;"></select>
+        <input id="copyPlSearchInput" type="search" placeholder="Find a channel" autocomplete="off" style="flex:2 1 220px;">
         <select id="copyPlGroupFilter" aria-label="Filter by group" style="min-width:140px;">
-          <option value="">All Groups</option>
+          <option value="">All categories</option>
         </select>
       </div>
 
@@ -2407,8 +1823,8 @@
           <span id="copyPlVisibleCount" style="color:var(--text-muted); font-size:12px;"></span>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
-          <button type="button" id="copyPlSelectVisibleBtn" class="secondary small-btn">Select Visible</button>
-          <button type="button" id="copyPlDeselectVisibleBtn" class="secondary small-btn">Deselect Visible</button>
+          <button type="button" id="copyPlSelectVisibleBtn" class="secondary small-btn">Select all shown</button>
+          <button type="button" id="copyPlDeselectVisibleBtn" class="secondary small-btn">Unselect all shown</button>
           <button type="button" id="copyPlClearBtn" class="secondary small-btn">Clear All</button>
         </div>
       </div>
@@ -2417,18 +1833,18 @@
 
       <div style="margin-top:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,0.02);">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-          <strong style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Target Playlist(s)</strong>
+          <strong style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted);">Add to</strong>
           <span id="copyPlTargetSummary" style="font-size:12px; color:var(--text-muted);"></span>
         </div>
         <div id="copyPlTargetList" style="display:flex; flex-wrap:wrap; gap:8px; max-height:110px; overflow-y:auto;"></div>
         <div style="display:flex; flex-wrap:wrap; gap:16px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
           <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin:0; cursor:pointer;">
             <input type="checkbox" id="copyPlSkipDuplicates" checked>
-            Skip duplicates already in target
+            Skip channels it already has
           </label>
           <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); margin:0; cursor:pointer;">
             <input type="checkbox" id="copyPlKeepChno" checked>
-            Keep original channel numbers (CH #)
+            Keep the channel numbers
           </label>
         </div>
       </div>
@@ -2446,9 +1862,8 @@
     <form id="poolSourcesForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">CHANNEL POOL &amp; BIG EPG SOURCES</div>
-          <h3>Manage Pool Sources</h3>
-          <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Configure external M3U catalog URLs and prioritized Big EPG XMLTV feeds. GLZ Hub streams &amp; filters EPG down to only the channels in each playlist.</p>
+          <h3>Sources</h3>
+          <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Where channels and their guide come from. Put the best guide link first.</p>
         </div>
         <button class="icon-button" type="button" data-close-pool-sources>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2458,13 +1873,13 @@
       <div id="poolSourcesEditorList" style="display:flex;flex-direction:column;gap:12px;max-height:52vh;overflow-y:auto;padding-right:4px;"></div>
 
       <div style="margin-top:12px;">
-        <button type="button" id="addPoolSourceRowBtn" class="secondary">+ Add External Source</button>
+        <button type="button" id="addPoolSourceRowBtn" class="secondary">Add a source</button>
       </div>
 
       <p id="poolSourcesError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-pool-sources>Cancel</button>
-        <button id="savePoolSourcesBtn" class="primary" type="submit">Save Sources</button>
+        <button id="savePoolSourcesBtn" class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2473,42 +1888,40 @@
   <dialog id="liveM3uExportDialog" style="max-width: 680px; width: 92vw;">
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">EXTERNAL APP M3U EXPORT</div>
-        <h3>Live M3U URL for Other Apps</h3>
-        <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Dynamic URL compatible with TiviMate, VLC, Kodi, IPTV Smarters, Jellyfin &amp; Plex. Automatically updates when channels or Live Events change.</p>
+        <h3>Link for other apps</h3>
+        <p style="font-size:12px; color:var(--text-muted); margin:4px 0 0;">Works in TiviMate, VLC, Kodi, Plex and others. It updates by itself.</p>
       </div>
       <button class="icon-button" type="button" data-close-live-m3u>
         <svg class="icon"><use href="#icon-close"/></svg>
       </button>
     </div>
-    <div class="form-grid" style="margin-top:12px;">
-      <label class="wide">Lineup Scope
+    <div class="dialog-body"><div class="form-grid">
+      <label class="wide">Lineup
         <select id="liveM3uScopeSelect">
-          <option value="">Current Working Lineup (All Published TV Playlists)</option>
+          <option value="">All lineups together</option>
         </select>
       </label>
       <label class="check-card wide">
         <input id="liveM3uIncludeEvents" type="checkbox" checked>
         <div>
-          <strong>Adapt with Live Events</strong>
-          <small>Automatically inject active Live Sports &amp; PPV events with readable match titles as they start and expire</small>
+          <strong>Include events</strong>
+          <small>Games and pay-per-view come and go as they start and end</small>
         </div>
       </label>
       <div class="wide" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-        <span id="liveM3uStatusPill" class="status-pill online">Generating live URL…</span>
-        <small style="color:var(--text-muted);">No-cache + ETag revalidation enabled</small>
+        <span id="liveM3uStatusPill" class="status-pill online">Making the link…</span>
       </div>
-      <label class="wide">Active M3U Playlist URL
+      <label class="wide">Channel link (M3U)
         <div style="display:flex; gap:8px; align-items:center;">
           <input id="liveM3uUrlOutput" class="font-mono" type="text" readonly placeholder="Generating…" style="flex:1;">
-          <button id="copyLiveM3uUrlBtn" type="button" class="primary" style="white-space:nowrap;">Copy URL</button>
+          <button id="copyLiveM3uUrlBtn" type="button" class="primary" style="white-space:nowrap;">Copy</button>
           <a id="openLiveM3uUrlLink" class="secondary" href="#" target="_blank" rel="noopener noreferrer" style="padding:10px 12px; text-decoration:none; border-radius:var(--radius-sm); white-space:nowrap;">Open</a>
         </div>
       </label>
-      <label class="wide">Matching XMLTV EPG URL
+      <label class="wide">Guide link
         <div style="display:flex; gap:8px; align-items:center;">
           <input id="liveM3uEpgOutput" class="font-mono" type="text" readonly placeholder="—" style="flex:1;">
-          <button id="copyLiveM3uEpgBtn" type="button" class="secondary" style="white-space:nowrap;">Copy EPG</button>
+          <button id="copyLiveM3uEpgBtn" type="button" class="secondary" style="white-space:nowrap;">Copy guide link</button>
         </div>
       </label>
     </div>
@@ -2516,15 +1929,15 @@
     <div class="form-actions">
       <button type="button" class="secondary" data-close-live-m3u>Close</button>
     </div>
+    </div>
   </dialog>
 
   <!-- Live Stream Preview Dialog -->
   <dialog id="streamPreviewDialog" class="stream-preview-dialog">
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">LIVE STREAM TESTER</div>
-        <h3 id="streamPreviewTitle">Live Stream Preview</h3>
-        <p id="streamPreviewSubtitle" style="font-size:12px; color:var(--text-muted); margin:0;">HLS / Video Player</p>
+        <h3 id="streamPreviewTitle">Preview</h3>
+        <p id="streamPreviewSubtitle" style="font-size:12px; color:var(--text-muted); margin:0;"></p>
       </div>
       <button class="icon-button" type="button" id="closeStreamPreview">
         <svg class="icon"><use href="#icon-close"/></svg>
@@ -2543,12 +1956,12 @@
       </div>
       <div class="stream-url-bar">
         <input id="streamPreviewUrl" readonly>
-        <button type="button" id="copyStreamUrlBtn" class="secondary small-btn">Copy URL</button>
-        <button type="button" id="openExternalStreamBtn" class="secondary small-btn">External ↗</button>
+        <button type="button" id="copyStreamUrlBtn" class="secondary small-btn">Copy</button>
+        <button type="button" id="openExternalStreamBtn" class="secondary small-btn">Open in a new tab</button>
       </div>
     </div>
     <div class="form-actions" style="padding:12px 16px;">
-      <button type="button" class="secondary" id="stopAndCloseStreamBtn">Close Stream</button>
+      <button type="button" class="secondary" id="stopAndCloseStreamBtn">Close</button>
     </div>
   </dialog>
 
@@ -2557,8 +1970,7 @@
     <form id="epgAssignForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">ASSIGN EPG GUIDE (TVG-ID)</div>
-          <h3 id="epgAssignTitle">Assign EPG Channel</h3>
+          <h3 id="epgAssignTitle">Match to the guide</h3>
         </div>
         <button class="icon-button" type="button" data-close-epg-assign>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2566,20 +1978,20 @@
       </div>
       <input id="epgAssignItemId" type="hidden">
       <div class="form-grid">
-        <label class="wide">Search loaded epg.best / XMLTV channels
+        <label class="wide">Find a guide channel
           <input id="epgAssignSearch" type="search" placeholder="Type e.g. CBS, HBO, WANF, ESPN…" autocomplete="off">
         </label>
-        <label class="wide">Pick guide channel
-          <select id="epgAssignSelect" size="7" style="width:100%;min-height:170px;background:#0d121c;color:#f4f7fb;border:1px solid rgba(255,255,255,0.14);border-radius:8px;padding:6px;"></select>
+        <label class="wide">Guide channel
+          <select id="epgAssignSelect" size="7" class="tall-select"></select>
         </label>
-        <label class="wide">Or enter tvg-id manually
+        <label class="wide">Or type its guide ID
           <input id="epgAssignTvgId" maxlength="120" placeholder="e.g. CBSAtlanta.us or HBOEast.us">
         </label>
       </div>
       <p id="epgAssignError" class="error"></p>
       <div class="form-actions">
         <button type="button" class="secondary" data-close-epg-assign>Cancel</button>
-        <button type="submit" class="primary" id="epgAssignSave">Save tvg-id</button>
+        <button type="submit" class="primary" id="epgAssignSave">Save</button>
       </div>
     </form>
   </dialog>
@@ -2588,7 +2000,6 @@
     <form id="epgChannelForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">EPG CHANNEL</div>
           <h3 id="epgChannelDialogTitle">Add channel</h3>
         </div>
         <button class="icon-button" type="button" data-close-epg-channel>
@@ -2597,15 +2008,15 @@
       </div>
       <input id="epgOriginalChannelId" type="hidden">
       <div class="form-grid">
-        <label>XMLTV channel ID<input id="epgChannelId" required maxlength="120" placeholder="WKAQ.us"></label>
+        <label>Guide ID<input id="epgChannelId" required maxlength="120" placeholder="WKAQ.us"></label>
         <label>Display name<input id="epgChannelName" required maxlength="120" placeholder="Telemundo Puerto Rico"></label>
-        <label class="wide">Icon URL<input id="epgChannelIcon" type="url" placeholder="https://static.epg.best/...png"></label>
+        <label class="wide">Logo link<input id="epgChannelIcon" type="url" placeholder="https://static.epg.best/...png"></label>
       </div>
       <p id="epgChannelError" class="error"></p>
       <div class="form-actions">
         <button id="epgDeleteChannel" type="button" class="danger-button hidden" style="margin-right:auto;">Delete channel</button>
         <button type="button" class="secondary" data-close-epg-channel>Cancel</button>
-        <button class="primary" type="submit">Save channel</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2615,7 +2026,6 @@
     <form id="epgProgrammeForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">PROGRAMME</div>
           <h3 id="epgProgrammeDialogTitle">Add programme</h3>
         </div>
         <button class="icon-button" type="button" data-close-epg-programme>
@@ -2636,7 +2046,7 @@
       <div class="form-actions">
         <button id="epgDeleteProgramme" type="button" class="danger-button hidden" style="margin-right:auto;">Delete programme</button>
         <button type="button" class="secondary" data-close-epg-programme>Cancel</button>
-        <button class="primary" type="submit">Save programme</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2645,7 +2055,7 @@
   <dialog id="movieDialog" style="max-width: 760px; width: 92vw;">
     <form id="movieForm">
       <div class="dialog-head">
-        <div><div class="eyebrow">HOME MOVIE CAROUSEL</div><h3 id="movieDialogTitle">Add movie</h3></div>
+        <div><h3 id="movieDialogTitle">Add movie</h3></div>
         <button class="icon-button" type="button" data-close-movie><svg class="icon"><use href="#icon-close"/></svg></button>
       </div>
       <input id="movieId" type="hidden">
@@ -2653,31 +2063,31 @@
       <div class="form-grid">
         <label class="wide">Title<input id="movieTitle" required maxlength="180" placeholder="Movie title"></label>
         <div class="wide metadata-lookup-row">
-          <button id="lookupMovieMetadata" type="button" class="secondary"><svg class="icon"><use href="#icon-search"/></svg><span>Find movie metadata</span></button>
+          <button id="lookupMovieMetadata" type="button" class="secondary"><svg class="icon"><use href="#icon-search"/></svg><span>Fill in the details</span></button>
           <select id="movieMetadataResults" class="hidden" aria-label="Metadata match"></select>
-          <small id="movieMetadataStatus">Searches TMDB for current movie data; every field remains editable.</small>
+          <small id="movieMetadataStatus">From TMDB. You can still change everything.</small>
         </div>
-        <label class="wide">Video / Stream URL (M3U8, MP4 or YouTube link)<input id="movieStreamUrl" type="url" required placeholder="https://…/master.m3u8, https://…/movie.mp4 or https://youtube.com/watch?v=…"></label>
+        <label class="wide">Video link (M3U8, MP4 or YouTube)<input id="movieStreamUrl" type="url" required placeholder="https://…/master.m3u8, https://…/movie.mp4 or https://youtube.com/watch?v=…"></label>
         <div id="movieYouTubeRow" class="wide metadata-lookup-row hidden">
           <button id="lookupYouTubeMovie" type="button" class="secondary"><svg class="icon"><use href="#icon-play"/></svg><span>Fill from YouTube</span></button>
           <label class="inline-check"><input id="movieYouTubeLive" type="checkbox"> Live stream</label>
-          <small id="movieYouTubeStatus">YouTube link: plays in YouTube's player (Apple TV and Roku open the YouTube app). A playlist link becomes a series, one episode per video.</small>
+          <small id="movieYouTubeStatus">YouTube links play in YouTube’s player. A YouTube playlist becomes a series.</small>
         </div>
-        <label>Poster URL<input id="moviePosterUrl" type="url" placeholder="https://…/poster.jpg"></label>
-        <label>Backdrop URL<input id="movieBackdropUrl" type="url" placeholder="https://…/backdrop.jpg"></label>
+        <label>Poster link<input id="moviePosterUrl" type="url" placeholder="https://…/poster.jpg"></label>
+        <label>Background picture link<input id="movieBackdropUrl" type="url" placeholder="https://…/backdrop.jpg"></label>
         <label>Release year<input id="movieReleaseYear" type="number" min="1888" max="2200"></label>
         <label>Runtime (minutes)<input id="movieRuntime" type="number" min="1" max="10000"></label>
         <label>Genres<input id="movieGenres" placeholder="Drama, Comedy"></label>
         <label>Sort order<input id="movieSortOrder" type="number" value="0"></label>
         <label class="wide">Description<textarea id="movieDescription" rows="3" maxlength="2000"></textarea></label>
-        <label class="check-card"><input id="movieActive" type="checkbox" checked><div><strong>Active</strong><small>Allow this movie to be delivered</small></div></label>
-        <label class="check-card"><input id="movieShowOnHome" type="checkbox" checked><div><strong>Show on Home</strong><small>Include in the TV poster carousel</small></div></label>
+        <label class="check-card"><input id="movieActive" type="checkbox" checked><div><strong>Active</strong><small>TVs can see this movie</small></div></label>
+        <label class="check-card"><input id="movieShowOnHome" type="checkbox" checked><div><strong>Show on Home</strong><small>In the row of posters</small></div></label>
       </div>
       <p id="movieError" class="error"></p>
       <div class="form-actions">
         <button id="deleteMovieButton" type="button" class="danger-button hidden" style="margin-right:auto;">Delete movie</button>
         <button type="button" class="secondary" data-close-movie>Cancel</button>
-        <button class="primary" type="submit">Save movie</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2687,8 +2097,7 @@
     <form id="playlistItemForm">
       <div class="dialog-head">
         <div>
-          <div class="eyebrow">CHANNEL / MEDIA ITEM</div>
-          <h3 id="playlistItemDialogTitle">Add channel to playlist</h3>
+          <h3 id="playlistItemDialogTitle">Add channel</h3>
         </div>
         <button class="icon-button" type="button" data-close-playlist-item>
           <svg class="icon"><use href="#icon-close"/></svg>
@@ -2697,33 +2106,33 @@
       <input id="itemPlaylistId" type="hidden">
       <input id="itemId" type="hidden">
       <div class="form-grid">
-        <label>Channel Title<input id="itemTitle" required maxlength="120" placeholder="WKAQ-TV | TELEMUNDO"></label>
-        <label>EPG Callsign (x-callsign)<input id="itemCallsign" maxlength="32" placeholder="WKAQ, ESPN, HBO (blank = auto)"></label>
-        <label>EPG ID (tvg-id)<input id="itemTvgId" maxlength="120" placeholder="WKAQ.us"></label>
-        <label>Numbering mode<select id="itemNumberingMode"><option value="preserve">Keep existing</option><option value="auto">Automatic</option><option value="manual">Manual override</option></select></label>
-        <label>Channel Number (tvg-chno)<input id="itemTvgChno" maxlength="20" placeholder="Assigned on save"></label>
-        <label>Numbering category<select id="itemNumberingCategory"><option value="">Use group</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
-        <label>Local market<select id="itemMarketCode"><option value="">Infer from group</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
-        <label>OTA major channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
-        <label>OTA minor channel<input id="itemOtaMinor" type="number" min="1" max="99" placeholder="1"></label>
+        <label>Name<input id="itemTitle" required maxlength="120" placeholder="WKAQ-TV | TELEMUNDO"></label>
+        <label>Call sign<input id="itemCallsign" maxlength="32" placeholder="WKAQ, ESPN, HBO (blank = auto)"></label>
+        <label>Guide ID<input id="itemTvgId" maxlength="120" placeholder="WKAQ.us"></label>
+        <label>Number<select id="itemNumberingMode"><option value="preserve">Keep existing</option><option value="auto">Automatic</option><option value="manual">I set it</option></select></label>
+        <label>Channel number<input id="itemTvgChno" maxlength="20" placeholder="Assigned on save"></label>
+        <label>Number range<select id="itemNumberingCategory"><option value="">By category</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
+        <label>Local market<select id="itemMarketCode"><option value="">By category</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
+        <label>Antenna channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
+        <label>Antenna subchannel<input id="itemOtaMinor" type="number" min="1" max="99" placeholder="1"></label>
         <label>Network family<input id="itemNetworkFamily" maxlength="80" placeholder="ESPN, HBO, FX"></label>
-        <label><input id="itemNumberingReset" type="checkbox"> Recalculate number on save</label>
+        <label><input id="itemNumberingReset" type="checkbox"> Give it a new number</label>
         <p id="itemNumberPreview" class="wide item-number-preview-box" role="status" aria-live="polite"></p>
         <label>Group<input id="itemGroup" maxlength="100" placeholder="Local / News / Sports"></label>
-        <label>Position / Order<input id="itemPosition" type="number" value="0"></label>
-        <label class="wide">Stream URL<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
-        <label class="wide">Channel Logo URL (tvg-logo)<input id="itemTvgLogo" type="url" placeholder="https://static.epg.best/us/WKAQ.us.png"></label>
-        <label class="check-card wide"><input id="itemHidden" type="checkbox"> <div><strong>Hide Channel</strong><small>Do not show this channel on published television lineups</small></div></label>
+        <label>Position<input id="itemPosition" type="number" value="0"></label>
+        <label class="wide">Stream link<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
+        <label class="wide">Logo link<input id="itemTvgLogo" type="url" placeholder="https://static.epg.best/us/WKAQ.us.png"></label>
+        <label class="check-card wide"><input id="itemHidden" type="checkbox"> <div><strong>Hide this channel</strong><small>It stays in the lineup but TVs don’t show it</small></div></label>
       </div>
       <p id="itemError" class="error"></p>
       <div class="form-actions">
         <button id="previewCurrentItemBtn" type="button" class="secondary" style="margin-right: auto;">
           <svg class="icon"><use href="#icon-play"/></svg>
-          <span>Preview Stream</span>
+          <span>Preview</span>
         </button>
         <button id="deleteCurrentChannel" type="button" class="danger-button hidden">Delete channel</button>
         <button type="button" class="secondary" data-close-playlist-item>Cancel</button>
-        <button class="primary" type="submit">Save item</button>
+        <button class="primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -2733,7 +2142,7 @@
     <div class="command-palette-head">
       <div class="command-search-wrap">
         <svg class="icon"><use href="#icon-search"/></svg>
-        <input id="commandSearchInput" type="search" placeholder="Type a device, channel, playlist, location, or setting…" autocomplete="off" spellcheck="false">
+        <input id="commandSearchInput" type="search" placeholder="Find a TV, channel, lineup or page" autocomplete="off" spellcheck="false">
       </div>
       <button class="icon-button" type="button" id="closeCommandPaletteBtn" aria-label="Close palette">
         <svg class="icon"><use href="#icon-close"/></svg>

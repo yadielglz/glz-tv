@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { epgPublishReport } from "../public/epg-report.js";
+import { channelsWithListings, epgPublishReport } from "../public/epg-report.js";
 
 test("publish all: a clean run has nothing to list", () => {
   assert.deepEqual(epgPublishReport([{ title: "Bar", matched: 40, total: 40, unmatched: [], failedSources: [] }]), {
-    ok: true, summary: "Published 1 of 1 playlist. Every channel has listings.", lines: []
+    ok: true, summary: "Published 1 of 1 lineup. Every channel has listings.", lines: []
   });
 });
 
@@ -16,7 +16,7 @@ test("publish all: names every failed playlist, missing channels and dead source
     { title: "Rooms", matched: 9, total: 10 }
   ]);
   assert.equal(report.ok, false);
-  assert.equal(report.summary, "Published 2 of 3 playlists. 11 channels without listings.");
+  assert.equal(report.summary, "Published 2 of 3 lineups. 11 channels without listings.");
   assert.deepEqual(report.lines, [
     "Lobby: not updated. No current listings matched its channels.",
     "Bar: published, but its TVs weren't told to refresh. Timed out",
@@ -29,6 +29,14 @@ test("publish all: names every failed playlist, missing channels and dead source
 
 test("publish all: when everything fails the summary doesn't claim listings", () => {
   assert.deepEqual(epgPublishReport([{ title: "Lobby", error: "Offline" }]), {
-    ok: false, summary: "Published 0 of 1 playlist.", lines: ["Lobby: not updated. Offline"]
+    ok: false, summary: "Published 0 of 1 lineup.", lines: ["Lobby: not updated. Offline"]
   });
+});
+
+test("a channel counts as listed only while something in its guide is still to come", () => {
+  const now = Date.UTC(2026, 11, 23, 12);
+  const xml = `<tv><programme start="20261223110000 +0000" stop="20261223130000 +0000" channel="ESPN.us"><title>Now</title></programme>
+    <programme start="20261222110000 +0000" stop="20261222130000 +0000" channel="CNN.us"><title>Yesterday</title></programme>
+    <programme channel="A&amp;E.us" start="20261223200000 +0000" stop="20261223210000 +0000"/></tv>`;
+  assert.deepEqual([...channelsWithListings(xml, now)], ["espn.us", "a&e.us"]);
 });
