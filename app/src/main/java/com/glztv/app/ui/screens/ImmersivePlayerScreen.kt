@@ -121,6 +121,7 @@ import com.glztv.app.ui.components.GoogleTvChannelLogo
 import com.glztv.app.ui.components.TickerDisplayOptions
 import com.glztv.app.ui.components.focusRing
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.GoogleTvTokens
 import com.glztv.app.ui.theme.googleTvFocusable
 import java.text.DateFormat
@@ -299,7 +300,7 @@ private fun GoogleTvDrawerActionRow(
                 Column(Modifier.weight(1f)) {
                     Text(
                         title,
-                        color = if (isFocused) Color.White else DtvPanelPrimaryText,
+                        color = if (isFocused) DtvChrome.PrimaryText else DtvPanelPrimaryText,
                         fontSize = 16.sp,
                         fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
@@ -1023,7 +1024,7 @@ internal fun ImmersivePlayerScreen(
                 ) {
                     Text(
                         text = "Apps",
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1137,7 +1138,7 @@ internal fun ImmersivePlayerScreen(
                                     .align(Alignment.BottomCenter)
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
+                                            listOf(Color.Transparent, DtvOnVideo.ScreenBg.copy(alpha = 0.80f), DtvOnVideo.ScreenBg.copy(alpha = 0.93f))
                                         )
                                     )
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -1225,7 +1226,7 @@ internal fun ImmersivePlayerScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 androidx.compose.foundation.Image(
-                                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.glztv_logo_bug),
+                                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.ui.theme.GlzLogo.bug),
                                     contentDescription = "GlzTV",
                                     contentScale = ContentScale.Fit,
                                     alpha = 0.78f,
@@ -1271,7 +1272,7 @@ internal fun ImmersivePlayerScreen(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(3.dp)
-                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .background(DtvChrome.PrimaryText.copy(alpha = 0.14f))
                             ) {
                                 Box(
                                     Modifier
@@ -1358,7 +1359,7 @@ internal fun ImmersivePlayerScreen(
                                             Column(Modifier.weight(1f)) {
                                                 Text(
                                                     label,
-                                                    color = if (headerFocused) Color.White else DtvPanelPrimaryText,
+                                                    color = if (headerFocused) DtvChrome.PrimaryText else DtvPanelPrimaryText,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
@@ -1371,7 +1372,7 @@ internal fun ImmersivePlayerScreen(
                                             Icon(
                                                 if (collapsed) Icons.Default.ChevronRight else Icons.Default.KeyboardArrowDown,
                                                 contentDescription = if (collapsed) "Expand channel $prefix" else "Collapse channel $prefix",
-                                                tint = if (headerFocused) Color.White else DtvPanelSecondaryText,
+                                                tint = if (headerFocused) DtvChrome.PrimaryText else DtvPanelSecondaryText,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -1438,7 +1439,7 @@ internal fun ImmersivePlayerScreen(
                                             Text(
                                                 item.number.ifBlank { "—" },
                                                 color = when {
-                                                    isFocused -> Color.White
+                                                    isFocused -> DtvChrome.PrimaryText
                                                     isTuned -> DtvPanelBlue
                                                     else -> DtvPanelSecondaryText
                                                 },
@@ -1457,7 +1458,7 @@ internal fun ImmersivePlayerScreen(
                                             Column(Modifier.weight(1f)) {
                                                 Text(
                                                     item.name,
-                                                    color = if (isFocused) Color.White else DtvPanelPrimaryText,
+                                                    color = if (isFocused) DtvChrome.PrimaryText else DtvPanelPrimaryText,
                                                     fontSize = 16.sp,
                                                     fontWeight = if (isFocused || isTuned) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,

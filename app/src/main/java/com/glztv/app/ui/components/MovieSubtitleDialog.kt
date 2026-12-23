@@ -127,7 +127,7 @@ fun MovieSubtitleDialog(
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
             shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp),
             color = DtvChrome.CardFill,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            border = BorderStroke(1.dp, DtvChrome.PrimaryText.copy(alpha = 0.12f)),
             tonalElevation = 0.dp
         ) {
             Column(
@@ -152,7 +152,7 @@ fun MovieSubtitleDialog(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = movie.title,
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -163,8 +163,8 @@ fun MovieSubtitleDialog(
                     Surface(
                         onClick = onDismiss,
                         shape = CircleShape,
-                        color = if (closeFocused) DtvChrome.ElectricBlue else Color.White.copy(alpha = 0.10f),
-                        contentColor = if (closeFocused) DtvChrome.OnAccent else Color.White,
+                        color = if (closeFocused) DtvChrome.ElectricBlue else DtvChrome.PrimaryText.copy(alpha = 0.10f),
+                        contentColor = if (closeFocused) DtvChrome.OnAccent else DtvChrome.PrimaryText,
                         modifier = Modifier
                             .size(36.dp)
                             .googleTvFocusable(shape = CircleShape, onFocusChange = { closeFocused = it })
@@ -228,10 +228,10 @@ fun MovieSubtitleDialog(
                             Text("Movie title or keywords…", color = GoogleTvTokens.TextSecondary, fontSize = 13.sp)
                         },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = DtvChrome.PrimaryText,
+                            unfocusedTextColor = DtvChrome.PrimaryText,
                             focusedBorderColor = GoogleTvTokens.BlueAccent,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                            unfocusedBorderColor = DtvChrome.PrimaryText.copy(alpha = 0.2f),
                             focusedContainerColor = GoogleTvTokens.SurfaceCard,
                             unfocusedContainerColor = GoogleTvTokens.SurfaceCard
                         ),
@@ -243,7 +243,7 @@ fun MovieSubtitleDialog(
                         onClick = { doSearch(selectedSearchLang, searchQuery) },
                         shape = RoundedCornerShape(12.dp),
                         color = if (searchBtnFocused) DtvChrome.ElectricBlue else GoogleTvTokens.BlueAccent,
-                        contentColor = Color(0xFF001F2A),
+                        contentColor = DtvChrome.OnAccent,
                         modifier = Modifier
                             .height(52.dp)
                             .googleTvFocusable(
@@ -260,7 +260,7 @@ fun MovieSubtitleDialog(
                             if (isSearching) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
-                                    color = Color(0xFF001F2A),
+                                    color = DtvChrome.OnAccent,
                                     strokeWidth = 2.dp
                                 )
                             } else {
@@ -381,7 +381,7 @@ private fun SubtitleDialogPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) GoogleTvTokens.BlueAccent else Color.White.copy(alpha = 0.08f))
+            .background(if (active) GoogleTvTokens.BlueAccent else DtvChrome.PrimaryText.copy(alpha = 0.08f))
             .clickable(onClick = onClick)
             .googleTvFocusable(shape = RoundedCornerShape(10.dp))
             .padding(vertical = 10.dp, horizontal = 14.dp),
@@ -389,7 +389,7 @@ private fun SubtitleDialogPill(
     ) {
         Text(
             text = label,
-            color = if (active) DtvChrome.OnAccent else Color.White,
+            color = if (active) DtvChrome.OnAccent else DtvChrome.PrimaryText,
             fontSize = 13.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
         )
@@ -406,12 +406,12 @@ private fun SubtitleResultCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (isAttached) GoogleTvTokens.BlueAccent.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
+        color = if (isAttached) GoogleTvTokens.BlueAccent.copy(alpha = 0.15f) else DtvChrome.PrimaryText.copy(alpha = 0.05f),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 width = if (isAttached) 1.5.dp else 1.dp,
-                color = if (isAttached) GoogleTvTokens.BlueAccent else Color.White.copy(alpha = 0.08f),
+                color = if (isAttached) GoogleTvTokens.BlueAccent else DtvChrome.PrimaryText.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(12.dp)
             )
             .googleTvFocusable(shape = RoundedCornerShape(12.dp))
@@ -426,15 +426,15 @@ private fun SubtitleResultCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(if (isAttached) GoogleTvTokens.BlueAccent else Color.White.copy(alpha = 0.1f)),
+                    .background(if (isAttached) GoogleTvTokens.BlueAccent else DtvChrome.PrimaryText.copy(alpha = 0.1f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (isDownloading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DtvChrome.PrimaryText, strokeWidth = 2.dp)
                 } else if (isAttached) {
                     Icon(Icons.Default.Check, contentDescription = "Applied", tint = DtvChrome.OnAccent, modifier = Modifier.size(20.dp))
                 } else {
-                    Icon(Icons.Default.Download, contentDescription = "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Download, contentDescription = "Download", tint = DtvChrome.PrimaryText, modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -469,7 +469,7 @@ private fun SubtitleResultCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = result.releaseName,
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,

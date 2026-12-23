@@ -63,6 +63,7 @@ import com.glztv.app.model.EntertainmentApp
 import com.glztv.app.ui.components.AppContextMenuDialog
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvSegmentedStripBar
 import com.glztv.app.ui.theme.LocalTvViewport
 import kotlinx.coroutines.Job
@@ -366,7 +367,7 @@ private fun DtvAppsInstalledCard(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(DtvChrome.ScreenBg.copy(alpha = 0.53f))
+                        .background(DtvOnVideo.ScreenBg.copy(alpha = 0.53f))
                 )
                 Image(
                     bitmap = artworkBitmap,
@@ -383,13 +384,13 @@ private fun DtvAppsInstalledCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(DtvChrome.CardGradient),
+                    .background(DtvOnVideo.CellFill),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.Apps,
                     contentDescription = app.label,
-                    tint = DtvChrome.PrimaryText,
+                    tint = Color.White,
                     modifier = Modifier.size(40.dp)
                 )
             }
@@ -401,7 +402,7 @@ private fun DtvAppsInstalledCard(
                 .align(Alignment.BottomCenter)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
+                        listOf(Color.Transparent, DtvOnVideo.ScreenBg.copy(alpha = 0.80f), DtvOnVideo.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
                 .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -463,12 +464,13 @@ private fun DtvAppsManagedCard(
             .height(104.dp)
             .focusRing(isFocused, GlzLooks.palette.cardRadius)
             .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
+            .background(DtvOnVideo.ScreenBg)
             .background(
                 androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
                         app.accent.copy(alpha = 0.92f),
                         app.accent.copy(alpha = 0.52f),
-                        DtvChrome.CellFill
+                        DtvOnVideo.CellFill
                     )
                 )
             )
@@ -507,7 +509,7 @@ private fun DtvAppsManagedCard(
                         .fillMaxSize()
                         .blur(18.dp)
                 )
-                Box(Modifier.fillMaxSize().background(DtvChrome.ScreenBg.copy(alpha = 0.50f)))
+                Box(Modifier.fillMaxSize().background(DtvOnVideo.ScreenBg.copy(alpha = 0.50f)))
                 Image(
                     bitmap = installedIcon,
                     contentDescription = app.name,
@@ -529,7 +531,7 @@ private fun DtvAppsManagedCard(
                         .fillMaxSize()
                         .blur(18.dp)
                 )
-                Box(Modifier.fillMaxSize().background(DtvChrome.ScreenBg.copy(alpha = 0.44f)))
+                Box(Modifier.fillMaxSize().background(DtvOnVideo.ScreenBg.copy(alpha = 0.44f)))
                 AsyncImage(
                     model = brandLogoUrl,
                     contentDescription = app.name,
@@ -563,7 +565,7 @@ private fun DtvAppsManagedCard(
                 .align(Alignment.BottomCenter)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.80f), DtvChrome.ScreenBg.copy(alpha = 0.93f))
+                        listOf(Color.Transparent, DtvOnVideo.ScreenBg.copy(alpha = 0.80f), DtvOnVideo.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
                 .padding(horizontal = 10.dp, vertical = 8.dp)

@@ -255,7 +255,7 @@ fun RadioScreen(
 
                         Text(
                             text = activeStation?.name ?: "Pick a station",
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

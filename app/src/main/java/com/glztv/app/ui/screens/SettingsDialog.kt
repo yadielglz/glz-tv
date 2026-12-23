@@ -189,7 +189,7 @@ private fun SettingsChoiceRow(
                     Modifier.weight(1f),
                     fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 17.sp,
-                    color = if (focused) Color.White else DtvChrome.PrimaryText
+                    color = DtvChrome.PrimaryText
                 )
                 Text(
                     "‹",
@@ -264,7 +264,7 @@ private fun SettingsActionRow(
                         name,
                         fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = 17.sp,
-                        color = if (focused) Color.White else DtvChrome.PrimaryText
+                        color = DtvChrome.PrimaryText
                     )
                     if (valueText.isNotBlank()) {
                         Text(
@@ -428,7 +428,7 @@ internal fun SettingsDialog(
                             if (showAdvanced) strings.advancedOptions else strings.settingsTitle,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = DtvChrome.PrimaryText
                         )
                         Text(
                             when {
@@ -458,7 +458,7 @@ internal fun SettingsDialog(
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = "Close Settings",
-                                tint = Color.White,
+                                tint = DtvChrome.PrimaryText,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -528,7 +528,7 @@ internal fun SettingsDialog(
                             )
                             SettingsChoiceRow(
                                 name = if (appLanguageValue == "es") "Tema" else "Theme",
-                                valueText = currentLook.label + if (currentLook == lookChoices.first()) " (default)" else "",
+                                valueText = (if (appLanguageValue == "es") currentLook.labelEs else currentLook.label) + if (currentLook == lookChoices.first()) " (default)" else "",
                                 onPrev = { stepLook(-1) },
                                 onNext = { stepLook(1) }
                             )
@@ -904,7 +904,7 @@ private fun TvSettingsButton(
     }
     val fg = when {
         focused -> DtvChrome.OnAccent
-        isPrimary -> Color.White
+        isPrimary -> DtvChrome.PrimaryText
         else -> DtvChrome.PrimaryText
     }
     val borderColor = when {

@@ -57,6 +57,7 @@ import com.glztv.app.ui.components.LookProgress
 import com.glztv.app.ui.i18n.LocalGlzStrings
 import com.glztv.app.ui.theme.BarlowFontFamily
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.sentenceCase
 
 /** The phone app's shared pieces. Colors always come from the current look, so Caribe and Night both work. */
@@ -255,7 +256,7 @@ internal fun MobSearchField(value: String, onChange: (String) -> Unit, hint: Str
 @Composable
 internal fun ChannelBox(channel: Channel, guide: EpgGuide?, size: Dp = 46.dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.12f)).padding(5.dp),
+        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(DtvChrome.LogoFill).padding(5.dp),
         contentAlignment = Alignment.Center
     ) { ChannelMark(channel, guide, Modifier.fillMaxSize(), textSize = 13.sp) }
 }
@@ -263,10 +264,10 @@ internal fun ChannelBox(channel: Channel, guide: EpgGuide?, size: Dp = 46.dp) {
 @Composable
 internal fun StationBox(station: RadioStation, size: Dp = 46.dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.12f)),
+        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(DtvChrome.LogoFill),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Default.Radio, null, tint = DtvChrome.SecondaryText, modifier = Modifier.size(size * 0.45f))
+        Icon(Icons.Default.Radio, null, tint = DtvOnVideo.SecondaryText, modifier = Modifier.size(size * 0.45f))
         if (!station.logoUrl.isNullOrBlank()) {
             AsyncImage(station.logoUrl, station.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -274,12 +275,12 @@ internal fun StationBox(station: RadioStation, size: Dp = 46.dp) {
 }
 
 @Composable
-internal fun FavoriteStar(on: Boolean, onToggle: () -> Unit) {
+internal fun FavoriteStar(on: Boolean, offTint: Color = DtvChrome.MutedText, onTint: Color = DtvChrome.Gold, onToggle: () -> Unit) {
     IconButton(onClick = onToggle, modifier = Modifier.size(44.dp)) {
         Icon(
             if (on) Icons.Default.Star else Icons.Default.StarBorder,
             if (on) tr("Remove favorite", "Quitar favorito") else tr("Add favorite", "Añadir favorito"),
-            tint = if (on) DtvChrome.Gold else DtvChrome.MutedText,
+            tint = if (on) onTint else offTint,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -334,7 +335,7 @@ internal fun ChannelRow(
                 Text(detail, color = DtvChrome.SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 progressOf(on.programme, now)?.let { LookProgress(it, Modifier.padding(top = 7.dp).fillMaxWidth()) }
             }
-            if (onToggleFavorite != null) FavoriteStar(favorite, onToggleFavorite)
+            if (onToggleFavorite != null) FavoriteStar(favorite, onToggle = onToggleFavorite)
             else Box(Modifier.size(7.dp))
         }
     }

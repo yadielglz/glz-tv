@@ -48,6 +48,7 @@ import com.glztv.app.SubtitleTrack
 import com.glztv.app.data.OpenSubtitlesRepository
 import com.glztv.app.player.VideoPlayer
 import com.glztv.app.ui.components.MovieSubtitleDialog
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.googleTvFocusable
 import kotlinx.coroutines.delay
@@ -231,14 +232,14 @@ internal fun MoviePlaybackScreen(
         if (subtitleStatus != null) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = DtvChrome.osdPanel,
+                color = DtvOnVideo.osdPanel,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 36.dp)
             ) {
                 Text(
                     text = subtitleStatus!!,
-                    color = DtvChrome.ElectricBlueSoft,
+                    color = DtvOnVideo.ElectricBlueSoft,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -276,15 +277,15 @@ internal fun MoviePlaybackScreen(
 @Composable
 private fun MovieActionButton(text: String, icon: ImageVector, selected: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val content = if (focused) DtvChrome.OnAccent else Color.White
+    val content = if (focused) DtvOnVideo.OnAccent else Color.White
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(
                 when {
-                    focused -> DtvChrome.ElectricBlue
-                    selected -> DtvChrome.FocusFill
-                    else -> DtvChrome.CardFill
+                    focused -> DtvOnVideo.ElectricBlue
+                    selected -> DtvOnVideo.FocusFill
+                    else -> DtvOnVideo.CardFill
                 }
             )
             .tvPressable(onFocus = { focused = it }, onClick = onClick)

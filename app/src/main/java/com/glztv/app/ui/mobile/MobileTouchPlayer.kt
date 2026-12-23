@@ -90,6 +90,7 @@ import com.glztv.app.data.SportsGame
 import com.glztv.app.player.PlaybackControlState
 import com.glztv.app.ui.components.DtvChannelSurfBar
 import com.glztv.app.ui.components.LookProgress
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.GlzLooks
 import com.glztv.app.ui.theme.formatDtvCompactTime
@@ -179,6 +180,9 @@ private fun FullscreenEffect(fullscreen: Boolean) {
         }
         runCatching {
             val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            val darkIcons = GlzLooks.palette.isLight && !on
+            bars.isAppearanceLightStatusBars = darkIcons
+            bars.isAppearanceLightNavigationBars = darkIcons
             if (on) {
                 bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 bars.hide(WindowInsetsCompat.Type.systemBars())
@@ -197,15 +201,15 @@ private val VideoScrim
 @Composable
 private fun RoundControl(icon: ImageVector, label: String, size: Dp = 46.dp, main: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(if (main) DtvChrome.ElectricBlue else Color.Black.copy(alpha = 0.55f)).clickable(onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(if (main) DtvOnVideo.ElectricBlue else Color.Black.copy(alpha = 0.55f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, label, tint = if (main) DtvChrome.OnAccent else Color.White, modifier = Modifier.size(size * 0.56f)) }
+    ) { Icon(icon, label, tint = if (main) DtvOnVideo.OnAccent else Color.White, modifier = Modifier.size(size * 0.56f)) }
 }
 
 @Composable
 private fun SmallControl(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
-        Icon(icon, label, tint = if (active) DtvChrome.ElectricBlueSoft else Color.White, modifier = Modifier.size(23.dp))
+        Icon(icon, label, tint = if (active) DtvOnVideo.ElectricBlueSoft else Color.White, modifier = Modifier.size(23.dp))
     }
 }
 
@@ -333,7 +337,7 @@ internal fun MobileLiveControls(
                             Text(on.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(channelLine(channel), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 1)
                         }
-                        FavoriteStar(channel.id in favorites) { touched(); onToggleFavorite(channel.id) }
+                        FavoriteStar(channel.id in favorites, Color.White, DtvOnVideo.Gold) { touched(); onToggleFavorite(channel.id) }
                     }
                 }
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
@@ -378,7 +382,7 @@ internal fun MobileLiveControls(
 private fun SleepControl(minutes: Int?, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SmallControl(Icons.Default.Bedtime, tr("Sleep timer", "Temporizador"), minutes != null, onClick)
-        if (minutes != null) Text("$minutes min", color = DtvChrome.ElectricBlueSoft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (minutes != null) Text("$minutes min", color = DtvOnVideo.ElectricBlueSoft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -441,7 +445,7 @@ internal fun MobileMoviePlayerScreen(
                             valueRange = 0f..duration.toFloat(),
                             modifier = Modifier.fillMaxWidth().heightIn(max = 30.dp),
                             colors = SliderDefaults.colors(
-                                thumbColor = DtvChrome.ElectricBlue, activeTrackColor = DtvChrome.ElectricBlueSoft,
+                                thumbColor = DtvOnVideo.ElectricBlue, activeTrackColor = DtvOnVideo.ElectricBlueSoft,
                                 inactiveTrackColor = Color.White.copy(alpha = 0.28f)
                             )
                         )

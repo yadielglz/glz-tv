@@ -77,6 +77,10 @@ object DtvChrome {
     val ElectricBlueSoft: Color get() = GlzLooks.palette.accentSoft
     val OnAccent: Color get() = GlzLooks.palette.onAccent
     val LiveRed: Color get() = GlzLooks.palette.liveRed
+    val Danger: Color get() = GlzLooks.palette.danger
+    val Success: Color get() = GlzLooks.palette.success
+    val OnGold: Color get() = GlzLooks.palette.onGold
+    val LogoFill: Color get() = GlzLooks.palette.logoFill
     val Gold: Color get() = GlzLooks.palette.gold
     val Divider: Color get() = GlzLooks.palette.divider
     val RowDivider: Color get() = GlzLooks.palette.rowDivider
@@ -101,6 +105,31 @@ object DtvChrome {
     val StripGradient: Brush get() = SolidColor(GlzLooks.palette.bar)
     val CardGradient: Brush get() = SolidColor(GlzLooks.palette.surfaceLater)
     val PanelBgGradient: Brush get() = SolidColor(GlzLooks.palette.ground)
+}
+
+/** [DtvChrome] for the ticker, controls over a video and text over a picture, which stay dark in the light look. */
+object DtvOnVideo {
+    val ScreenBg: Color get() = GlzLooks.darkPalette.ground
+    val Bar: Color get() = GlzLooks.darkPalette.bar
+    val LiveRed: Color get() = GlzLooks.darkPalette.liveRed
+    val CardFill: Color get() = GlzLooks.darkPalette.surfaceLater
+    val CellFill: Color get() = GlzLooks.darkPalette.surface
+    val FocusFill: Color get() = GlzLooks.darkPalette.surfaceFocus
+    val ElectricBlue: Color get() = GlzLooks.darkPalette.accent
+    val ElectricBlueSoft: Color get() = GlzLooks.darkPalette.accentSoft
+    val OnAccent: Color get() = GlzLooks.darkPalette.onAccent
+    val PrimaryText: Color get() = GlzLooks.darkPalette.primaryText
+    val SecondaryText: Color get() = GlzLooks.darkPalette.secondaryText
+    val MutedText: Color get() = GlzLooks.darkPalette.mutedText
+    val Gold: Color get() = GlzLooks.darkPalette.gold
+    val osdPanel: Color get() = Bar.copy(alpha = 0.95f)
+}
+
+/** The GlzTV wordmark: white letters, or dark ones on a light screen. */
+object GlzLogo {
+    val horizontal: Int get() = if (GlzLooks.palette.isLight) R.drawable.glztv_logo_horizontal_ink else R.drawable.glztv_logo_horizontal
+    val stacked: Int get() = if (GlzLooks.palette.isLight) R.drawable.glztv_logo_stacked_ink else R.drawable.glztv_logo_stacked
+    val bug: Int get() = if (GlzLooks.palette.isLight) R.drawable.glztv_logo_bug_ink else R.drawable.glztv_logo_bug
 }
 
 enum class DtvNavTab(val label: String) {
@@ -207,7 +236,7 @@ fun DtvHomeHeader(
 private fun GlzWordmark(height: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Image(
-            painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+            painter = painterResource(id = com.glztv.app.ui.theme.GlzLogo.horizontal),
             contentDescription = "GlzTV",
             contentScale = ContentScale.Fit,
             modifier = Modifier.height(height)
@@ -454,7 +483,7 @@ fun DtvProgressBar(
     Box(
         modifier = modifier
             .height(3.dp)
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(DtvChrome.PrimaryText.copy(alpha = 0.14f))
     ) {
         if (progress > 0f) {
             Box(
@@ -494,7 +523,7 @@ fun DtvBadge(
     val fg = textColor ?: when (style) {
         DtvBadgeStyle.Filled -> if (color.luminance() > 0.45f) Color(0xFF1A1300) else Color.White
         DtvBadgeStyle.Tint -> color
-        DtvBadgeStyle.Outline -> Color(0xFFC9D1DC)
+        DtvBadgeStyle.Outline -> if (GlzLooks.palette.isLight) DtvChrome.SecondaryText else Color(0xFFC9D1DC)
     }
     val fontSp = if (height < 21.dp) 12.sp else 14.sp
     Row(

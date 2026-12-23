@@ -105,12 +105,13 @@ fun StreamSpeedTestDialog(
         label = "speed_meter"
     )
 
+    val light = com.glztv.app.ui.theme.GlzLooks.palette.isLight
     val statusColor = when {
         testing -> DtvChrome.ElectricBlueSoft
-        result?.isSuccess == false -> Color(0xFFFF6B6B)
-        currentSpeed >= 25.0 -> Color(0xFF4ADE80)
-        currentSpeed >= 12.0 -> Color(0xFFFFD43B)
-        else -> Color(0xFFF97316)
+        result?.isSuccess == false -> if (light) DtvChrome.Danger else Color(0xFFFF6B6B)
+        currentSpeed >= 25.0 -> if (light) DtvChrome.Success else Color(0xFF4ADE80)
+        currentSpeed >= 12.0 -> if (light) DtvChrome.Gold else Color(0xFFFFD43B)
+        else -> if (light) Color(0xFFB84A00) else Color(0xFFF97316)
     }
 
     Dialog(

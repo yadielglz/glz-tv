@@ -206,6 +206,7 @@ fun GoogleTvGuideScreen(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val h = maxHeight
+            val topShade = if (GlzLooks.palette.isLight) 0.88f else 0.55f // dark icons need more under them
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.horizontalGradient(0.38f to ground, 0.62f to ground.copy(alpha = 0.55f), 0.85f to ground.copy(alpha = 0.18f))
@@ -214,7 +215,7 @@ fun GoogleTvGuideScreen(
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to ground.copy(alpha = 0.55f), 70.dp / h to ground.copy(alpha = 0.10f),
+                        0f to ground.copy(alpha = topShade), 52.dp / h to ground.copy(alpha = if (GlzLooks.palette.isLight) topShade else 0.216f), 70.dp / h to ground.copy(alpha = 0.10f),
                         120.dp / h to ground.copy(alpha = 0.10f), 236.dp / h to ground, 1f to ground
                     )
                 )
@@ -235,7 +236,7 @@ fun GoogleTvGuideScreen(
                 if (displayChannel != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (shownProg?.isLive == true || shownGame?.isLive == true) LookTag("Live")
-                        else if (shownProg?.isNew == true) LookTag("New", DtvChrome.Gold, Color(0xFF1C1604))
+                        else if (shownProg?.isNew == true) LookTag("New", DtvChrome.Gold, DtvChrome.OnGold)
                         Text(
                             displayChannel.name + (shownProg?.let { ", ${formatDtvCompactTime(it.startMillis)} to ${formatDtvCompactTime(it.endMillis)}" } ?: ""),
                             color = DtvChrome.PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -469,7 +470,7 @@ private fun GuideBlock(
                 )
                 if (width >= 120.dp) {
                     if (isLive) LookTag("Live", fontSize = 10.sp)
-                    else if (isNew) LookTag("New", palette.gold, Color(0xFF1C1604), 10.sp)
+                    else if (isNew) LookTag("New", palette.gold, DtvChrome.OnGold, 10.sp)
                 }
             }
             if (time.isNotBlank() && width >= 78.dp) Text(

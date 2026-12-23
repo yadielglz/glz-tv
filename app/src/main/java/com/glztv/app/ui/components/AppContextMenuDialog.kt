@@ -1,6 +1,7 @@
 package com.glztv.app.ui.components
 
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -162,7 +163,7 @@ fun AppContextMenuDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = app.label,
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -180,7 +181,7 @@ fun AppContextMenuDialog(
                             Spacer(Modifier.height(4.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color.White.copy(alpha = 0.12f)
+                                color = DtvChrome.PrimaryText.copy(alpha = 0.12f)
                             ) {
                                 Text(
                                     text = "System app",
@@ -215,7 +216,7 @@ fun AppContextMenuDialog(
 
                     ContextMenuActionItem(
                         icon = if (app.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                        iconTint = if (app.isFavorite) GoogleTvTokens.StarGold else Color.White,
+                        iconTint = if (app.isFavorite) GoogleTvTokens.StarGold else DtvChrome.PrimaryText,
                         title = if (app.isFavorite) "Remove from favorites" else "Add to favorites",
                         subtitle = if (app.isFavorite) "Take it off the front of the list" else "Keep it at the front of the list",
                         isSafeClick = { isSafeClick() },
@@ -250,7 +251,7 @@ fun AppContextMenuDialog(
                     if (!app.isSystemApp) {
                         ContextMenuActionItem(
                             icon = Icons.Default.Delete,
-                            iconTint = Color(0xFFFF5252),
+                            iconTint = DtvChrome.Danger,
                             title = "Uninstall",
                             subtitle = "Remove this app from the TV",
                             isSafeClick = { isSafeClick() },
@@ -278,7 +279,7 @@ fun AppContextMenuDialog(
                         ),
                     shape = RoundedCornerShape(10.dp),
                     color = if (isCloseFocused) DtvChrome.ElectricBlue else DtvChrome.CellFill,
-                    contentColor = if (isCloseFocused) DtvChrome.OnAccent else Color.White
+                    contentColor = if (isCloseFocused) DtvChrome.OnAccent else DtvChrome.PrimaryText
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -299,7 +300,7 @@ fun AppContextMenuDialog(
 @Composable
 private fun ContextMenuActionItem(
     icon: ImageVector,
-    iconTint: Color = Color.White,
+    iconTint: Color = DtvChrome.PrimaryText,
     title: String,
     subtitle: String,
     focusRequester: FocusRequester? = null,
@@ -324,7 +325,7 @@ private fun ContextMenuActionItem(
             ),
         shape = RoundedCornerShape(12.dp),
         color = if (isFocused) DtvChrome.ElectricBlue else DtvChrome.CellFill,
-        contentColor = if (isFocused) DtvChrome.OnAccent else Color.White
+        contentColor = if (isFocused) DtvChrome.OnAccent else DtvChrome.PrimaryText
     ) {
         Row(
             modifier = Modifier
@@ -334,7 +335,7 @@ private fun ContextMenuActionItem(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (isFocused) DtvChrome.OnAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.08f),
+                color = if (isFocused) DtvChrome.OnAccent.copy(alpha = 0.12f) else DtvChrome.PrimaryText.copy(alpha = 0.08f),
                 modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -352,7 +353,7 @@ private fun ContextMenuActionItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = if (isFocused) DtvChrome.OnAccent else Color.White,
+                    color = if (isFocused) DtvChrome.OnAccent else DtvChrome.PrimaryText,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )

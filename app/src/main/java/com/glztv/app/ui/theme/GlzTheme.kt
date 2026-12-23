@@ -227,7 +227,7 @@ fun GlzTheme(mode: String, content: @Composable () -> Unit) {
         "solar" -> solar
         "stealth" -> stealth
         else -> GlzLooks.palette.let { p ->
-            darkColorScheme(
+            (if (p.isLight) androidx.compose.material3.lightColorScheme() else darkColorScheme()).copy(
                 primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.surface, onPrimaryContainer = p.primaryText,
                 secondary = p.accentSoft, onSecondary = p.onAccent, background = p.ground, onBackground = p.primaryText,
                 surface = p.surfaceLater, surfaceVariant = p.surface, onSurface = p.primaryText,

@@ -141,7 +141,7 @@ private fun GuideRow(
                     Text("${formatDtvCompactTime(it.startMillis)} ${it.title}", color = DtvChrome.SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            FavoriteStar(favorite, onToggleFavorite)
+            FavoriteStar(favorite, onToggle = onToggleFavorite)
         }
     }
 }

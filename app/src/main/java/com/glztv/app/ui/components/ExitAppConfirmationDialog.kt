@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.glztv.app.player.HomeBackExitAction
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 
 /**
  * DirecTV-style exit confirmation banner shown when pressing Back from the Home tab
@@ -140,7 +141,7 @@ fun ExitAppConfirmationDialog(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.55f to Color.Transparent,
-                        1f to DtvChrome.ScreenBg.copy(alpha = 0.70f)
+                        1f to DtvOnVideo.ScreenBg.copy(alpha = 0.70f)
                     )
                 )
                 .clickable(
@@ -248,7 +249,7 @@ private fun ExitBannerHeader(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -365,7 +366,7 @@ private fun ExitSelectorOption(
     val bg = if (focused) DtvChrome.ElectricBlue else DtvChrome.CellFill
     val labelColor = when {
         focused -> DtvChrome.OnAccent
-        option.variant == ExitButtonVariant.Danger -> Color(0xFFFFB4A8)
+        option.variant == ExitButtonVariant.Danger -> DtvChrome.Danger
         else -> DtvChrome.PrimaryText
     }
     Box(

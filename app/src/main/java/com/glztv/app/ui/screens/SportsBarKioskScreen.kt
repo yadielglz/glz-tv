@@ -86,7 +86,7 @@ private fun TvOptionButton(
         contentColor = when {
             isFocused -> DtvChrome.OnAccent
             selected -> DtvChrome.ElectricBlueSoft
-            else -> Color.White
+            else -> DtvChrome.PrimaryText
         },
     ) {
         Text(
@@ -215,7 +215,7 @@ internal fun SportsBarKioskScreen(
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                 Text("Sports Bar", color = DtvChrome.ElectricBlueSoft, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("The TV is muted and GLZ Radio plays", color = Color.White.copy(alpha = .88f),
+                Text("The TV is muted and GLZ Radio plays", color = DtvChrome.SecondaryText,
                     style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -239,7 +239,7 @@ internal fun SportsBarKioskScreen(
             BackHandler { chooser = null }
             Surface(
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth(.6f).fillMaxHeight(.84f).keepDpadInside(),
-                color = DtvChrome.ScreenBg, contentColor = Color.White,
+                color = DtvChrome.ScreenBg, contentColor = DtvChrome.PrimaryText,
                 shape = RoundedCornerShape(14.dp), tonalElevation = 0.dp
             ) {
                 Column(Modifier.fillMaxSize().padding(22.dp)) {

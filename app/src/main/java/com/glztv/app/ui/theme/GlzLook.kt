@@ -27,15 +27,22 @@ data class GlzPalette(
     val liveRed: Color,
     val gold: Color,
     val radius: Dp,
-    val cardRadius: Dp
+    val cardRadius: Dp,
+    val danger: Color = Color(0xFFFFBDB2),
+    val success: Color = Color(0xFF7ED9A0),
+    val onGold: Color = Color(0xFF1C1604),
+    /** Behind channel logos. Most are made for dark backgrounds, so this stays dark in a light look. */
+    val logoFill: Color = Color.White.copy(alpha = 0.12f),
+    val isLight: Boolean = false
 )
 
 /**
- * The app's looks, on TVs and phones: [Caribe] (teal, the default) and [Night] (near black). Picked in Settings.
+ * The app's looks, on TVs and phones: [Caribe] (teal, the default), [Night] (near black), [Oled] (true black) and
+ * [Light]. Picked in Settings.
  */
-enum class GlzLook(val id: String, val label: String, val palette: GlzPalette) {
+enum class GlzLook(val id: String, val label: String, val labelEs: String, val palette: GlzPalette) {
     Night(
-        "night", "Night",
+        "night", "Night", "Noche",
         GlzPalette(
             ground = Color(0xFF101012),
             surface = Color(0xFF33333A),
@@ -58,7 +65,7 @@ enum class GlzLook(val id: String, val label: String, val palette: GlzPalette) {
         )
     ),
     Caribe(
-        "caribe", "Caribe",
+        "caribe", "Caribe", "Caribe",
         GlzPalette(
             ground = Color(0xFF0F3D3E),
             surface = Color(0xFF1D5E5E),
@@ -79,11 +86,51 @@ enum class GlzLook(val id: String, val label: String, val palette: GlzPalette) {
             radius = 10.dp,
             cardRadius = 14.dp
         )
+    ),
+    /** Night with the ground and bars switched off. Cards keep enough gray to show where they end. */
+    Oled(
+        "oled", "OLED", "OLED",
+        Night.palette.copy(
+            ground = Color.Black,
+            surface = Color(0xFF242428),
+            surfaceLater = Color(0xFF141416),
+            surfaceFocus = Color(0xFF3B3B43),
+            bar = Color.Black,
+            rowDivider = Color(0xFF1C1C1F)
+        )
+    ),
+    Light(
+        "light", "Light", "Claro",
+        GlzPalette(
+            ground = Color(0xFFE9F0EF),
+            surface = Color(0xFFFFFFFF),
+            surfaceLater = Color(0xFFF4F8F7),
+            surfaceFocus = Color(0xFFCFE2DF),
+            bar = Color(0xFFFFFFFF),
+            accent = Color(0xFF0F5C5C),
+            accentSoft = Color(0xFF0F5C5C),
+            onAccent = Color(0xFFFFFFFF),
+            primaryText = Color(0xFF10292A),
+            secondaryText = Color(0xFF35504F),
+            mutedText = Color(0xFF4D6766),
+            divider = Color(0xFFC9D8D5),
+            rowDivider = Color(0xFFDCE6E4),
+            cardBorder = Color(0xFFC9D8D5),
+            liveRed = Color(0xFFB3261E),
+            gold = Color(0xFF8A5A00),
+            radius = 10.dp,
+            cardRadius = 14.dp,
+            danger = Color(0xFFB3261E),
+            success = Color(0xFF12804A),
+            onGold = Color.White,
+            logoFill = Color(0xFF35504F),
+            isLight = true
+        )
     );
 
     companion object {
         /** What Settings offers, default first. */
-        val choices = listOf(Caribe, Night)
+        val choices = listOf(Caribe, Night, Oled, Light)
 
         fun fromId(savedId: String?): GlzLook = choices.firstOrNull { it.id == savedId } ?: Caribe
     }
@@ -96,6 +143,9 @@ object GlzLooks {
         private set
 
     val palette: GlzPalette get() = current.palette
+
+    /** For what is always dark: the ticker and anything on top of a video or picture. [Light] borrows Caribe there. */
+    val darkPalette: GlzPalette get() = if (palette.isLight) GlzLook.Caribe.palette else palette
 
     fun load(prefs: SharedPreferences) {
         current = GlzLook.fromId(prefs.getString(PREF_KEY, null))

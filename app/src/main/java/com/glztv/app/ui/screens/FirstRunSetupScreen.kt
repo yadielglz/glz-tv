@@ -215,7 +215,7 @@ fun FirstRunSetupScreen(
                     }
                     Text(
                         text = "Set up GLZ TV",
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -239,9 +239,9 @@ fun FirstRunSetupScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = when {
-                                    completed -> Color(0xFF7ED9A0).copy(alpha = 0.2f)
+                                    completed -> DtvChrome.Success.copy(alpha = 0.2f)
                                     active -> accent
-                                    else -> Color.White.copy(alpha = 0.08f)
+                                    else -> DtvChrome.PrimaryText.copy(alpha = 0.08f)
                                 },
                                 modifier = Modifier.size(30.dp)
                             ) {
@@ -250,7 +250,7 @@ fun FirstRunSetupScreen(
                                         Icon(
                                             Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = Color(0xFF7ED9A0),
+                                            tint = DtvChrome.Success,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     } else {
@@ -266,7 +266,7 @@ fun FirstRunSetupScreen(
                             Column {
                                 Text(
                                     text = s.title,
-                                    color = if (active || completed) Color.White else GoogleTvTokens.TextSecondary,
+                                    color = if (active || completed) DtvChrome.PrimaryText else GoogleTvTokens.TextSecondary,
                                     fontSize = 14.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -372,7 +372,7 @@ private fun WelcomeStepPane(
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.R.drawable.glztv_logo_stacked),
+                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.ui.theme.GlzLogo.stacked),
                     contentDescription = "GlzTV",
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier.height(64.dp)
@@ -380,7 +380,7 @@ private fun WelcomeStepPane(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "Welcome to GlzTV",
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -475,7 +475,7 @@ private fun PairingStepPane(
                 Icon(Icons.Default.QrCode2, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
                 Text(
                     text = "Pair with GLZ Hub",
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -502,7 +502,7 @@ private fun PairingStepPane(
                     if (qrBitmap != null) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             modifier = Modifier.size(124.dp)
                         ) {
                             Image(
@@ -533,7 +533,7 @@ private fun PairingStepPane(
                         } else {
                             Text(
                                 text = pairingCode ?: "------",
-                                color = Color.White,
+                                color = DtvChrome.PrimaryText,
                                 fontSize = 34.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 4.sp
@@ -602,14 +602,14 @@ private fun DownloadConfirmPane(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (done) Color(0xFF7ED9A0).copy(alpha = 0.16f) else accent.copy(alpha = 0.16f),
+                color = if (done) DtvChrome.Success.copy(alpha = 0.16f) else accent.copy(alpha = 0.16f),
                 modifier = Modifier.size(68.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = if (done) Color(0xFF7ED9A0) else accent,
+                        tint = if (done) DtvChrome.Success else accent,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -617,7 +617,7 @@ private fun DownloadConfirmPane(
 
             Text(
                 text = if (done) "You're all set" else "Setting up GLZ TV",
-                color = Color.White,
+                color = DtvChrome.PrimaryText,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -641,8 +641,8 @@ private fun DownloadConfirmPane(
                     .fillMaxWidth(0.85f)
                     .height(6.dp)
                     .clip(RoundedCornerShape(999.dp)),
-                color = if (done) Color(0xFF7ED9A0) else accent,
-                trackColor = Color.White.copy(alpha = 0.12f)
+                color = if (done) DtvChrome.Success else accent,
+                trackColor = DtvChrome.PrimaryText.copy(alpha = 0.12f)
             )
 
             Text(
@@ -690,7 +690,7 @@ private fun SetupFeatureTile(
                 tint = GoogleTvTokens.BlueAccent,
                 modifier = Modifier.size(20.dp)
             )
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = DtvChrome.PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = GoogleTvTokens.TextSecondary, fontSize = 14.sp)
         }
     }

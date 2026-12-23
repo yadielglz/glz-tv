@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -161,9 +162,24 @@ class MainActivity : ComponentActivity() {
         com.glztv.app.ui.theme.GlzLooks.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
+            if (DeviceFormFactor.isMobileExperience(this)) PhoneBarColors()
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
         }
         requestWifiIdentityPermission()
+    }
+
+    /** The phone's own clock, battery and buttons: dark on the light look, light on the others. */
+    @Composable
+    private fun PhoneBarColors() {
+        val palette = com.glztv.app.ui.theme.GlzLooks.palette
+        androidx.compose.runtime.SideEffect {
+            @Suppress("DEPRECATION") // Android 15 and later draw the app behind the bar and ignore this.
+            window.navigationBarColor = palette.bar.toArgb()
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+                isAppearanceLightStatusBars = palette.isLight
+                isAppearanceLightNavigationBars = palette.isLight
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -2564,7 +2580,7 @@ internal fun TvScreen(
                         )
                         Text(
                             text = "${alert.programTitle} on ${alert.channelTitle.ifBlank { alert.channelNum.ifBlank { "Live TV" } }}",
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -2586,7 +2602,7 @@ internal fun TvScreen(
                         ) {
                             Text(
                                 text = "Tune",
-                                color = Color.White,
+                                color = DtvChrome.PrimaryText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -2596,7 +2612,7 @@ internal fun TvScreen(
                     Surface(
                         onClick = { activeReminderAlert = null },
                         shape = RoundedCornerShape(4.dp),
-                        color = Color.White.copy(alpha = 0.12f)
+                        color = DtvChrome.PrimaryText.copy(alpha = 0.12f)
                     ) {
                         Text(
                             text = "Dismiss",

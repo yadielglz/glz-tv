@@ -227,7 +227,7 @@ fun UpdateModalDialog(
                             )
                             Text(
                                 text = update.version.removePrefix("v").removeSuffix("-mob"),
-                                color = Color.White,
+                                color = DtvChrome.PrimaryText,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -295,7 +295,7 @@ fun UpdateModalDialog(
                     ) {
                         Text(
                             text = if (es) "Hace falta esta actualización para seguir usando GlzTV." else "This update is needed to keep using GlzTV.",
-                            color = Color(0xFFFCA5A5),
+                            color = DtvChrome.Danger,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(12.dp)
@@ -313,7 +313,7 @@ fun UpdateModalDialog(
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(999.dp)),
                             color = GoogleTvTokens.BlueAccent,
-                            trackColor = Color.White.copy(alpha = 0.12f)
+                            trackColor = DtvChrome.PrimaryText.copy(alpha = 0.12f)
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -321,7 +321,7 @@ fun UpdateModalDialog(
                         Text(
                             text = downloadStatus,
                             color = if (downloadStatus.contains("failed", ignoreCase = true)) {
-                                Color(0xFFF87171)
+                                DtvChrome.Danger
                             } else {
                                 GoogleTvTokens.BlueAccent
                             },
@@ -375,7 +375,7 @@ fun UpdateModalDialog(
                             installFocused -> DtvChrome.ElectricBlue
                             else -> DtvChrome.FocusFill
                         },
-                        contentColor = if (installFocused && !downloading) DtvChrome.OnAccent else Color.White,
+                        contentColor = if (installFocused && !downloading) DtvChrome.OnAccent else DtvChrome.PrimaryText,
                         modifier = Modifier
                             .focusRequester(installFocus)
                             .focusProperties {

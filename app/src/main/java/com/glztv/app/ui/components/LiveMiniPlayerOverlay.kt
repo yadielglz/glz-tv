@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glztv.app.Channel
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 
 @Composable
 internal fun LiveMiniPlayerOverlay(
@@ -86,7 +87,7 @@ internal fun LiveMiniPlayerOverlay(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(DtvChrome.ScreenBg.copy(alpha = 0.72f), Color.Transparent)
+                        listOf(DtvOnVideo.ScreenBg.copy(alpha = 0.72f), Color.Transparent)
                     )
                 )
         )
@@ -100,7 +101,7 @@ internal fun LiveMiniPlayerOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
-                    .background(DtvChrome.CardFill.copy(alpha = 0.85f))
+                    .background(DtvOnVideo.CardFill.copy(alpha = 0.85f))
                                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -109,11 +110,11 @@ internal fun LiveMiniPlayerOverlay(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(DtvChrome.LiveRed)
+                        .background(DtvOnVideo.LiveRed)
                 )
                 Text(
                     text = "Live",
-                    color = Color.White,
+                    color = DtvOnVideo.PrimaryText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -122,12 +123,12 @@ internal fun LiveMiniPlayerOverlay(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(DtvChrome.CardFill.copy(alpha = 0.80f))
+                        .background(DtvOnVideo.CardFill.copy(alpha = 0.80f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = channel.number,
-                        color = DtvChrome.ElectricBlueSoft,
+                        color = DtvOnVideo.ElectricBlueSoft,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -142,7 +143,7 @@ internal fun LiveMiniPlayerOverlay(
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, DtvChrome.ScreenBg.copy(alpha = 0.93f))
+                        listOf(Color.Transparent, DtvOnVideo.ScreenBg.copy(alpha = 0.93f))
                     )
                 )
                 .padding(start = 8.dp, end = 6.dp, top = 14.dp, bottom = 7.dp),
@@ -155,7 +156,7 @@ internal fun LiveMiniPlayerOverlay(
             ) {
                 Text(
                     text = channel.name,
-                    color = Color.White,
+                    color = DtvOnVideo.PrimaryText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -169,7 +170,7 @@ internal fun LiveMiniPlayerOverlay(
                         muted -> "Muted"
                         else -> "Menu for controls"
                     },
-                    color = if (anyFocused) Color.White.copy(alpha = 0.92f) else DtvChrome.ElectricBlueSoft.copy(alpha = 0.90f),
+                    color = if (anyFocused) DtvOnVideo.PrimaryText.copy(alpha = 0.92f) else DtvOnVideo.ElectricBlueSoft.copy(alpha = 0.90f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -245,14 +246,14 @@ private fun PipActionIconButton(
             .clip(CircleShape)
             .background(
                 when {
-                    focused -> DtvChrome.ElectricBlue
-                    active -> DtvChrome.FocusFill.copy(alpha = 0.80f)
-                    else -> DtvChrome.CellFill.copy(alpha = 0.80f)
+                    focused -> DtvOnVideo.ElectricBlue
+                    active -> DtvOnVideo.FocusFill.copy(alpha = 0.80f)
+                    else -> DtvOnVideo.CellFill.copy(alpha = 0.80f)
                 }
             )
             .border(
                 width = 1.dp,
-                color = if (focused) DtvChrome.ElectricBlue else Color.Transparent,
+                color = if (focused) DtvOnVideo.ElectricBlue else Color.Transparent,
                 shape = CircleShape
             )
             .onFocusChanged { onFocusChanged(it.isFocused) }
@@ -275,7 +276,7 @@ private fun PipActionIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White,
+            tint = DtvOnVideo.PrimaryText,
             modifier = Modifier.size(16.dp)
         )
     }

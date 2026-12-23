@@ -320,7 +320,7 @@ fun MultiViewScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${preview.number.ifBlank { "" }}  ${preview.name}",
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,

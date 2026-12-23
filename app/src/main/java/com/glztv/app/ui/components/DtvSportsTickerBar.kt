@@ -93,6 +93,7 @@ import com.glztv.app.model.NewsHeadline
 import com.glztv.app.model.TickerFlight
 import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import androidx.compose.ui.graphics.SolidColor
 import com.glztv.app.ui.theme.DtvChrome
@@ -710,7 +711,7 @@ fun DtvSportsTickerBar(
         modifier = modifier
             .fillMaxWidth()
             .height(TICKER_HEIGHT)
-            .background(SolidColor(GlzLooks.palette.bar))
+            .background(SolidColor(GlzLooks.darkPalette.bar))
     ) {
         val isCompactTv = maxWidth < 960.dp
         // Top hairline (festive gold when the Holiday Theme is on)
@@ -725,7 +726,7 @@ fun DtvSportsTickerBar(
             if (showBrand) Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .background(SolidColor(GlzLooks.palette.bar))
+                    .background(SolidColor(GlzLooks.darkPalette.bar))
                     .padding(horizontal = if (isCompactTv) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (isCompactTv) 7.dp else 9.dp)
@@ -743,7 +744,7 @@ fun DtvSportsTickerBar(
                 }
                 if (options.showWeather && weather != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DtvWeatherIcon(weatherCode = weather.weatherCode, size = if (isCompactTv) 16.dp else 18.dp)
+                        DtvWeatherIcon(weatherCode = weather.weatherCode, onDark = true, size = if (isCompactTv) 16.dp else 18.dp)
                         Text("${weather.temperature}°", color = Color(0xFF8FD3FF),
                             fontSize = if (isCompactTv) 15.sp else 17.sp, fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
@@ -755,7 +756,7 @@ fun DtvSportsTickerBar(
                 TickerCrawl(tape, nextSlide)
                 Box(
                     Modifier.align(Alignment.CenterEnd).width(40.dp).fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(GlzLooks.palette.bar.copy(alpha = 0f), GlzLooks.palette.bar)))
+                        .background(Brush.horizontalGradient(listOf(GlzLooks.darkPalette.bar.copy(alpha = 0f), GlzLooks.darkPalette.bar)))
                 )
                 val ribbon = tape.current?.value?.ribbon
                 TickerRibbon(ribbon?.first.orEmpty(), ribbon?.second, accent, Modifier.onSizeChanged { tape.ribbonWidth = it.width })
@@ -1104,7 +1105,7 @@ internal fun TickerBadge(
         text = text,
         color = color,
         style = style,
-        textColor = textColor,
+        textColor = textColor ?: if (style == TickerBadgeStyle.Outline) Color(0xFFC9D1DC) else null,
         dot = dot
     )
 }
@@ -1134,7 +1135,7 @@ private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?) {
     }
     if (incident.severity == "CLEAR") {
         TickerBadge("CLEAR", GREEN_OK)
-        TickerDataText("No active incidents", DtvChrome.SecondaryText)
+        TickerDataText("No active incidents", DtvOnVideo.SecondaryText)
         return
     }
     val event = incident.event.trim()
@@ -1155,7 +1156,7 @@ private fun TickerTrafficData(incident: TrafficIncident, what: TagFourth?) {
     if (badge.isNotEmpty()) TickerBadge(badge.uppercase(Locale.US), what?.color ?: Color(0xFF475569))
     if (text.isNotEmpty()) RouteText(text, stateCode)
     if (incident.delayMinutes > 0) TickerBadge("+${incident.delayMinutes} MIN", AMBER)
-    if (incident.mph > 0) TickerDataText("${incident.mph} MPH", DtvChrome.SecondaryText, FontWeight.Black)
+    if (incident.mph > 0) TickerDataText("${incident.mph} MPH", DtvOnVideo.SecondaryText, FontWeight.Black)
 }
 
 /** The ribbon already shows the road, so a leading "Major SR-408" is dropped from the summary. */
@@ -1176,13 +1177,13 @@ private fun TickerWeatherNow(weather: WeatherInfo) {
         TickerBadge(weather.alerts.first().uppercase(Locale.US), ALERT_RED)
         TickerDataDivider()
     }
-    DtvWeatherIcon(weatherCode = weather.weatherCode, size = 22.dp)
+    DtvWeatherIcon(weatherCode = weather.weatherCode, onDark = true, size = 22.dp)
     TickerDataText("${weather.temperature}°", weight = FontWeight.Black, size = 21)
     TickerDataText(weatherConditionLabel(weather.weatherCode), weight = FontWeight.Bold)
     TickerDataDivider()
     TickerDataText(
         if (weather.windSpeedMph >= 20) "Wind ${weather.windSpeedMph} mph ${weather.windDirection}".trim() else "Feels ${weather.feelsLike}°",
-        DtvChrome.SecondaryText
+        DtvOnVideo.SecondaryText
     )
 }
 
@@ -1193,9 +1194,9 @@ private fun TickerWeatherWeek(days: List<ForecastDay>) {
         if (index > 0) TickerDataDivider()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             TickerDataText(shortDayLabel(day.date).uppercase(Locale.US), Color(0xFF8FD3FF), FontWeight.ExtraBold)
-            DtvWeatherIcon(weatherCode = day.weatherCode, size = 20.dp, isNight = false)
+            DtvWeatherIcon(weatherCode = day.weatherCode, onDark = true, size = 20.dp, isNight = false)
             TickerDataText("${day.high}°", weight = FontWeight.ExtraBold)
-            TickerDataText("${day.low}°", DtvChrome.SecondaryText)
+            TickerDataText("${day.low}°", DtvOnVideo.SecondaryText)
             if (day.precipitationChance >= 40) TickerDataText("${day.precipitationChance}%", Color(0xFF8FD3FF), FontWeight.Bold)
         }
     }
@@ -1231,13 +1232,13 @@ private fun TickerFlightData(flight: TickerFlight, detail: String) {
     // The logo names the airline; spell it out only when there isn't one.
     if (flight.airline.isNotBlank() && flight.airlineLogo.isBlank() && !isFaa) {
         TickerDataDivider()
-        TickerDataText(flight.airline, DtvChrome.SecondaryText)
+        TickerDataText(flight.airline, DtvOnVideo.SecondaryText)
     }
     if (flight.kind == "overhead") {
         if (flight.origin.isNotBlank() || flight.destination.isNotBlank()) {
             TickerDataDivider()
             if (flight.origin.isNotBlank()) TickerBadge(flight.origin, BADGE_OUTLINE, TickerBadgeStyle.Outline)
-            if (flight.origin.isNotBlank() && flight.destination.isNotBlank()) TickerDataText("→", DtvChrome.MutedText)
+            if (flight.origin.isNotBlank() && flight.destination.isNotBlank()) TickerDataText("→", DtvOnVideo.MutedText)
             if (flight.destination.isNotBlank()) TickerBadge(flight.destination, BADGE_OUTLINE, TickerBadgeStyle.Outline)
             if (flight.destinationCity.isNotBlank()) TickerDataText(flight.destinationCity, weight = FontWeight.Bold)
         }
@@ -1250,7 +1251,7 @@ private fun TickerFlightData(flight: TickerFlight, detail: String) {
         val place = if (departure) flight.destinationCity.ifBlank { flight.destination } else flight.originCity.ifBlank { flight.origin }
         if (place.isNotBlank()) {
             TickerDataDivider()
-            if (!isFaa) TickerDataText(if (departure) "to" else "from", DtvChrome.SecondaryText)
+            if (!isFaa) TickerDataText(if (departure) "to" else "from", DtvOnVideo.SecondaryText)
             TickerDataText(place, weight = FontWeight.Bold)
         }
         if (flight.status.isNotBlank()) {
@@ -1260,7 +1261,7 @@ private fun TickerFlightData(flight: TickerFlight, detail: String) {
     }
     if (detail.isNotBlank()) {
         TickerDataDivider()
-        TickerDataText(detail, DtvChrome.SecondaryText)
+        TickerDataText(detail, DtvOnVideo.SecondaryText)
     }
 }
 
@@ -1293,12 +1294,12 @@ private fun TickerGameItem(
 
     fun nameColor(leading: Boolean, trailing: Boolean) = when {
         leading -> Color.White
-        trailing -> DtvChrome.SecondaryText
-        else -> DtvChrome.PrimaryText
+        trailing -> DtvOnVideo.SecondaryText
+        else -> DtvOnVideo.PrimaryText
     }
     fun scoreColor(leading: Boolean, trailing: Boolean) = when {
         leading -> LEAD_SCORE_YELLOW
-        trailing -> DtvChrome.SecondaryText
+        trailing -> DtvOnVideo.SecondaryText
         else -> Color.White
     }
     val tabular = TextStyle(fontFeatureSettings = "tnum")
@@ -1337,7 +1338,7 @@ private fun TickerGameItem(
         }
         Text(
             text = if (hasScores) "–" else "at",
-            color = DtvChrome.MutedText,
+            color = DtvOnVideo.MutedText,
             fontSize = 15.sp,
             fontFamily = BarlowCondensedFontFamily,
             fontWeight = FontWeight.SemiBold,
@@ -1374,7 +1375,7 @@ private fun TickerGameItem(
             when {
                 game.isLive -> TickerBadge(game.clockPeriodLabel, DtvChrome.BrandBlue, TickerBadgeStyle.Tint, textColor = Color(0xFF4DA8FF))
                 game.isFinal -> TickerBadge(game.clockPeriodLabel, Color.White, TickerBadgeStyle.Tint, textColor = Color(0xFFD0D7E2))
-                else -> TickerDataText(game.clockPeriodLabel, DtvChrome.SecondaryText, FontWeight.Bold, 16)
+                else -> TickerDataText(game.clockPeriodLabel, DtvOnVideo.SecondaryText, FontWeight.Bold, 16)
             }
         }
         if (game.isLive && game.situationText.isNotBlank()) {

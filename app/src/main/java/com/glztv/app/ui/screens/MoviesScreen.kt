@@ -66,6 +66,7 @@ import com.glztv.app.groupMoviesAndSeries
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvActionButton
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvSectionHeader
 import com.glztv.app.ui.theme.DtvSegmentedStripBar
 import com.glztv.app.ui.theme.LocalTvViewport
@@ -627,7 +628,7 @@ private fun CinematicHeroSpotlight(
                 )
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = if (compact) 30.sp else 34.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -712,7 +713,7 @@ private fun CinematicHeroSpotlight(
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .background(DtvChrome.PrimaryText.copy(alpha = 0.12f))
             ) {
                 Box(
                     modifier = Modifier
@@ -763,7 +764,7 @@ private fun DtvSeriesPosterCard(
         if (art.isNotBlank()) {
             AsyncImage(art, series.seriesTitle, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to DtvChrome.ScreenBg.copy(alpha = 0.95f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to DtvOnVideo.ScreenBg.copy(alpha = 0.95f))))
         Column(
             Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = if (showProgress) 13.dp else 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -774,7 +775,7 @@ private fun DtvSeriesPosterCard(
             )
             Text(
                 "Series, ${series.totalEpisodes} episode${if (series.totalEpisodes == 1) "" else "s"}",
-                color = DtvChrome.SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                color = DtvOnVideo.SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         if (showProgress && progressFraction != null) {
@@ -884,7 +885,7 @@ private fun SeriesDrillInView(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = series.seriesTitle,
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

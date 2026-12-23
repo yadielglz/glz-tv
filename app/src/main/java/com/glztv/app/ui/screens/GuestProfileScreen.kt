@@ -111,7 +111,7 @@ fun GuestProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+                    painter = painterResource(id = com.glztv.app.ui.theme.GlzLogo.horizontal),
                     contentDescription = "GlzTV",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.height(if (viewport.isCompactHeight) 22.dp else 25.dp)
@@ -213,7 +213,7 @@ fun GuestProfileScreen(
                         )
                         Text(
                             text = "Welcome, $displayGuest",
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = if (viewport.isCompactHeight) 28.sp else 32.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -264,7 +264,7 @@ fun GuestProfileScreen(
                                 )
                                 Text(
                                     text = value,
-                                    color = Color.White,
+                                    color = DtvChrome.PrimaryText,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
@@ -321,7 +321,7 @@ fun GuestProfileScreen(
                     }
                     Text(
                         text = experience.wifiName?.takeIf { it.isNotBlank() } ?: "Network Wi-Fi",
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -412,7 +412,7 @@ fun GuestProfileScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "All set to watch",
-                                color = Color.White,
+                                color = DtvChrome.PrimaryText,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -448,7 +448,7 @@ fun GuestProfileScreen(
                                 ) {
                                     Text(
                                         text = svc.title,
-                                        color = Color.White,
+                                        color = DtvChrome.PrimaryText,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,

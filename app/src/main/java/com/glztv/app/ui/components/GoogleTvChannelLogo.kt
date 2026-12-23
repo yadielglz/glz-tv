@@ -39,9 +39,10 @@ import com.glztv.app.EpgGuide
 import com.glztv.app.R
 import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 
 private val UniformLogoTileGradient: Brush get() = Brush.verticalGradient(
-    listOf(DtvChrome.FocusFill, DtvChrome.CellFill)
+    listOf(DtvOnVideo.FocusFill, DtvOnVideo.CellFill)
 )
 
 /**

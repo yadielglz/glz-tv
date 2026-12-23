@@ -1,6 +1,9 @@
 package com.glztv.app.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlzLookTest {
@@ -9,7 +12,47 @@ class GlzLookTest {
         assertEquals(GlzLook.Caribe, GlzLook.fromId(null))
         assertEquals(GlzLook.Night, GlzLook.fromId(GlzLook.Night.id))
         assertEquals(GlzLook.Caribe, GlzLook.fromId("gone"))
+        GlzLook.values().forEach { assertEquals(it, GlzLook.fromId(it.id)) }
+        assertEquals(GlzLook.values().toSet(), GlzLook.choices.toSet())
     }
+
+    @Test
+    fun textIsReadableInEveryLook() {
+        fun contrast(a: Color, b: Color): Float {
+            val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+        GlzLook.values().forEach { look ->
+            val p = look.palette
+            val fills = mapOf("ground" to p.ground, "card" to p.surface, "later" to p.surfaceLater, "focus" to p.surfaceFocus, "bar" to p.bar)
+            val texts = mapOf("primary" to p.primaryText, "secondary" to p.secondaryText, "accent" to p.accentSoft)
+            for ((t, text) in texts) for ((f, fill) in fills) {
+                // The focused card of the dark looks is a mid tone; its text is large and has a ring around it.
+                val least = if (f == "focus" && !p.isLight) 3.5f else 4.5f
+                assertTrue("${look.id}: $t on $f is ${contrast(text, fill)}", contrast(text, fill) >= least)
+            }
+            assertTrue("${look.id}: focused button", contrast(p.onAccent, p.accent) >= 4.5f)
+            assertTrue("${look.id}: New tag ${contrast(p.onGold, p.gold)}", contrast(p.onGold, p.gold) >= 4.5f)
+            assertTrue("${look.id}: gold on a card ${contrast(p.gold, p.surface)}", contrast(p.gold, p.surface) >= 4.5f)
+            assertTrue("${look.id}: danger on a card ${contrast(p.danger, p.surface)}", contrast(p.danger, p.surface) >= 4.5f)
+        }
+    }
+
+    @Test
+    fun theTickerAndVideoControlsStayDarkInTheLightLook() {
+        try {
+            GlzLook.values().forEach { look ->
+                GlzLooks.use(look)
+                assertTrue(look.id, GlzLooks.darkPalette.bar.luminance() < 0.05f)
+                assertTrue(look.id, GlzLooks.darkPalette.primaryText.luminance() > 0.7f)
+                if (!look.isLight()) assertEquals(look.palette, GlzLooks.darkPalette)
+            }
+        } finally {
+            GlzLooks.use(GlzLook.Caribe)
+        }
+    }
+
+    private fun GlzLook.isLight() = palette.isLight
 
     @Test
     fun sentenceCaseKeepsAcronymsAndCapitalizesTheFirstWord() {

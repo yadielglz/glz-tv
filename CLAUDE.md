@@ -13,9 +13,15 @@
 
 ## 2. Recent Changes
 
+### Unreleased: OLED and Light in the Android app
+- **Text on a panel** uses `DtvChrome.PrimaryText`, never `Color.White`; tracks and faint fills use `PrimaryText.copy(alpha)`. Errors, success and text on gold are `Danger`, `Success`, `OnGold`.
+- **Always dark:** the ticker, splash, screensaver, movie player, mini player and anything written over a picture. Those use `DtvOnVideo` with white text; in Light it borrows Caribe. A `ScreenBg` scrim under white text is unreadable in Light.
+- **Logos:** `GlzLogo` picks the wordmark with dark letters (`*_ink.png`) in Light; the ticker keeps the white one. Channel logos sit on a dark box (`LogoFill`) because most are made for dark backgrounds.
+- `GlzLookTest` checks the contrast of every look. Phone status icons follow the look (`PhoneBarColors`).
+
 ### `v1.53.4.10`: GLZ Hub and the phone app rebuilt
 - **GLZ Hub:** five sections and the caribe look. Changes in a form wait for the one Save bar; there are no per-card Save buttons. Settings → Look is per browser: Dark, OLED (true black) or Light; `THEMES` in `app.js`, colors at the top of `styles.css`.
-- **Phone app (`-mob`, `ui/mobile/`):** Home, Guide, Movies, Radio; Search, Weather, film and series are pages over them. Settings (`MobileSettingsScreen.kt`) save as you tap; TVs keep `SettingsDialog`. Phones choose Caribe or Night like TVs: the `Classic` colors are gone.
+- **Phone app (`-mob`, `ui/mobile/`):** Home, Guide, Movies, Radio; Search, Weather, film and series are pages over them. Settings (`MobileSettingsScreen.kt`) save as you tap; TVs keep `SettingsDialog`. Phones have the same looks as TVs: the `Classic` colors are gone.
 - **One live player on phones:** `GlzMobileRoot` calls `videoPlayerSlot` once and only changes its modifier for mini, upright and full screen. A second call would restart the stream. `MobileLivePage` draws under the picture and `MobileLiveControls` over it.
 - **Phone text** is `tr("English", "Español")` from `MobileKit.kt`. What a screen shows is worked out in `MobileData.kt` (unit-tested), with no UI in it.
 - **Publish All EPGs** ends with a results box: each playlist that failed and why, channels without listings, sources that couldn't be read, TVs not told to refresh. A clean run shows only the toast. The wording lives in `glzhub/public/epg-report.js` (unit-tested).
@@ -28,7 +34,7 @@
 - **Player panel:** the GlzTV logo, clock and date are always at its right end, with or without the ticker below.
 
 ### `v1.53.3.50` (`caribe`): new Android TV look
-- **Looks:** `GlzLook.kt` holds the palettes. TVs choose Caribe (teal, default) or Night (near black) under Settings → Theme (`app_look`); it repaints live. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
+- **Looks:** `GlzLook.kt` holds the palettes. TVs and phones choose Caribe (teal, default), Night (near black), OLED (true black) or Light under Settings → Theme (`app_look`); it repaints live. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
 - **Focus:** a cream ring on cards, or a cream fill with dark text (`DtvChrome.OnAccent`) on buttons. White text on `ElectricBlue` is unreadable: that color is cream now.
 - **Shared parts:** `LookKit.kt` (`LookChip`, `LookTag`, `LookProgress`, `ShowArt`, `focusRing`, `tvPressable`). Any panel drawn over another screen needs `keepDpadInside()`, or the D-pad walks onto the screen behind.
 - **Text:** sentence case (`sentenceCase()` keeps acronyms), 13 sp or larger outside the ticker and mini player.

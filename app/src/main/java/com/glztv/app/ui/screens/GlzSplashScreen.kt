@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glztv.app.BuildConfig
 import com.glztv.app.R
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvChrome
 
 /**
@@ -61,7 +62,7 @@ fun GlzSplashScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DtvChrome.ScreenBg)
+            .background(DtvOnVideo.ScreenBg)
     ) {
         val isPhone = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
         // Same horizon as the screensaver, always at night so the logo reads and a dark room stays dark.
@@ -97,8 +98,8 @@ fun GlzSplashScreen(
                             Brush.horizontalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    DtvChrome.ElectricBlue,
-                                    DtvChrome.ElectricBlueSoft,
+                                    DtvOnVideo.ElectricBlue,
+                                    DtvOnVideo.ElectricBlueSoft,
                                     Color.Transparent
                                 )
                             )
@@ -108,7 +109,7 @@ fun GlzSplashScreen(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = statusText.ifBlank { "Getting your channels and guide" },
-                color = DtvChrome.SecondaryText,
+                color = DtvOnVideo.SecondaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -117,7 +118,7 @@ fun GlzSplashScreen(
         // Subtle bottom-right build version badge
         Text(
             text = "${BuildConfig.VERSION_NAME} ${BuildConfig.CODENAME}",
-            color = DtvChrome.MutedText.copy(alpha = 0.7f),
+            color = DtvOnVideo.MutedText.copy(alpha = 0.7f),
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier

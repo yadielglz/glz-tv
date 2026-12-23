@@ -153,7 +153,7 @@ fun LookChip(
 @Composable
 fun LookProgress(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, onLight: Boolean = false) {
     val shape = RoundedCornerShape(height / 2)
-    val track = if (onLight) DtvChrome.OnAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.28f)
+    val track = if (onLight) DtvChrome.OnAccent.copy(alpha = 0.22f) else DtvChrome.PrimaryText.copy(alpha = 0.28f)
     Box(modifier.height(height).clip(shape).background(track)) {
         Box(
             Modifier

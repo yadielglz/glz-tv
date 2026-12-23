@@ -135,7 +135,7 @@ fun MobileSettingsScreen(
                             SettingsRow(tr("Captions", "Subtítulos"), onOff(settings.captions), onToggleCaptions)
                             SettingsRow(tr("Sleep timer", "Temporizador"), settings.sleepMinutes?.let { "$it min" } ?: onOff(false), onCycleSleepTimer)
                             val look = GlzLooks.current
-                            SettingsRow(tr("Theme", "Tema"), if (look == GlzLook.Night) tr("Night", "Noche") else look.label) {
+                            SettingsRow(tr("Theme", "Tema"), tr(look.label, look.labelEs)) {
                                 val looks = GlzLook.choices
                                 GlzLooks.set(prefs, looks[(looks.indexOf(look) + 1) % looks.size])
                             }

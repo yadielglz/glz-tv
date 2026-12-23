@@ -1,5 +1,6 @@
 package com.glztv.app.ui.components
 
+import com.glztv.app.ui.theme.GlzLooks
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
@@ -70,6 +71,16 @@ fun resolveDtvWeatherVisual(weatherCode: Int, isNight: Boolean): Pair<ImageVecto
     else -> if (isNight) Icons.Default.NightsStay to Color(0xFF93C5FD) else Icons.Default.WbCloudy to Color(0xFFCBD5E1)
 }
 
+internal fun weatherTintForLook(tint: Color): Color =
+    if (GlzLooks.palette.isLight) LIGHT_LOOK_TINTS[tint] ?: tint else tint
+
+/** The same weather colors, deep enough to read on white. */
+private val LIGHT_LOOK_TINTS = mapOf(
+    Color(0xFFF5B724) to Color(0xFFDB8A00), Color(0xFFFCD34D) to Color(0xFFC98500), Color(0xFFFBBF24) to Color(0xFFC46A00),
+    Color(0xFF93C5FD) to Color(0xFF3E6DB0), Color(0xFFCBD5E1) to Color(0xFF5C7489), Color(0xFF94A3B8) to Color(0xFF5F7387),
+    Color(0xFF7DD3FC) to Color(0xFF2585B5), Color(0xFF38BDF8) to Color(0xFF1278AD), Color(0xFFE0F2FE) to Color(0xFF4793BD)
+)
+
 @Composable
 fun DtvWeatherIcon(
     weatherCode: Int,
@@ -77,13 +88,15 @@ fun DtvWeatherIcon(
     isNight: Boolean = isLocalNight(),
     tintOverride: Color? = null,
     contentDescription: String? = null,
+    /** On the ticker and the screensaver, which stay dark in every look. */
+    onDark: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val (vector, defaultTint) = resolveDtvWeatherVisual(weatherCode, isNight)
     Icon(
         imageVector = vector,
         contentDescription = contentDescription,
-        tint = tintOverride ?: defaultTint,
+        tint = tintOverride ?: if (onDark) defaultTint else weatherTintForLook(defaultTint),
         modifier = modifier.size(size)
     )
 }

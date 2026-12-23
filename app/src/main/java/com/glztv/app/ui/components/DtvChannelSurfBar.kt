@@ -136,7 +136,7 @@ fun DtvChannelSurfBar(
                     )
                     Text(
                         text = surfChannel.name,
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -175,7 +175,7 @@ fun DtvChannelSurfBar(
                                 .width(110.dp)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(DtvChrome.PrimaryText.copy(alpha = 0.14f))
                         ) {
                             Box(
                                 modifier = Modifier
@@ -222,7 +222,7 @@ fun DtvChannelSurfBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.5.dp)
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(DtvChrome.PrimaryText.copy(alpha = 0.08f))
         ) {
             Box(
                 modifier = Modifier
@@ -263,7 +263,7 @@ fun DtvChannelNumberHud(
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = digits,
-                color = Color.White,
+                color = DtvChrome.PrimaryText,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold
             )

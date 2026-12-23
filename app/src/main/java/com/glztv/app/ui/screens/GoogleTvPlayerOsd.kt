@@ -407,7 +407,7 @@ fun GoogleTvPlayerOsd(
                 horizontalAlignment = Alignment.End
             ) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.R.drawable.glztv_logo_horizontal),
+                    painter = androidx.compose.ui.res.painterResource(id = com.glztv.app.ui.theme.GlzLogo.horizontal),
                     contentDescription = "GlzTV",
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier.height(18.dp)

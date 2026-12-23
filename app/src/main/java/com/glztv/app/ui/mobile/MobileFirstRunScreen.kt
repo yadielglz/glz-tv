@@ -283,13 +283,13 @@ fun MobileFirstRunScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = if (isEs) "Atrás" else "Back",
-                        tint = Color.White,
+                        tint = DtvChrome.PrimaryText,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
             Image(
-                painter = painterResource(id = R.drawable.glztv_logo_horizontal),
+                painter = painterResource(id = com.glztv.app.ui.theme.GlzLogo.horizontal),
                 contentDescription = "GlzTV",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.height(22.dp)
@@ -322,7 +322,7 @@ fun MobileFirstRunScreen(
                             when {
                                 completed -> DtvChrome.ElectricBlueSoft
                                 filled -> DtvChrome.ElectricBlue
-                                else -> Color.White.copy(alpha = 0.14f)
+                                else -> DtvChrome.PrimaryText.copy(alpha = 0.14f)
                             }
                         )
                 )
@@ -428,7 +428,7 @@ private fun MobileWelcomeStep(
         ) {
             Spacer(Modifier.height(4.dp))
             Image(
-                painter = painterResource(id = R.drawable.glztv_logo_stacked),
+                painter = painterResource(id = com.glztv.app.ui.theme.GlzLogo.stacked),
                 contentDescription = "GlzTV",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.height(82.dp)
@@ -439,7 +439,7 @@ private fun MobileWelcomeStep(
             ) {
                 Text(
                     text = if (isEs) "Bienvenido a GlzTV" else "Welcome to GlzTV",
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -579,7 +579,7 @@ private fun MobileActivateStep(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = if (isEs) "Activa este teléfono" else "Activate this phone",
-                    color = Color.White,
+                    color = DtvChrome.PrimaryText,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -603,7 +603,7 @@ private fun MobileActivateStep(
                     1.5.dp,
                     when {
                         paired -> DtvChrome.ElectricBlueSoft.copy(alpha = 0.7f)
-                        errorText != null -> Color(0xFFF87171).copy(alpha = 0.6f)
+                        errorText != null -> DtvChrome.Danger.copy(alpha = 0.6f)
                         else -> DtvChrome.ElectricBlue.copy(alpha = 0.55f)
                     }
                 ),
@@ -634,7 +634,7 @@ private fun MobileActivateStep(
                     } else {
                         Text(
                             text = pairingCode ?: "------",
-                            color = Color.White,
+                            color = DtvChrome.PrimaryText,
                             fontSize = 32.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 3.sp,
@@ -652,7 +652,7 @@ private fun MobileActivateStep(
                                 when {
                                     paired -> DtvChrome.ElectricBlueSoft.copy(alpha = 0.16f)
                                     errorText != null -> Color(0xFFEF4444).copy(alpha = 0.16f)
-                                    else -> Color.White.copy(alpha = 0.06f)
+                                    else -> DtvChrome.PrimaryText.copy(alpha = 0.06f)
                                 }
                             )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -676,7 +676,7 @@ private fun MobileActivateStep(
                             text = statusText,
                             color = when {
                                 paired -> DtvChrome.ElectricBlueSoft
-                                errorText != null -> Color(0xFFFCA5A5)
+                                errorText != null -> DtvChrome.Danger
                                 else -> DtvChrome.SecondaryText
                             },
                             fontSize = 14.sp,
@@ -774,7 +774,7 @@ private fun MobileActivateStep(
                     )
                     Text(
                         text = if (isEs) "Activar desde otro dispositivo (QR)" else "Activate from another device (QR)",
-                        color = Color.White,
+                        color = DtvChrome.PrimaryText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -797,7 +797,7 @@ private fun MobileActivateStep(
                         if (qrBitmap != null) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color.White,
+                                color = DtvChrome.PrimaryText,
                                 modifier = Modifier.size(168.dp)
                             ) {
                                 Image(
@@ -906,7 +906,7 @@ private fun MobileSyncStep(
                     isEs -> "Sincronizando GlzTV…"
                     else -> "Setting up GlzTV…"
                 },
-                color = Color.White,
+                color = DtvChrome.PrimaryText,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -940,7 +940,7 @@ private fun MobileSyncStep(
                     .height(8.dp)
                     .clip(RoundedCornerShape(999.dp)),
                 color = if (done) DtvChrome.ElectricBlueSoft else DtvChrome.ElectricBlue,
-                trackColor = Color.White.copy(alpha = 0.12f)
+                trackColor = DtvChrome.PrimaryText.copy(alpha = 0.12f)
             )
 
             Spacer(Modifier.height(10.dp))
@@ -1007,7 +1007,7 @@ private fun MobileLanguageCard(
         }
         Text(
             text = label,
-            color = if (selected) Color.White else DtvChrome.SecondaryText,
+            color = if (selected) DtvChrome.PrimaryText else DtvChrome.SecondaryText,
             fontSize = 15.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
@@ -1046,7 +1046,7 @@ private fun MobileFeatureItem(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = DtvChrome.PrimaryText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )

@@ -491,7 +491,7 @@ private fun MobileHomeTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Image(painterResource(R.drawable.glztv_logo_horizontal), "GlzTV", contentScale = ContentScale.Fit, modifier = Modifier.height(26.dp))
+            Image(painterResource(com.glztv.app.ui.theme.GlzLogo.horizontal), "GlzTV", contentScale = ContentScale.Fit, modifier = Modifier.height(26.dp))
             Spacer(Modifier.weight(1f))
             if (weather != null) MobSquareButton(onOpenWeather, label = "${weather.temperature}°", description = tr("Weather", "Clima"))
             MobSquareButton(onSearch, icon = Icons.Default.Search, description = tr("Search", "Buscar"))

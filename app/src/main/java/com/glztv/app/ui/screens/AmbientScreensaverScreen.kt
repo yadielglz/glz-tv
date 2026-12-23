@@ -1,5 +1,6 @@
 package com.glztv.app.ui.screens
 
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.sentenceCase
 import com.glztv.app.ui.theme.GlzTimeZoneSync
 import androidx.compose.ui.graphics.lerp
@@ -216,7 +217,7 @@ private fun AmbientRadio(station: String, genre: String?, logoUrl: String?) {
             Text(station, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!genre.isNullOrBlank()) Text(genre, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 1)
         }
-        com.glztv.app.ui.components.AnimatedEqualizerBars(active = true, color = DtvChrome.ElectricBlueSoft, height = 18.dp)
+        com.glztv.app.ui.components.AnimatedEqualizerBars(active = true, color = DtvOnVideo.ElectricBlueSoft, height = 18.dp)
     }
 }
 
@@ -227,7 +228,7 @@ private fun AmbientWeather(weather: WeatherInfo) {
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
     Column(horizontalAlignment = Alignment.End) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            com.glztv.app.ui.components.DtvWeatherIcon(weatherCode = weather.weatherCode, size = 48.dp, contentDescription = null)
+            com.glztv.app.ui.components.DtvWeatherIcon(weatherCode = weather.weatherCode, onDark = true, size = 48.dp, contentDescription = null)
             Text("${weather.temperature}°", color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         Text(
@@ -244,7 +245,7 @@ private fun AmbientWeather(weather: WeatherInfo) {
                             runCatching { dayFmt.format(requireNotNull(inputFmt.parse(day.date))) }.getOrDefault(day.date.takeLast(2)),
                             color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp
                         )
-                        com.glztv.app.ui.components.DtvWeatherIcon(weatherCode = day.weatherCode, size = 20.dp, isNight = false)
+                        com.glztv.app.ui.components.DtvWeatherIcon(weatherCode = day.weatherCode, onDark = true, size = 20.dp, isNight = false)
                         Text("${day.high}°", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }

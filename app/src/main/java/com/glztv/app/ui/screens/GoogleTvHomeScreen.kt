@@ -75,6 +75,7 @@ import com.glztv.app.ui.components.ShowArt
 import com.glztv.app.ui.components.focusRing
 import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvHomeHeader
 import com.glztv.app.ui.theme.DtvNavTab
 import com.glztv.app.ui.theme.GlzLooks
@@ -430,7 +431,7 @@ private fun HomeHeroCard(
                 else if (propertyImage != null) AsyncImage(propertyImage, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
-        val shade = GlzLooks.palette.bar
+        val shade = DtvOnVideo.Bar // white text over a picture, in every look
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(0f to shade.copy(alpha = 0.92f), 0.38f to shade.copy(alpha = 0.72f), 0.74f to shade.copy(alpha = 0f))
@@ -536,7 +537,7 @@ private fun ColumnScope.HomeSideCards(
     if (weather != null) {
         val today = weather.forecast.firstOrNull()
         val (icon, tint) = com.glztv.app.ui.components.resolveDtvWeatherVisual(weather.weatherCode, com.glztv.app.ui.components.isLocalNight())
-        HomeSideCard(icon, tint, "${weather.temperature}°, ${com.glztv.app.ui.components.weatherConditionLabel(weather.weatherCode).lowercase()}",
+        HomeSideCard(icon, com.glztv.app.ui.components.weatherTintForLook(tint), "${weather.temperature}°, ${com.glztv.app.ui.components.weatherConditionLabel(weather.weatherCode).lowercase()}",
             today?.let { "High ${it.high}°, low ${it.low}°" } ?: weather.location, cell, onOpenWeather)
         left--
     }
@@ -671,13 +672,13 @@ internal fun DtvMoviePosterCard(
         if (movie.posterUrl.isNotBlank()) {
             AsyncImage(movie.posterUrl, movie.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to DtvChrome.ScreenBg.copy(alpha = 0.95f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to DtvOnVideo.ScreenBg.copy(alpha = 0.95f))))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = if (showProgress) 13.dp else 9.dp)) {
             Text(
                 movie.title, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
-            movie.releaseYear?.let { Text(it.toString(), color = DtvChrome.SecondaryText, fontSize = 12.sp, maxLines = 1) }
+            movie.releaseYear?.let { Text(it.toString(), color = DtvOnVideo.SecondaryText, fontSize = 12.sp, maxLines = 1) }
         }
         if (showProgress && progressFraction != null) {
             LookProgress(progressFraction.coerceIn(0.03f, 1f), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
