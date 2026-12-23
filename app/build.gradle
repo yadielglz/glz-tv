@@ -11,8 +11,8 @@ android {
         applicationId "glz.tv.app"
         minSdk 24
         targetSdk 36
-        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(153410)
-        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.4.10")
+        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(153415)
+        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.4.15")
         def isMobileBuild = providers.gradleProperty("mobileBuild").map { it.toBoolean() }.getOrElse(false)
         buildConfigField "boolean", "IS_MOBILE", isMobileBuild.toString()
         // Internal codename for the 1.52+ look (ticker v2, OSD, top bar).

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.4.10` (codename `caribe`)  
+**Current Version:** `v1.53.4.15` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,7 +13,7 @@
 
 ## 2. Recent Changes
 
-### Unreleased: OLED and Light in the Android app
+### `v1.53.4.15`: OLED and Light in the Android app
 - **Text on a panel** uses `DtvChrome.PrimaryText`, never `Color.White`; tracks and faint fills use `PrimaryText.copy(alpha)`. Errors, success and text on gold are `Danger`, `Success`, `OnGold`.
 - **Always dark:** the ticker, splash, screensaver, movie player, mini player and anything written over a picture. Those use `DtvOnVideo` with white text; in Light it borrows Caribe. A `ScreenBg` scrim under white text is unreadable in Light.
 - **Logos:** `GlzLogo` picks the wordmark with dark letters (`*_ink.png`) in Light; the ticker keeps the white one. Channel logos sit on a dark box (`LogoFill`) because most are made for dark backgrounds.
