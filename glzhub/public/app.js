@@ -1,3 +1,5 @@
+import { epgPublishReport } from "./epg-report.js";
+
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
   experience: null, selectedSiteId: null, enrollments: [], stations: [], playlists: [], movies: [], movieMetadataResults: [], groups: [], events: []
@@ -77,7 +79,7 @@ function renderOperatorScope() {
   if (info) ["#operatorScopeType", "#operatorScopeName", "#operatorScopeDetail"].forEach((id, index) => { $(id).textContent = info[index]; });
 }
 
-function reviewOperatorAction({ title, summary, targets = [], action = "Continue", disabled = false }) {
+function reviewOperatorAction({ title, summary, targets = [], action = "Continue", disabled = false, resultOnly = false }) {
   const dialog = $("#operatorReview");
   if (dialog.open) return Promise.resolve(false);
   $("#operatorReviewTitle").textContent = title;
@@ -91,6 +93,7 @@ function reviewOperatorAction({ title, summary, targets = [], action = "Continue
   const button = $("#operatorReviewConfirm");
   button.textContent = action;
   button.disabled = disabled;
+  dialog.querySelector('[value="cancel"]').classList.toggle("hidden", resultOnly);
   dialog.returnValue = "";
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
@@ -3011,6 +3014,16 @@ async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeli
   }
 }
 
+async function showEpgPublishReport(results) {
+  const report = epgPublishReport(results);
+  showToast(report.summary, report.ok ? "success" : "error");
+  if (report.lines.length) {
+    await reviewOperatorAction({
+      title: "Guide publish results", summary: report.summary, targets: report.lines, action: "Done", resultOnly: true
+    });
+  }
+}
+
 async function publishAllPlaylistsEpg() {
   if (!state.playlists.length) await loadPlaylists().catch(() => {});
   const reviewed = guidePilot();
@@ -3028,20 +3041,18 @@ async function publishAllPlaylistsEpg() {
         title: "Rebuild and publish guides", summary: `${targets.length} playlists · Device pushes are reviewed separately.`,
         targets: targets.map((playlist) => playlist.title), action: "Publish guides"
       })) return;
-      const failed = [];
+      const results = [];
       for (const [index, playlist] of targets.entries()) {
         showToast(`Publishing ${index + 1} of ${targets.length} · ${playlist.title}`, "info");
         try {
-          await api(`/api/v1/admin/playlists/${playlist.id}/sync-pool-epg`, { method: "POST", body: "{}" });
+          const res = await api(`/api/v1/admin/playlists/${playlist.id}/sync-pool-epg`, { method: "POST", body: "{}" });
+          results.push({ title: playlist.title, matched: res.matchedItemCount, total: res.totalItems, failedSources: res.failedSources });
         } catch (error) {
-          failed.push(`${playlist.title} · ${error.message}`);
+          results.push({ title: playlist.title, error: error.message });
         }
       }
-      const summary = `Published ${targets.length - failed.length} of ${targets.length} guides.`;
-      if (failed.length) {
-        await reviewOperatorAction({ title: "Guide publish results", summary, targets: failed, action: "Done" });
-      } else showToast(summary, "success");
       await loadPlaylists();
+      await showEpgPublishReport(results);
       return;
     }
     showToast(`Publishing EPG across ${targets.length} playlist${targets.length === 1 ? "" : "s"}…`, "info");
@@ -3060,9 +3071,7 @@ async function publishAllPlaylistsEpg() {
         const t = u.trim();
         if (/^https:\/\//i.test(t) && !baseUrls.includes(t)) baseUrls.push(t);
       }
-      let okCount = 0;
-      let totalMatched = 0;
-      let totalItems = 0;
+      const results = [];
       for (let i = 0; i < targets.length; i++) {
         const pl = targets[i];
         const items = pl.playlist_items || [];
@@ -3079,9 +3088,10 @@ async function publishAllPlaylistsEpg() {
           const epgUrls = [...urlSet].slice(0, 6);
           const filtered = await clientStreamFilterEpgUrls(items, epgUrls);
           if (!filtered.programmeCount) {
-            console.warn("Skipping empty EPG publish for playlist", pl.title, filtered.failedSources);
+            results.push({ title: pl.title, error: "No current listings matched its channels.", failedSources: filtered.failedSources });
             continue;
           }
+          let unsavedMatches = 0;
           if (filtered.autoMatchedItems.size > 0) {
             const entries = [...filtered.autoMatchedItems.entries()];
             for (let j = 0; j < entries.length; j += 10) {
@@ -3091,7 +3101,7 @@ async function publishAllPlaylistsEpg() {
                 return api(`/api/v1/admin/playlists/${pl.id}/items/${itemId}`, {
                   method: "PATCH",
                   body: JSON.stringify({ metadata: { ...(item.metadata || {}), tvg_id: matchedId } })
-                }).catch(() => {});
+                }).catch(() => { unsavedMatches++; });
               }));
             }
           }
@@ -3103,25 +3113,30 @@ async function publishAllPlaylistsEpg() {
               xml: filtered.xml
             })
           });
-          await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" }).catch(() => {});
-          okCount++;
-          totalMatched += filtered.matchedItemCount;
-          totalItems += filtered.totalItems;
+          const pushError = await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" })
+            .then(() => "", (err) => err?.message || "The refresh request failed.");
+          results.push({
+            title: pl.title, total: filtered.totalItems, matched: filtered.totalItems - filtered.unmatchedTitles.length,
+            unmatched: filtered.unmatchedTitles, failedSources: filtered.failedSources, unsavedMatches, pushError
+          });
         } catch (plErr) {
           console.error("Failed publishing EPG for playlist", pl.title, plErr);
+          results.push({ title: pl.title, error: plErr?.message || "Unknown error." });
         }
       }
-      showToast(`Published EPG for ${okCount}/${targets.length} playlists (${totalMatched}/${totalItems} channels matched).`, okCount > 0 ? "success" : "error");
       await loadPlaylists();
       if (epgState.playlistId && !$("#studioEpgPanel")?.classList.contains("hidden")) {
         await loadManagedEpg(epgState.playlistId);
       }
+      await showEpgPublishReport(results);
       return;
     }
 
     const res = await api("/api/v1/admin/epg/publish-all", { method: "POST", body: JSON.stringify({}) });
-    showToast(`Published EPG for ${res.publishedCount}/${res.totalPlaylists} playlists.`, res.publishedCount > 0 ? "success" : "error");
     await loadPlaylists();
+    await showEpgPublishReport((res.results || []).map((r) => ({
+      title: r.title, error: r.ok ? "" : r.error || "Unknown error.", matched: r.matchedItemCount, total: r.totalItems
+    })));
   } catch (error) {
     showToast(error.message || "Failed to publish EPG for all playlists.", "error");
   } finally {
@@ -7531,6 +7546,8 @@ async function clientStreamFilterEpgUrls(items, urls, onProgress) {
     programmeCount: emittedProgrammes.length,
     matchedItemCount: finalByItem.size,
     totalItems: index.targets.length,
+    unmatchedTitles: index.targets.filter((t) => !finalByItem.get(t.itemId)?.programmes.length)
+      .map((t) => String(t.item.title || "").trim() || "Untitled channel"),
     rewrittenCount,
     autoMatchedItems,
     sourcesUsed,

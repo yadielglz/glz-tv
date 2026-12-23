@@ -13,6 +13,9 @@
 
 ## 2. Recent Changes
 
+### Unreleased (GLZ Hub only)
+- **Publish All EPGs** ends with a results box: each playlist that failed and why, channels without listings, sources that couldn't be read, TVs not told to refresh. A clean run shows only the toast. The wording lives in `glzhub/public/epg-report.js` (unit-tested).
+
 ### `v1.53.3.55`: Web TV gets the caribe look, `MainActivity` split up
 - **Web TV look:** same palettes and layout as Android TV. Colors are variables at the top of `tv.css` (`:root` is Caribe, `:root[data-look="night"]` is Night); use them, never a literal dark blue. Settings → Theme is per browser (`glz_tv_look`, `applyAppLook` in `tv.js`). Red Hat Display is the default font. Buttons that are already cream need the white focus ring (see "These are cream already" in `tv.css`), or the D-pad focus is invisible.
 - **`MainActivity.kt` split (no behavior change):** `player/VideoPlayer.kt`, `ui/screens/{ImmersivePlayerScreen,SettingsDialog,SportsBarKioskScreen,MoviePlaybackScreen}.kt`, `ui/components/LiveMiniPlayerOverlay.kt`, `PreferenceKeys.kt`, `AppSupport.kt`. Screens nothing could open were removed, "You" included: a saved or Hub-set start screen of "You" opens Apps (`startSection`).
