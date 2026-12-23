@@ -3645,9 +3645,10 @@ dialog.dialog-wide {
 }
 
 @media (max-width: 768px) {
-  .shell,
+  /* :not() is here to outrank the tablet rule above, which otherwise keeps an empty sidebar column on phones. */
+  .shell:not(.rail-collapsed),
   .shell.rail-collapsed {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .mobile-only,
   .mobile-top-bar {
