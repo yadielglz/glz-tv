@@ -31,8 +31,7 @@ data class GlzPalette(
 )
 
 /**
- * The app's looks. [Caribe] (teal, the default) and [Night] (near black) are for the TV and can be picked in Settings;
- * [Classic] is what phones use and isn't offered.
+ * The app's looks, on TVs and phones: [Caribe] (teal, the default) and [Night] (near black). Picked in Settings.
  */
 enum class GlzLook(val id: String, val label: String, val palette: GlzPalette) {
     Night(
@@ -80,37 +79,13 @@ enum class GlzLook(val id: String, val label: String, val palette: GlzPalette) {
             radius = 10.dp,
             cardRadius = 14.dp
         )
-    ),
-    Classic(
-        "classic", "Classic",
-        GlzPalette(
-            ground = Color(0xFF06080B),
-            surface = Color(0xFF171C24),
-            surfaceLater = Color(0xFF0E1116),
-            surfaceFocus = Color(0xFF000000),
-            bar = Color(0xFF0B0F16),
-            accent = Color(0xFF1990FF),
-            accentSoft = Color(0xFF4DA8FF),
-            onAccent = Color(0xFFFFFFFF),
-            primaryText = Color(0xFFE4E8EE),
-            secondaryText = Color(0xFF8A929E),
-            mutedText = Color(0xFF636B77),
-            divider = Color(0xFF2B3038),
-            rowDivider = Color(0xFF1E232B),
-            cardBorder = Color(0xFF282E38),
-            liveRed = Color(0xFFEF4444),
-            gold = Color(0xFFF5B724),
-            radius = 3.dp,
-            cardRadius = 4.dp
-        )
     );
 
     companion object {
         /** What Settings offers, default first. */
         val choices = listOf(Caribe, Night)
 
-        fun forDevice(savedId: String?, isPhone: Boolean): GlzLook =
-            if (isPhone) Classic else choices.firstOrNull { it.id == savedId } ?: Caribe
+        fun fromId(savedId: String?): GlzLook = choices.firstOrNull { it.id == savedId } ?: Caribe
     }
 }
 
@@ -122,8 +97,8 @@ object GlzLooks {
 
     val palette: GlzPalette get() = current.palette
 
-    fun load(prefs: SharedPreferences, isPhone: Boolean) {
-        current = GlzLook.forDevice(prefs.getString(PREF_KEY, null), isPhone)
+    fun load(prefs: SharedPreferences) {
+        current = GlzLook.fromId(prefs.getString(PREF_KEY, null))
     }
 
     fun set(prefs: SharedPreferences, next: GlzLook) {

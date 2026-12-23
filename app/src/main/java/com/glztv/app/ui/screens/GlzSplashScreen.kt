@@ -64,14 +64,9 @@ fun GlzSplashScreen(
             .background(DtvChrome.ScreenBg)
     ) {
         val isPhone = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
-        if (isPhone) {
-            Image(painterResource(R.drawable.glztv_splash_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x4405080D), Color(0x2205080D), Color(0xAA05080D)))))
-        } else {
-            // Same horizon as the screensaver, always at night so the logo reads and a dark room stays dark.
-            val scene = remember { horizonScene(hour = 0, weatherCode = 3) }
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawHorizon(scene) }
-        }
+        // Same horizon as the screensaver, always at night so the logo reads and a dark room stays dark.
+        val scene = remember { horizonScene(hour = 0, weatherCode = 3) }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawHorizon(scene) }
 
         // Centered Stacked GlzTV #3 Logo + Sleek Broadcast Loading Bar
         Column(

@@ -95,7 +95,7 @@ enum class GlzFontChoice(val id: String, val label: String, body: () -> FontFami
         fun fromId(id: String?): GlzFontChoice = entries.firstOrNull { it.id == id } ?: Default
 
         /** What a device uses until someone picks a font. */
-        val Default get() = if (GlzLooks.current == GlzLook.Classic) Barlow else RedHat
+        val Default = RedHat
     }
 }
 
@@ -141,13 +141,6 @@ private fun glzTypography() = Typography().run {
     )
 }
 
-private val defaultDark = darkColorScheme(
-    primary = Color(0xFF00F0FF), onPrimary = Color(0xFF00363A),
-    primaryContainer = Color(0xFF004F55), secondary = Color(0xFF7000FF),
-    onSecondary = Color(0xFFFFFFFF), background = Color(0xFF090C15),
-    surface = Color(0xFF101524), surfaceVariant = Color(0xFF1A2136),
-    onSurface = Color(0xFFF0F4FC), onSurfaceVariant = Color(0xFFA0ACCE)
-)
 private val ocean = darkColorScheme(
     primary = Color(0xFF00E5FF), onPrimary = Color(0xFF00363D), primaryContainer = Color(0xFF004D57),
     secondary = Color(0xFF00FFB2), onSecondary = Color(0xFF003827), background = Color(0xFF040D14),
@@ -233,7 +226,7 @@ fun GlzTheme(mode: String, content: @Composable () -> Unit) {
         "synthwave" -> synthwave
         "solar" -> solar
         "stealth" -> stealth
-        else -> if (GlzLooks.current == GlzLook.Classic) defaultDark else GlzLooks.palette.let { p ->
+        else -> GlzLooks.palette.let { p ->
             darkColorScheme(
                 primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.surface, onPrimaryContainer = p.primaryText,
                 secondary = p.accentSoft, onSecondary = p.onAccent, background = p.ground, onBackground = p.primaryText,

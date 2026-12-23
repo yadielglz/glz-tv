@@ -71,6 +71,7 @@ fun ExitAppConfirmationDialog(
     onKeepRadio: () -> Unit,
     onCloseApp: () -> Unit
 ) {
+    val es = com.glztv.app.ui.i18n.LocalGlzStrings.current.languageCode == "es"
     val isRadioMode = action == HomeBackExitAction.ConfirmKeepRadioOrClose
 
     fun dismiss() {
@@ -82,17 +83,17 @@ fun ExitAppConfirmationDialog(
     val options = if (isRadioMode) {
         listOf(
             ExitOption(
-                label = if (isMobile) "Keep radio playing" else "Keep radio",
+                label = if (es) "Seguir con la radio" else if (isMobile) "Keep radio playing" else "Keep radio",
                 variant = ExitButtonVariant.Primary,
                 onSelect = onKeepRadio
             ),
-            ExitOption("Close app", ExitButtonVariant.Danger, onCloseApp),
-            ExitOption("Cancel", ExitButtonVariant.Secondary) { dismiss() }
+            ExitOption(if (es) "Cerrar la app" else "Close app", ExitButtonVariant.Danger, onCloseApp),
+            ExitOption(if (es) "Cancelar" else "Cancel", ExitButtonVariant.Secondary) { dismiss() }
         )
     } else {
         listOf(
-            ExitOption("Keep Watching", ExitButtonVariant.Primary) { dismiss() },
-            ExitOption("Close app", ExitButtonVariant.Danger, onCloseApp)
+            ExitOption(if (es) "Seguir viendo" else "Keep watching", ExitButtonVariant.Primary) { dismiss() },
+            ExitOption(if (es) "Cerrar la app" else "Close app", ExitButtonVariant.Danger, onCloseApp)
         )
     }
     val optionFocusRequesters = remember(action, isMobile) {
@@ -117,11 +118,11 @@ fun ExitAppConfirmationDialog(
     }
     BackHandler { dismiss() }
 
-    val title = if (isRadioMode) "Radio is playing" else "Close GLZ TV?"
+    val title = if (isRadioMode) (if (es) "La radio está sonando" else "Radio is playing") else if (es) "¿Cerrar GlzTV?" else "Close GlzTV?"
     val message = if (isRadioMode) {
-        "Would you like to keep radio playing in the background or stop radio and close GLZ TV?"
+        if (es) "La radio puede seguir sonando mientras usas otras apps." else "Radio can keep playing while you use other apps."
     } else {
-        "Live video is currently playing. Stop playback and close GLZ TV?"
+        if (es) "Se detendrá el canal que estás viendo." else "The channel you're watching will stop."
     }
 
     Box(
@@ -174,7 +175,9 @@ fun ExitAppConfirmationDialog(
                     ExitBannerHeader(
                         isRadioMode = isRadioMode,
                         title = title,
-                        activeMediaLabel = activeMediaLabel
+                        activeMediaLabel = null,
+                        // Under the title: a phone has no room for it beside.
+                        message = activeMediaLabel?.takeIf { it.isNotBlank() }
                     )
                     Text(
                         text = message,
@@ -287,13 +290,9 @@ private fun ExitSelectorTrack(
     focusRequesters: List<FocusRequester>,
     vertical: Boolean
 ) {
-    val trackShape = RoundedCornerShape(14.dp)
-    val trackModifier = Modifier
-        .clip(trackShape)
-
     if (vertical) {
         Column(
-            modifier = trackModifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             options.forEachIndexed { index, option ->
@@ -307,7 +306,6 @@ private fun ExitSelectorTrack(
         }
     } else {
         Row(
-            modifier = trackModifier,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -73,6 +73,8 @@ fun StreamSpeedTestDialog(
     var currentSpeed by remember { mutableDoubleStateOf(0.0) }
     var result by remember { mutableStateOf<SpeedTestResult?>(null) }
     val scope = rememberCoroutineScope()
+    val es = com.glztv.app.ui.i18n.LocalGlzStrings.current.languageCode == "es"
+    val onPhone = com.glztv.app.DeviceFormFactor.isMobileExperience(androidx.compose.ui.platform.LocalContext.current)
     val testAgainFocus = remember { FocusRequester() }
 
     fun startTest() {
@@ -117,21 +119,21 @@ fun StreamSpeedTestDialog(
     ) {
         Column(
             modifier = modifier
-                .widthIn(min = 500.dp, max = 580.dp)
+                .then(if (onPhone) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.widthIn(min = 500.dp, max = 580.dp))
                 .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
                 .background(DtvChrome.CardFill)
-                .padding(28.dp),
+                .padding(if (onPhone) 20.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Speed test", color = DtvChrome.PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                    if (es) "Prueba de velocidad" else "Speed test", color = DtvChrome.PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     when {
-                        testing -> "Testing"
-                        result?.isSuccess == false -> result?.errorMessage ?: "Couldn't finish the test"
+                        testing -> if (es) "Probando" else "Testing"
+                        result?.isSuccess == false -> result?.errorMessage ?: if (es) "No se pudo terminar" else "Couldn't finish the test"
                         else -> result?.rating.orEmpty()
                     },
                     color = statusColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -145,14 +147,14 @@ fun StreamSpeedTestDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SpeedFact("Ping", result?.let { "${it.pingMs} ms" } ?: "…", Modifier.weight(1f))
                 SpeedFact("Jitter", result?.let { "${it.jitterMs} ms" } ?: "…", Modifier.weight(1f))
-                SpeedFact("Tested against", if (!targetUrl.isNullOrBlank()) "This channel" else "Internet", Modifier.weight(1.3f))
+                SpeedFact(if (es) "Probado con" else "Tested against", if (targetUrl.isNullOrBlank()) "Internet" else if (es) "Este canal" else "This channel", Modifier.weight(1.3f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DtvActionButton(
-                    if (testing) "Testing" else "Test again", primary = true,
+                    if (testing) (if (es) "Probando" else "Testing") else if (es) "Repetir" else "Test again", primary = true,
                     modifier = Modifier.focusRequester(testAgainFocus), onClick = { if (!testing) startTest() }
                 )
-                DtvActionButton("Close", onClick = onDismiss)
+                DtvActionButton(if (es) "Cerrar" else "Close", onClick = onDismiss)
             }
         }
     }

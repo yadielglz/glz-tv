@@ -103,6 +103,8 @@ internal fun VideoPlayer(
     extraSubtitles: List<SubtitleTrack> = emptyList(),
     initialResumePositionSec: Int = 0,
     captionBottomPadding: Dp = 0.dp,
+    /** "Connecting…" and the like; off where the picture is too small for it. */
+    showMessages: Boolean = true,
     onVodProgressUpdate: ((movieId: String, positionSec: Int, durationSec: Int, title: String, posterUrl: String) -> Unit)? = null,
     onAudioLanguageChanged: (String?) -> Unit = {},
     onSubtitleChanged: (Boolean, String?) -> Unit = { _, _ -> },
@@ -670,7 +672,8 @@ internal fun VideoPlayer(
                 )
             }
         }
-        playbackMessage?.let { message ->
+        playbackMessage?.takeIf { showMessages }?.let { english ->
+            val message = if (com.glztv.app.ui.i18n.LocalGlzStrings.current.languageCode == "es") playbackMessageEs(english) else english
             Surface(
                 color = Color.Black.copy(alpha = .82f),
                 shape = RoundedCornerShape(14.dp),
@@ -688,6 +691,14 @@ internal fun VideoPlayer(
             }
         }
     }
+}
+
+private fun playbackMessageEs(message: String): String = when (message) {
+    "Connecting…" -> "Conectando…"
+    "Stream unavailable" -> "Canal no disponible"
+    "Retrying stream…", "Trying compatibility mode…" -> "Reintentando…"
+    "Switching to backup source…" -> "Cambiando a la fuente de respaldo…"
+    else -> message
 }
 
 private fun trackLabel(label: String?, language: String?, channelCount: Int): String {

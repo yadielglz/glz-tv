@@ -70,16 +70,16 @@ fun UpdateModalDialog(
     onUpdateNow: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    primaryLabel: String = "Update now"
+    primaryLabel: String? = null
 ) {
+    val es = com.glztv.app.ui.i18n.LocalGlzStrings.current.languageCode == "es"
     val cancelFocus = remember { FocusRequester() }
     val installFocus = remember { FocusRequester() }
 
-    val highlights = remember(update.notes) {
+    val highlights = remember(update.notes, es) {
         GithubUpdateManager.sanitizeReleaseNotes(update.notes).ifEmpty {
             listOf(
-                "Improved app stability, UI polish, and playback smoothness",
-                "Performance optimizations and bug fixes for Android TV"
+                if (es) "Mejoras y correcciones" else "Improvements and fixes"
             )
         }
     }
@@ -147,7 +147,7 @@ fun UpdateModalDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isForceUpdate) "Update needed" else "Update ready",
+                            text = if (isForceUpdate) (if (es) "Actualización necesaria" else "Update needed") else if (es) "Actualización lista" else "Update ready",
                             color = GoogleTvTokens.TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 24.sp
@@ -171,7 +171,7 @@ fun UpdateModalDialog(
                             }
                             update.publishedAt?.take(10)?.let { date ->
                                 Text(
-                                    text = "Released $date",
+                                    text = if (es) "Publicada $date" else "Released $date",
                                     color = GoogleTvTokens.TextSecondary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -198,13 +198,13 @@ fun UpdateModalDialog(
                     ) {
                         Column {
                             Text(
-                                text = "Installed",
+                                text = if (es) "Instalada" else "Installed",
                                 color = GoogleTvTokens.TextSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
+                                text = BuildConfig.VERSION_NAME,
                                 color = GoogleTvTokens.TextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -220,13 +220,13 @@ fun UpdateModalDialog(
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "New version",
+                                text = if (es) "Versión nueva" else "New version",
                                 color = GoogleTvTokens.BlueAccent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "v${update.version.removePrefix("v")}",
+                                text = update.version.removePrefix("v").removeSuffix("-mob"),
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -239,7 +239,7 @@ fun UpdateModalDialog(
 
                 // Clean User-Facing "What's Included" List
                 Text(
-                    text = "What's new",
+                    text = if (es) "Novedades" else "What's new",
                     color = GoogleTvTokens.TextSecondary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
@@ -294,7 +294,7 @@ fun UpdateModalDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "This milestone update is required to keep your device connected to GLZ TV services.",
+                            text = if (es) "Hace falta esta actualización para seguir usando GlzTV." else "This update is needed to keep using GlzTV.",
                             color = Color(0xFFFCA5A5),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -357,7 +357,7 @@ fun UpdateModalDialog(
                                 )
                         ) {
                             Text(
-                                text = "Later",
+                                text = if (es) "Después" else "Later",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp)
@@ -388,7 +388,7 @@ fun UpdateModalDialog(
                             )
                     ) {
                         Text(
-                            text = if (downloading) "Downloading…" else primaryLabel,
+                            text = if (downloading) (if (es) "Descargando…" else "Downloading…") else primaryLabel ?: if (es) "Actualizar" else "Update now",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 26.dp, vertical = 11.dp)

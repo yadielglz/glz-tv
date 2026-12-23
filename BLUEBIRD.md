@@ -1,6 +1,6 @@
 # Bluebird Design System (`1.52.x`–`1.53.x`)
 
-> **Since `v1.53.3.50` (`caribe`) this no longer describes Android TV**, which has its own look (see CLAUDE.md, "Android TV look"). Web TV followed in `v1.53.3.55`. It still applies to GLZ Hub and the ticker.
+> **Since `v1.53.3.50` (`caribe`) this no longer describes Android TV**, which has its own look (see CLAUDE.md, "Android TV look"). Web TV followed in `v1.53.3.55`, GLZ Hub and the phone app in `v1.53.4.10`. It still applies to the ticker.
 
 **Codename:** `bluebird` (`BuildConfig.CODENAME` on Android)  
 **Introduced:** `v1.52.1.10` (Ticker v2, top-bar `LIVE` tab, OSD `LIVE` badge & time left)  

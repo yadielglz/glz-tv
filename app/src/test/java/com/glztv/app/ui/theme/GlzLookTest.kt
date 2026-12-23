@@ -5,15 +5,10 @@ import org.junit.Test
 
 class GlzLookTest {
     @Test
-    fun tvsStartInCaribeAndKeepTheirChoice() {
-        assertEquals(GlzLook.Caribe, GlzLook.forDevice(null, isPhone = false))
-        assertEquals(GlzLook.Night, GlzLook.forDevice(GlzLook.Night.id, isPhone = false))
-        assertEquals(GlzLook.Caribe, GlzLook.forDevice("gone", isPhone = false))
-    }
-
-    @Test
-    fun phonesKeepTheClassicColors() {
-        assertEquals(GlzLook.Classic, GlzLook.forDevice(GlzLook.Night.id, isPhone = true))
+    fun everyDeviceStartsInCaribeAndKeepsItsChoice() {
+        assertEquals(GlzLook.Caribe, GlzLook.fromId(null))
+        assertEquals(GlzLook.Night, GlzLook.fromId(GlzLook.Night.id))
+        assertEquals(GlzLook.Caribe, GlzLook.fromId("gone"))
     }
 
     @Test

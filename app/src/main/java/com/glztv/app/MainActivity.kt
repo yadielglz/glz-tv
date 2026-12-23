@@ -111,6 +111,8 @@ import com.glztv.app.ui.components.TickerDisplayOptions
 import com.glztv.app.ui.components.UpdateModalDialog
 import com.glztv.app.ui.i18n.LocalGlzStrings
 import com.glztv.app.ui.mobile.GlzMobileRoot
+import com.glztv.app.ui.mobile.MobileSettings
+import com.glztv.app.ui.mobile.MobileSettingsScreen
 import com.glztv.app.ui.navigation.AppSection
 import com.glztv.app.ui.screens.AmbientScreensaverScreen
 import com.glztv.app.ui.screens.AppsScreen
@@ -155,10 +157,8 @@ class MainActivity : ComponentActivity() {
         }
         GlzBackgroundSync.schedule(applicationContext)
         deepLinkChannelId.value = intent?.data?.takeIf { it.host == "channel" }?.lastPathSegment
-        // App font (Settings → Font) is loaded before the first frame so nothing flashes in Barlow.
-        com.glztv.app.ui.theme.GlzLooks.load(
-            getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE), DeviceFormFactor.isMobileExperience(this)
-        )
+        // App font (Settings → Font) is loaded before the first frame so nothing flashes in another one.
+        com.glztv.app.ui.theme.GlzLooks.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
@@ -860,7 +860,7 @@ internal fun TvScreen(
         if (!installNow) return "Version ${update.version} downloaded · Restart to update"
         return runCatching {
             withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
-            "Installing ${update.version} · GLZ TV will restart"
+            "Installing ${update.version} · GlzTV will restart"
         }.getOrElse { "Update install failed: ${it.message}" }
     }
 
@@ -1461,14 +1461,21 @@ internal fun TvScreen(
             }
     ) {
         if (isMobileExperience) {
+            fun toggleCaptions() {
+                captionsEnabled = !captionsEnabled
+                prefs.edit().putBoolean(CAPTIONS_ENABLED, captionsEnabled).apply()
+            }
+            fun phoneResumeSec(id: String): Int =
+                if (movieRestartOverride) 0
+                else vodProgress[id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
             GlzMobileRoot(
                 channels = ordered,
                 guide = guide,
                 sportsGames = sportsGames,
                 movies = managedMovies,
+                vodProgress = vodProgress,
                 radioStations = radioStations,
-                activeRadioStation = radioState.station,
-                radioPlaying = radioPlaying,
+                radio = radioState,
                 favorites = favorites,
                 recentChannels = remember(recentRevision, channels.size) {
                     recentChannelManager.recentIds().mapNotNull { id ->
@@ -1478,67 +1485,54 @@ internal fun TvScreen(
                 weather = weather,
                 loading = loading,
                 hasUpdate = availableUpdate != null,
-                updateReady = updateReady,
                 captionsEnabled = captionsEnabled,
                 sleepTimerRemainingMinutes = sleepTimerRemainingMin,
-                activeChannel = selected,
-                playerActive = playerActive,
+                liveChannel = liveStreamChannel,
+                playerExpanded = playerActive,
                 selectedMovie = selectedMovie,
-                onWatchChannel = { ch ->
-                    stopRadio()
-                    tuneChannel(ch)
-                    playerActive = true
-                },
+                onWatchChannel = { tuneChannel(it) },
                 onPreviousChannel = {
-                    val currentId = selected?.id
-                    if (currentId != null) {
-                        recentChannelManager.previousId(currentId)
-                            ?.let { id -> channels.firstOrNull { it.id == id } }
-                            ?.let { prev ->
-                                tuneChannel(prev)
-                                playerActive = true
-                            }
-                    }
+                    selected?.id
+                        ?.let { recentChannelManager.previousId(it) }
+                        ?.let { id -> channels.firstOrNull { it.id == id } }
+                        ?.let { tuneChannel(it) }
                 },
-                onExitLivePlayer = {
-                    playerActive = false
-                    GlzHubManager.reportActivity(prefs, "idle")
-                },
-                onSelectMovie = { movie ->
+                onExpandPlayer = { playerActive = true },
+                onMinimizePlayer = { playerActive = false },
+                onCloseLive = { stopLiveStream(reportIdle = true) },
+                onPlayMovie = { movie, fromStart ->
                     stopRadio()
-                    playerActive = false
+                    stopLiveStream()
+                    movieRestartOverride = fromStart
                     selectedMovie = movie
                 },
                 onExitMoviePlayer = {
                     selectedMovie = null
+                    movieRestartOverride = false
                     GlzHubManager.reportActivity(prefs, "idle")
                 },
                 onPlayRadio = ::playRadioStation,
                 onToggleRadioPlayPause = ::toggleRadioPlayPause,
                 onStopRadio = ::stopRadio,
                 onToggleFavorite = ::handleToggleFavorite,
-                onToggleCaptions = {
-                    val next = !captionsEnabled
-                    captionsEnabled = next
-                    prefs.edit().putBoolean(CAPTIONS_ENABLED, next).apply()
-                },
+                onToggleCaptions = ::toggleCaptions,
                 onCycleSleepTimer = { cycleSleepTimer() },
-                onRefreshSources = { scope.launch { loadSources(forceRefresh = true) } },
                 onOpenSettings = { showSettings = true },
-                onOpenUpdate = { showUpdateModal = true },
-                videoPlayerSlot = { ch, controlState, mod ->
+                videoPlayerSlot = { ch, controlState, mini, mod ->
                     VideoPlayer(
                         channel = ch,
-                        captionsEnabled = captionsEnabled,
+                        captionsEnabled = captionsEnabled && !mini,
                         captionLanguage = captionLanguage,
                         modifier = mod,
-                        controlState = controlState
+                        controlState = controlState,
+                        showMessages = !mini
                     )
                 },
-                youtubeResumeSec = { id -> vodProgress[id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0 },
+                youtubeResumeSec = { id -> phoneResumeSec(id) },
                 onYouTubeProgress = ::handleVodProgressUpdate,
                 moviePlayerSlot = { movie, controlState, mod ->
-                    val savedSec = vodProgress[movie.id]?.takeIf { !it.completed && it.positionSec >= 10 }?.positionSec ?: 0
+                    // Read once: progress is saved while the movie plays and must not move the starting point.
+                    val savedSec = remember(movie.id) { phoneResumeSec(movie.id) }
                     VideoPlayer(
                         channel = movie.asChannel(),
                         captionsEnabled = captionsEnabled,
@@ -2199,7 +2193,77 @@ internal fun TvScreen(
         )
     }
 
-    if (showSettings) {
+    if (showSettings && isMobileExperience) {
+        var autoUpdate by remember { mutableStateOf(prefs.getBoolean(AUTO_UPDATE_CHECK, true)) }
+        var wifiOnly by remember { mutableStateOf(prefs.getBoolean(WIFI_ONLY_UPDATES, true)) }
+        Box(Modifier.fillMaxSize().zIndex(3f)) {
+        MobileSettingsScreen(
+            settings = MobileSettings(
+                captions = captionsEnabled,
+                captionLanguage = captionLanguage,
+                sleepMinutes = sleepTimerRemainingMin,
+                language = appLanguage,
+                // hubStatus is read so the row follows a pairing that finishes while this is open.
+                hubConnected = remember(hubStatus) { GlzHubManager.isEnrolled(prefs) },
+                weatherLocation = weatherLocation,
+                hubWeatherLocation = GlzHubManager.activeHubWeatherLocation(prefs),
+                autoUpdate = autoUpdate,
+                wifiOnly = wifiOnly,
+                updateChannel = currentUpdateChannel,
+                updateVersion = availableUpdate?.version,
+                updateReady = updateReady,
+                playlist = prefs.getString(PLAYLIST_URL, DEFAULT_PLAYLIST_URL).orEmpty().ifBlank { DEFAULT_PLAYLIST_URL },
+                epg = prefs.getString(EPG_URL, DEFAULT_EPG_URL).orEmpty().ifBlank { DEFAULT_EPG_URL },
+                headers = prefs.getString(REQUEST_HEADERS, "").orEmpty()
+            ),
+            onToggleCaptions = {
+                captionsEnabled = !captionsEnabled
+                prefs.edit().putBoolean(CAPTIONS_ENABLED, captionsEnabled).apply()
+            },
+            onCycleSleepTimer = { cycleSleepTimer() },
+            onLanguage = { lang ->
+                prefs.edit().putString(GlzHubManager.APP_LANGUAGE, lang).apply()
+                appLanguage = lang
+                onLanguageChanged(lang)
+            },
+            onWeatherLocation = { place ->
+                prefs.edit().putString(WEATHER_LOCATION, place).apply()
+                weatherLocation = place
+            },
+            onUpdatePolicy = { auto, wifi ->
+                autoUpdate = auto
+                wifiOnly = wifi
+                prefs.edit().putBoolean(AUTO_UPDATE_CHECK, auto).putBoolean(WIFI_ONLY_UPDATES, wifi).apply()
+            },
+            onUpdateChannel = { id ->
+                prefs.edit().putString(UPDATE_CHANNEL, id).apply()
+                currentUpdateChannel = id
+            },
+            onSaveSources = { playlist, epg, headers, language ->
+                prefs.edit().putString(PLAYLIST_URL, playlist).putString(EPG_URL, epg)
+                    .putString(REQUEST_HEADERS, headers).putString(CAPTION_LANGUAGE, language).apply()
+                captionLanguage = language
+                scope.launch { loadSources() }
+            },
+            onSync = { progress -> syncEverythingNow(progress) },
+            onPair = {
+                withContext(Dispatchers.IO) { GlzHubManager.beginEnrollment(prefs, client) }
+                    .also { code -> hubStatus = "Pairing code: $code" }
+            },
+            onCheckForUpdate = { checkForAppUpdate() },
+            onOpenUpdate = { showUpdateModal = true },
+            onOpenSpeedTest = {
+                speedTestTargetUrl = null
+                showSpeedTestDialog = true
+            },
+            onOpenSetup = {
+                showSettings = false
+                showFirstRunSetup = true
+            },
+            onDismiss = { showSettings = false }
+        )
+        }
+    } else if (showSettings) {
         Box(Modifier.fillMaxSize().zIndex(3f)) {
         SettingsDialog(
             playlist = prefs.getString(PLAYLIST_URL, DEFAULT_PLAYLIST_URL)
@@ -2420,7 +2484,7 @@ internal fun TvScreen(
             onUpdateNow = {
                 if (!GithubUpdateManager.canInstall(context)) {
                     updateDownloadStatus =
-                        "Allow GLZ TV to install unknown apps, then choose Update Now again."
+                        if (appLanguage == "es") "Permite que GlzTV instale apps y vuelve a tocar Actualizar." else "Allow GlzTV to install apps, then choose Update now again."
                     GithubUpdateManager.requestInstallPermission(context)
                 } else {
                     updateDownloading = true
@@ -2431,7 +2495,7 @@ internal fun TvScreen(
                                 ?: withContext(Dispatchers.IO) { GithubUpdateManager.download(context, client, update) }
                             readyUpdateApk = apk
                             readyUpdateVersion = update.version
-                            updateDownloadStatus = "Installing · GLZ TV will restart…"
+                            updateDownloadStatus = "Installing · GlzTV will restart…"
                             // Android 12+: no confirmation, the app restarts on the new version.
                             // Older Android shows the system install prompt.
                             withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
@@ -2447,7 +2511,7 @@ internal fun TvScreen(
                     showUpdateModal = false
                 }
             },
-            primaryLabel = if (updateReady) "Restart to update" else "Update Now"
+            primaryLabel = if (updateReady) (if (appLanguage == "es") "Reiniciar y actualizar" else "Restart to update") else null
         )
         }
     }

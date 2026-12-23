@@ -67,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,8 +83,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.glztv.app.BuildConfig
 import com.glztv.app.R
-import com.glztv.app.ui.theme.BarlowCondensedFontFamily
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.GlzLooks
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
@@ -140,7 +139,7 @@ fun MobileFirstRunScreen(
 
     var syncProgress by remember { mutableStateOf(0) }
     var syncStatus by remember {
-        mutableStateOf(if (isEs) "Preparando tu experiencia GLZ TV…" else "Preparing your GLZ TV experience…")
+        mutableStateOf(if (isEs) "Preparando tu experiencia GlzTV…" else "Preparing your GlzTV experience…")
     }
     var syncDone by remember { mutableStateOf(false) }
 
@@ -264,16 +263,7 @@ fun MobileFirstRunScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0D12))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        DtvChrome.ElectricBlue.copy(alpha = 0.14f),
-                        Color(0xFF0A0D12),
-                        Color(0xFF07090D)
-                    )
-                )
-            )
+            .background(DtvChrome.ScreenBg)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -300,30 +290,15 @@ fun MobileFirstRunScreen(
             }
             Image(
                 painter = painterResource(id = R.drawable.glztv_logo_horizontal),
-                contentDescription = "GLZ TV",
+                contentDescription = "GlzTV",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.height(22.dp)
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(DtvChrome.ElectricBlue.copy(alpha = 0.22f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "MOBILE",
-                    color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 9.sp,
-                    fontFamily = BarlowCondensedFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                )
-            }
             Spacer(Modifier.weight(1f))
             Text(
                 text = if (isEs) "Paso ${step.number} de 3" else "Step ${step.number} of 3",
                 color = DtvChrome.SecondaryText,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -345,7 +320,7 @@ fun MobileFirstRunScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(
                             when {
-                                completed -> Color(0xFF22C55E)
+                                completed -> DtvChrome.ElectricBlueSoft
                                 filled -> DtvChrome.ElectricBlue
                                 else -> Color.White.copy(alpha = 0.14f)
                             }
@@ -454,7 +429,7 @@ private fun MobileWelcomeStep(
             Spacer(Modifier.height(4.dp))
             Image(
                 painter = painterResource(id = R.drawable.glztv_logo_stacked),
-                contentDescription = "GLZ TV Mobile",
+                contentDescription = "GlzTV",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.height(82.dp)
             )
@@ -463,7 +438,7 @@ private fun MobileWelcomeStep(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = if (isEs) "Bienvenido a GlzTV Mobile" else "Welcome to GlzTV Mobile",
+                    text = if (isEs) "Bienvenido a GlzTV" else "Welcome to GlzTV",
                     color = Color.White,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
@@ -471,9 +446,9 @@ private fun MobileWelcomeStep(
                 )
                 Text(
                     text = if (isEs) {
-                        "TV en vivo, películas y GLZ Radio en tu teléfono, sincronizado con tu cuenta de GLZ Hub."
+                        "TV en vivo, películas y radio en tu teléfono, configurado desde GLZ Hub."
                     } else {
-                        "Live TV, movies, and GLZ Radio on your phone — automatically synced with GLZ Hub."
+                        "Live TV, movies and radio on your phone, set up from GLZ Hub."
                     },
                     color = DtvChrome.SecondaryText,
                     fontSize = 14.sp,
@@ -488,12 +463,10 @@ private fun MobileWelcomeStep(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "LANGUAGE / IDIOMA",
+                    text = "Language / Idioma",
                     color = DtvChrome.SecondaryText,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -521,28 +494,28 @@ private fun MobileWelcomeStep(
             ) {
                 MobileFeatureItem(
                     icon = Icons.Default.LiveTv,
-                    title = if (isEs) "TV en Vivo y Guía" else "Live TV & Program Guide",
-                    subtitle = if (isEs) "Búsqueda rápida, favoritos y controles táctiles"
-                    else "Instant search, favorites, and touch player controls"
+                    title = if (isEs) "TV en vivo y guía" else "Live TV and guide",
+                    subtitle = if (isEs) "Búsqueda, favoritos y mini reproductor"
+                    else "Search, favorites and a mini player"
                 )
                 MobileFeatureItem(
                     icon = Icons.Default.Movie,
-                    title = if (isEs) "Películas y GLZ Radio" else "Movies & GLZ Radio",
-                    subtitle = if (isEs) "Catálogo bajo demanda y radio en segundo plano"
-                    else "On-demand movies plus live radio mini-player"
+                    title = if (isEs) "Películas y radio" else "Movies and radio",
+                    subtitle = if (isEs) "La radio sigue sonando mientras usas otras apps"
+                    else "Radio keeps playing while you use other apps"
                 )
                 MobileFeatureItem(
                     icon = Icons.Default.Sync,
-                    title = if (isEs) "Activación Rápida GLZ Hub" else "Quick GLZ Hub Activation",
-                    subtitle = if (isEs) "Activa directamente desde el navegador de este teléfono"
-                    else "Activate right from this phone's browser in seconds"
+                    title = if (isEs) "Conexión con GLZ Hub" else "Connects to GLZ Hub",
+                    subtitle = if (isEs) "Aprueba este teléfono desde su navegador"
+                    else "Approve this phone in its own browser"
                 )
             }
 
             Text(
-                text = "GLZ TV Mobile · v${BuildConfig.VERSION_NAME}",
+                text = "GlzTV ${BuildConfig.VERSION_NAME} ${BuildConfig.CODENAME}",
                 color = DtvChrome.MutedText,
-                fontSize = 11.sp,
+                fontSize = 14.sp,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
@@ -552,16 +525,16 @@ private fun MobileWelcomeStep(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0D1118))
+                .background(GlzLooks.palette.bar)
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MobilePrimaryButton(
-                label = if (isEs) "Continuar a Activación" else "Continue to Activation",
+                label = if (isEs) "Continuar" else "Continue",
                 onClick = onContinue
             )
             MobileTextButton(
-                label = if (isEs) "Omitir configuración por ahora" else "Skip Setup for Now",
+                label = if (isEs) "Ahora no" else "Not now",
                 onClick = onSkip
             )
         }
@@ -605,19 +578,19 @@ private fun MobileActivateStep(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = if (isEs) "Activar este Teléfono" else "Activate This Device",
+                    text = if (isEs) "Activa este teléfono" else "Activate this phone",
                     color = Color.White,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (isEs) {
-                        "Toca el botón azul para abrir GLZ Hub e ingresar este código, o cópialo para activarlo desde otro dispositivo."
+                        "Toca el botón para abrir GLZ Hub e ingresar este código, o cópialo para activarlo desde otro dispositivo."
                     } else {
                         "Tap below to open GLZ Hub and approve this code right from your phone, or copy it to activate from another device."
                     },
                     color = DtvChrome.SecondaryText,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     lineHeight = 19.sp
                 )
             }
@@ -625,11 +598,11 @@ private fun MobileActivateStep(
             // Large Uncramped Activation Code Card
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF121824),
+                color = DtvChrome.CellFill,
                 border = BorderStroke(
                     1.5.dp,
                     when {
-                        paired -> Color(0xFF22C55E).copy(alpha = 0.7f)
+                        paired -> DtvChrome.ElectricBlueSoft.copy(alpha = 0.7f)
                         errorText != null -> Color(0xFFF87171).copy(alpha = 0.6f)
                         else -> DtvChrome.ElectricBlue.copy(alpha = 0.55f)
                     }
@@ -644,12 +617,10 @@ private fun MobileActivateStep(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (isEs) "CÓDIGO DE ACTIVACIÓN" else "ACTIVATION CODE",
-                        color = if (paired) Color(0xFF4ADE80) else DtvChrome.ElectricBlueSoft,
-                        fontSize = 11.sp,
-                        fontFamily = BarlowCondensedFontFamily,
+                        text = if (isEs) "Código de activación" else "Activation code",
+                        color = if (paired) DtvChrome.ElectricBlueSoft else DtvChrome.ElectricBlueSoft,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp
                     )
 
                     if (loading && pairingCode == null) {
@@ -665,7 +636,6 @@ private fun MobileActivateStep(
                             text = pairingCode ?: "------",
                             color = Color.White,
                             fontSize = 32.sp,
-                            fontFamily = BarlowCondensedFontFamily,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 3.sp,
                             maxLines = 1,
@@ -680,7 +650,7 @@ private fun MobileActivateStep(
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 when {
-                                    paired -> Color(0xFF22C55E).copy(alpha = 0.16f)
+                                    paired -> DtvChrome.ElectricBlueSoft.copy(alpha = 0.16f)
                                     errorText != null -> Color(0xFFEF4444).copy(alpha = 0.16f)
                                     else -> Color.White.copy(alpha = 0.06f)
                                 }
@@ -693,7 +663,7 @@ private fun MobileActivateStep(
                             paired -> Icon(
                                 Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF4ADE80),
+                                tint = DtvChrome.ElectricBlueSoft,
                                 modifier = Modifier.size(16.dp)
                             )
                             errorText == null && pairingCode != null -> CircularProgressIndicator(
@@ -705,11 +675,11 @@ private fun MobileActivateStep(
                         Text(
                             text = statusText,
                             color = when {
-                                paired -> Color(0xFF86EFAC)
+                                paired -> DtvChrome.ElectricBlueSoft
                                 errorText != null -> Color(0xFFFCA5A5)
                                 else -> DtvChrome.SecondaryText
                             },
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -720,7 +690,7 @@ private fun MobileActivateStep(
 
             // One-Tap Mobile Browser Activation Button
             MobilePrimaryButton(
-                label = if (isEs) "Abrir GLZ Hub para Activar" else "Open GLZ Hub to Activate",
+                label = if (isEs) "Abrir GLZ Hub" else "Open GLZ Hub",
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
                 enabled = !pairingCode.isNullOrBlank() && !paired,
                 onClick = { pairingCode?.let(onOpenHubBrowser) }
@@ -731,22 +701,21 @@ private fun MobileActivateStep(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MobileSecondaryButton(
+                MobButton(
                     label = when {
                         copiedFeedback -> if (isEs) "¡Copiado!" else "Copied!"
-                        else -> if (isEs) "Copiar Código" else "Copy Code"
+                        else -> if (isEs) "Copiar código" else "Copy code"
                     },
                     icon = if (copiedFeedback) Icons.Default.Check else Icons.Default.ContentCopy,
-                    highlighted = copiedFeedback,
                     enabled = !pairingCode.isNullOrBlank(),
                     onClick = { pairingCode?.let(onCopyCode) },
                     modifier = Modifier.weight(1f)
                 )
-                MobileSecondaryButton(
+                MobButton(
                     label = if (checking) {
                         if (isEs) "Verificando…" else "Checking…"
                     } else {
-                        if (isEs) "Verificar" else "Check Status"
+                        if (isEs) "Verificar" else "Check now"
                     },
                     icon = Icons.Default.Refresh,
                     enabled = !pairingCode.isNullOrBlank() && !checking && !paired,
@@ -760,27 +729,24 @@ private fun MobileActivateStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF10151F))
-                    .border(1.dp, DtvChrome.Divider, RoundedCornerShape(12.dp))
-                    .padding(14.dp),
+                    .background(DtvChrome.CellFill)
+                            .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = if (isEs) "CÓMO ACTIVAR" else "HOW TO ACTIVATE",
+                    text = if (isEs) "Cómo activar" else "How to activate",
                     color = DtvChrome.ElectricBlueSoft,
-                    fontSize = 11.sp,
-                    fontFamily = BarlowCondensedFontFamily,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp
                 )
                 Text(
                     text = if (isEs) {
-                        "1. Toca \"Abrir GLZ Hub\" e inicia sesión.\n2. Ve a Vincular TV e ingresa el código de arriba.\n3. Vuelve aquí — esta pantalla avanza sola."
+                        "1. Toca \"Abrir GLZ Hub\" e inicia sesión.\n2. Ve a TVs, toca Vincular e ingresa el código de arriba.\n3. Vuelve aquí — esta pantalla avanza sola."
                     } else {
-                        "1. Tap \"Open GLZ Hub\" and sign in.\n2. Open Pair a TV and enter the code above.\n3. Return here — setup advances automatically."
+                        "1. Tap \"Open GLZ Hub\" and sign in.\n2. Open TVs, tap Pair a TV and enter the code above.\n3. Return here — setup advances automatically."
                     },
                     color = DtvChrome.SecondaryText,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     lineHeight = 18.sp
                 )
             }
@@ -790,9 +756,8 @@ private fun MobileActivateStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF10151F))
-                    .border(1.dp, DtvChrome.Divider, RoundedCornerShape(12.dp))
-            ) {
+                    .background(DtvChrome.CellFill)
+                    ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -810,7 +775,7 @@ private fun MobileActivateStep(
                     Text(
                         text = if (isEs) "Activar desde otro dispositivo (QR)" else "Activate from another device (QR)",
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
                     )
@@ -847,7 +812,7 @@ private fun MobileActivateStep(
                         Text(
                             text = "glzhub.glztech.com",
                             color = DtvChrome.SecondaryText,
-                            fontSize = 12.sp
+                            fontSize = 14.sp
                         )
                     }
                 }
@@ -858,7 +823,7 @@ private fun MobileActivateStep(
                 label = if (loading) {
                     if (isEs) "Generando nuevo código…" else "Generating new code…"
                 } else {
-                    if (isEs) "Generar Nuevo Código" else "Generate New Code"
+                    if (isEs) "Código nuevo" else "New code"
                 },
                 enabled = !loading && !paired,
                 onClick = onRefreshCode
@@ -870,24 +835,23 @@ private fun MobileActivateStep(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0D1118))
+                .background(GlzLooks.palette.bar)
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (paired) {
                 MobilePrimaryButton(
-                    label = if (isEs) "Continuar y Sincronizar" else "Continue & Sync",
-                    accentColor = Color(0xFF16A34A),
+                    label = if (isEs) "Continuar" else "Continue",
                     onClick = onContinueToSync
                 )
             } else {
-                MobileSecondaryButton(
-                    label = if (isEs) "Continuar sin Activar" else "Continue Without Activating",
+                MobButton(
+                    label = if (isEs) "Continuar sin activar" else "Continue without activating",
                     onClick = onContinueToSync,
                     modifier = Modifier.fillMaxWidth()
                 )
                 MobileTextButton(
-                    label = if (isEs) "Omitir configuración" else "Skip Setup",
+                    label = if (isEs) "Omitir" else "Skip setup",
                     onClick = onSkip
                 )
             }
@@ -916,10 +880,10 @@ private fun MobileSyncStep(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (done) Color(0xFF22C55E).copy(alpha = 0.16f) else DtvChrome.ElectricBlue.copy(alpha = 0.16f),
+                color = if (done) DtvChrome.ElectricBlueSoft.copy(alpha = 0.16f) else DtvChrome.ElectricBlue.copy(alpha = 0.16f),
                 border = BorderStroke(
                     1.dp,
-                    if (done) Color(0xFF22C55E).copy(alpha = 0.45f) else DtvChrome.ElectricBlue.copy(alpha = 0.45f)
+                    if (done) DtvChrome.ElectricBlueSoft.copy(alpha = 0.45f) else DtvChrome.ElectricBlue.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier.size(76.dp)
             ) {
@@ -927,7 +891,7 @@ private fun MobileSyncStep(
                     Icon(
                         imageVector = if (done) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
                         contentDescription = null,
-                        tint = if (done) Color(0xFF4ADE80) else DtvChrome.ElectricBlueSoft,
+                        tint = if (done) DtvChrome.ElectricBlueSoft else DtvChrome.ElectricBlueSoft,
                         modifier = Modifier.size(38.dp)
                     )
                 }
@@ -937,10 +901,10 @@ private fun MobileSyncStep(
 
             Text(
                 text = when {
-                    done && isEs -> "¡Todo Listo!"
-                    done -> "You're All Set!"
-                    isEs -> "Sincronizando GLZ TV…"
-                    else -> "Setting Up GLZ TV…"
+                    done && isEs -> "¡Todo listo!"
+                    done -> "You're all set"
+                    isEs -> "Sincronizando GlzTV…"
+                    else -> "Setting up GlzTV…"
                 },
                 color = Color.White,
                 fontSize = 24.sp,
@@ -955,8 +919,8 @@ private fun MobileSyncStep(
                     when {
                         paired && isEs -> "Activado con GLZ Hub y tu programación está lista."
                         paired -> "Activated with GLZ Hub and your live lineup is ready."
-                        isEs -> "GLZ TV Mobile está listo. Puedes activar GLZ Hub cuando quieras en Configuración."
-                        else -> "GLZ TV Mobile is ready. You can activate with GLZ Hub anytime in Settings."
+                        isEs -> "GlzTV está listo. Puedes activar GLZ Hub cuando quieras en Configuración."
+                        else -> "GlzTV is ready. You can activate with GLZ Hub anytime in Settings."
                     }
                 } else {
                     statusText
@@ -975,7 +939,7 @@ private fun MobileSyncStep(
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(999.dp)),
-                color = if (done) Color(0xFF22C55E) else DtvChrome.ElectricBlue,
+                color = if (done) DtvChrome.ElectricBlueSoft else DtvChrome.ElectricBlue,
                 trackColor = Color.White.copy(alpha = 0.12f)
             )
 
@@ -984,7 +948,7 @@ private fun MobileSyncStep(
             Text(
                 text = "$progress% · $statusText",
                 color = DtvChrome.MutedText,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 textAlign = TextAlign.Center
             )
         }
@@ -993,18 +957,17 @@ private fun MobileSyncStep(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0D1118))
+                .background(GlzLooks.palette.bar)
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             MobilePrimaryButton(
                 label = when {
-                    done && isEs -> "Comenzar a Ver"
-                    done -> "Start Watching"
+                    done && isEs -> "Empezar a ver"
+                    done -> "Start watching"
                     isEs -> "Preparando…"
                     else -> "Please wait…"
                 },
                 enabled = done,
-                accentColor = if (done) DtvChrome.ElectricBlue else Color(0xFF1E2633),
                 onClick = onFinish
             )
         }
@@ -1022,7 +985,7 @@ private fun MobileLanguageCard(
         modifier = modifier
             .height(50.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) DtvChrome.ElectricBlue.copy(alpha = 0.2f) else Color(0xFF131924))
+            .background(if (selected) DtvChrome.ElectricBlue.copy(alpha = 0.2f) else DtvChrome.CellFill)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) DtvChrome.ElectricBlue else DtvChrome.Divider,
@@ -1061,8 +1024,7 @@ private fun MobileFeatureItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF121722))
-            .border(1.dp, DtvChrome.Divider, RoundedCornerShape(12.dp))
+            .background(DtvChrome.CellFill)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1091,98 +1053,16 @@ private fun MobileFeatureItem(
             Text(
                 text = subtitle,
                 color = DtvChrome.SecondaryText,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
+                fontSize = 14.sp,
+                lineHeight = 19.sp
             )
         }
     }
 }
 
 @Composable
-private fun MobilePrimaryButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-    accentColor: Color = DtvChrome.ElectricBlue
-) {
-    val bg = if (enabled) accentColor else Color(0xFF1D2430)
-    val fg = if (enabled) Color.White else DtvChrome.MutedText
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun MobileSecondaryButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    highlighted: Boolean = false,
-    enabled: Boolean = true
-) {
-    val borderColor = when {
-        highlighted -> Color(0xFF22C55E)
-        enabled -> DtvChrome.ElectricBlue.copy(alpha = 0.5f)
-        else -> DtvChrome.Divider
-    }
-    val bg = when {
-        highlighted -> Color(0xFF22C55E).copy(alpha = 0.16f)
-        else -> Color(0xFF151C28)
-    }
-    val fg = when {
-        highlighted -> Color(0xFF86EFAC)
-        enabled -> Color.White
-        else -> DtvChrome.MutedText
-    }
-    Row(
-        modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
+private fun MobilePrimaryButton(label: String, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true) =
+    MobButton(label, onClick, Modifier.fillMaxWidth(), icon, primary = true, enabled = enabled)
 
 @Composable
 private fun MobileTextButton(
@@ -1202,7 +1082,7 @@ private fun MobileTextButton(
         Text(
             text = label,
             color = if (enabled) DtvChrome.SecondaryText else DtvChrome.MutedText,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium
         )
     }

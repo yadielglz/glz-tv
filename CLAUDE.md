@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.3.55` (codename `caribe`)  
+**Current Version:** `v1.53.4.10` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -9,11 +9,15 @@
 - **`roku/`** — Roku BrightScript channel (`manifest`).
 - **`appletv/`** — tvOS SwiftUI app (`project.yml`, `Sources/App/AppState.swift`).
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
-- **`BLUEBIRD.md`** — Design spec for GLZ Hub and the ticker (`bluebird`). Android TV and Web TV use the `caribe` look below.
+- **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
 
-### Unreleased (GLZ Hub only)
+### `v1.53.4.10`: GLZ Hub and the phone app rebuilt
+- **GLZ Hub:** five sections and the caribe look. Changes in a form wait for the one Save bar; there are no per-card Save buttons.
+- **Phone app (`-mob`, `ui/mobile/`):** Home, Guide, Movies, Radio; Search, Weather, film and series are pages over them. Settings (`MobileSettingsScreen.kt`) save as you tap; TVs keep `SettingsDialog`. Phones choose Caribe or Night like TVs: the `Classic` colors are gone.
+- **One live player on phones:** `GlzMobileRoot` calls `videoPlayerSlot` once and only changes its modifier for mini, upright and full screen. A second call would restart the stream. `MobileLivePage` draws under the picture and `MobileLiveControls` over it.
+- **Phone text** is `tr("English", "Español")` from `MobileKit.kt`. What a screen shows is worked out in `MobileData.kt` (unit-tested), with no UI in it.
 - **Publish All EPGs** ends with a results box: each playlist that failed and why, channels without listings, sources that couldn't be read, TVs not told to refresh. A clean run shows only the toast. The wording lives in `glzhub/public/epg-report.js` (unit-tested).
 
 ### `v1.53.3.55`: Web TV gets the caribe look, `MainActivity` split up
@@ -24,7 +28,7 @@
 - **Player panel:** the GlzTV logo, clock and date are always at its right end, with or without the ticker below.
 
 ### `v1.53.3.50` (`caribe`): new Android TV look
-- **Looks:** `GlzLook.kt` holds the palettes. TVs choose Caribe (teal, default) or Night (near black) under Settings → Theme (`app_look`); it repaints live. Phones always get `Classic`, the old colors. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
+- **Looks:** `GlzLook.kt` holds the palettes. TVs choose Caribe (teal, default) or Night (near black) under Settings → Theme (`app_look`); it repaints live. Take colors from `DtvChrome`/`GoogleTvTokens`, which read the current palette. Never store one in a top-level `val` (it freezes the theme) or hard-code a dark blue.
 - **Focus:** a cream ring on cards, or a cream fill with dark text (`DtvChrome.OnAccent`) on buttons. White text on `ElectricBlue` is unreadable: that color is cream now.
 - **Shared parts:** `LookKit.kt` (`LookChip`, `LookTag`, `LookProgress`, `ShowArt`, `focusRing`, `tvPressable`). Any panel drawn over another screen needs `keepDpadInside()`, or the D-pad walks onto the screen behind.
 - **Text:** sentence case (`sentenceCase()` keeps acronyms), 13 sp or larger outside the ticker and mini player.
