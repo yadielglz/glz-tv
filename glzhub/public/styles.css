@@ -281,7 +281,7 @@ button.row-main:hover { background: color-mix(in srgb, var(--panel-card-hover) 5
 .dot-ok { background: var(--success); }
 .dot-wait { background: var(--warn); }
 .dot-bad { background: var(--danger); }
-.row-text small.tone-bad, .tone-bad { color: var(--danger); }
+.row-text small.tone-bad, .tone-bad { color: var(--danger); overflow-wrap: anywhere; }
 .row-text small.tone-wait, .tone-wait { color: var(--warn); }
 .tone-off { color: var(--text-muted); }
 .tag { flex: 0 0 auto; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--text-muted); font-size: 13px; font-weight: 600; }
@@ -339,7 +339,7 @@ input[type="color"] { padding: 4px; width: 60px; }
 .check-card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
 .check-card strong { display: block; color: var(--text-main); }
 .check-card small { display: block; color: var(--text-muted); font-size: 13px; font-weight: 400; }
-.inline-field { display: flex; gap: 8px; align-items: center; }
+.inline-field { display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
 .inline-field :is(input, select) { flex: 1; min-width: 0; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; flex-wrap: wrap; }
 .settings-row + .settings-row { border-top: 1px solid var(--line); }
@@ -2940,17 +2940,18 @@ fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line)
   .search-wrap { min-width: 100%; }
   .form-grid, .policy-controls-grid, .movie-admin-grid { grid-template-columns: minmax(0, 1fr); }
   .editor-card { padding: 16px; }
-  .tv-row { flex-wrap: wrap; column-gap: 12px; row-gap: 0; align-items: baseline; }
-  .tv-row .row-text { flex: 1 0 70%; }
-  .tv-row .tv-site { flex: 0 1 auto; margin-left: 22px; font-size: 14px; max-width: 45%; }
-  .tv-row .tv-status { flex: 1; font-size: 14px; }
+  /* Name on the first line, location and status on the second, whatever their lengths. */
+  .tv-row { display: grid; grid-template-columns: 10px fit-content(45%) minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: baseline; align-content: center; }
+  .tv-row .row-text { grid-column: 2 / -1; }
+  .tv-row .tv-site { grid-column: 2; font-size: 14px; }
+  .tv-row .tv-status { grid-column: 3; font-size: 14px; overflow-wrap: anywhere; }
   .meter { flex: 0 0 60px; }
   .event-status { max-width: 92px; text-align: right; }
   .studio-sidebar { display: none; }
   .studio-workspace { grid-template-columns: minmax(0, 1fr); }
   .has-back h1 { font-size: 21px; }
   .inline-field { flex-wrap: wrap; }
-  .inline-field :is(input, select) { flex-basis: 100%; }
+  .inline-field :is(input, select) { flex: 1 1 100%; min-width: 0; max-width: 100%; }
   .studio-toolbar select { flex: 1; min-width: 0 !important; }
   .studio-toolbar .playlist-filter { flex: 1 0 100%; }
   .studio-playlist-card .list { border-width: 1px 0 0; border-radius: 0; }
