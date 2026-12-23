@@ -52,7 +52,7 @@
   font-family: var(--font);
 }
 
-:root[data-theme="dark"] {
+:root:is([data-theme="dark"], [data-theme="oled"]) {
   color-scheme: dark;
 
   --bg-app: #0f3d3e;
@@ -91,6 +91,28 @@
   --danger-contrast: #3a0d07;
 
   --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+/* OLED: Dark with the pixels off. Outlines, not fills, separate things from the black page. */
+:root[data-theme="oled"] {
+  --bg-app: #000000;
+  --bar: #000000;
+  --panel-bg: #0c0c0d;
+  --panel-bg-solid: #0c0c0d;
+  --panel-card: #0c0c0d;
+  --panel-card-hover: #232326;
+  --panel-header: #151517;
+  --panel-input: #000000;
+
+  --line: #2b2b2f;
+  --line-strong: #5c5c63;
+
+  --text-main: #f4f1ea;
+  --text-secondary: #dcd8cf;
+  --text-muted: #b9b4aa;
+  --text-dim: #a09b91;
+
+  --shadow: 0 0 0 1px #2b2b2f;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

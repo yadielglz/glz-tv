@@ -18,7 +18,7 @@
       try {
         var t = localStorage.getItem("glzhub-theme");
         if (t === "midnight") t = "dark";
-        if (t !== "light" && t !== "dark") {
+        if (t !== "light" && t !== "dark" && t !== "oled") {
           t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         }
         document.documentElement.setAttribute("data-theme", t);
@@ -1163,6 +1163,7 @@
                 <h4 class="card-title">Look</h4>
                 <div class="filter-pills" role="group" aria-label="Look">
                   <button type="button" class="filter-pill" data-theme-pick="dark">Dark</button>
+                  <button type="button" class="filter-pill" data-theme-pick="oled">OLED</button>
                   <button type="button" class="filter-pill" data-theme-pick="light">Light</button>
                 </div>
               </div>

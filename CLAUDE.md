@@ -14,7 +14,7 @@
 ## 2. Recent Changes
 
 ### `v1.53.4.10`: GLZ Hub and the phone app rebuilt
-- **GLZ Hub:** five sections and the caribe look. Changes in a form wait for the one Save bar; there are no per-card Save buttons.
+- **GLZ Hub:** five sections and the caribe look. Changes in a form wait for the one Save bar; there are no per-card Save buttons. Settings → Look is per browser: Dark, OLED (true black) or Light; `THEMES` in `app.js`, colors at the top of `styles.css`.
 - **Phone app (`-mob`, `ui/mobile/`):** Home, Guide, Movies, Radio; Search, Weather, film and series are pages over them. Settings (`MobileSettingsScreen.kt`) save as you tap; TVs keep `SettingsDialog`. Phones choose Caribe or Night like TVs: the `Classic` colors are gone.
 - **One live player on phones:** `GlzMobileRoot` calls `videoPlayerSlot` once and only changes its modifier for mini, upright and full screen. A second call would restart the stream. `MobileLivePage` draws under the picture and `MobileLiveControls` over it.
 - **Phone text** is `tr("English", "Español")` from `MobileKit.kt`. What a screen shows is worked out in `MobileData.kt` (unit-tested), with no UI in it.

@@ -1028,11 +1028,14 @@ function saveSettings(partial) {
   return updated;
 }
 
+/** Looks in the order the shortcut steps through them, with the browser bar color of each. */
+const THEMES = { dark: "#0a2c2f", oled: "#000000", light: "#ffffff" };
+
 function applyTheme(theme) {
-  const chosen = theme === "light" ? "light" : "dark";
+  const chosen = theme in THEMES ? theme : "dark";
   document.documentElement.setAttribute("data-theme", chosen);
   try { localStorage.setItem("glzhub-theme", chosen); } catch {}
-  $("#themeColorMeta")?.setAttribute("content", chosen === "light" ? "#ffffff" : "#0a2c2f");
+  $("#themeColorMeta")?.setAttribute("content", THEMES[chosen]);
   $$("[data-theme-pick]").forEach((button) => {
     const active = button.dataset.themePick === chosen;
     button.classList.toggle("active", active);
@@ -1042,9 +1045,8 @@ function applyTheme(theme) {
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute("data-theme");
-  const next = current === "light" ? "dark" : "light";
-  applyTheme(next);
+  const names = Object.keys(THEMES);
+  applyTheme(names[(names.indexOf(document.documentElement.getAttribute("data-theme")) + 1) % names.length]);
 }
 
 
@@ -1133,7 +1135,7 @@ function renderCommandResults(query = "") {
     { title: "Publish all guides", sub: "", icon: "epg", category: "Actions", action: () => { closeCommandPalette(); publishAllPlaylistsEpg(); } },
     { title: "Send settings to all TVs", sub: "", icon: "upload", category: "Actions", action: () => { closeCommandPalette(); syncAllDevices(); } },
     { title: "Refresh", sub: "", icon: "refresh", category: "Actions", action: () => { closeCommandPalette(); loadDevices(); toast("Refreshed"); } },
-    { title: "Switch between dark and light", sub: "", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
+    { title: "Change theme", sub: "", icon: "sun", category: "Actions", action: () => { toggleTheme(); closeCommandPalette(); } },
     { title: "Download backup", sub: "", icon: "download", category: "Actions", action: () => { closeCommandPalette(); exportHubBackup(); } }
   ];
 
