@@ -38,6 +38,7 @@ import {
   GLZ_MASTER_EPG_URL,
   isEpgHeaderStale,
   lineupChannels,
+  isInMasterEpg,
   isStackedSchedule,
   orderEpgSourceUrlsForWorker,
   parseMasterEpgGeneratedAt,
@@ -4153,13 +4154,16 @@ async function filterXmlTvForPlaylistItems(
   const failedSources: string[] = [];
 
   const orderedUrls = orderEpgSourceUrlsForWorker(epgUrls);
+  let masterRead = false;
   for (const url of orderedUrls) {
+    if (masterRead && isInMasterEpg(url)) continue;
     if (completedItemIds.size >= index.targets.length && index.targets.length > 0) {
       break;
     }
     try {
       const sourceMatches = await streamFilterXmlTvFromUrl(url, index, completedItemIds, nowMs);
       sourcesUsed.push(url);
+      if (url === GLZ_MASTER_EPG_URL) masterRead = [...sourceMatches.values()].some((entry) => entry.programmes.length > 0);
       for (const [itemId, entry] of sourceMatches.entries()) {
         const prev = finalByItem.get(itemId);
         const shouldReplace =
@@ -4782,7 +4786,8 @@ function queuePlaylistAutoEpgRebuild(
 }
 
 /** Max playlists rebuilt per sweep, and the wall-clock point after which no new rebuild starts. */
-const AUTO_EPG_MAX_PER_SWEEP = 3;
+// One per run: Cloudflare stops a run after about 2 s of CPU, and the TVs are only told at the end of it.
+const AUTO_EPG_MAX_PER_SWEEP = 1;
 /** Must match the second entry in wrangler.jsonc `triggers.crons`. */
 const AUTO_EPG_CRON = "5-59/15 * * * *";
 const AUTO_EPG_SWEEP_BUDGET_MS = 40_000;

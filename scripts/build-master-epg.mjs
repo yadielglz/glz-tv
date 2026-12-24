@@ -339,6 +339,7 @@ const NETWORK_CANONICAL_ALIASES = new Map([
   ["espnews", "espnews"],
   ["espnnews", "espnews"],
   ["discoveryfamilia", "discoveryfamilia"],
+  ["canaldiscoveryworldlatinoamerica", "discoveryworld"],
   ["discoveryfamiliaenespanol", "discoveryfamilia"],
   ["espndeportes", "espndeportes"],
   ["secnetwork", "secnetwork"],
@@ -374,8 +375,13 @@ const NETWORK_CANONICAL_ALIASES = new Map([
 // Names the Hub knows a channel by when its source spells it differently.
 const EXTRA_NAMES = new Map([
   ["espnews", "ESPN News"],
-  ["discoveryfamilia", "Discovery Familia"]
+  ["discoveryfamilia", "Discovery Familia"],
+  ["discoveryworld", "Discovery World"],
+  ["sny", "SNY"]
 ]);
+
+// Kept from the locals file even when CableRebel doesn't list them (it comes and goes).
+const ALWAYS_KEPT_STATIONS = new Set(["wapa", "wipr", "wkaq", "wlii"]);
 
 const NON_CALLSIGN_TOKENS = new Set([
   "west", "with", "wild", "wise", "word", "work", "wide", "wind", "wine", "wing", "wire", "wish",
@@ -1146,7 +1152,9 @@ export async function buildMasterEpg({
   const coveredNames = new Set();
   /** What identifies a channel across sources: its callsigns, or else its network name, per coast. */
   const stationNames = (p) => {
-    const callsigns = extractBroadcastCallsigns(p.id);
+    // Whole words only: "discovery.world" is not a station called WORL.
+    const callsigns = extractBroadcastCallsigns(p.id)
+      .filter((c) => new RegExp(`(?:^|[^a-z])${c}(?:dt|cd|ld|tv)?(?![a-z])`, "i").test(p.id));
     if (callsigns.length) return callsigns;
     const { strict, alias } = canonicalShortEpgKeys(p.id);
     const coast = /pacific|west/i.test(p.id) ? "west" : "";
@@ -1165,6 +1173,7 @@ export async function buildMasterEpg({
       us2: () => true,
       us_sports1: () => true,
       us_locals1: (id) => /^[KW][A-Z]{2,3}-(?:DT|CD)\.us_locals1$/.test(id),
+      mx1: (id) => EXTRA_NAMES.has(canonicalShortEpgKeys(id).alias),
       cablerebel: () => true
     }[source.id];
     try {
@@ -1194,6 +1203,7 @@ export async function buildMasterEpg({
       // CableRebel lists the stations people watch; of the thousands in the locals file, only those are kept.
       if (source.id === "cablerebel") {
         const listed = new Set([...passthroughChannels.values()].flatMap((p) => extractBroadcastCallsigns(p.id)));
+        for (const c of ALWAYS_KEPT_STATIONS) listed.add(c);
         for (const [k, p] of passthroughMaster) {
           if (k.endsWith(".us_locals1") && !extractBroadcastCallsigns(p.id).some((c) => listed.has(c))) passthroughMaster.delete(k);
         }

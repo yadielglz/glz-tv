@@ -318,6 +318,14 @@ export const GLZ_MASTER_EPG_URL =
 export const GLZ_MASTER_EPG_MANIFEST_URL =
   "https://github.com/yadielglz/glz-tv/releases/download/epg-live/epg-manifest.json";
 
+/**
+ * Whether the master EPG already carries all of this source. Reading it again takes most of a Worker's CPU time
+ * (the background rebuilds were stopped half-way because of it) and finds next to nothing.
+ */
+export function isInMasterEpg(url: string): boolean {
+  return /cablerebel\.com|epg_ripper_(?:us2|us_sports1|us_locals1)\./i.test(url);
+}
+
 /** Reads `generatedAt` from the master EPG manifest; returns 0 when missing or invalid. */
 export function parseMasterEpgGeneratedAt(manifest: unknown, nowMs = Date.now()): number {
   if (!manifest || typeof manifest !== "object") return 0;

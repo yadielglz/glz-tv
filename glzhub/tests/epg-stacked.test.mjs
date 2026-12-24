@@ -41,3 +41,12 @@ test("one programme running a little long is fine", () => {
   assert.equal(inWorker(spans(good)), false);
   assert.equal(inWorker([]), false);
 });
+
+test("the Worker doesn't read again what the master feed already contains", async () => {
+  const { isInMasterEpg } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  assert.ok(isInMasterEpg("https://storage.cablerebel.com/eee/files/utc.xml.gz"));
+  assert.ok(isInMasterEpg("https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"));
+  assert.ok(!isInMasterEpg("https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz"));
+  assert.ok(!isInMasterEpg("https://example.com/my-guide.xml.gz"));
+  assert.ok(!isInMasterEpg("https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz"));
+});
