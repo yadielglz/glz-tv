@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.4.20` (codename `caribe`)  
+**Current Version:** `v1.53.4.25` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,7 +13,10 @@
 
 ## 2. Recent Changes
 
-### Guide sources (after 1.53.4.20, Hub and feed only)
+### `v1.53.4.25`: the phone or TV choice takes effect at once
+- **TV or phone, per device:** both files contain both layouts. The choice made in setup or in Hub → device → App updates → "This device is a" (`app_type` in `schedule_rules`, sent as `appType`) picks the layout, and `MainActivity` restarts itself in it at once (`DeviceFormFactor.startLayout`, `layoutChoiceListener`). TV hardware always gets the TV layout; `auto` follows the installed file. Ask `DeviceFormFactor.isMobileExperience`, never `BuildConfig.IS_MOBILE`, what to draw. Updates keep the file a device has. (Until 1.53.4.20 the choice only decided which file the next update brought.)
+
+### `v1.53.4.25`: guide sources (Hub and feed)
 - **CableRebel is the last source everywhere** (`MASTER_EPG_SOURCES`, `orderEpgSourceUrlsForWorker`, `rankUrl` in `app.js`): a third of its channels carry several schedules on top of each other (TBS) and others are hours off (WFTV by 5). epgshare01 had none of that.
 - **Stacked schedules are refused** in all three guide builders (`cleanSchedule` in `build-master-epg.mjs`, `isStackedSchedule` in `roku-guide.ts` and `epg-report.js`; same rule, keep in step): the channel is taken from the next source instead. The master feed keeps a local station from epgshare only if CableRebel lists it, to stay small enough for the Worker.
 - **Background rebuilds must stay under about 2 s of CPU** or Cloudflare stops them half-way (`exceededCpu`, and guides quietly stop updating). So the Worker skips sources the master feed already contains (`isInMasterEpg`) and does one playlist per run, every 5 minutes (`AUTO_EPG_CRON`). Publishing from the browser reads everything.
@@ -21,7 +24,6 @@
 ### `v1.53.4.20`: phone bars, one release for everything
 - **System bars (phones):** the phone build uses `Theme.GlzTv.Phone` (picked in `app/build.gradle`). The TV theme's `windowFullscreen` reports a status bar of zero height, so padding did nothing. `PhoneBars` in `MainActivity.kt` draws edge to edge; every full-page phone screen or bottom panel needs `statusBarsPadding()`/`navigationBarsPadding()`.
 - **One release:** `android-release.yml` builds TV, phone and Roku for one version (no `-mob` input any more) and starts the Apple TV build, which attaches its file when GitHub has a Mac free. The phone file is `GLZ-TV-Mobile-<version>.apk`; TVs up to 1.53.4.15 take the first `.apk` listed, so never give it a name that sorts before `GLZ-TV-<version>.apk`. `apkFor` in `GithubUpdateManager.kt` picks the file for the device.
-- **TV or phone, per device:** both files contain both layouts. The choice made in setup or in Hub → device → App updates → "This device is a" (`app_type` in `schedule_rules`, sent as `appType`) picks the layout, and `MainActivity` restarts itself in it at once (`DeviceFormFactor.startLayout`, `layoutChoiceListener`). TV hardware always gets the TV layout; `auto` follows the installed file. Ask `DeviceFormFactor.isMobileExperience`, never `BuildConfig.IS_MOBILE`, what to draw. Updates keep the file a device has. (Until 1.53.4.20 the choice only decided which file the next update brought.)
 
 ### `v1.53.4.15`: OLED and Light in the Android app
 - **Text on a panel** uses `DtvChrome.PrimaryText`, never `Color.White`; tracks and faint fills use `PrimaryText.copy(alpha)`. Errors, success and text on gold are `Danger`, `Success`, `OnGold`.
