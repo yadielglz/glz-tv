@@ -150,15 +150,35 @@ class MainActivity : ComponentActivity() {
     private val deepLinkChannelId = mutableStateOf<String?>(null)
     private val networkPermissionRevision = mutableStateOf(0)
 
+    /** Phone or TV, chosen in setup or GLZ Hub: starts over in the other layout as soon as it changes. */
+    private val layoutChoiceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == GlzHubManager.APP_TYPE) runOnUiThread {
+            if (!isFinishing && !isDestroyed &&
+                DeviceFormFactor.chosenLayoutIsPhone(this) != DeviceFormFactor.isMobileExperience(this)
+            ) recreate()
+        }
+    }
+
+    override fun onDestroy() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(layoutChoiceListener)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before anything is drawn: only the phone theme has a status bar.
+        val phoneLayout = DeviceFormFactor.startLayout(this)
+        setTheme(if (phoneLayout) R.style.Theme_GlzTv_Phone else R.style.Theme_GlzTv)
         super.onCreate(savedInstanceState)
-        if (DeviceFormFactor.isMobileExperience(this)) {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(layoutChoiceListener)
+        if (phoneLayout) {
             runCatching { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
             // Before the first frame, so nothing jumps when the bars come in.
             enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
             @Suppress("DEPRECATION") // How Android 10 and older report the keyboard's height.
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         } else {
+            // Coming from the phone layout, the activity would keep its upright lock.
+            runCatching { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             applyImmersiveFullscreen()
         }
         GlzBackgroundSync.schedule(applicationContext)
@@ -844,7 +864,7 @@ internal fun TvScreen(
 
     suspend fun checkForAppUpdate(): String {
         val channel = GithubUpdateManager.UpdateChannel.from(prefs.getString(UPDATE_CHANNEL, null))
-        val phoneApp = DeviceFormFactor.wantsPhoneApp(context, prefs.getString(GlzHubManager.APP_TYPE, null))
+        val phoneApp = DeviceFormFactor.updatesWithPhoneFile(context)
         return runCatching {
             withContext(Dispatchers.IO) { GithubUpdateManager.check(client, channel, isMobileBuild = phoneApp) }
         }.fold(
@@ -2406,12 +2426,8 @@ internal fun TvScreen(
                 appLanguage = lang
                 onLanguageChanged(lang)
             },
-            initialAppType = remember { DeviceFormFactor.suggestedAppType(context, prefs.getString(GlzHubManager.APP_TYPE, null)) },
+            initialAppType = if (isMobileExperience) "mobile" else "tv",
             onAppTypeSelected = { type -> prefs.edit().putString(GlzHubManager.APP_TYPE, type).apply() },
-            onSwitchApp = {
-                val message = checkForAppUpdate()
-                if (availableUpdate == null) message else prepareAppUpdate(installNow = true)
-            },
             onBeginEnrollment = {
                 withContext(Dispatchers.IO) {
                     GlzHubManager.beginEnrollment(prefs, client)

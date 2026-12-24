@@ -1503,11 +1503,11 @@ async function saveDeviceSettings(syncToTv = true) {
 
 function showAppTypeNote(device) {
   const chosen = $("#appType").value;
-  const now = runsPhoneApp(device) ? "mobile" : "tv";
-  const names = { tv: "TV app", mobile: "phone app" };
-  $("#appTypeNote").textContent = chosen === "auto" || chosen === now
-    ? `It has the ${names[now]} now.`
-    : `It has the ${names[now]} now. Its next update brings the ${names[chosen]}.`;
+  const file = runsPhoneApp(device) ? "phone" : "TV";
+  // From 1.53.4.25 one app has both layouts; before that the other one came with the next update.
+  $("#appTypeNote").textContent = chosen === "auto"
+    ? `It has the ${file} file, so it shows the ${file} layout.`
+    : `Shows the ${chosen === "mobile" ? "phone" : "TV"} layout. Apps before 1.53.4.25 need an update first.`;
 }
 $("#appType").addEventListener("change", () => {
   const device = state.devices.find((item) => item.id === $("#deviceId").value);

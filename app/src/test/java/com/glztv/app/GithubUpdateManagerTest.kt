@@ -236,9 +236,9 @@ class GithubUpdateManagerTest {
     }
 
     @Test
-    fun theHubDecidesWhichAppADeviceGetsExceptOnTvHardware() {
-        fun phone(hub: String?, installed: Boolean, tv: Boolean = false) = DeviceFormFactor.wantsPhoneApp(hub, installed, tv)
-        assertTrue(phone("mobile", installed = false)) // a phone that got the TV app
+    fun theChoiceDecidesTheLayoutExceptOnTvHardware() {
+        fun phone(hub: String?, installed: Boolean, tv: Boolean = false) = DeviceFormFactor.showsPhoneLayout(hub, installed, tv)
+        assertTrue(phone("mobile", installed = false)) // a phone that got the TV file
         assertFalse(phone("tv", installed = true))
         listOf(null, "auto").forEach {
             assertTrue(phone(it, installed = true))

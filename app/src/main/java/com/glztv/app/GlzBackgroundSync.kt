@@ -51,7 +51,7 @@ class GlzSyncWorker(
             PlaylistRepository(applicationContext, preferences, client).load(forceRefresh = true)
             EpgRepository(applicationContext, preferences, client).load(forceRefresh = true)
             val updateChannel = GithubUpdateManager.UpdateChannel.from(prefs.getString("update_channel", null))
-            val phoneApp = DeviceFormFactor.wantsPhoneApp(applicationContext, prefs.getString(GlzHubManager.APP_TYPE, null))
+            val phoneApp = DeviceFormFactor.updatesWithPhoneFile(applicationContext)
             GithubUpdateManager.check(client, updateChannel, isMobileBuild = phoneApp)?.let { update ->
                 prefs.edit()
                     .putString("background_update_version", update.version)
