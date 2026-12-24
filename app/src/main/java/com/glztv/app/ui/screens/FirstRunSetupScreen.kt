@@ -89,7 +89,10 @@ fun FirstRunSetupScreen(
     onPollEnrollment: suspend () -> Boolean,
     onInitialSync: suspend ((Int, String) -> Unit) -> String,
     onComplete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialAppType: String = if (BuildConfig.IS_MOBILE) "mobile" else "tv",
+    onAppTypeSelected: (String) -> Unit = {},
+    onSwitchApp: suspend () -> String = { "" }
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val viewport = LocalTvViewport.current
@@ -102,7 +105,10 @@ fun FirstRunSetupScreen(
             onPollEnrollment = onPollEnrollment,
             onInitialSync = onInitialSync,
             onComplete = onComplete,
-            modifier = modifier
+            modifier = modifier,
+            initialAppType = initialAppType,
+            onAppTypeSelected = onAppTypeSelected,
+            onSwitchApp = onSwitchApp
         )
         return
     }
@@ -119,6 +125,28 @@ fun FirstRunSetupScreen(
     var syncProgress by remember { mutableStateOf(0) }
     var syncStatus by remember { mutableStateOf("Preparing your GLZ TV experience…") }
     var syncDone by remember { mutableStateOf(false) }
+
+    // Asked once, before pairing. TV hardware needs no question, and a paired device has its type in the Hub.
+    val asksAppType = !isAlreadyEnrolled && !com.glztv.app.DeviceFormFactor.isTelevision(context)
+    var appType by remember { mutableStateOf(initialAppType) }
+    var switchStatus by remember { mutableStateOf<String?>(null) }
+    var switching by remember { mutableStateOf(false) }
+    val chooseAppType: (String) -> Unit = { type ->
+        // A pairing code already asked for carries the earlier answer.
+        if (type != appType) pairingCode = null
+        appType = type
+        switchStatus = null
+        onAppTypeSelected(type)
+    }
+    val switchApp: () -> Unit = {
+        if (!switching) scope.launch {
+            onAppTypeSelected(appType)
+            switching = true
+            switchStatus = "Getting the app…"
+            switchStatus = runCatching { onSwitchApp() }.getOrElse { it.message.orEmpty() }
+            switching = false
+        }
+    }
 
     val primaryFocus = remember { FocusRequester() }
 
@@ -309,7 +337,14 @@ fun FirstRunSetupScreen(
                                 selectedLang = it
                                 onLanguageSelected(it)
                             },
-                            onContinue = { step = SetupStep.Pairing },
+                            appType = appType.takeIf { asksAppType },
+                            switchStatus = switchStatus,
+                            onSelectAppType = chooseAppType,
+                            onSwitchApp = switchApp,
+                            onContinue = {
+                                if (asksAppType) onAppTypeSelected(appType)
+                                step = SetupStep.Pairing
+                            },
                             onSkip = onComplete
                         )
 
@@ -356,6 +391,10 @@ private fun WelcomeStepPane(
     selectedLang: String,
     primaryFocus: FocusRequester,
     onSelectLanguage: (String) -> Unit,
+    appType: String?,
+    switchStatus: String?,
+    onSelectAppType: (String) -> Unit,
+    onSwitchApp: () -> Unit,
     onContinue: () -> Unit,
     onSkip: () -> Unit
 ) {
@@ -392,7 +431,8 @@ private fun WelcomeStepPane(
                 }
             }
 
-            Row(
+            // The TV or phone question needs this room, or it pushes Continue off the card.
+            if (appType == null) Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -421,6 +461,28 @@ private fun WelcomeStepPane(
                     onClick = { onSelectLanguage("es") },
                     accent = accent
                 )
+            }
+            if (appType != null) {
+                Text(
+                    text = "This device is a",
+                    color = GoogleTvTokens.TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlzSectionActionButton(label = "TV", primary = appType == "tv", onClick = { onSelectAppType("tv") }, accent = accent)
+                    GlzSectionActionButton(label = "Phone", primary = appType == "mobile", onClick = { onSelectAppType("mobile") }, accent = accent)
+                    if ((appType == "mobile") != BuildConfig.IS_MOBILE) {
+                        GlzSectionActionButton(
+                            label = if (appType == "mobile") "Get the phone app" else "Get the TV app",
+                            onClick = onSwitchApp,
+                            accent = accent
+                        )
+                    }
+                }
+                switchStatus?.takeIf { it.isNotBlank() }?.let {
+                    Text(text = it, color = GoogleTvTokens.TextSecondary, fontSize = 13.sp)
+                }
             }
         }
 

@@ -200,6 +200,7 @@ test('POST /api/v1/enrollment/claim requires a TV playlist and persists assigned
   const OWNER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const PLAYLIST_ID = '11111111-1111-4111-8111-111111111111';
   let insertedDevice = null;
+  let enrolled = { platform: 'android-tv', app_version: '1.50.5.11' };
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -216,9 +217,8 @@ test('POST /api/v1/enrollment/claim requires a TV playlist and persists assigned
         pairing_code: 'ABCD1234',
         installation_id: 'inst-1',
         token_hash: 'hash-1',
-        platform: 'android-tv',
         model: 'Chromecast',
-        app_version: '1.50.5.11',
+        ...enrolled,
         expires_at: new Date(Date.now() + 600_000).toISOString()
       }]), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -260,4 +260,20 @@ test('POST /api/v1/enrollment/claim requires a TV playlist and persists assigned
   assert.equal(okRes.status, 201);
   assert.equal(insertedDevice?.assigned_playlist_id, PLAYLIST_ID);
   assert.equal(insertedDevice?.guest_name, 'Viewer');
+
+  // The type chosen in setup is kept when it differs from the app the device runs
+  for (const [platform, app_version, type] of [
+    ['Android Mobile', '1.53.4.20', 'mobile'],
+    ['Android Mobile', '1.53.4.20-mob', 'auto'],
+    ['Android TV', '1.53.4.20-mob', 'tv'],
+    ['Android TV', '1.53.4.20', 'auto']
+  ]) {
+    enrolled = { platform, app_version };
+    await worker.fetch(new Request('https://hub.example/api/v1/enrollment/claim', {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({ pairingCode: 'ABCD1234', name: 'Phone', assignedPlaylistId: PLAYLIST_ID })
+    }), env, { waitUntil() {} });
+    assert.equal(insertedDevice.schedule_rules.app_type, type, `${platform} ${app_version}`);
+  }
 });

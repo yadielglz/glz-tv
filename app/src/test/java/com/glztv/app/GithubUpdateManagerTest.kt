@@ -248,6 +248,16 @@ class GithubUpdateManagerTest {
     }
 
     @Test
+    fun theTypeChosenInSetupGoesWithThePairingRequest() {
+        assertEquals("Android Mobile", GlzHubManager.enrollmentPlatform("mobile", installedIsPhoneApp = false))
+        assertEquals("Android TV", GlzHubManager.enrollmentPlatform("tv", installedIsPhoneApp = true))
+        listOf(null, "auto").forEach {
+            assertEquals("Android Mobile", GlzHubManager.enrollmentPlatform(it, installedIsPhoneApp = true))
+            assertEquals("Android TV", GlzHubManager.enrollmentPlatform(it, installedIsPhoneApp = false))
+        }
+    }
+
+    @Test
     fun eachDevicePicksItsOwnFileFromTheSharedRelease() {
         val both = listOf(
             "GLZ-TV-Mobile-1.53.4.20.apk", "GLZ-TV-Mobile-1.53.4.20.apk.sha256",

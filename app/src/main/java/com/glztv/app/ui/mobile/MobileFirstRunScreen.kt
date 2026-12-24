@@ -116,7 +116,10 @@ fun MobileFirstRunScreen(
     onPollEnrollment: suspend () -> Boolean,
     onInitialSync: suspend ((Int, String) -> Unit) -> String,
     onComplete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialAppType: String = if (BuildConfig.IS_MOBILE) "mobile" else "tv",
+    onAppTypeSelected: (String) -> Unit = {},
+    onSwitchApp: suspend () -> String = { "" }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
@@ -142,6 +145,28 @@ fun MobileFirstRunScreen(
         mutableStateOf(if (isEs) "Preparando tu experiencia GlzTV…" else "Preparing your GlzTV experience…")
     }
     var syncDone by remember { mutableStateOf(false) }
+
+    // Asked once, before pairing. TV hardware needs no question, and a paired device has its type in the Hub.
+    val asksAppType = !isAlreadyEnrolled && !com.glztv.app.DeviceFormFactor.isTelevision(context)
+    var appType by remember { mutableStateOf(initialAppType) }
+    var switchStatus by remember { mutableStateOf<String?>(null) }
+    var switching by remember { mutableStateOf(false) }
+    val chooseAppType: (String) -> Unit = { type ->
+        // A pairing code already asked for carries the earlier answer.
+        if (type != appType) pairingCode = null
+        appType = type
+        switchStatus = null
+        onAppTypeSelected(type)
+    }
+    val switchApp: () -> Unit = {
+        if (!switching) scope.launch {
+            onAppTypeSelected(appType)
+            switching = true
+            switchStatus = if (isEs) "Buscando la app…" else "Getting the app…"
+            switchStatus = runCatching { onSwitchApp() }.getOrElse { it.message.orEmpty() }
+            switching = false
+        }
+    }
 
     suspend fun requestNewCode() {
         pairingLoading = true
@@ -348,7 +373,14 @@ fun MobileFirstRunScreen(
                         selectedLang = lang
                         onLanguageSelected(lang)
                     },
-                    onContinue = { step = MobileSetupStep.Activate },
+                    appType = appType.takeIf { asksAppType },
+                    switchStatus = switchStatus,
+                    onSelectAppType = chooseAppType,
+                    onSwitchApp = switchApp,
+                    onContinue = {
+                        if (asksAppType) onAppTypeSelected(appType)
+                        step = MobileSetupStep.Activate
+                    },
                     onSkip = onComplete
                 )
 
@@ -413,6 +445,10 @@ private fun MobileWelcomeStep(
     selectedLang: String,
     isEs: Boolean,
     onSelectLanguage: (String) -> Unit,
+    appType: String?,
+    switchStatus: String?,
+    onSelectAppType: (String) -> Unit,
+    onSwitchApp: () -> Unit,
     onContinue: () -> Unit,
     onSkip: () -> Unit
 ) {
@@ -484,6 +520,39 @@ private fun MobileWelcomeStep(
                         onClick = { onSelectLanguage("es") },
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            if (appType != null) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isEs) "Este dispositivo es" else "This device is a",
+                        color = DtvChrome.SecondaryText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MobileLanguageCard(if (isEs) "Teléfono" else "Phone", appType == "mobile", { onSelectAppType("mobile") }, Modifier.weight(1f))
+                        MobileLanguageCard("TV", appType == "tv", { onSelectAppType("tv") }, Modifier.weight(1f))
+                    }
+                    if ((appType == "mobile") != BuildConfig.IS_MOBILE) {
+                        Text(
+                            text = when {
+                                !switchStatus.isNullOrBlank() -> switchStatus
+                                appType == "mobile" -> if (isEs) "Tiene la app de TV." else "It has the TV app."
+                                else -> if (isEs) "Tiene la app de teléfono." else "It has the phone app."
+                            },
+                            color = DtvChrome.SecondaryText,
+                            fontSize = 14.sp
+                        )
+                        MobileTextButton(
+                            label = when {
+                                appType == "mobile" -> if (isEs) "Obtener la app de teléfono" else "Get the phone app"
+                                else -> if (isEs) "Obtener la app de TV" else "Get the TV app"
+                            },
+                            onClick = onSwitchApp
+                        )
+                    }
                 }
             }
 

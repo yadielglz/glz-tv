@@ -551,6 +551,7 @@ async function claimEnrollment(request: Request, env: Env): Promise<Response> {
       platform: enrollment.platform,
       model: enrollment.model,
       app_version: enrollment.app_version,
+      schedule_rules: { app_type: enrolledAppType(enrollment.platform, enrollment.app_version) },
       site_id: siteId,
       assigned_playlist_id: assignedPlaylistId,
       box_group_id: boxGroupId,
@@ -587,6 +588,13 @@ function normalizeAppLanguage(value: unknown): string {
 /** Which app an Android device should run: "auto" keeps whichever one is installed. */
 function normalizeAppType(value: unknown): string {
   return value === "tv" || value === "mobile" ? value : "auto";
+}
+
+/** The type chosen in the app's setup. Only what differs from the app it runs is kept: "auto" follows the app. */
+function enrolledAppType(platform: unknown, appVersion: unknown): string {
+  const phoneApp = /-mob/i.test(String(appVersion ?? ""));
+  if (platform === "Android Mobile") return phoneApp ? "auto" : "mobile";
+  return platform === "Android TV" && phoneApp ? "tv" : "auto";
 }
 
 function enrichDeviceRecord(d: Record<string, unknown>): Record<string, unknown> {

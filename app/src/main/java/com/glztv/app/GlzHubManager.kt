@@ -157,13 +157,17 @@ object GlzHubManager {
         return true
     }
 
+    /** What was chosen in setup, or else the app that is installed. The Hub keeps it as the device's type. */
+    internal fun enrollmentPlatform(appType: String?, installedIsPhoneApp: Boolean): String =
+        if (appType == "mobile" || (appType != "tv" && installedIsPhoneApp)) "Android Mobile" else "Android TV"
+
     fun beginEnrollment(
         prefs: SharedPreferences,
         client: OkHttpClient
     ): String {
         val payload = JSONObject()
             .put("installationId", installationId(prefs))
-            .put("platform", if (BuildConfig.IS_MOBILE) "Android Mobile" else "Android TV")
+            .put("platform", enrollmentPlatform(prefs.getString(APP_TYPE, null), BuildConfig.IS_MOBILE))
             .put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
             .put("appVersion", BuildConfig.VERSION_NAME)
         val response = client.newCall(

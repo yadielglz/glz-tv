@@ -2406,6 +2406,12 @@ internal fun TvScreen(
                 appLanguage = lang
                 onLanguageChanged(lang)
             },
+            initialAppType = remember { DeviceFormFactor.suggestedAppType(context, prefs.getString(GlzHubManager.APP_TYPE, null)) },
+            onAppTypeSelected = { type -> prefs.edit().putString(GlzHubManager.APP_TYPE, type).apply() },
+            onSwitchApp = {
+                val message = checkForAppUpdate()
+                if (availableUpdate == null) message else prepareAppUpdate(installNow = true)
+            },
             onBeginEnrollment = {
                 withContext(Dispatchers.IO) {
                     GlzHubManager.beginEnrollment(prefs, client)

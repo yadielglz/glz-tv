@@ -21,6 +21,14 @@ object DeviceFormFactor {
     fun isMobileExperience(context: Context): Boolean =
         BuildConfig.IS_MOBILE && !isTelevision(context)
 
+    /** What setup suggests before anyone chose: "mobile" on a phone, even one that got the TV app. */
+    fun suggestedAppType(context: Context, chosen: String?): String {
+        if (chosen == "mobile" || chosen == "tv") return chosen
+        val pm = context.packageManager
+        val phone = !isTelevision(context) && (BuildConfig.IS_MOBILE || pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY))
+        return if (phone) "mobile" else "tv"
+    }
+
     /** Whether updates should bring the phone app: a phone that got the TV app is moved over from GLZ Hub. */
     fun wantsPhoneApp(context: Context, hubAppType: String?): Boolean =
         wantsPhoneApp(hubAppType, BuildConfig.IS_MOBILE, isTelevision(context))
