@@ -4,8 +4,8 @@
   "description": "Centralized device management, device groups, playlist studio, home branding, and XMLTV EPG schedule editor for GLZ TV.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#060b14",
-  "theme_color": "#0ea5e9",
+  "background_color": "#0f3d3e",
+  "theme_color": "#0a2c2f",
   "orientation": "any",
   "icons": [
     {
