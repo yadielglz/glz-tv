@@ -6,7 +6,7 @@ import GlzTVCore
 @MainActor
 final class AppState: ObservableObject {
     static let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.53.4.15"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.53.4.20"
     }()
 
     let client = GlzHubClient()

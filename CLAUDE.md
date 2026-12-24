@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.4.15` (codename `caribe`)  
+**Current Version:** `v1.53.4.20` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,7 +13,7 @@
 
 ## 2. Recent Changes
 
-### Unreleased: phone bars, one release for everything
+### `v1.53.4.20`: phone bars, one release for everything
 - **System bars (phones):** the phone build uses `Theme.GlzTv.Phone` (picked in `app/build.gradle`). The TV theme's `windowFullscreen` reports a status bar of zero height, so padding did nothing. `PhoneBars` in `MainActivity.kt` draws edge to edge; every full-page phone screen or bottom panel needs `statusBarsPadding()`/`navigationBarsPadding()`.
 - **One release:** `android-release.yml` builds TV, phone and Roku for one version (no `-mob` input any more) and starts the Apple TV build, which attaches its file when GitHub has a Mac free. The phone file is `GLZ-TV-Mobile-<version>.apk`; TVs up to 1.53.4.15 take the first `.apk` listed, so never give it a name that sorts before `GLZ-TV-<version>.apk`. `apkFor` in `GithubUpdateManager.kt` picks the file for the device.
 - **TV or phone, per device:** Hub → device → App updates → "This device is a" (`app_type` in `schedule_rules`, sent as `appType`). It decides which app the next update brings (`wantsPhoneApp`), even at the same version; TV hardware always gets the TV app. The default follows the installed app. Setup asks the same before pairing (not on TV hardware) and sends the answer as the enrollment's `platform`.
