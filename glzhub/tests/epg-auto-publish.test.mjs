@@ -191,9 +191,9 @@ test("orderEpgSourceUrlsForWorker prioritizes GLZ Master EPG first, then fresh W
     "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
   ]);
   assert.equal(ordered[0], "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz");
-  assert.equal(ordered[1], "https://storage.cablerebel.com/eee/files/utc.xml.gz");
-  assert.equal(ordered[2], "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz");
-  assert.equal(ordered[3], "https://vcicio.github.io/US-EPG/merged_epg.xml.gz");
+  assert.equal(ordered[1], "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz");
+  assert.equal(ordered[2], "https://vcicio.github.io/US-EPG/merged_epg.xml.gz");
+  assert.equal(ordered[3], "https://storage.cablerebel.com/eee/files/utc.xml.gz"); // after the good ones: often hours off
   assert.ok(ordered.slice(4).includes("https://epg.starlite.best/utc.xml.gz"));
   assert.ok(ordered.slice(4).includes("https://epg.tvnow.best/utc.xml.gz"));
 });

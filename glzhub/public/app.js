@@ -1,4 +1,4 @@
-import { channelsWithListings, epgPublishReport } from "./epg-report.js";
+import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
 
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
@@ -5857,8 +5857,8 @@ function setEpgDocument(doc, message, { published = false } = {}) {
 const GLZ_MASTER_EPG_URL = "https://github.com/yadielglz/glz-tv/releases/download/epg-live/glz-master-epg.xml.gz";
 const DEFAULT_SMART_EPG_URLS = [
   GLZ_MASTER_EPG_URL,
-  "https://storage.cablerebel.com/eee/files/utc.xml.gz",
-  "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
+  "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
+  "https://storage.cablerebel.com/eee/files/utc.xml.gz"
 ].join("\n");
 
 let managedEpgRead = 0;
@@ -6709,6 +6709,8 @@ async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, n
     }
   };
 
+  // Per channel: what is on when, by start and title, to drop repeats and spot stacked schedules.
+  const spansByEntry = new Map();
   const processProgrammeBlock = (block, epgKey, progRawCh) => {
     const itemIds = epgKeyToItems.get(epgKey);
     if (!itemIds || !itemIds.size) return;
@@ -6722,6 +6724,13 @@ async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, n
     for (const itemId of itemIds) {
       const entry = candidatesByItem.get(itemId)?.get(epgKey);
       if (!entry) continue;
+      let spans = spansByEntry.get(entry);
+      if (!spans) { spans = new Map(); spansByEntry.set(entry, spans); }
+      if (startMs > 0) {
+        const key = `${startMs}|${/<title[^>]*>([^<]*)/.exec(trimmed)?.[1] ?? ""}`;
+        if (spans.has(key)) continue;
+        spans.set(key, { start: startMs, stop: stopMs });
+      }
       const outBlock = progRawCh !== entry.targetCanonicalId
         ? clientRewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
         : trimmed;
@@ -6802,6 +6811,7 @@ async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, n
   for (const [itemId, candMap] of candidatesByItem.entries()) {
     let winner = null;
     for (const cand of candMap.values()) {
+      if (isStackedSchedule([...(spansByEntry.get(cand)?.values() ?? [])])) cand.programmes = [];
       if (!winner) { winner = cand; continue; }
       const wHas = winner.programmes.length > 0;
       const cHas = cand.programmes.length > 0;
@@ -6824,7 +6834,7 @@ async function clientStreamFilterEpgUrls(items, urls, onProgress) {
   const rankUrl = (u) => {
     const l = String(u || "").toLowerCase();
     if (l.includes("glz-master-epg.xml")) return 0;
-    if (l.includes("cablerebel.com")) return 1;
+    if (l.includes("cablerebel.com")) return 6; // Many of its channels are hours off.
     if (l.includes("epg_ripper_us2") || l.includes("epg_ripper_us_sports1")) return 2;
     if (l.includes("vcicio.github.io") || l.includes("merged_epg") || l.includes("us_locals1")) return 4;
     if (l.includes("epg.tvnow.best") || l.includes("epg.starlite.best")) return 9;

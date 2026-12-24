@@ -13,6 +13,10 @@
 
 ## 2. Recent Changes
 
+### Guide sources (after 1.53.4.20, Hub and feed only)
+- **CableRebel is the last source everywhere** (`MASTER_EPG_SOURCES`, `orderEpgSourceUrlsForWorker`, `rankUrl` in `app.js`): a third of its channels carry several schedules on top of each other (TBS) and others are hours off (WFTV by 5). epgshare01 had none of that.
+- **Stacked schedules are refused** in all three guide builders (`cleanSchedule` in `build-master-epg.mjs`, `isStackedSchedule` in `roku-guide.ts` and `epg-report.js`; same rule, keep in step): the channel is taken from the next source instead. The master feed keeps a local station from epgshare only if CableRebel lists it, to stay small enough for the Worker.
+
 ### `v1.53.4.20`: phone bars, one release for everything
 - **System bars (phones):** the phone build uses `Theme.GlzTv.Phone` (picked in `app/build.gradle`). The TV theme's `windowFullscreen` reports a status bar of zero height, so padding did nothing. `PhoneBars` in `MainActivity.kt` draws edge to edge; every full-page phone screen or bottom panel needs `statusBarsPadding()`/`navigationBarsPadding()`.
 - **One release:** `android-release.yml` builds TV, phone and Roku for one version (no `-mob` input any more) and starts the Apple TV build, which attaches its file when GitHub has a Mac free. The phone file is `GLZ-TV-Mobile-<version>.apk`; TVs up to 1.53.4.15 take the first `.apk` listed, so never give it a name that sorts before `GLZ-TV-<version>.apk`. `apkFor` in `GithubUpdateManager.kt` picks the file for the device.

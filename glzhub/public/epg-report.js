@@ -50,3 +50,14 @@ export function channelsWithListings(xml, now = Date.now()) {
   }
   return ids;
 }
+
+/** Several schedules on top of each other on one channel; same rule as in src/roku-guide.ts. */
+export function isStackedSchedule(spans) {
+  let end = 0;
+  let overlaps = 0;
+  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+    if (end - span.start > 5 * 60_000) overlaps++;
+    end = Math.max(end, span.stop);
+  }
+  return overlaps > spans.length * 0.1;
+}

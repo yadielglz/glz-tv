@@ -328,15 +328,30 @@ export function parseMasterEpgGeneratedAt(manifest: unknown, nowMs = Date.now())
 }
 
 /**
+ * Whether a channel's programmes are several schedules on top of each other (some sources do that): more than one
+ * in ten starts while an earlier one is still on. Such a channel is better taken from the next source.
+ */
+export function isStackedSchedule(spans: Array<{ start: number; stop: number }>): boolean {
+  let end = 0;
+  let overlaps = 0;
+  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+    if (end - span.start > 5 * 60_000) overlaps++;
+    end = Math.max(end, span.stop);
+  }
+  return overlaps > spans.length * 0.1;
+}
+
+/**
  * Prioritizes the compact pre-compiled GLZ Master EPG (built every 4h on GitHub Actions
- * from CableRebel + epgshare01 US2/US_LOCALS1/US_SPORTS1/MX1/CA2/ES1/UK1), followed by
- * fast Worker-friendly feeds, ahead of oversized raw feeds and legacy stale hosts.
+ * from epgshare01 US2/US_LOCALS1/US_SPORTS1/MX1/CA2/ES1/UK1, gaps from CableRebel), followed by
+ * fast Worker-friendly feeds, ahead of oversized raw feeds and legacy stale hosts. CableRebel comes after the
+ * good ones: many of its channels are hours off.
  */
 export function orderEpgSourceUrlsForWorker(urls: string[]): string[] {
   const rank = (url: string): number => {
     const lower = String(url || "").toLowerCase();
     if (lower.includes("glz-master-epg.xml")) return 0;
-    if (lower.includes("cablerebel.com")) return 1;
+    if (lower.includes("cablerebel.com")) return 6;
     if (lower.includes("epg_ripper_us2") || lower.includes("epg_ripper_us_sports1")) return 2;
     if (lower.includes("epg.tvnow.best") || lower.includes("epg.starlite.best")) return 9;
     if (lower.includes("vcicio.github.io") || lower.includes("merged_epg") || lower.includes("us_locals1")) return 5;

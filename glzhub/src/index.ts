@@ -38,6 +38,7 @@ import {
   GLZ_MASTER_EPG_URL,
   isEpgHeaderStale,
   lineupChannels,
+  isStackedSchedule,
   orderEpgSourceUrlsForWorker,
   parseMasterEpgGeneratedAt,
   projectGuide,
@@ -3181,8 +3182,8 @@ const DEFAULT_CHANNEL_POOL_SOURCES: ChannelPoolSource[] = [
     m3uUrl: "https://starlite.best/api/list/mygbb8/167848/m3u8/livetv",
     epgUrls: [
       GLZ_MASTER_EPG_URL,
-      "https://storage.cablerebel.com/eee/files/utc.xml.gz",
-      "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
+      "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
+      "https://storage.cablerebel.com/eee/files/utc.xml.gz"
     ],
     enabled: true
   }
@@ -3996,7 +3997,8 @@ async function streamFilterXmlTvFromUrl(
     }
   };
 
-  const seenProgrammeStarts = new WeakMap<string[], Set<number>>();
+  // Per channel: what is on when, by start and title, to drop repeats and spot stacked schedules.
+  const spansByEntry = new WeakMap<MatchedItemEntry, Map<string, { start: number; stop: number }>>();
   const processProgrammeBlock = (block: string, epgKey: string, progRawCh: string) => {
     const itemIds = epgKeyToItems.get(epgKey);
     if (!itemIds || !itemIds.size) return;
@@ -4010,12 +4012,12 @@ async function streamFilterXmlTvFromUrl(
     for (const itemId of itemIds) {
       const entry = candidatesByItem.get(itemId)?.get(epgKey);
       if (!entry) continue;
-      // Some sources list the same programme twice (or repeat a channel's schedule); keep one per start.
-      let seen = seenProgrammeStarts.get(entry.programmes);
-      if (!seen) { seen = new Set<number>(); seenProgrammeStarts.set(entry.programmes, seen); }
+      let spans = spansByEntry.get(entry);
+      if (!spans) { spans = new Map(); spansByEntry.set(entry, spans); }
       if (startMs > 0) {
-        if (seen.has(startMs)) continue;
-        seen.add(startMs);
+        const key = `${startMs}|${/<title[^>]*>([^<]*)/.exec(trimmed)?.[1] ?? ""}`;
+        if (spans.has(key)) continue;
+        spans.set(key, { start: startMs, stop: stopMs });
       }
       const outBlock = progRawCh !== entry.targetCanonicalId
         ? rewriteXmlTagAttr(trimmed, "channel", entry.targetCanonicalId)
@@ -4110,6 +4112,7 @@ async function streamFilterXmlTvFromUrl(
   for (const [itemId, candMap] of candidatesByItem.entries()) {
     let winner: MatchedItemEntry | null = null;
     for (const cand of candMap.values()) {
+      if (isStackedSchedule([...(spansByEntry.get(cand)?.values() ?? [])])) cand.programmes = [];
       if (!winner) {
         winner = cand;
         continue;

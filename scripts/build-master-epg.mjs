@@ -14,15 +14,17 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { gzipSync } from "node:zlib";
 
+// Best data first: a channel is taken whole from the first source that has it. CableRebel is last because about a
+// third of its channels carry several schedules on top of each other, and others are hours off (WFTV by 5).
 export const MASTER_EPG_SOURCES = [
-  { id: "cablerebel", url: "https://storage.cablerebel.com/eee/files/utc.xml.gz", priority: 1 },
-  { id: "us2", url: "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz", priority: 2 },
-  { id: "us_sports1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz", priority: 3 },
-  { id: "us_locals1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_LOCALS1.xml.gz", priority: 4 },
-  { id: "mx1", url: "https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz", priority: 5 },
-  { id: "ca2", url: "https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz", priority: 6 },
-  { id: "es1", url: "https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz", priority: 7 },
-  { id: "uk1", url: "https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz", priority: 8 }
+  { id: "us2", url: "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz", priority: 1 },
+  { id: "us_sports1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz", priority: 2 },
+  { id: "us_locals1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_LOCALS1.xml.gz", priority: 3 },
+  { id: "mx1", url: "https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz", priority: 4 },
+  { id: "ca2", url: "https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz", priority: 5 },
+  { id: "es1", url: "https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz", priority: 6 },
+  { id: "uk1", url: "https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz", priority: 7 },
+  { id: "cablerebel", url: "https://storage.cablerebel.com/eee/files/utc.xml.gz", priority: 8 }
 ];
 
 export const FALLBACK_US_SOURCE = {
@@ -335,6 +337,9 @@ const NETWORK_CANONICAL_ALIASES = new Map([
   ["espn2", "espn2"],
   ["espnu", "espnu"],
   ["espnews", "espnews"],
+  ["espnnews", "espnews"],
+  ["discoveryfamilia", "discoveryfamilia"],
+  ["discoveryfamiliaenespanol", "discoveryfamilia"],
   ["espndeportes", "espndeportes"],
   ["secnetwork", "secnetwork"],
   ["accnetwork", "accnetwork"],
@@ -364,6 +369,12 @@ const NETWORK_CANONICAL_ALIASES = new Map([
   ["sportsmanchannel", "sportsmanchannel"],
   ["pursuit", "pursuitchannel"],
   ["mavtv", "mavtv"]
+]);
+
+// Names the Hub knows a channel by when its source spells it differently.
+const EXTRA_NAMES = new Map([
+  ["espnews", "ESPN News"],
+  ["discoveryfamilia", "Discovery Familia"]
 ]);
 
 const NON_CALLSIGN_TOKENS = new Set([
@@ -557,6 +568,33 @@ function parseXmltvStampMs(raw) {
   const offHours = Number(digits.slice(0, 2)) || 0;
   const offMins = digits.length >= 4 ? (Number(digits.slice(2, 4)) || 0) : 0;
   return baseUtc - sign * (offHours * 60 + offMins) * 60_000;
+}
+
+/**
+ * One channel's programme blocks with exact repeats removed, or none at all when what is left is several
+ * schedules on top of each other: nobody can tell which one is right. The Hub has the same check
+ * (`isStackedSchedule` in roku-guide.ts and app.js).
+ */
+export function cleanSchedule(blocks) {
+  const seen = new Set();
+  const kept = [];
+  for (const block of blocks) {
+    const limit = block.indexOf(">");
+    const start = parseXmltvStampMs(fastExtractAttr(block, 0, limit, "start"));
+    const stop = parseXmltvStampMs(fastExtractAttr(block, 0, limit, "stop"));
+    const key = `${start}|${extractFirstTagText(block, "title")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push({ block, start, stop });
+  }
+  kept.sort((a, b) => a.start - b.start);
+  let end = 0;
+  let overlaps = 0;
+  for (const p of kept) {
+    if (end - p.start > 5 * 60_000) overlaps++;
+    end = Math.max(end, p.stop);
+  }
+  return overlaps > kept.length * 0.1 ? [] : kept.map((p) => p.block);
 }
 
 function formatXmltvUtc(ms) {
@@ -870,10 +908,10 @@ function scoreFeedPreference(epgId, displayNames, target, epgCountry) {
 /**
  * Streams a single upstream XMLTV URL, keeping:
  * 1. Top 5 candidate epgKeys per Starlite target (so empty-schedule stubs never steal matches!)
- * 2. Optional passthrough channels (for compact feeds like cablerebel/US2/US_SPORTS1/MX1)
+ * 2. Passthrough channels that `keepChannel` accepts
  *    so custom non-Starlite channels also live in the master EPG.
  */
-async function streamProcessFeed(source, index, completedTargetIds, keepAllChannels, nowMs) {
+async function streamProcessFeed(source, index, completedTargetIds, keepChannel, nowMs) {
   const { textStream, cleanup } = await openDecompressedStream(source.url, nowMs);
   const reader = textStream.getReader();
 
@@ -896,7 +934,7 @@ async function streamProcessFeed(source, index, completedTargetIds, keepAllChann
     if (!epgKey) return;
     const displayNames = fastExtractDisplayNames(block);
 
-    if (keepAllChannels && !passthroughChannels.has(epgKey)) {
+    if (keepChannel?.(epgRawId) && !passthroughChannels.has(epgKey)) {
       passthroughChannels.set(epgKey, { id: epgRawId, displayNames, progs: [] });
     }
 
@@ -1061,6 +1099,16 @@ async function streamProcessFeed(source, index, completedTargetIds, keepAllChann
     try { reader.releaseLock(); } catch {}
   }
 
+  let stacked = 0;
+  const clean = (entry) => {
+    const had = entry.progs.length;
+    entry.progs = cleanSchedule(entry.progs);
+    if (had && !entry.progs.length) stacked++;
+  };
+  for (const entry of passthroughChannels.values()) clean(entry);
+  for (const candMap of candidatesByTarget.values()) for (const cand of candMap.values()) clean(cand);
+  if (stacked) console.log(`[EPG] ${source.id}: ignored ${stacked} schedules with programmes on top of each other`);
+
   // Pick the best candidate WITH ACTUAL PROGRAMMES for each matched target
   const bestByTarget = new Map();
   for (const [targetId, candMap] of candidatesByTarget.entries()) {
@@ -1095,6 +1143,15 @@ export async function buildMasterEpg({
   const completedTargetIds = new Set();
   const passthroughMaster = new Map();
   const sourceReports = [];
+  const coveredNames = new Set();
+  /** What identifies a channel across sources: its callsigns, or else its network name, per coast. */
+  const stationNames = (p) => {
+    const callsigns = extractBroadcastCallsigns(p.id);
+    if (callsigns.length) return callsigns;
+    const { strict, alias } = canonicalShortEpgKeys(p.id);
+    const coast = /pacific|west/i.test(p.id) ? "west" : "";
+    return [strict, alias].filter(Boolean).map((k) => k + coast);
+  };
 
   let us2Ok = false;
   let usLocalsOk = false;
@@ -1103,14 +1160,19 @@ export async function buildMasterEpg({
 
   for (const source of sourcesToRun) {
     const t0 = Date.now();
-    // Keep passthrough channels only for compact primary feeds (NOT 58MB US_LOCALS1 which has 10k unused rural subchannels!)
-    const keepAll = source.id === "cablerebel" || source.id === "us2" || source.id === "us_sports1";
+    // From the big locals file only each station's main channel, not thousands of rural subchannels.
+    const keepChannel = {
+      us2: () => true,
+      us_sports1: () => true,
+      us_locals1: (id) => /^[KW][A-Z]{2,3}-(?:DT|CD)\.us_locals1$/.test(id),
+      cablerebel: () => true
+    }[source.id];
     try {
       const { bestByTarget, passthroughChannels } = await streamProcessFeed(
         source,
         index,
         completedTargetIds,
-        keepAll,
+        keepChannel,
         nowMs
       );
       if (source.id === "us2") us2Ok = true;
@@ -1129,13 +1191,25 @@ export async function buildMasterEpg({
         }
       }
 
+      // CableRebel lists the stations people watch; of the thousands in the locals file, only those are kept.
+      if (source.id === "cablerebel") {
+        const listed = new Set([...passthroughChannels.values()].flatMap((p) => extractBroadcastCallsigns(p.id)));
+        for (const [k, p] of passthroughMaster) {
+          if (k.endsWith(".us_locals1") && !extractBroadcastCallsigns(p.id).some((c) => listed.has(c))) passthroughMaster.delete(k);
+        }
+      }
+
       let passAdded = 0;
       for (const [k, p] of passthroughChannels.entries()) {
-        if (p.progs.length > 0 && !passthroughMaster.has(k)) {
+        // CableRebel only fills gaps: a second copy of a channel could win the match in the Hub.
+        const names = source.id === "cablerebel" ? stationNames(p) : [];
+        if (p.progs.length > 0 && !passthroughMaster.has(k) && !names.some((n) => coveredNames.has(n))) {
           passthroughMaster.set(k, p);
           passAdded++;
         }
       }
+
+      for (const p of passthroughMaster.values()) for (const n of stationNames(p)) coveredNames.add(n);
 
       const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
       console.log(`[EPG] ✓ ${source.id}: +${added} newly matched (${finalByTarget.size}/${starliteItems.length} total) · +${passAdded} passthrough · ${elapsed}s`);
@@ -1151,7 +1225,7 @@ export async function buildMasterEpg({
   if (!us2Ok || !usLocalsOk) {
     const t0 = Date.now();
     try {
-      const { bestByTarget } = await streamProcessFeed(FALLBACK_US_SOURCE, index, completedTargetIds, false, nowMs);
+      const { bestByTarget } = await streamProcessFeed(FALLBACK_US_SOURCE, index, completedTargetIds, null, nowMs);
       let added = 0;
       for (const [targetId, entry] of bestByTarget.entries()) {
         const prev = finalByTarget.get(targetId);
@@ -1197,6 +1271,8 @@ export async function buildMasterEpg({
     if (emittedChannels.has(k) || !p.progs.length) continue;
     emittedChannels.set(k, true);
     const names = [...new Set(p.displayNames.map((n) => decodeXmlEntities(n).trim()).filter(Boolean))].slice(0, 2);
+    const extraName = EXTRA_NAMES.get(canonicalShortEpgKeys(p.id).alias);
+    if (extraName && !names.includes(extraName)) names.push(extraName);
     const dnXml = names.map((n) => `<display-name>${escapeXml(n)}</display-name>`).join("");
     channelBlocks.push(`<channel id="${sanitizeXmlText(p.id)}">${dnXml}</channel>`);
     for (const compact of p.progs) programmeBlocks.push(compact);
