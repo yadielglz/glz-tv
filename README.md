@@ -79,7 +79,7 @@ Built on Cloudflare Workers, Supabase PostgreSQL, and Cloudflare R2 ([`glzhub/RE
   - Full M3U import/export, drag-and-drop channel ordering, channel number sorting, duplicate playlist cloning, and batch **"Add from Another Playlist"** or **"Add from Big Source Channel Pool"**.
 - **Smart Multi-Source EPG Engine & Automatic Publishing**:
   - Filters multi-megabyte gzipped Big EPG feeds down to only your playlist's channels, normalizes mismatched callsign/long `tvg-id` formats, prefers US East feeds, and stores lightweight per-playlist guides in R2.
-  - **Automatic EPG Publishing Across All Playlists**: Automatically clones or rebuilds EPG on playlist duplication, channel adds/edits/imports, playlist pushes, a **15-minute scheduled cron sweep**, and a one-click **"Publish EPG for All Playlists"** admin action.
+  - **Automatic EPG Publishing Across All Playlists**: Automatically clones or rebuilds EPG on playlist duplication, channel adds/edits/imports, playlist pushes, a **5-minute scheduled cron sweep**, and a one-click **"Publish EPG for All Playlists"** admin action.
 - **Live Events Auto-Ingest & Stream Health Checks**: 15-minute cron checks active live event feeds against ESPN schedules and verifies stream availability.
 - **Built-in Web Live Player & Google Cast**: Stream any managed playlist in the Hub browser with HLS/MP4 playback, live caption switching, and Chromecast / Google TV casting.
 - **TMDB Movie Catalog**: Search TMDB metadata (posters, backdrops, runtime, genres, synopsis) and publish movies/series to every paired platform.

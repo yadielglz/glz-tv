@@ -4757,7 +4757,7 @@ async function addPoolChannelsToPlaylistsHandler(
 }
 
 /**
- * Defers automatic EPG rebuilding to the scheduled 15-minute `performAutoEpgPublishSweep` cron invocation
+ * Defers automatic EPG rebuilding to the scheduled 5-minute `performAutoEpgPublishSweep` cron invocation
  * rather than streaming/gunzipping multi-megabyte XMLTV feeds inside the HTTP request's `ctx.waitUntil()` CPU quota.
  * Because callers already bumped `playlists.updated_at`, `evaluatePlaylistEpgNeed` automatically selects the
  * playlist (`reason: "missing" | "playlist_updated"`) on the next cron sweep.
@@ -4789,7 +4789,7 @@ function queuePlaylistAutoEpgRebuild(
 // One per run: Cloudflare stops a run after about 2 s of CPU, and the TVs are only told at the end of it.
 const AUTO_EPG_MAX_PER_SWEEP = 1;
 /** Must match the second entry in wrangler.jsonc `triggers.crons`. */
-const AUTO_EPG_CRON = "5-59/15 * * * *";
+const AUTO_EPG_CRON = "2-59/5 * * * *";
 const AUTO_EPG_SWEEP_BUDGET_MS = 40_000;
 
 const AUTO_EPG_GUIDE_SELECT = "id,playlist_id,owner_id,source_url,updated_at,refresh_started_at,programme_count";
@@ -5437,7 +5437,7 @@ async function exportManagedGuide(
   ]);
   if (!rows[0]) return json({ error: "Guide not found." }, 404);
   const row = rows[0];
-  // Stale managed guides (>= 6h) are refreshed by the dedicated 15-minute `performAutoEpgPublishSweep` cron
+  // Stale managed guides (>= 6h) are refreshed by the dedicated 5-minute `performAutoEpgPublishSweep` cron
   // so device HTTP GET requests never exhaust Worker request CPU quota inside `ctx.waitUntil()`.
   void ctx;
 
