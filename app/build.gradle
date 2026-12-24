@@ -15,6 +15,8 @@ android {
         versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.4.15")
         def isMobileBuild = providers.gradleProperty("mobileBuild").map { it.toBoolean() }.getOrElse(false)
         buildConfigField "boolean", "IS_MOBILE", isMobileBuild.toString()
+        // Only TVs hide the system bars.
+        manifestPlaceholders = [appTheme: isMobileBuild ? "@style/Theme.GlzTv.Phone" : "@style/Theme.GlzTv"]
         // Internal codename for the 1.52+ look (ticker v2, OSD, top bar).
         buildConfigField "String", "CODENAME", "\"caribe\""
     }

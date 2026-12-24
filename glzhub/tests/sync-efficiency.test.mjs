@@ -217,6 +217,17 @@ test('device config returns inline commands and granular revisions, marking comm
   assert.notEqual(second.radioVersion, first.radioVersion);
 });
 
+test('device config says which app the device should run', async () => {
+  const appType = async () => (await (await run(new Request('https://hub.example/api/v1/devices/config', {
+    headers: { authorization: 'Bearer test-device-token' }
+  }))).json()).appType;
+  assert.equal(await appType(), 'auto');
+  state.device.schedule_rules = { app_type: 'mobile', update_channel: 'weekly' };
+  assert.equal(await appType(), 'mobile');
+  state.device.schedule_rules = { app_type: 'fridge' };
+  assert.equal(await appType(), 'auto');
+});
+
 test('radio station CRUD bumps device config_version without rotating force_refresh_token', async () => {
   const headers = { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' };
   const createRes = await run(new Request('https://hub.example/api/v1/admin/radio-stations', {

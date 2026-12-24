@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # starts the Apple TV build for the same release
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -91,16 +92,15 @@ jobs:
             echo "Version must use major.minor.patch[M][-suffix] format." >&2
             exit 1
           fi
-          is_mobile="false"
-          if [[ "$mobile_flag" == "M" || "$suffix" == "-M" || "$suffix" == -M-* || "$suffix" == "-m" || "$suffix" == -m-* || "$suffix" == "-mob" || "$suffix" == -mob-* || "$suffix" == "-mobile" || "$suffix" == -mobile-* ]]; then
-            is_mobile="true"
+          if [[ -n "$mobile_flag" || "${suffix,,}" =~ ^-(m|mob|mobile)(-|$) ]]; then
+            echo "The phone app ships in the regular release. Use the version without -mob." >&2
+            exit 1
           fi
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "code=$version_code" >> "$GITHUB_OUTPUT"
           echo "major=$roku_major" >> "$GITHUB_OUTPUT"
           echo "minor=$roku_minor" >> "$GITHUB_OUTPUT"
           echo "build=$roku_build" >> "$GITHUB_OUTPUT"
-          echo "is_mobile=$is_mobile" >> "$GITHUB_OUTPUT"
 
       - name: Restore signing keystore
         shell: bash
@@ -111,31 +111,35 @@ jobs:
           printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/glz-tv-release.jks"
           chmod 600 "$RUNNER_TEMP/glz-tv-release.jks"
 
-      - name: Build signed release APK
+      # TVs up to 1.53.4.15 install the first .apk GitHub lists in a release. The phone file is named to sort after
+      # the TV one and is uploaded after it; "Publish GitHub release" checks the order before anyone can see it.
+      - name: Build and verify signed TV and phone APKs
+        shell: bash
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/glz-tv-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease \
-            -PreleaseVersionName=${{ steps.version.outputs.name }} \
-            -PreleaseVersionCode=${{ steps.version.outputs.code }} \
-            -PmobileBuild=${{ steps.version.outputs.is_mobile }}
-
-      - name: Verify APK signature
-        shell: bash
+          VERSION: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -euo pipefail
-          apk="$(find app/build/outputs/apk -name '*release.apk' -type f -print -quit)"
-          test -n "$apk"
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose --print-certs "$apk"
-          cp "$apk" "GLZ-TV-${{ steps.version.outputs.name }}.apk"
-          sha256sum "GLZ-TV-${{ steps.version.outputs.name }}.apk" > "GLZ-TV-${{ steps.version.outputs.name }}.apk.sha256"
+          chmod +x gradlew
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          build() { # mobileBuild, versionName, file
+            rm -rf app/build/outputs/apk
+            ./gradlew assembleRelease -PreleaseVersionName="$2" -PreleaseVersionCode="$VERSION_CODE" -PmobileBuild="$1"
+            apk="$(find app/build/outputs/apk -name '*release.apk' -type f -print -quit)"
+            test -n "$apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/aapt2" dump badging "$apk" | grep -F "versionName='$2'"
+            cp "$apk" "$3"
+            sha256sum "$3" > "$3.sha256"
+          }
+          build false "$VERSION" "GLZ-TV-$VERSION.apk"
+          build true "$VERSION-mob" "GLZ-TV-Mobile-$VERSION.apk"
 
       - name: Inject version into Roku manifest
-        if: steps.version.outputs.is_mobile != 'true'
         shell: bash
         env:
           ROKU_MAJOR: ${{ steps.version.outputs.major }}
@@ -153,7 +157,6 @@ jobs:
           grep -E '^(major_version|minor_version|build_version|glz_version)=' roku/manifest
 
       - name: Build and test Roku package
-        if: steps.version.outputs.is_mobile != 'true'
         shell: bash
         working-directory: roku
         run: |
@@ -163,7 +166,6 @@ jobs:
           npm run build
 
       - name: Package Roku release artifact
-        if: steps.version.outputs.is_mobile != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -178,9 +180,11 @@ jobs:
           path: |
             GLZ-TV-${{ steps.version.outputs.name }}.apk
             GLZ-TV-${{ steps.version.outputs.name }}.apk.sha256
+            GLZ-TV-Mobile-${{ steps.version.outputs.name }}.apk
+            GLZ-TV-Mobile-${{ steps.version.outputs.name }}.apk.sha256
             Glz-TV-Roku-${{ steps.version.outputs.name }}.zip
             Glz-TV-Roku-${{ steps.version.outputs.name }}.zip.sha256
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Generate release notes
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
@@ -273,35 +277,49 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="v${{ steps.version.outputs.name }}"
-          apk="GLZ-TV-${{ steps.version.outputs.name }}.apk"
-          checksum="$apk.sha256"
-          roku_zip="Glz-TV-Roku-${{ steps.version.outputs.name }}.zip"
-          roku_checksum="$roku_zip.sha256"
-          assets=("$apk" "$checksum")
-          if [[ "${{ steps.version.outputs.is_mobile }}" != "true" ]]; then
-            assets+=("$roku_zip" "$roku_checksum")
-          fi
-          title="GLZ TV ${{ steps.version.outputs.name }}"
-          if [[ "${{ steps.version.outputs.is_mobile }}" == "true" ]]; then
-            title="GLZ TV Mobile ${{ steps.version.outputs.name }}"
-          fi
-          release_args=(--title "$title" --notes-file release-notes.md)
-          if [[ "${{ steps.version.outputs.is_mobile }}" == "true" || "${{ steps.version.outputs.name }}" == *-testing* || "${{ steps.version.outputs.name }}" == *-weekly* || "${{ steps.version.outputs.name }}" == *-biweekly* || "${{ steps.version.outputs.name }}" == *-monthly* || "${{ steps.version.outputs.name }}" == *-beta* || "${{ steps.version.outputs.name }}" == *-family* || "${{ steps.version.outputs.name }}" == *-rc* || "${{ steps.version.outputs.name }}" == *-mob* || "${{ steps.version.outputs.name }}" == *-mobile* ]]; then
-            release_args+=(--prerelease --latest=false)
+          tag="v$VERSION"
+          tv="GLZ-TV-$VERSION.apk"
+          phone="GLZ-TV-Mobile-$VERSION.apk"
+          roku="Glz-TV-Roku-$VERSION.zip"
+          release_args=(--title "GLZ TV $VERSION" --notes-file release-notes.md)
+          if [[ "$VERSION" =~ -(testing|weekly|biweekly|monthly|beta|family|rc) ]]; then
+            release_args+=(--prerelease)
+            latest=false
+          else
+            latest=true
           fi
 
+          # A draft first: nobody is offered a half-uploaded release.
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" "${release_args[@]}"
+            gh release edit "$tag" --draft "${release_args[@]}"
+            for old in "$tv" "$phone" "$roku"; do
+              gh release delete-asset "$tag" "$old" --yes 2>/dev/null || true
+              gh release delete-asset "$tag" "$old.sha256" --yes 2>/dev/null || true
+            done
           else
-            create_args=("$tag" "${assets[@]}" "${release_args[@]}")
-            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-              gh release create "${create_args[@]}" --verify-tag
-            else
-              gh release create "${create_args[@]}" --target "$GITHUB_SHA"
-            fi
+            create_args=("$tag" --draft "${release_args[@]}")
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then create_args+=(--verify-tag); else create_args+=(--target "$GITHUB_SHA"); fi
+            gh release create "${create_args[@]}"
           fi
+          gh release upload "$tag" "$tv" "$tv.sha256"
+          gh release upload "$tag" "$phone" "$phone.sha256" "$roku" "$roku.sha256"
+
+          first="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq ".[] | select(.tag_name == \"$tag\") | [.assets[].name | select(endswith(\".apk\"))][0]")"
+          if [[ "$first" != "$tv" ]]; then
+            echo "GitHub lists '$first' before the TV app, so older TVs would install it. Left as a draft." >&2
+            exit 1
+          fi
+          gh release edit "$tag" --draft=false --latest="$latest"
+
+      - name: Start the Apple TV build for this release
+        if: startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+        continue-on-error: true # the Android and Roku files are out already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: gh workflow run appletv-build.yml --ref "$GITHUB_REF_NAME" -f version="$VERSION" -f attach_release_tag="v$VERSION"

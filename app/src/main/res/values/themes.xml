@@ -7,4 +7,10 @@
         <item name="android:colorAccent">@color/orange</item>
         <item name="android:windowBackground">@color/ink</item>
     </style>
+    <!-- Phones keep their status and navigation bars; the app draws behind them and pads itself (see PhoneBars). -->
+    <style name="Theme.GlzTv.Phone" parent="Theme.GlzTv">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

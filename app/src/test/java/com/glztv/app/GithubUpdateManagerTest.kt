@@ -197,7 +197,7 @@ class GithubUpdateManagerTest {
     }
 
     @Test
-    fun mobileSuffixTagsStayIsolatedBetweenMobileAndTvBuilds() {
+    fun oldPhoneOnlyReleasesAreIgnored() {
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.37-M"))
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.35M"))
         assertTrue(GithubUpdateManager.isMobileTag("v1.48.5.36-mobile"))
@@ -205,41 +205,59 @@ class GithubUpdateManagerTest {
         assertFalse(GithubUpdateManager.isMobileTag("v1.48.5.37"))
         assertFalse(GithubUpdateManager.isMobileTag("v1.50.6.04"))
 
-        // TV builds must never match Mobile releases
+        // Releases with only a phone app in them, from before both shipped together
         UpdateChannel.values().forEach { channel ->
             assertFalse(
                 "TV ${channel.id} must ignore -M mobile tag",
-                GithubUpdateManager.matchesChannel("v1.48.5.37-M", channel, isMobileBuild = false)
+                GithubUpdateManager.matchesChannel("v1.48.5.37-M", channel)
             )
             assertFalse(
                 "TV ${channel.id} must ignore M mobile tag",
-                GithubUpdateManager.matchesChannel("v1.48.5.35M", channel, isMobileBuild = false)
+                GithubUpdateManager.matchesChannel("v1.48.5.35M", channel)
             )
             assertFalse(
                 "TV ${channel.id} must ignore -mobile tag",
-                GithubUpdateManager.matchesChannel("v1.48.5.36-mobile", channel, isMobileBuild = false)
+                GithubUpdateManager.matchesChannel("v1.48.5.36-mobile", channel)
             )
             assertFalse(
                 "TV ${channel.id} must ignore -mob tag",
-                GithubUpdateManager.matchesChannel("v1.50.6.04-mob", channel, isMobileBuild = false)
+                GithubUpdateManager.matchesChannel("v1.50.6.04-mob", channel)
             )
             assertTrue(
                 "TV ${channel.id} must accept regular stable ATV tag",
-                GithubUpdateManager.matchesChannel("v1.48.5.37", channel, isMobileBuild = false)
+                GithubUpdateManager.matchesChannel("v1.48.5.37", channel)
             )
         }
-
-        // Mobile builds match -M, M, -mob, and -mobile tags, never TV tags
-        assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.37-M", UpdateChannel.PRODUCTION, isMobileBuild = true))
-        assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.35M", UpdateChannel.PRODUCTION, isMobileBuild = true))
-        assertTrue(GithubUpdateManager.matchesChannel("v1.48.5.36-mobile", UpdateChannel.PRODUCTION, isMobileBuild = true))
-        assertTrue(GithubUpdateManager.matchesChannel("v1.50.6.04-mob", UpdateChannel.PRODUCTION, isMobileBuild = true))
-        assertFalse(GithubUpdateManager.matchesChannel("v1.48.5.37", UpdateChannel.PRODUCTION, isMobileBuild = true))
-        assertFalse(GithubUpdateManager.matchesChannel("v1.50.6.04", UpdateChannel.PRODUCTION, isMobileBuild = true))
 
         // Version progression across mobile tags
         assertTrue(GithubUpdateManager.compareVersions("1.48.5.37", "1.48.5.35M") > 0)
         assertTrue(GithubUpdateManager.compareVersions("1.48.5.37-M".substringBefore("-"), "1.48.5.36") > 0)
         assertTrue(GithubUpdateManager.compareVersions("1.50.6.04-mob".substringBefore("-"), "1.50.6.03") > 0)
+    }
+
+    @Test
+    fun theHubDecidesWhichAppADeviceGetsExceptOnTvHardware() {
+        fun phone(hub: String?, installed: Boolean, tv: Boolean = false) = DeviceFormFactor.wantsPhoneApp(hub, installed, tv)
+        assertTrue(phone("mobile", installed = false)) // a phone that got the TV app
+        assertFalse(phone("tv", installed = true))
+        listOf(null, "auto").forEach {
+            assertTrue(phone(it, installed = true))
+            assertFalse(phone(it, installed = false))
+        }
+        assertFalse(phone("mobile", installed = true, tv = true))
+    }
+
+    @Test
+    fun eachDevicePicksItsOwnFileFromTheSharedRelease() {
+        val both = listOf(
+            "GLZ-TV-Mobile-1.53.4.20.apk", "GLZ-TV-Mobile-1.53.4.20.apk.sha256",
+            "GLZ-TV-1.53.4.20.apk", "GLZ-TV-1.53.4.20.apk.sha256", "Glz-TV-Roku-1.53.4.20.zip"
+        )
+        listOf(both, both.reversed()).forEach { names ->
+            assertEquals("GLZ-TV-1.53.4.20.apk", GithubUpdateManager.apkFor(names, isMobileBuild = false))
+            assertEquals("GLZ-TV-Mobile-1.53.4.20.apk", GithubUpdateManager.apkFor(names, isMobileBuild = true))
+        }
+        // Releases from before have no phone app in them, so phones skip those.
+        assertEquals(null, GithubUpdateManager.apkFor(listOf("GLZ-TV-1.53.4.15.apk"), isMobileBuild = true))
     }
 }

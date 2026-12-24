@@ -24,6 +24,8 @@ object GlzHubManager {
     const val GUEST_EXPERIENCE = "hub_guest_experience"
     const val APP_LANGUAGE = "app_language"
     const val SPORTS_BAR_KIOSK_ENABLED = "sports_bar_kiosk_enabled"
+    /** "mobile", "tv" or "auto": which app this device should run, set in the Hub. */
+    const val APP_TYPE = "hub_app_type"
     const val MANAGED_MOVIES = "hub_managed_movies"
     const val HUB_WEATHER_LOCATION = "hub_weather_location"
     const val VOD_PROGRESS_CACHE = "vod_progress"
@@ -314,6 +316,7 @@ object GlzHubManager {
             editor.putBoolean("wifi_only", wifiOnly)
             editor.putBoolean("wifi_only_updates", wifiOnly)
         }
+        config.stringOrNull("appType")?.let { editor.putString(APP_TYPE, it) }
         config.stringOrNull("updateChannel")?.let {
             editor.putString("update_channel", GithubUpdateManager.UpdateChannel.from(it).id)
         }

@@ -16,6 +16,8 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -66,7 +68,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -153,6 +154,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (DeviceFormFactor.isMobileExperience(this)) {
             runCatching { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            // Before the first frame, so nothing jumps when the bars come in.
+            enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+            @Suppress("DEPRECATION") // How Android 10 and older report the keyboard's height.
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         } else {
             applyImmersiveFullscreen()
         }
@@ -162,23 +167,23 @@ class MainActivity : ComponentActivity() {
         com.glztv.app.ui.theme.GlzLooks.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
-            if (DeviceFormFactor.isMobileExperience(this)) PhoneBarColors()
+            if (DeviceFormFactor.isMobileExperience(this)) PhoneBars()
             GlzTvApp(deepLinkChannelId.value, networkPermissionRevision.value)
         }
         requestWifiIdentityPermission()
     }
 
-    /** The phone's own clock, battery and buttons: dark on the light look, light on the others. */
+    /**
+     * Phones draw edge to edge: both system bars stay visible and see-through, and each screen pads itself with
+     * statusBarsPadding/navigationBarsPadding. Their icons are dark on the light look and light on the others.
+     */
     @Composable
-    private fun PhoneBarColors() {
-        val palette = com.glztv.app.ui.theme.GlzLooks.palette
-        androidx.compose.runtime.SideEffect {
-            @Suppress("DEPRECATION") // Android 15 and later draw the app behind the bar and ignore this.
-            window.navigationBarColor = palette.bar.toArgb()
-            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
-                isAppearanceLightStatusBars = palette.isLight
-                isAppearanceLightNavigationBars = palette.isLight
-            }
+    private fun PhoneBars() {
+        val light = com.glztv.app.ui.theme.GlzLooks.palette.isLight
+        androidx.compose.runtime.LaunchedEffect(light) {
+            val clear = android.graphics.Color.TRANSPARENT
+            val style = if (light) SystemBarStyle.light(clear, android.graphics.Color.argb(0x66, 0, 0, 0)) else SystemBarStyle.dark(clear)
+            enableEdgeToEdge(style, style)
         }
     }
 
@@ -839,9 +844,9 @@ internal fun TvScreen(
 
     suspend fun checkForAppUpdate(): String {
         val channel = GithubUpdateManager.UpdateChannel.from(prefs.getString(UPDATE_CHANNEL, null))
-        val isMobileRuntime = DeviceFormFactor.isMobileExperience(context)
+        val phoneApp = DeviceFormFactor.wantsPhoneApp(context, prefs.getString(GlzHubManager.APP_TYPE, null))
         return runCatching {
-            withContext(Dispatchers.IO) { GithubUpdateManager.check(client, channel, isMobileBuild = isMobileRuntime) }
+            withContext(Dispatchers.IO) { GithubUpdateManager.check(client, channel, isMobileBuild = phoneApp) }
         }.fold(
             onSuccess = { update ->
                 availableUpdate = update

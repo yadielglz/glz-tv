@@ -318,6 +318,10 @@ function isOnline(device) {
 const UPDATE_RINGS = { testing: "test releases", beta: "test releases", weekly: "weekly updates", biweekly: "updates every two weeks", monthly: "monthly updates" };
 const needsHelp = (device) => Boolean(device.last_error) || device.sync_status === "failed";
 
+/** The phone app calls its version 1.2.3.4-mob. What the Hub says a device is wins over what it runs now. */
+const runsPhoneApp = (device) => /-mob/i.test(device.app_version || "");
+const isPhone = (device) => device.app_type === "mobile" || (device.app_type !== "tv" && runsPhoneApp(device));
+
 /** What a TV is doing, in one line. `tone` picks the color: bad, wait, off or ok. */
 function deviceStatus(device) {
   const waiting = ["queued", "syncing"].includes(device.sync_status);
@@ -361,7 +365,8 @@ function renderDevices() {
     all: () => true,
     online: isOnline,
     offline: (device) => !isOnline(device),
-    attention: needsHelp
+    attention: needsHelp,
+    phones: isPhone
   };
   $$("#deviceFilterPills .filter-pill").forEach((pill) => {
     const { filter } = pill.dataset;
@@ -388,7 +393,7 @@ function renderDevices() {
     return `<div class="row"><button type="button" class="row-main tv-row device-row" data-device-id="${device.id}">
       <span class="dot dot-${status.tone}"></span>
       <span class="row-text"><strong>${escapeHtml(device.name || "Unnamed TV")}</strong></span>
-      <span class="tv-site">${site}</span>
+      <span class="tv-site">${isPhone(device) ? "Phone, " : ""}${site}</span>
       <span class="tv-status tone-${status.tone}">${escapeHtml(status.label)}</span>
       <span class="tv-version">${escapeHtml(device.app_version || "")}${ring ? `<small>${ring}</small>` : ""}</span>
     </button></div>`;
@@ -833,6 +838,9 @@ async function openDevice(id) {
   $("#keepAwakeHome").checked = Boolean(device.keep_awake_home);
   $("#sportsBarKioskEnabled").checked = Boolean(device.sports_bar_kiosk_enabled);
   if ($("#updateChannel")) $("#updateChannel").value = device.update_channel || "production";
+  $("#appType").value = device.app_type || "auto";
+  $("#appTypeField").classList.toggle("hidden", !/android/i.test(device.platform || ""));
+  showAppTypeNote(device);
   $("#autoUpdate").checked = device.auto_update !== false;
   $("#wifiOnly").checked = Boolean(device.wifi_only);
   const enabledApps = new Set(
@@ -1476,6 +1484,7 @@ async function saveDeviceSettings(syncToTv = true) {
         keep_awake_home: $("#keepAwakeHome").checked,
         sports_bar_kiosk_enabled: $("#sportsBarKioskEnabled").checked,
         update_channel: $("#updateChannel") ? $("#updateChannel").value : "production",
+        app_type: $("#appType").value,
         auto_update: $("#autoUpdate").checked,
         wifi_only: $("#wifiOnly").checked,
         visible_apps: $$("#visibleApps input:checked").map((input) => input.value),
@@ -1491,6 +1500,19 @@ async function saveDeviceSettings(syncToTv = true) {
     showToast(error.message, "error");
   }
 }
+
+function showAppTypeNote(device) {
+  const chosen = $("#appType").value;
+  const now = runsPhoneApp(device) ? "mobile" : "tv";
+  const names = { tv: "TV app", mobile: "phone app" };
+  $("#appTypeNote").textContent = chosen === "auto" || chosen === now
+    ? `It has the ${names[now]} now.`
+    : `It has the ${names[now]} now. Its next update brings the ${names[chosen]}.`;
+}
+$("#appType").addEventListener("change", () => {
+  const device = state.devices.find((item) => item.id === $("#deviceId").value);
+  if (device) showAppTypeNote(device);
+});
 
 // A field that stops the save may be on another tab: open that tab, or Save looks dead.
 $("#deviceForm").addEventListener("invalid", (event) => {

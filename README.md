@@ -21,7 +21,7 @@
 | Platform | Tech Stack | Distribution | Live URL / Docs |
 |---|---|---|---|
 | **Android TV / Google TV** | Kotlin, Jetpack Compose, Media3 (ExoPlayer) | Signed APK + In-App Auto-Updater | [GitHub Releases](https://github.com/yadielglz/glz-tv/releases) |
-| **Android Mobile (`-mob`)** | Kotlin, Touch Player & Adaptive Mobile UI | Signed `-mob` APK + Isolated Mobile Updater | [GitHub Releases](https://github.com/yadielglz/glz-tv/releases) |
+| **Android Mobile (`-mob`)** | Kotlin, Touch Player & Adaptive Mobile UI | Signed APK + In-App Auto-Updater | [GitHub Releases](https://github.com/yadielglz/glz-tv/releases) |
 | **Apple TV (`tvOS 16+`)** | Native SwiftUI + AVKit + Apple tvOS HIG Glass | Unsigned arm64 `.ipa` (Sideloadly / Xcode) | [`appletv/README.md`](appletv/README.md) |
 | **Roku OS** | Native BrightScript + SceneGraph | Sideloadable `.zip` package | [`roku/README.md`](roku/README.md) |
 | **Web TV & Mobile PWA** | Responsive Web App + HLS.js + Native HLS | Instant browser & iOS/Android PWA | [`tv.glztech.com`](https://tv.glztech.com) |
@@ -88,14 +88,13 @@ Built on Cloudflare Workers, Supabase PostgreSQL, and Cloudflare R2 ([`glzhub/RE
 
 ## Unified Versioning & Automated Releases
 
-All platforms follow a single synchronized version number (`v<major>.<minor>.<patch>.<build>`), with Android Mobile using the **`-mob`** suffix:
+All platforms follow a single synchronized version number (`v<major>.<minor>.<patch>.<build>`), with Android Mobile using the **`-mob`** suffix in the app itself. One GitHub release holds every platform's file:
 
 - **TV, Roku, Apple TV, Web TV & GLZ Hub**: `v1.53.4.15` (codename **`caribe`**; design notes in [`CLAUDE.md`](CLAUDE.md), the ticker follows [`BLUEBIRD.md`](BLUEBIRD.md))
   - `GLZ-TV-1.53.4.15.apk` + `.sha256` (Signed Android TV APK)
   - `Glz-TV-Roku-1.53.4.15.zip` + `.sha256` (Roku package)
   - `GlzTV-tvOS-v1.53.4.15-unsigned.ipa` (Apple TV tvOS IPA)
-- **Android Mobile**: `v1.53.4.15-mob`
-  - `GLZ-TV-1.53.4.15-mob.apk` + `.sha256` (Signed Android Mobile APK)
+  - `GLZ-TV-Mobile-1.53.4.15.apk` + `.sha256` (Signed Android Mobile APK, from the release after 1.53.4.15)
 
 Pushing tags automatically runs [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) and [`.github/workflows/appletv-build.yml`](.github/workflows/appletv-build.yml) to build, test, sign, and publish all artifacts to [GitHub Releases](https://github.com/yadielglz/glz-tv/releases).
 

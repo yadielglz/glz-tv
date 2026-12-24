@@ -20,4 +20,16 @@ object DeviceFormFactor {
 
     fun isMobileExperience(context: Context): Boolean =
         BuildConfig.IS_MOBILE && !isTelevision(context)
+
+    /** Whether updates should bring the phone app: a phone that got the TV app is moved over from GLZ Hub. */
+    fun wantsPhoneApp(context: Context, hubAppType: String?): Boolean =
+        wantsPhoneApp(hubAppType, BuildConfig.IS_MOBILE, isTelevision(context))
+
+    /** TV hardware always gets the TV app, whatever the Hub says. Otherwise the Hub decides, then what is installed. */
+    internal fun wantsPhoneApp(hubAppType: String?, installedIsPhoneApp: Boolean, isTelevision: Boolean): Boolean = when {
+        isTelevision -> false
+        hubAppType == "mobile" -> true
+        hubAppType == "tv" -> false
+        else -> installedIsPhoneApp
+    }
 }

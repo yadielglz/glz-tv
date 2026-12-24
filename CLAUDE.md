@@ -13,11 +13,16 @@
 
 ## 2. Recent Changes
 
+### Unreleased: phone bars, one release for everything
+- **System bars (phones):** the phone build uses `Theme.GlzTv.Phone` (picked in `app/build.gradle`). The TV theme's `windowFullscreen` reports a status bar of zero height, so padding did nothing. `PhoneBars` in `MainActivity.kt` draws edge to edge; every full-page phone screen or bottom panel needs `statusBarsPadding()`/`navigationBarsPadding()`.
+- **One release:** `android-release.yml` builds TV, phone and Roku for one version (no `-mob` input any more) and starts the Apple TV build, which attaches its file when GitHub has a Mac free. The phone file is `GLZ-TV-Mobile-<version>.apk`; TVs up to 1.53.4.15 take the first `.apk` listed, so never give it a name that sorts before `GLZ-TV-<version>.apk`. `apkFor` in `GithubUpdateManager.kt` picks the file for the device.
+- **TV or phone, per device:** Hub → device → App updates → "This device is a" (`app_type` in `schedule_rules`, sent as `appType`). It decides which app the next update brings (`wantsPhoneApp`), even at the same version; TV hardware always gets the TV app. The default follows the installed app.
+
 ### `v1.53.4.15`: OLED and Light in the Android app
 - **Text on a panel** uses `DtvChrome.PrimaryText`, never `Color.White`; tracks and faint fills use `PrimaryText.copy(alpha)`. Errors, success and text on gold are `Danger`, `Success`, `OnGold`.
 - **Always dark:** the ticker, splash, screensaver, movie player, mini player and anything written over a picture. Those use `DtvOnVideo` with white text; in Light it borrows Caribe. A `ScreenBg` scrim under white text is unreadable in Light.
 - **Logos:** `GlzLogo` picks the wordmark with dark letters (`*_ink.png`) in Light; the ticker keeps the white one. Channel logos sit on a dark box (`LogoFill`) because most are made for dark backgrounds.
-- `GlzLookTest` checks the contrast of every look. Phone status icons follow the look (`PhoneBarColors`).
+- `GlzLookTest` checks the contrast of every look. Phone status icons follow the look (`PhoneBars`).
 
 ### `v1.53.4.10`: GLZ Hub and the phone app rebuilt
 - **GLZ Hub:** five sections and the caribe look. Changes in a form wait for the one Save bar; there are no per-card Save buttons. Settings → Look is per browser: Dark, OLED (true black) or Light; `THEMES` in `app.js`, colors at the top of `styles.css`.

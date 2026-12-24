@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -157,12 +161,14 @@ fun GlzMobileRoot(
 
     if (selectedMovie != null) {
         // YouTube titles use YouTube's own player.
-        if (selectedMovie.isYouTube) YouTubePlayerScreen(
-            movie = selectedMovie,
-            initialResumePositionSec = youtubeResumeSec(selectedMovie.id),
-            onVodProgressUpdate = onYouTubeProgress,
-            onExit = onExitMoviePlayer
-        ) else MobileMoviePlayerScreen(
+        if (selectedMovie.isYouTube) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).statusBarsPadding().navigationBarsPadding()) {
+            YouTubePlayerScreen(
+                movie = selectedMovie,
+                initialResumePositionSec = youtubeResumeSec(selectedMovie.id),
+                onVodProgressUpdate = onYouTubeProgress,
+                onExit = onExitMoviePlayer
+            )
+        } else MobileMoviePlayerScreen(
             movie = selectedMovie,
             captionsEnabled = captionsEnabled,
             sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
@@ -204,7 +210,7 @@ fun GlzMobileRoot(
 
     Box(Modifier.fillMaxSize().background(DtvChrome.ScreenBg)) {
         if (!expanded) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     // Lists end above whatever is floating over them.
                     val bottom = if (mini || radioMini) MiniHeight + MiniMargin * 2 else MobGutter
@@ -251,6 +257,10 @@ fun GlzMobileRoot(
                                 .background(DtvChrome.ScreenBg)
                                 // Taps on empty space must not reach the tab underneath.
                                 .clickable(interactionSource = null, indication = null) {}
+                                // Results stay above the keyboard, which already covers the tabs.
+                                .consumeWindowInsets(WindowInsets.navigationBars)
+                                .consumeWindowInsets(PaddingValues(bottom = TabBarHeight))
+                                .imePadding()
                         ) {
                             val back = { page = null }
                             when (open) {
@@ -389,7 +399,8 @@ private val MiniVideoHeight = 52.dp
 @Composable
 private fun MobileTabBar(tabs: List<MobileTab>, current: MobileTab, onSelect: (MobileTab) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(TabBarHeight).background(GlzLooks.palette.bar).padding(horizontal = 8.dp),
+        // The color runs on under the phone's own navigation bar; the tabs stay above it.
+        Modifier.fillMaxWidth().background(GlzLooks.palette.bar).navigationBarsPadding().height(TabBarHeight).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

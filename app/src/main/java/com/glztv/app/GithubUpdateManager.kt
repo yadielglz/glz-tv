@@ -235,28 +235,33 @@ object GithubUpdateManager {
         val text = response.body?.string().orEmpty()
         check(response.isSuccessful) { "GitHub returned ${response.code}" }
         val releases = JSONArray(text)
-        val currentBase = BuildConfig.VERSION_NAME.substringBefore("-")
-        val currentTag = "v${BuildConfig.VERSION_NAME}"
+        // The phone build calls itself 1.2.3.4-mob but ships in release v1.2.3.4.
+        val currentVersion = BuildConfig.VERSION_NAME.removeSuffix("-mob")
+        val currentBase = currentVersion.substringBefore("-")
+        val currentTag = "v$currentVersion"
 
         // The newest published release on the selected channel. published_at is ISO-8601,
         // so lexical comparison matches chronological order.
         val newest = (0 until releases.length())
             .map { releases.getJSONObject(it) }
             .filterNot { it.optBoolean("draft", false) }
-            .filter { matchesChannel(it.getString("tag_name"), channel, isMobileBuild) }
+            .filter { matchesChannel(it.getString("tag_name"), channel) && apkFor(assetNames(it), isMobileBuild) != null }
             .maxByOrNull { it.optString("published_at") }
             ?: return null
 
         val tag = newest.getString("tag_name")
         val version = tag.removePrefix("v")
-        if (tag.equals(currentTag, ignoreCase = true)) return null
+        // The same version still counts as an update when it swaps the TV app for the phone app, or back.
+        val sameApp = isMobileBuild == BuildConfig.IS_MOBILE
+        if (sameApp && tag.equals(currentTag, ignoreCase = true)) return null
         // Never step onto an older base version (e.g. a Beta user must not be pulled back
         // to an older stable). Equal base is allowed so rc1 -> rc2 -> final still flows.
         if (compareVersions(version.substringBefore("-"), currentBase) < 0) return null
         val assets = newest.optJSONArray("assets") ?: return null
+        val apkName = apkFor(assetNames(newest), isMobileBuild)
         val asset = (0 until assets.length())
             .map { assets.getJSONObject(it) }
-            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+            .firstOrNull { it.optString("name") == apkName }
             ?: return null
         return UpdateInfo(
             version = version,
@@ -307,6 +312,22 @@ object GithubUpdateManager {
             Regex("""^(?:v)?1\.(?:[4-9]\d|\d{3,})\.\d{3}(?:$|-).*""").containsMatchIn(version)
     }
 
+    private fun assetNames(release: JSONObject): List<String> {
+        val assets = release.optJSONArray("assets") ?: return emptyList()
+        return (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
+    }
+
+    /**
+     * The file for this device in a release that holds both: `GLZ-TV-<version>.apk` for TVs and
+     * `GLZ-TV-Mobile-<version>.apk` for phones. Null when the release has none for it.
+     */
+    internal fun apkFor(names: List<String>, isMobileBuild: Boolean): String? =
+        names.firstOrNull { name ->
+            name.endsWith(".apk", ignoreCase = true) &&
+                name.contains(Regex("mob", RegexOption.IGNORE_CASE)) == isMobileBuild
+        }
+
+    /** Phones had releases of their own, tagged like this, up to 1.53.4.15. */
     internal fun isMobileTag(tag: String): Boolean {
         val version = tag.removePrefix("v")
         val base = version.substringBefore("-")
@@ -322,16 +343,9 @@ object GithubUpdateManager {
 
     internal fun matchesChannel(
         tag: String,
-        channel: UpdateChannel,
-        isMobileBuild: Boolean = BuildConfig.IS_MOBILE
+        channel: UpdateChannel
     ): Boolean {
-        val mobileTag = isMobileTag(tag)
-        if (isMobileBuild) {
-            return mobileTag
-        }
-        if (mobileTag) {
-            return false
-        }
+        if (isMobileTag(tag)) return false
         val version = tag.removePrefix("v")
         val base = version.substringBefore("-")
         val suffix = version.substringAfter("-", "").lowercase()

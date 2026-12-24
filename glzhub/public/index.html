@@ -387,6 +387,7 @@
               <button type="button" class="filter-pill" data-filter="online">Online</button>
               <button type="button" class="filter-pill" data-filter="offline">Offline</button>
               <button type="button" class="filter-pill" data-filter="attention">Needs help</button>
+              <button type="button" class="filter-pill" data-filter="phones">Phones</button>
             </div>
           </div>
 
@@ -542,6 +543,14 @@
               <div class="editor-card">
                 <h4 class="card-title">App updates</h4>
                 <div class="form-grid" style="margin-bottom:14px;">
+                  <label class="wide" id="appTypeField">This device is a
+                    <select id="appType">
+                      <option value="auto">Decide by the app it has</option>
+                      <option value="tv">TV</option>
+                      <option value="mobile">Phone</option>
+                    </select>
+                    <small id="appTypeNote"></small>
+                  </label>
                   <label class="wide">Which updates
                     <select id="updateChannel">
                       <option value="production">Finished releases</option>

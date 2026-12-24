@@ -584,6 +584,11 @@ function normalizeAppLanguage(value: unknown): string {
   return raw.startsWith("es") ? "es" : "en";
 }
 
+/** Which app an Android device should run: "auto" keeps whichever one is installed. */
+function normalizeAppType(value: unknown): string {
+  return value === "tv" || value === "mobile" ? value : "auto";
+}
+
 function enrichDeviceRecord(d: Record<string, unknown>): Record<string, unknown> {
   const rules = (d.schedule_rules && typeof d.schedule_rules === "object" && !Array.isArray(d.schedule_rules))
     ? d.schedule_rules as Record<string, unknown>
@@ -593,7 +598,8 @@ function enrichDeviceRecord(d: Record<string, unknown>): Record<string, unknown>
   return {
     ...d,
     update_channel: updateChannel,
-    app_language: appLanguage
+    app_language: appLanguage,
+    app_type: normalizeAppType(rules.app_type)
   };
 }
 
@@ -686,6 +692,10 @@ async function updateDevice(request: Request, env: Env, deviceId: string): Promi
     const normalizedLang = normalizeAppLanguage(input.app_language);
     patch.app_language = normalizedLang;
     existingRules.app_language = normalizedLang;
+    patch.schedule_rules = existingRules;
+  }
+  if ("app_type" in input) {
+    existingRules.app_type = normalizeAppType(input.app_type);
     patch.schedule_rules = existingRules;
   }
   if ("site_id" in input) {
@@ -1034,6 +1044,7 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
     autoUpdate: device.auto_update ?? true,
     wifiOnly: device.wifi_only ?? false,
     updateChannel: enrichedDevice.update_channel ?? "production",
+    appType: enrichedDevice.app_type as string,
     forceRefreshToken: device.force_refresh_token ?? null,
     commands: pendingCommandList,
     movies: (await expandMoviesForClients(env, movies)).map((movie) => ({
