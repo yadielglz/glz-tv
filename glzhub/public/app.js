@@ -201,7 +201,6 @@ const VIEWS = {
   devices: { section: "tvs", title: "TVs", el: "devicesView" },
   groups: { section: "tvs", title: "TVs", el: "groupsView" },
   sites: { section: "tvs", title: "TVs", el: "sitesView" },
-  "device-editor": { section: "tvs", el: "deviceEditorView", back: "devices" },
   experience: { section: "tvs", title: "Home screen", el: "experienceView", back: "sites" },
   studio: { section: "channels", title: "Channels", el: "studioView", panel: "studioLineupsPanel" },
   epg: { section: "channels", title: "Channels", el: "studioView", panel: "studioEpgPanel" },
@@ -219,6 +218,7 @@ let currentView = "devices";
 /** Pages with a Save bar. It shows up once something changed; `reset` puts the saved values back. */
 const SAVE_BARS = {
   "device-editor": { bar: "#deviceSaveBar", root: "#deviceForm", reset: () => openDevice($("#deviceId").value) },
+  "web-viewer": { bar: "#wvSaveBar", root: "#webViewerForm", reset: () => openWebViewerModal(state.webViewers.find((v) => v.id === $("#wvId").value)) },
   experience: { bar: "#experienceSaveBar", root: "#experienceForm", reset: () => renderExperience() },
   settings: { bar: "#settingsSaveBar", root: "#settingsView", reset: () => renderSettings() }
 };
@@ -243,11 +243,47 @@ for (const [view, { bar, root, reset }] of Object.entries(SAVE_BARS)) {
 }
 
 /** Asks before unsaved changes on the open page are lost. */
-function canLeave() {
-  if (!unsaved.has(currentView)) return true;
+function canLeave(view = currentView) {
+  if (!unsaved.has(view)) return true;
   if (!confirm("Leave without saving your changes?")) return false;
-  setUnsaved(currentView, false);
+  setUnsaved(view, false);
   return true;
+}
+
+/** The TV and the viewer open in a panel over the list: at the right on computers, the whole screen on phones. */
+const SHEETS = { "device-editor": $("#deviceSheet"), "web-viewer": $("#webViewerModal") };
+function openSheet(view) {
+  const sheet = SHEETS[view];
+  setUnsaved(view, false);
+  updateSheetSummaries(sheet);
+  if (sheet.open) return;
+  sheet.querySelectorAll(".sheet-more").forEach((part) => { part.open = false; });
+  sheet.showModal();
+  sheet.querySelector(".sheet-body").scrollTop = 0;
+  sheet.querySelector("h2").focus(); // Not the first field: that would bring up the keyboard on a phone.
+}
+/** What a closed part of the panel is set to, next to its title. */
+function updateSheetSummaries(sheet) {
+  for (const line of sheet.querySelectorAll("[data-summary]")) {
+    line.textContent = line.dataset.summary.split(",").map((id) => {
+      const field = document.getElementById(id);
+      if (id === "visibleApps") return `${field.querySelectorAll("input:checked").length} shown`;
+      if (field.type === "checkbox") return field.checked ? field.dataset.on : "";
+      return (field.options ? field.selectedOptions[0]?.textContent : field.value) || "";
+    }).filter(Boolean).join(", ");
+  }
+}
+for (const [view, sheet] of Object.entries(SHEETS)) {
+  const close = () => { if (canLeave(view)) sheet.close(); };
+  sheet.querySelector("[data-close-sheet]").addEventListener("click", close);
+  // Only a press that starts on the backdrop closes it, not one that began by selecting text in a field.
+  sheet.addEventListener("pointerdown", (event) => { if (event.target === sheet) { event.preventDefault(); close(); } });
+  // Escape, and the back gesture on Android.
+  sheet.addEventListener("cancel", (event) => { if (event.target === sheet && !canLeave(view)) event.preventDefault(); });
+  sheet.addEventListener("close", () => setUnsaved(view, false));
+  sheet.addEventListener("change", () => updateSheetSummaries(sheet));
+  // A field that stops the save may be in a closed part: open it, or Save looks dead.
+  sheet.addEventListener("invalid", (event) => { event.target.closest("details")?.setAttribute("open", ""); }, true);
 }
 window.addEventListener("beforeunload", (event) => { if (unsaved.size) event.preventDefault(); });
 
@@ -411,6 +447,7 @@ async function refreshDeviceActivity() {
     const result = await api("/api/v1/admin/devices");
     state.devices = result.devices;
     renderDevices();
+    if (SHEETS["device-editor"].open) showDeviceStatus();
     refreshStreamUsage().catch(() => { });
   } finally {
     deviceActivityRefresh = false;
@@ -773,8 +810,35 @@ function openApp(id = "") {
   $("#appDialog").showModal();
 }
 
+/** The line under the TV's name. Follows the TV while the panel is open. */
+function showDeviceStatus() {
+  const device = state.devices.find((item) => item.id === $("#deviceId").value);
+  if (!device) return;
+  const status = deviceStatus(device);
+  const facts = [device.model, device.app_version && `app ${device.app_version}`].filter(Boolean).map(escapeHtml).join(", ");
+  setHtml($("#editorDeviceStatus"), `<span class="tone-${status.tone}"><span class="dot dot-${status.tone}"></span>${escapeHtml(status.label)}</span>${facts ? `<span>${facts}</span>` : ""}`);
+  for (const id of ["#forceRefreshDevice", "#updateNowDevice"]) {
+    $(id).disabled = !isOnline(device);
+    $(id).title = isOnline(device) ? "" : "This TV is offline";
+  }
+}
+
+/** The channels of the lineup chosen in the panel, saved or not. */
+function fillPreviewChannels(selected) {
+  const playlistId = $("#deviceAssignedPlaylist").value || state.groups.find((group) => group.id === $("#deviceBoxGroup").value)?.playlist_id;
+  const items = state.playlists.find((playlist) => playlist.id === playlistId)?.playlist_items || [];
+  $("#homePreviewChannel").innerHTML = `<option value="">No live preview</option>` + items.map((item) => {
+    const metadata = item.metadata || {};
+    const label = `${metadata.tvg_chno ? `${metadata.tvg_chno} · ` : ""}${item.title}`;
+    return `<option value="${escapeHtml(metadata.tvg_id || item.title)}">${escapeHtml(label)}</option>`;
+  }).join("");
+  $("#homePreviewChannel").value = selected || "";
+  if ($("#homePreviewChannel").selectedIndex < 0) $("#homePreviewChannel").value = "";
+  $("#editDeviceChannelPolicy").disabled = !playlistId;
+}
+
 async function openDevice(id) {
-  if (!canLeave()) return;
+  if (!canLeave("device-editor")) return;
   // Right after pairing the lists may not have loaded yet, and the selectors would be empty.
   const pending = [];
   if (!state.playlists.length) pending.push(loadPlaylists().catch(() => {}));
@@ -788,13 +852,7 @@ async function openDevice(id) {
   $("#deviceId").value = device.id;
   $("#configVersion").value = device.config_version;
 
-  const isDevOnline = isOnline(device);
-  const status = deviceStatus(device);
-  const siteName = state.sites.find((site) => site.id === device.site_id)?.name;
-  const ring = UPDATE_RINGS[String(device.update_channel || "").toLowerCase()];
-  const facts = [siteName, device.model, device.app_version && `app ${device.app_version}`, ring].filter(Boolean).map(escapeHtml).join(", ");
-  $("#editorDeviceStatus").innerHTML = `<span class="dot dot-${status.tone}"></span><span class="tone-${status.tone}">${escapeHtml(status.label)}</span>${facts ? ` <span>${facts}</span>` : ""}`;
-
+  showDeviceStatus();
   $("#deviceName").value = device.name || "";
   $("#guestName").value = device.guest_name || "";
   $("#deviceSite").innerHTML = `<option value="">No location</option>` + state.sites.map((site) =>
@@ -805,21 +863,9 @@ async function openDevice(id) {
     `<option value="${pl.id}">${escapeHtml(pl.title)} (${(pl.playlist_items || []).length} channels)</option>`
   ).join("");
   $("#deviceAssignedPlaylist").value = device.assigned_playlist_id || "";
-  const assignedPlaylistId = device.assigned_playlist_id || state.groups.find((group) => group.id === device.box_group_id)?.playlist_id;
-  const previewPlaylists = assignedPlaylistId
-    ? state.playlists.filter((playlist) => playlist.id === assignedPlaylistId)
-    : [];
-  const previewChannels = previewPlaylists.flatMap((playlist) => (playlist.playlist_items || []).map((item) => {
-    const metadata = item.metadata || {};
-    const channelId = metadata.tvg_id || item.title;
-    const label = `${metadata.tvg_chno ? `${metadata.tvg_chno} · ` : ""}${item.title}`;
-    return `<option value="${escapeHtml(channelId)}">${escapeHtml(label)}</option>`;
-  }));
-  $("#homePreviewChannel").innerHTML = `<option value="">No live preview</option>${previewChannels.join("")}`;
-  $("#homePreviewChannel").value = device.home_preview_channel_id || "";
   $("#deviceBoxGroup").innerHTML = `<option value="">No group</option>` + state.groups.map((group) => `<option value="${group.id}">${escapeHtml(group.name)}</option>`).join("");
   $("#deviceBoxGroup").value = device.box_group_id || "";
-  $("#editDeviceChannelPolicy").disabled = !(device.assigned_playlist_id || state.groups.find((group) => group.id === device.box_group_id)?.playlist_id);
+  fillPreviewChannels(device.home_preview_channel_id);
   $("#roomNumber").value = device.room_number || "";
   $("#arrivalDate").value = device.arrival_date || "";
   $("#departureDate").value = device.departure_date || "";
@@ -850,20 +896,13 @@ async function openDevice(id) {
     input.checked = enabledApps.has(input.value);
   });
   $("#deployApp").innerHTML = state.apps.length
-    ? state.apps.map((app) => `<option value="${app.id}">${escapeHtml(app.name)} · ${escapeHtml(app.package_name)}</option>`).join("")
+    ? state.apps.map((app) => `<option value="${app.id}">${escapeHtml(app.name)}</option>`).join("")
     : `<option value="">Add an app to the library first</option>`;
   $("#deployButton").disabled = !state.apps.length;
   $("#deviceError").textContent = "";
 
-  for (const id of ["#forceRefreshDevice", "#updateNowDevice"]) {
-    $(id).disabled = !isDevOnline;
-    $(id).title = isDevOnline ? "" : "This TV is offline";
-  }
-
-  setUnsaved("device-editor", false);
-  if (currentView !== "device-editor") $(".editor-tab").click();
-  $("#pageTitle").textContent = device.name || "Unnamed TV";
-  showView("device-editor");
+  $("#deviceSheetTitle").textContent = device.name || "Unnamed TV";
+  openSheet("device-editor");
 }
 
 function showToast(message, type = "info", duration = 3000) {
@@ -879,6 +918,11 @@ function showToast(message, type = "info", duration = 3000) {
     iconEl.textContent = type === "success" ? "✓" : (type === "error" ? "✕" : (type === "warning" ? "!" : "i"));
   }
 
+  // As a popover it shows over open windows too; reopening it puts it on top of the newest one.
+  if (toastEl.showPopover) {
+    if (toastEl.matches(":popover-open")) toastEl.hidePopover();
+    toastEl.showPopover();
+  }
   toastEl.className = `toast ${type} toast-${type} show`;
   clearTimeout(toastEl._timer);
   toastEl._timer = setTimeout(() => {
@@ -1492,9 +1536,8 @@ async function saveDeviceSettings(syncToTv = true) {
       })
     });
     showToast(syncToTv ? "Saved. The TV is getting its new settings." : "Saved. The TV gets it the next time settings are sent.", "success");
-    setUnsaved("device-editor", false);
+    SHEETS["device-editor"].close();
     await loadDevices();
-    showView("devices");
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
@@ -1514,11 +1557,6 @@ $("#appType").addEventListener("change", () => {
   if (device) showAppTypeNote(device);
 });
 
-// A field that stops the save may be on another tab: open that tab, or Save looks dead.
-$("#deviceForm").addEventListener("invalid", (event) => {
-  const pane = event.target.closest(".tab-pane");
-  if (pane && !pane.classList.contains("active")) $(`.editor-tab[data-tab="${pane.id}"]`)?.click();
-}, true);
 $("#deviceForm").addEventListener("submit", (event) => {
   event.preventDefault();
   saveDeviceSettings(true);
@@ -1570,16 +1608,6 @@ $("#updateAllScreensButton")?.addEventListener("click", async () => {
 });
 
 $("#headerBackBtn").addEventListener("click", () => showView(VIEWS[currentView].back || "devices"));
-
-$$(".editor-tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    $$(".editor-tab").forEach((t) => t.classList.remove("active"));
-    $$(".tab-pane").forEach((pane) => pane.classList.remove("active"));
-    tab.classList.add("active");
-    const target = $(`#${tab.dataset.tab}`);
-    if (target) target.classList.add("active");
-  });
-});
 
 function openSite(id = "") {
   const site = state.sites.find((item) => item.id === id);
@@ -1843,9 +1871,8 @@ $("#unpairDevice").addEventListener("click", async () => {
   try {
     await api(`/api/v1/admin/devices/${id}`, { method: "DELETE" });
     showToast("TV removed", "success");
-    setUnsaved("device-editor", false);
+    SHEETS["device-editor"].close();
     await loadDevices();
-    showView("devices");
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
@@ -1931,6 +1958,7 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   const open = event.key === "Escape" && $("details.menu[open]");
   if (!open) return;
+  event.preventDefault(); // Only the menu closes, not the window it is in.
   open.open = false;
   open.querySelector("summary").focus();
 });
@@ -2044,10 +2072,7 @@ $("#clearCacheBtn")?.addEventListener("click", () => {
 });
 
 $("#visibleApps").innerHTML = APP_CATALOG.map(([name, packageName]) => `
-  <label class="app-option">
-    <input type="checkbox" value="${packageName}">
-    <span><strong>${name}</strong><small>${packageName}</small></span>
-  </label>
+  <label class="chip"><input type="checkbox" value="${packageName}">${name}</label>
 `).join("");
 
 restartPollingIntervals();
@@ -5677,8 +5702,7 @@ $("#savePolicyDraftBtn")?.addEventListener("click", (e) => {
   saveChannelPolicyData(false);
 });
 $("#editDeviceChannelPolicy")?.addEventListener("click", () => openChannelPolicy("device", $("#deviceId").value));
-$("#deviceAssignedPlaylist")?.addEventListener("change", () => $("#editDeviceChannelPolicy").disabled = !($("#deviceAssignedPlaylist").value || state.groups.find((group) => group.id === $("#deviceBoxGroup").value)?.playlist_id));
-$("#deviceBoxGroup")?.addEventListener("change", () => $("#editDeviceChannelPolicy").disabled = !($("#deviceAssignedPlaylist").value || state.groups.find((group) => group.id === $("#deviceBoxGroup").value)?.playlist_id));
+for (const id of ["#deviceAssignedPlaylist", "#deviceBoxGroup"]) $(id).addEventListener("change", () => fillPreviewChannels($("#homePreviewChannel").value));
 
 /** Listings per lineup, read once per published guide: { updatedAt, total, missing: [item] }. */
 const guideCoverage = new Map();
@@ -7700,7 +7724,7 @@ function populateWebViewerPreviewChannels(playlistId = "", selectedChannelId = "
         group: it.metadata?.group || p.title || ""
       }))
   );
-  chSel.innerHTML = `<option value="__none__">No channel, show the GlzTV video</option><option value="">The last one watched</option>` +
+  chSel.innerHTML = `<option value="__none__">None, GlzTV video</option><option value="">Last watched</option>` +
     items.map((it) => {
       const label = `${it.num ? `CH ${it.num} · ` : ""}${it.title}${it.group ? ` (${it.group})` : ""}`;
       return `<option value="${escapeHtml(it.key)}">${escapeHtml(label)}</option>`;
@@ -7737,13 +7761,13 @@ function openWebViewerModal(viewer = null) {
   $("#wvUsername").value = viewer?.username || "";
   $("#wvPin").value = "";
   $("#wvPin").required = !viewer;
-  $("#wvPin").placeholder = viewer ? "Leave blank to keep current PIN" : "e.g. 1234";
+  $("#wvPin").placeholder = viewer ? "Unchanged" : "4 or more";
   $("#wvSiteId").value = viewer?.site_id || "";
   $("#wvPlaylistId").value = viewer?.playlist_id || "";
   populateWebViewerPreviewChannels(viewer?.playlist_id || "", viewer?.home_preview_channel_id || "");
   $("#wvWeatherLocation").value = viewer?.weather_location || "";
   $("#wvLanguage").value = viewer?.app_language || "en";
-  $("#wvDefaultTicker").value = viewer && viewer.default_ticker_enabled === false ? "false" : "true";
+  $("#wvDefaultTicker").checked = viewer?.default_ticker_enabled !== false;
   $("#wvMaxStreams").value = String(viewer?.max_streams || 1);
   $("#wvStatus").value = viewer?.status || "active";
   $("#wvExpiresAt").value = viewer?.expires_at ? String(viewer.expires_at).slice(0, 10) : "";
@@ -7764,22 +7788,52 @@ function openWebViewerModal(viewer = null) {
   $("#wvShowNews").checked = vs.showNews !== false;
   $("#wvFormError").textContent = "";
 
-  const magicBox = $("#wvMagicLinkBox");
-  if (viewer?.invite_token) {
-    const url = `https://tv.glztech.com/#login=${encodeURIComponent(viewer.invite_token)}`;
-    $("#wvMagicLinkText").textContent = url;
-    $("#wvCopyMagicBtn").dataset.url = url;
-    $("#wvRotateMagicBtn").dataset.id = viewer.id;
-    magicBox?.classList.remove("hidden");
-  } else {
-    magicBox?.classList.add("hidden");
-  }
+  const presence = viewer && webViewerPresence(viewer);
+  setHtml($("#wvPresence"), viewer ? `<span><span class="dot dot-${PRESENCE_TONES[presence.key] || "off"}"></span>${escapeHtml(viewerActivity(viewer, presence))}</span>` : "Signs in at tv.glztech.com");
+  $("#wvMagicLinkBox").classList.toggle("hidden", !viewer?.invite_token);
+  $("#wvShareMagicBtn").classList.toggle("hidden", !navigator.share);
+  $("#webViewerModal .menu").classList.toggle("hidden", !viewer);
+  $("#wvSaveBar span").textContent = viewer ? "Unsaved changes" : "";
+  $("#wvSaveBar [data-discard]").classList.toggle("hidden", !viewer);
+  $("#wvSaveBar [type=submit]").textContent = viewer ? "Save" : "Add viewer";
 
-  $("#webViewerModal")?.showModal();
+  openSheet("web-viewer");
+  if (!viewer) $("#wvSaveBar").classList.remove("hidden");
 }
 
-function closeWebViewerModal() {
-  $("#webViewerModal")?.close();
+const PRESENCE_TONES = { online: "ok", idle: "wait" };
+const viewerActivity = (viewer, presence) => presence.key === "online" ? viewer.current_activity || "Browsing"
+  : presence.key === "never" ? "Never signed in" : `Last seen ${formatRelativeTime(viewer.last_seen_at)}`;
+const signInLink = (viewer) => `https://tv.glztech.com/#login=${encodeURIComponent(viewer?.invite_token || "")}`;
+const openViewer = () => state.webViewers.find((viewer) => viewer.id === $("#wvId").value);
+
+async function copySignInLink(viewer) {
+  try {
+    await navigator.clipboard.writeText(signInLink(viewer));
+    showToast("Sign-in link copied.", "success");
+  } catch {
+    prompt("Copy the sign-in link:", signInLink(viewer));
+  }
+}
+async function signOutViewer(id) {
+  try {
+    await api(`/api/v1/admin/web-viewers/${id}/revoke`, { method: "POST" });
+    showToast("Signed out everywhere.", "info");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+async function deleteViewer(id) {
+  const viewer = state.webViewers.find((item) => item.id === id);
+  if (!viewer || !confirm(`Delete ${viewer.display_name}? They are signed out everywhere.`)) return;
+  try {
+    await api(`/api/v1/admin/web-viewers/${id}`, { method: "DELETE" });
+    SHEETS["web-viewer"].close();
+    await loadWebViewers();
+    showToast("Viewer deleted.", "info");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 function renderWebViewers() {
@@ -7794,19 +7848,6 @@ function renderWebViewers() {
   empty.classList.add("hidden");
   const siteName = (id) => (state.sites || []).find((s) => s.id === id)?.name || "Default";
   const playlistName = (id) => (state.playlists || []).find((p) => p.id === id)?.title || "No lineup";
-  const channelLabel = (key) => {
-    if (key === "__none__") return "GLZ TV Ambient Loop";
-    if (!key) return "Auto Preview";
-    for (const p of state.playlists || []) {
-      for (const it of p.playlist_items || []) {
-        if (`${p.id}:${it.id}` === key || String(it.id) === key) {
-          return it.metadata?.tvg_chno ? `CH ${it.metadata.tvg_chno} · ${it.title}` : it.title;
-        }
-      }
-    }
-    return "Custom Preview";
-  };
-
   const viewers = state.webViewers.filter((viewer) => matchesCatalog(
     "web-viewers", viewer.display_name, viewer.username, siteName(viewer.site_id), playlistName(viewer.playlist_id), viewer.status
   ));
@@ -7821,95 +7862,47 @@ function renderWebViewers() {
   });
   const html = sorted.map((v) => {
     const presence = webViewerPresence(v);
-    const doing = presence.key === "online" ? v.current_activity || "Browsing"
-      : presence.key === "never" ? "Never signed in" : `Last seen ${formatRelativeTime(v.last_seen_at)}`;
+    const doing = viewerActivity(v, presence);
     const blocked = v.status && v.status !== "active";
     const attrs = `data-id="${escapeHtml(v.id)}"`;
     return listRow({
-      cls: "wv-edit", attrs, lead: `<span class="dot dot-${{ online: "ok", idle: "wait" }[presence.key] || "off"}"></span>`,
+      cls: "wv-edit", attrs, lead: `<span class="dot dot-${PRESENCE_TONES[presence.key] || "off"}"></span>`,
       title: escapeHtml(v.display_name), sub: escapeHtml(blocked ? `${v.status === "paused" ? "Paused" : "Blocked"}. ${doing}` : doing), tone: blocked ? "bad" : "",
       cells: `<span class="viewer-lineup">${escapeHtml([playlistName(v.playlist_id), siteName(v.site_id)].filter(Boolean).join(", "))}</span>`,
-      menu: `<button type="button" class="wv-copy-link" data-url="${escapeHtml(`https://tv.glztech.com/#login=${encodeURIComponent(v.invite_token || "")}`)}">Copy sign-in link</button>
+      menu: `<button type="button" class="wv-copy-link" ${attrs}>Copy sign-in link</button>
         <button type="button" class="wv-revoke" ${attrs}>Sign out everywhere</button>
         <button type="button" class="danger wv-delete" ${attrs}>Delete</button>`
     });
   }).join("");
   if (!setHtml(list, html)) return;
 
-  list.querySelectorAll(".wv-copy-link").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.url);
-        showToast("Sign-in link copied.", "success");
-      } catch {
-        prompt("Copy magic login link:", btn.dataset.url);
-      }
-    });
-  });
-  list.querySelectorAll(".wv-edit").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const v = state.webViewers.find((x) => x.id === btn.dataset.id);
-      if (v) openWebViewerModal(v);
-    });
-  });
-  list.querySelectorAll(".wv-revoke").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        await api(`/api/v1/admin/web-viewers/${btn.dataset.id}/revoke`, { method: "POST" });
-        showToast("Signed out everywhere.", "info");
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    });
-  });
-  list.querySelectorAll(".wv-delete").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!confirm("Delete this web viewer and revoke all sessions?")) return;
-      try {
-        await api(`/api/v1/admin/web-viewers/${btn.dataset.id}`, { method: "DELETE" });
-        await loadWebViewers();
-        showToast("Web viewer deleted.", "info");
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    });
-  });
+  const byId = (id) => state.webViewers.find((viewer) => viewer.id === id);
+  const onClick = (selector, action) => list.querySelectorAll(selector).forEach((btn) => btn.addEventListener("click", () => action(btn.dataset.id)));
+  onClick(".wv-edit", (id) => byId(id) && openWebViewerModal(byId(id)));
+  onClick(".wv-copy-link", (id) => copySignInLink(byId(id)));
+  onClick(".wv-revoke", signOutViewer);
+  onClick(".wv-delete", deleteViewer);
 }
 
 $("#addWebViewerButton")?.addEventListener("click", () => openWebViewerModal(null));
-$("#closeWebViewerModal")?.addEventListener("click", closeWebViewerModal);
-$("#cancelWebViewerModal")?.addEventListener("click", closeWebViewerModal);
-$("#webViewerModal")?.addEventListener("click", (e) => {
-  if (e.target === $("#webViewerModal")) closeWebViewerModal();
-});
 $("#wvPlaylistId")?.addEventListener("change", (e) => {
   populateWebViewerPreviewChannels(e.target.value || "", "");
 });
 $("#wvGenPinBtn")?.addEventListener("click", () => {
-  $("#wvPin").value = String(Math.floor(100000 + Math.random() * 900000));
+  $("#wvPin").value = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+  setUnsaved("web-viewer", true);
 });
-$("#wvCopyMagicBtn")?.addEventListener("click", async () => {
-  const url = $("#wvCopyMagicBtn").dataset.url;
-  if (!url) return;
+$("#wvCopyMagicBtn").addEventListener("click", () => copySignInLink(openViewer()));
+$("#wvShareMagicBtn").addEventListener("click", () => navigator.share({ title: "GLZ TV", url: signInLink(openViewer()) }).catch(() => {}));
+$("#wvRevokeBtn").addEventListener("click", () => signOutViewer($("#wvId").value));
+$("#wvDeleteBtn").addEventListener("click", () => deleteViewer($("#wvId").value));
+$("#wvRotateMagicBtn").addEventListener("click", async () => {
+  const id = $("#wvId").value;
+  if (!id || !confirm("Make a new sign-in link? The old one stops working.")) return;
   try {
-    await navigator.clipboard.writeText(url);
-    showToast("Magic login link copied!", "success");
-  } catch {
-    prompt("Copy magic login link:", url);
-  }
-});
-$("#wvRotateMagicBtn")?.addEventListener("click", async () => {
-  const id = $("#wvRotateMagicBtn").dataset.id;
-  if (!id || !confirm("Generate a new magic link? The old link will stop working.")) return;
-  try {
-    const res = await api(`/api/v1/admin/web-viewers/${id}`, { method: "PATCH", body: JSON.stringify({ rotateInvite: true }) });
-    if (res.viewer?.invite_token) {
-      const url = `https://tv.glztech.com/#login=${encodeURIComponent(res.viewer.invite_token)}`;
-      $("#wvMagicLinkText").textContent = url;
-      $("#wvCopyMagicBtn").dataset.url = url;
-      await loadWebViewers();
-      showToast("Magic login link rotated.", "success");
-    }
+    await api(`/api/v1/admin/web-viewers/${id}`, { method: "PATCH", body: JSON.stringify({ rotateInvite: true }) });
+    await loadWebViewers();
+    showToast("New sign-in link made. Copy or share it.", "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -7928,11 +7921,11 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
     homePreviewChannelId: $("#wvPreviewChannelId").value || null,
     weatherLocation: $("#wvWeatherLocation").value.trim() || null,
     appLanguage: $("#wvLanguage").value || "en",
-    defaultTickerEnabled: $("#wvDefaultTicker").value !== "false",
+    defaultTickerEnabled: $("#wvDefaultTicker").checked,
     viewerSettings: {
       forceSettings: $("#wvForceSettings").checked,
       holidayTheme: $("#wvHolidayTheme").checked,
-      tickerEnabled: $("#wvDefaultTicker").value !== "false",
+      tickerEnabled: $("#wvDefaultTicker").checked,
       showSports: $("#wvShowSports").checked,
       showTime: $("#wvShowTime").checked,
       showLocation: $("#wvShowLocation").checked,
@@ -7958,20 +7951,17 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
     if (id) {
       if (!payload.pin) delete payload.pin;
       await api(`/api/v1/admin/web-viewers/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
-      showToast("Web viewer updated.", "success");
+      SHEETS["web-viewer"].close();
+      await loadWebViewers();
+      showToast("Saved.", "success");
     } else {
-      await api("/api/v1/admin/web-viewers", { method: "POST", body: JSON.stringify(payload) });
-      showToast("Web viewer created! Share Username + PIN or copy the Magic Link.", "success");
+      const { viewer } = await api("/api/v1/admin/web-viewers", { method: "POST", body: JSON.stringify(payload) });
+      setUnsaved("web-viewer", false);
+      await loadWebViewers();
+      openWebViewerModal(state.webViewers.find((item) => item.id === viewer.id) || viewer); // Stays open: the link to send is right there.
+      showToast("Viewer added. Now copy or share the sign-in link.", "success");
     }
-    closeWebViewerModal();
-    await loadWebViewers();
   } catch (err) {
     $("#wvFormError").textContent = err.message || "Failed to save viewer.";
   }
 });
-
-
-
-
-
-

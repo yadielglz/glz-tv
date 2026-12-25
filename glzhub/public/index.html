@@ -280,18 +280,6 @@
               </div>
             </details>
           </div>
-          <div class="view-actions hidden" data-actions-for="device-editor">
-            <button id="forceRefreshDevice" type="button" class="secondary">Refresh TV</button>
-            <details class="menu">
-              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
-              <div class="menu-list">
-                <button id="saveDeviceNoSyncBtn" type="button">Save without sending to the TV</button>
-                <button id="updateNowDevice" type="button">Update the app now</button>
-                <hr>
-                <button id="unpairDevice" type="button" class="danger">Remove this TV</button>
-              </div>
-            </details>
-          </div>
           <div class="view-actions hidden" data-actions-for="groups">
             <button id="addBoxGroup" type="button" class="primary">Add group</button>
           </div>
@@ -403,181 +391,6 @@
           </div>
         </section>
 
-        <!-- Dedicated Full-Page Device Editor Studio -->
-        <section id="deviceEditorView" class="hidden">
-          <p id="editorDeviceStatus" class="page-status"></p>
-          <div class="editor-nav-tabs" data-page-tabs aria-label="Device settings">
-            <button type="button" class="editor-tab active" data-tab="tab-general">General</button>
-            <button type="button" class="editor-tab" data-tab="tab-lineup">Channels</button>
-            <button type="button" class="editor-tab" data-tab="tab-playback">Playback</button>
-            <button type="button" class="editor-tab" data-tab="tab-apps">Apps</button>
-            <button type="button" class="editor-tab" data-tab="tab-network">App and network</button>
-          </div>
-
-          <form id="deviceForm" class="editor-form" style="display:flex; flex-direction:column; gap:16px; margin-top:4px;">
-            <input id="deviceId" type="hidden">
-            <input id="configVersion" type="hidden">
-
-            <!-- Tab 1: General & Location -->
-            <div class="tab-pane active" id="tab-general">
-              <div class="editor-card">
-                <h4 class="card-title">Name and place</h4>
-                <div class="form-grid">
-                  <label>Name<input id="deviceName" required placeholder="e.g. Living Room TV"></label>
-                  <label>Viewer name<input id="guestName" placeholder="e.g. Viewer"></label>
-                  <label class="wide">Location<select id="deviceSite"></select></label>
-                  <label>Room or label (optional)<input id="roomNumber" maxlength="30" placeholder="e.g. Main / Studio"></label>
-                  <label>Weather for<input id="weatherLocation" placeholder="ZIP or City, ST — e.g. 33844, 00901, San Juan, PR" title="Enter a 5-digit ZIP (Puerto Rico 006xx–009xx works) or City, ST / City, PR"></label>
-                </div>
-              </div>
-              <div class="editor-card">
-                <h4 class="card-title">Dates (optional)</h4>
-                <div class="form-grid">
-                  <label>From<input id="arrivalDate" type="date"></label>
-                  <label>Until<input id="departureDate" type="date"></label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 2: Channels & Lineup -->
-            <div class="tab-pane" id="tab-lineup">
-              <div class="editor-card">
-                <h4 class="card-title">Lineup</h4>
-                <div class="form-grid">
-                  <label class="wide">Lineup
-                    <select id="deviceAssignedPlaylist">
-                      <option value="">No lineup</option>
-                    </select>
-                  </label>
-                  <label class="wide">Group
-                    <select id="deviceBoxGroup"><option value="">No device group</option></select>
-                  </label>
-                  <div class="wide" style="display:flex; justify-content:space-between; align-items:center; padding:14px; background:var(--panel-card-hover); border:1px solid var(--line); border-radius:var(--radius-sm); margin-top:4px;">
-                    <div>
-                      <strong style="display:block; font-size:13px;">Allowed channels</strong>
-                      <p style="font-size:12px; margin:0; color:var(--text-muted);">Allow or block single channels on this TV.</p>
-                    </div>
-                    <button id="editDeviceChannelPolicy" type="button" class="secondary">Choose</button>
-                  </div>
-                  <label class="wide">Channel on the Home screen
-                    <select id="homePreviewChannel"><option value="">No live preview</option></select>
-                    <small class="field-help">Plays without sound on Home.</small>
-                  </label>
-                </div>
-              </div>
-              <div class="editor-card">
-                <h4 class="card-title">Use other links</h4>
-                <div class="form-grid">
-                  <label class="wide">Playlist link (M3U), instead of the lineup<input id="playlistUrl" type="url" placeholder="https://…"></label>
-                  <label class="wide">Guide link (XMLTV), instead of the lineup’s guide<input id="epgUrl" type="url" placeholder="https://…"></label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 3: Playback & Display -->
-            <div class="tab-pane" id="tab-playback">
-              <div class="editor-card">
-                <h4 class="card-title">Start and language</h4>
-                <div class="form-grid">
-                  <label>Opens on
-                    <select id="startDestination">
-                      <option value="Home">Home</option>
-                      <option value="Live">Guide</option>
-                    </select>
-                  </label>
-                  <label>Channel info stays for
-                    <select id="osdTimeoutSeconds">
-                      <option value="5">5 seconds</option>
-                      <option value="7">7 seconds</option>
-                      <option value="8">8 seconds (default)</option>
-                      <option value="10">10 seconds</option>
-                    </select>
-                  </label>
-                  <label>App language
-                    <select id="appLanguage">
-                      <option value="en">English (en)</option>
-                      <option value="es">Español (es)</option>
-                    </select>
-                  </label>
-                  <label>Captions language<input id="captionsLanguage" maxlength="12" placeholder="en"></label>
-                </div>
-              </div>
-              <div class="editor-card">
-                <h4 class="card-title">Screen and power</h4>
-                <div class="checkbox-grid">
-                  <label class="check-card"><input id="captionsEnabled" type="checkbox"> <div><strong>Captions</strong><small>Show subtitles on supported video streams</small></div></label>
-                  <label class="check-card"><input id="autoStart" type="checkbox"> <div><strong>Open when the TV turns on</strong><small>Launch GLZ TV when television turns on</small></div></label>
-                  <label class="check-card"><input id="resumeLastChannel" type="checkbox"> <div><strong>Resume last channel</strong><small>Automatically start the last watched stream</small></div></label>
-                  <label class="check-card"><input id="keepAwakeHome" type="checkbox"> <div><strong>Keep the screen on at Home</strong><small>Prevent TV screensaver while Home screen is displayed</small></div></label>
-                  <label class="check-card"><input id="sportsBarKioskEnabled" type="checkbox"> <div><strong>Sports bar mode</strong><small>Allow muted TV with GLZ Radio audio background</small></div></label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tab 4: Managed Apps -->
-            <div class="tab-pane" id="tab-apps">
-              <div class="editor-card">
-                <h4 class="card-title">Apps shown on this TV</h4>
-                <p class="field-help" style="margin-bottom:14px;">Select the entertainment apps shown on the GLZ TV Home dashboard.</p>
-                <div id="visibleApps" class="checkbox-grid"></div>
-              </div>
-              <div class="editor-card">
-                <h4 class="card-title">Install an app on this TV</h4>
-                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                  <select id="deployApp" style="flex:1; min-width:240px;"></select>
-                  <button id="deployButton" type="button" class="secondary">Install</button>
-                </div>
-                <small class="field-help" style="margin-top:8px; display:block;">Sends a remote installation trigger to open the Play Store package or secure APK installer.</small>
-              </div>
-            </div>
-
-            <!-- Tab 5: Network & System -->
-            <div class="tab-pane" id="tab-network">
-              <div class="editor-card">
-                <h4 class="card-title">Names shown for the connection</h4>
-                <div class="form-grid">
-                  <label>Connection name<input id="customConnectionLabel" maxlength="80" placeholder="e.g. Home Fiber Wi-Fi"></label>
-                  <label>Internet provider<input id="customIspName" maxlength="100" placeholder="e.g. Liberty Fiber"></label>
-                </div>
-              </div>
-              <div class="editor-card">
-                <h4 class="card-title">App updates</h4>
-                <div class="form-grid" style="margin-bottom:14px;">
-                  <label class="wide" id="appTypeField">This device is a
-                    <select id="appType">
-                      <option value="auto">Decide by the file it has</option>
-                      <option value="tv">TV</option>
-                      <option value="mobile">Phone</option>
-                    </select>
-                    <small id="appTypeNote"></small>
-                  </label>
-                  <label class="wide">Which updates
-                    <select id="updateChannel">
-                      <option value="production">Finished releases</option>
-                      <option value="weekly">Weekly</option>
-                      <option value="biweekly">Every two weeks</option>
-                      <option value="monthly">Monthly</option>
-                      <option value="testing">Test releases</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="checkbox-grid">
-                  <label class="check-card"><input id="autoUpdate" type="checkbox"> <div><strong>Update GLZ TV automatically</strong><small>Download release APK updates automatically</small></div></label>
-                  <label class="check-card"><input id="wifiOnly" type="checkbox"> <div><strong>Download only on Wi-Fi</strong><small>Do not use mobile or metered data</small></div></label>
-                </div>
-              </div>
-            </div>
-
-            <p id="deviceError" class="error"></p>
-
-            <div class="save-bar hidden" id="deviceSaveBar">
-              <span>Unsaved changes</span>
-              <button type="button" class="secondary" data-discard>Discard</button>
-              <button type="submit" class="primary" id="saveDeviceSyncBtn">Save</button>
-            </div>
-          </form>
-        </section>
-
         <!-- Groups Studio View -->
         <section id="groupsView" class="hidden">
           <div class="device-toolbar">
@@ -623,140 +436,6 @@
             <p>Create a Username + PIN login to grant access to <strong>tv.glztech.com</strong>.</p>
           </div>
 
-          <!-- Web Viewer Create/Edit Modal -->
-          <dialog id="webViewerModal" aria-labelledby="webViewerModalTitle">
-            <div class="web-viewer-modal-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:var(--panel-header);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2;">
-                <div>
-                  <h3 id="webViewerModalTitle" style="margin:0;color:var(--text-main);">Add viewer</h3>
-                </div>
-                <button type="button" id="closeWebViewerModal" class="secondary small-btn">Close</button>
-              </div>
-              <form id="webViewerForm" style="display:flex;flex-direction:column;gap:18px;padding:20px 22px;background:var(--panel-bg-solid);">
-                <input type="hidden" id="wvId">
-
-                <!-- 1. Identity & Credentials -->
-                <div style="display:flex;flex-direction:column;gap:10px;">
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Name <input id="wvDisplayName" required placeholder="e.g. Frankie iPhone"></label>
-                    <label>Username <input id="wvUsername" required placeholder="e.g. frankie" autocapitalize="none"></label>
-                  </div>
-                  <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:end;">
-                    <label>PIN (4 or more)
-                      <div style="display:flex;gap:6px;">
-                        <input id="wvPin" type="text" placeholder="Leave blank to keep" style="flex:1;min-width:0;">
-                        <button type="button" id="wvGenPinBtn" class="secondary small-btn" title="Generate 6-digit PIN">Random</button>
-                      </div>
-                    </label>
-                    <label>Status
-                      <select id="wvStatus">
-                        <option value="active">Active</option>
-                        <option value="paused">Paused</option>
-                        <option value="revoked">Revoked</option>
-                      </select>
-                    </label>
-                    <label>Expires (optional)
-                      <input id="wvExpiresAt" type="date">
-                    </label>
-                  </div>
-                  <div id="wvMagicLinkBox" class="hidden" style="background:var(--panel-header);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                    <div style="min-width:0;flex:1;">
-                      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Sign-in link</div>
-                      <div id="wvMagicLinkText" style="font-family:var(--font-mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-main);"></div>
-                    </div>
-                    <div style="display:flex;gap:6px;flex-shrink:0;">
-                      <button type="button" id="wvCopyMagicBtn" class="secondary small-btn">Copy</button>
-                      <button type="button" id="wvRotateMagicBtn" class="secondary small-btn" title="Invalidate old link and generate a new one">New link</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 2. Lineup, Preview Channel & Location -->
-                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Location
-                      <select id="wvSiteId"><option value="">No location</option></select>
-                    </label>
-                    <label>Lineup
-                      <select id="wvPlaylistId"><option value="">No lineup</option></select>
-                    </label>
-                  </div>
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Channel on Home
-                      <select id="wvPreviewChannelId"><option value="">The last one watched</option></select>
-                    </label>
-                    <label>Weather and traffic for
-                      <input id="wvWeatherLocation" type="text" placeholder="ZIP or City, ST — e.g. 33850, 00901 (overrides Location)">
-                    </label>
-                  </div>
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <label>Language
-                      <select id="wvLanguage">
-                        <option value="en">English</option>
-                        <option value="es">Español</option>
-                      </select>
-                    </label>
-                    <label>Ticker
-                      <select id="wvDefaultTicker">
-                        <option value="true">On</option>
-                        <option value="false">Off</option>
-                      </select>
-                    </label>
-                  </div>
-                </div>
-
-                <!-- 3. Permissions & Stream Limits -->
-                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:12px;align-items:center;">
-                    <label>Streams at once
-                      <select id="wvMaxStreams">
-                        <option value="1">1</option>
-                        <option value="2">2 (allows multi-view)</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                      </select>
-                    </label>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:10px;">
-                      <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvAllowLive" checked> Live TV</label>
-                      <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvAllowMovies" checked> Movies</label>
-                      <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvAllowRadio" checked> Radio</label>
-                      <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvAllowMultiView" checked> Multi-View</label>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 4. Appearance & Ticker Controls (Modify or Force) -->
-                <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <label class="check-card wide" style="margin:0;">
-                    <input type="checkbox" id="wvForceSettings">
-                    <div>
-                      <strong>Lock these settings</strong>
-                      <small>The viewer can’t change them on tv.glztech.com.</small>
-                    </div>
-                  </label>
-                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 0;">
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvHolidayTheme"> Holiday theme</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowSports" checked> Ticker: Sports</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTime" checked> Ticker: Time</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowLocation" checked> Ticker: Location</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowWeather" checked> Ticker: Weather</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowTraffic" checked> Ticker: Traffic</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowFlights" checked> Ticker: Flights</label>
-                    <label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" id="wvShowNews" checked> Ticker: News</label>
-                  </div>
-                  <label>Your notes (optional)
-                    <input id="wvNotes" type="text" placeholder="e.g. Living room iPad or Bedroom TV">
-                  </label>
-                </div>
-
-                <div id="wvFormError" style="color:#ef4444;font-size:12.5px;min-height:16px;"></div>
-                <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--line);padding-top:14px;">
-                  <button type="button" id="cancelWebViewerModal" class="secondary">Cancel</button>
-                  <button type="submit" class="primary">Save</button>
-                </div>
-              </form>
-            </div>
-          </dialog>
         </section>
 
         <!-- Radio Streams View -->
@@ -1385,6 +1064,141 @@
   </div>
 
   <!-- Event Channel Dialog -->
+  <dialog id="deviceSheet" class="sheet" aria-labelledby="deviceSheetTitle">
+    <form id="deviceForm">
+      <input id="deviceId" type="hidden">
+      <input id="configVersion" type="hidden">
+      <header class="sheet-head">
+        <button type="button" class="icon-button" data-close-sheet aria-label="Close" title="Close"><svg class="icon"><use href="#icon-close"/></svg></button>
+        <div><h2 id="deviceSheetTitle" tabindex="-1"></h2><p id="editorDeviceStatus"></p></div>
+        <details class="menu">
+          <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+          <div class="menu-list">
+            <button id="saveDeviceNoSyncBtn" type="button">Save without sending to the TV</button>
+            <hr>
+            <button id="unpairDevice" type="button" class="danger">Remove this TV</button>
+          </div>
+        </details>
+      </header>
+      <div class="sheet-body">
+          <div class="sheet-actions">
+            <button id="forceRefreshDevice" type="button" class="secondary">Refresh TV</button>
+            <button id="updateNowDevice" type="button" class="secondary">Update the app</button>
+          </div>
+          <div class="fields">
+            <label class="field"><span>Name</span><input id="deviceName" placeholder="Living room TV" required></label>
+            <label class="field"><span>Location</span><select id="deviceSite"></select></label>
+            <label class="field"><span>Lineup</span><select id="deviceAssignedPlaylist"></select></label>
+            <label class="field"><span>Group</span><select id="deviceBoxGroup"></select></label>
+            <button id="editDeviceChannelPolicy" type="button" class="field"><span>Allowed channels</span><b>Choose</b></button>
+            <label class="field"><span>Viewer name</span><input id="guestName" placeholder="Viewer"></label>
+            <label class="field"><span>Weather for</span><input id="weatherLocation" placeholder="ZIP or City, ST" title="A 5-digit ZIP (Puerto Rico 006xx to 009xx works) or City, ST"></label>
+          </div>
+          <details class="fields sheet-more">
+            <summary><span>Home and playback</span><small data-summary="startDestination"></small></summary>
+            <label class="field"><span>Opens on</span><select id="startDestination"><option value="Home">Home</option><option value="Live">Guide</option></select></label>
+            <label class="field"><span>Channel on Home<small>Plays without sound</small></span><select id="homePreviewChannel"></select></label>
+            <label class="field"><span>Channel info stays for</span><select id="osdTimeoutSeconds"><option value="5">5 seconds</option><option value="7">7 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option></select></label>
+            <label class="field"><span>Start with the last channel</span><input id="resumeLastChannel" type="checkbox" role="switch"></label>
+            <label class="field"><span>Open when the TV turns on</span><input id="autoStart" type="checkbox" role="switch"></label>
+            <label class="field"><span>Keep the screen on at Home</span><input id="keepAwakeHome" type="checkbox" role="switch"></label>
+            <label class="field"><span>Sports bar mode<small>Silent TV with GLZ Radio playing</small></span><input id="sportsBarKioskEnabled" type="checkbox" role="switch"></label>
+          </details>
+          <details class="fields sheet-more">
+            <summary><span>Language and captions</span><small data-summary="appLanguage,captionsEnabled"></small></summary>
+            <label class="field"><span>App language</span><select id="appLanguage"><option value="en">English</option><option value="es">Español</option></select></label>
+            <label class="field"><span>Captions</span><input id="captionsEnabled" type="checkbox" role="switch" data-on="captions on"></label>
+            <label class="field"><span>Captions language</span><input id="captionsLanguage" placeholder="en" maxlength="12"></label>
+          </details>
+          <details class="fields sheet-more">
+            <summary><span>Apps</span><small data-summary="visibleApps"></small></summary>
+            <div class="field stack" role="group" aria-label="Shown on this TV"><span>Shown on this TV</span><div id="visibleApps" class="chips"></div></div>
+            <div class="field stack"><span id="deployAppLabel">Install an app<small>Opens the store or the installer on the TV</small></span><div class="field-join"><select id="deployApp" aria-labelledby="deployAppLabel"></select><button id="deployButton" type="button" class="secondary">Install</button></div></div>
+          </details>
+          <details class="fields sheet-more">
+            <summary><span>App updates</span><small data-summary="updateChannel,autoUpdate"></small></summary>
+            <label class="field" id="appTypeField"><span>This device is a<small id="appTypeNote"></small></span><select id="appType"><option value="auto">Automatic</option><option value="tv">TV</option><option value="mobile">Phone</option></select></label>
+            <label class="field"><span>Which updates</span><select id="updateChannel"><option value="production">Finished releases</option><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="monthly">Monthly</option><option value="testing">Test releases</option></select></label>
+            <label class="field"><span>Update automatically</span><input id="autoUpdate" type="checkbox" role="switch" data-on="automatic"></label>
+            <label class="field"><span>Download only on Wi-Fi</span><input id="wifiOnly" type="checkbox" role="switch"></label>
+          </details>
+          <details class="fields sheet-more">
+            <summary><span>Room, dates and links</span><small data-summary="roomNumber,customConnectionLabel,customIspName"></small></summary>
+            <label class="field"><span>Room or label</span><input id="roomNumber" placeholder="Studio" maxlength="30"></label>
+            <label class="field"><span>From</span><input id="arrivalDate" type="date"></label>
+            <label class="field"><span>Until</span><input id="departureDate" type="date"></label>
+            <label class="field"><span>Connection name</span><input id="customConnectionLabel" placeholder="Home Wi-Fi" maxlength="80"></label>
+            <label class="field"><span>Internet provider</span><input id="customIspName" placeholder="Provider" maxlength="100"></label>
+            <label class="field stack"><span>Playlist link (M3U)<small>Used instead of the lineup</small></span><input id="playlistUrl" placeholder="https://…" type="url"></label>
+            <label class="field stack"><span>Guide link (XMLTV)<small>Used instead of the lineup’s guide</small></span><input id="epgUrl" placeholder="https://…" type="url"></label>
+          </details>
+      </div>
+      <p id="deviceError" class="error sheet-error" role="alert"></p>
+      <footer class="sheet-save hidden" id="deviceSaveBar">
+        <span>Unsaved changes</span>
+        <button type="button" class="secondary" data-discard>Discard</button>
+        <button type="submit" class="primary" id="saveDeviceSyncBtn">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="webViewerModal" class="sheet" aria-labelledby="webViewerModalTitle">
+    <form id="webViewerForm">
+      <input type="hidden" id="wvId">
+      <header class="sheet-head">
+        <button type="button" class="icon-button" data-close-sheet aria-label="Close" title="Close"><svg class="icon"><use href="#icon-close"/></svg></button>
+        <div><h2 id="webViewerModalTitle" tabindex="-1"></h2><p id="wvPresence"></p></div>
+        <details class="menu">
+          <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+          <div class="menu-list">
+            <button type="button" id="wvRotateMagicBtn">Make a new sign-in link</button>
+            <button type="button" id="wvRevokeBtn">Sign out everywhere</button>
+            <hr>
+            <button type="button" id="wvDeleteBtn" class="danger">Delete this viewer</button>
+          </div>
+        </details>
+      </header>
+      <div class="sheet-body">
+          <div id="wvMagicLinkBox" class="sheet-actions">
+            <button type="button" id="wvCopyMagicBtn" class="secondary">Copy sign-in link</button>
+            <button type="button" id="wvShareMagicBtn" class="secondary">Share link</button>
+          </div>
+          <h3 class="sheet-title">Sign-in</h3><div class="fields">
+            <label class="field"><span>Name</span><input id="wvDisplayName" placeholder="Frankie" required></label>
+            <label class="field"><span>Username</span><input id="wvUsername" placeholder="frankie" required autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+            <div class="field"><label for="wvPin">PIN</label><input id="wvPin" type="text" autocomplete="off"><button type="button" id="wvGenPinBtn" class="secondary small-btn" title="Make a 6-digit PIN">Random</button></div>
+            <label class="field"><span>Status</span><select id="wvStatus"><option value="active">Active</option><option value="paused">Paused</option><option value="revoked">Blocked</option></select></label>
+            <label class="field"><span>Access ends</span><input id="wvExpiresAt" type="date"></label>
+          </div>
+          <h3 class="sheet-title">Watching</h3><div class="fields">
+            <label class="field"><span>Lineup</span><select id="wvPlaylistId"></select></label>
+            <label class="field"><span>Location</span><select id="wvSiteId"></select></label>
+            <label class="field"><span>Channel on Home</span><select id="wvPreviewChannelId"></select></label>
+            <label class="field"><span>Weather and traffic</span><input id="wvWeatherLocation" placeholder="Same as location" title="ZIP or City, ST"></label>
+            <label class="field"><span>Streams at once<small>Multi-view needs 2 or more</small></span><select id="wvMaxStreams"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+            <div class="field stack" role="group" aria-label="Can use"><span>Can use</span><div class="chips"><label class="chip"><input type="checkbox" id="wvAllowLive" checked>Live TV</label><label class="chip"><input type="checkbox" id="wvAllowMovies" checked>Movies</label><label class="chip"><input type="checkbox" id="wvAllowRadio" checked>Radio</label><label class="chip"><input type="checkbox" id="wvAllowMultiView" checked>Multi-view</label></div></div>
+          </div>
+          <details class="fields sheet-more">
+            <summary><span>Ticker and look</span><small data-summary="wvDefaultTicker,wvLanguage,wvForceSettings"></small></summary>
+            <label class="field"><span>Ticker</span><input id="wvDefaultTicker" type="checkbox" role="switch" data-on="Ticker on"></label>
+            <div class="field stack" role="group" aria-label="On the ticker"><span>On the ticker</span><div class="chips"><label class="chip"><input type="checkbox" id="wvShowSports" checked>Sports</label><label class="chip"><input type="checkbox" id="wvShowNews" checked>News</label><label class="chip"><input type="checkbox" id="wvShowWeather" checked>Weather</label><label class="chip"><input type="checkbox" id="wvShowTraffic" checked>Traffic</label><label class="chip"><input type="checkbox" id="wvShowFlights" checked>Flights</label><label class="chip"><input type="checkbox" id="wvShowTime" checked>Time</label><label class="chip"><input type="checkbox" id="wvShowLocation" checked>Location</label></div></div>
+            <label class="field"><span>Language</span><select id="wvLanguage"><option value="en">English</option><option value="es">Español</option></select></label>
+            <label class="field"><span>Holiday theme</span><input id="wvHolidayTheme" type="checkbox" role="switch"></label>
+            <label class="field"><span>Lock these settings<small>The viewer can’t change them on tv.glztech.com</small></span><input id="wvForceSettings" type="checkbox" role="switch" data-on="locked"></label>
+          </details>
+          <div class="fields">
+            <label class="field stack"><span>Your notes</span><input id="wvNotes" placeholder="Living room iPad"></label>
+          </div>
+      </div>
+      <p id="wvFormError" class="error sheet-error" role="alert"></p>
+      <footer class="sheet-save hidden" id="wvSaveBar">
+        <span>Unsaved changes</span>
+        <button type="button" class="secondary" data-discard>Discard</button>
+        <button type="submit" class="primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="eventDialog" style="max-width: 740px; width: 92vw;">
     <form id="eventForm">
       <div class="dialog-head">
@@ -2187,7 +2001,7 @@
     </form>
   </dialog>
 
-  <div id="toast" role="status" class="toast">
+  <div id="toast" role="status" class="toast" popover="manual">
     <span id="toastIcon" class="toast-icon">ℹ</span>
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>

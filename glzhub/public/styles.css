@@ -219,8 +219,8 @@ main { min-width: 0; padding: 22px clamp(16px, 3vw, 36px) 60px; }
 .tab:hover, .editor-tab:hover, .exp-tab:hover, .settings-tab:hover { color: var(--text-main); }
 .tab[aria-selected="true"], .editor-tab.active, .exp-tab.active, .settings-tab.active { color: var(--text-main); border-bottom-color: var(--accent); }
 :is(.tab, .editor-tab, .exp-tab, .settings-tab, .row-main, .nav):focus-visible { outline-offset: -3px; }
-.tab-pane, .exp-pane { display: none; flex-direction: column; gap: 16px; }
-.tab-pane.active, .exp-pane.active, .settings-pane { display: flex; }
+.exp-pane { display: none; flex-direction: column; gap: 16px; }
+.exp-pane.active, .settings-pane { display: flex; }
 .settings-pane { flex-direction: column; gap: 16px; }
 
 /* ---------- Buttons and menus */
@@ -1671,7 +1671,6 @@ dialog.dialog-wide {
   min-width: 0;
 }
 
-.app-option,
 .site-device-option,
 .group-device-option {
   display: flex;
@@ -1685,14 +1684,12 @@ dialog.dialog-wide {
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.app-option:hover,
 .site-device-option:hover,
 .group-device-option:hover {
   border-color: var(--line-strong);
   background: var(--panel-card-hover);
 }
 
-.app-option input[type="checkbox"],
 .site-device-option input[type="checkbox"],
 .group-device-option input[type="checkbox"] {
   width: 16px;
@@ -1701,7 +1698,6 @@ dialog.dialog-wide {
   flex-shrink: 0;
 }
 
-.app-option > span,
 .site-device-option > span,
 .group-device-option > span {
   display: flex;
@@ -1710,14 +1706,12 @@ dialog.dialog-wide {
   min-width: 0;
 }
 
-.app-option strong,
 .site-device-option strong,
 .group-device-option strong {
   font-size: 13px;
   color: var(--text-main);
 }
 
-.app-option small,
 .site-device-option small,
 .group-device-option small {
   font-size: 13px;
@@ -2901,13 +2895,6 @@ dialog.bulk-numbering-dialog {
 
 #operatorReviewTargets li { padding: 5px 0; }
 
-#webViewerModal {
-  width: min(640px, calc(100vw - 24px));
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-}
-
 @media (max-width: 460px) {
 #webViewerForm > div { min-width: 0; }
 
@@ -3001,12 +2988,74 @@ fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line)
 .tall-select { width: 100%; min-height: 200px; }
 .form-grid > p.field-help { margin-bottom: 2px; }
 .field-help + .form-grid, .field-help + .button-row { margin-top: 14px; }
-.web-viewer-modal-card label { font-size: 14px; font-weight: 600; min-width: 0; }
-.web-viewer-modal-card label > :is(input:not([type="checkbox"]), select) { display: block; width: 100%; margin-top: 6px; }
-.web-viewer-modal-card form > div { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; }
-#webViewerModal { max-width: 640px; }
 .ps-m3u, .ps-epg { width: 100%; }
 @media (max-width: 768px) {
   /* Rows laid out in the page itself: let them wrap instead of running off a phone. */
   dialog :is([style*="display:flex"], [style*="display: flex"]):not([style*="column"]) { flex-wrap: wrap; }
 }
+
+/* ---------- The panel for one TV or one viewer: rows with the name at the left and the value at the right */
+.sheet { width: min(500px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; border-width: 0 0 0 1px; border-radius: 0; overflow: hidden; background: var(--bg-app); }
+.sheet[open] { animation: sheet-in 0.2s ease-out; }
+@keyframes sheet-in { from { transform: translateX(40px); opacity: 0; } }
+dialog.sheet > form { height: 100%; padding: 0; gap: 0; }
+.sheet-head { display: flex; align-items: flex-start; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 10px 12px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.sheet-head > div { flex: 1; min-width: 0; padding-top: 8px; }
+.sheet-head h2 { overflow-wrap: anywhere; outline: none; }
+.sheet-head p { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; color: var(--text-muted); font-size: 14px; overflow-wrap: anywhere; }
+.sheet-head .dot { margin-right: 8px; }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.sheet-body > * { flex-shrink: 0; }
+.sheet-actions { display: flex; gap: 8px; }
+.sheet-actions > button { flex: 1; padding: 0 10px; }
+.sheet-title { margin: 6px 0 -4px 4px; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.fields { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-card); }
+.field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 4px 16px; font-size: 15px; text-align: left; }
+.fields > * + * { border-top: 1px solid var(--line); }
+.field > :is(span, label) { flex: 0 1 auto; max-width: 62%; font-weight: 500; color: var(--text-secondary); }
+.field:has(> [role="switch"]) > span { max-width: none; }
+.field small { display: block; color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.field small:empty { display: none; }
+.field > :is(input:not([type="checkbox"]), select) { flex: 1 1 0; width: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-main); font-weight: 600; text-align: right; text-overflow: ellipsis; outline: none; }
+.field > input[type="date"] { flex: 0 0 auto; width: auto; margin-left: auto; }
+.field select { appearance: none; }
+.fields .field > select { text-align-last: right; padding-right: 22px; background: var(--chevron) right center / 14px no-repeat; cursor: pointer; }
+.field select option { background: var(--panel-bg-solid); color: var(--text-main); }
+:root { --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a89' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+.field:has(> :is(input, select):focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-sm); }
+button.field { justify-content: space-between; }
+button.field b { font-weight: 600; color: var(--accent); }
+button.field:not(:disabled):hover, .sheet-more > summary:hover { background: color-mix(in srgb, var(--panel-card-hover) 55%, transparent); }
+.field.stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 16px; }
+.field.stack > :is(span, label) { max-width: none; }
+.field.stack > input { flex: none; width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel-input); font-weight: 500; text-align: left; }
+.field-join { display: flex; gap: 8px; }
+.field-join select { flex: 1; min-width: 0; padding-right: 32px; background: var(--chevron) right 12px center / 14px no-repeat var(--panel-input); }
+/* On and off */
+.field > input[role="switch"] { appearance: none; position: relative; width: 46px; height: 28px; margin: 0 0 0 auto; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--panel-input); cursor: pointer; transition: background 0.15s; }
+.field > input[role="switch"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text-muted); transition: transform 0.15s; }
+.field > input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+.field > input[role="switch"]:checked::before { transform: translateX(18px); background: var(--accent-contrast); }
+/* Several of a few */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 99px; color: var(--text-muted); font-size: 14px; font-weight: 600; cursor: pointer; }
+.chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.chip:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--text-main); }
+.chip:has(:checked)::before { content: "✓"; color: var(--accent); }
+.chip:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* The rest, closed until needed */
+.sheet-more > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 14px 4px 16px; border-radius: var(--radius-md); cursor: pointer; list-style: none; }
+.sheet-more > summary::-webkit-details-marker { display: none; }
+.sheet-more > summary span { flex: 0 0 auto; font-weight: 600; }
+.sheet-more > summary small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--text-muted); font-size: 14px; }
+.sheet-more > summary::after { content: ""; flex: 0 0 14px; height: 14px; background: var(--chevron) center / 14px no-repeat; transition: transform 0.15s; }
+.sheet-more[open] > summary::after { transform: rotate(180deg); }
+.sheet-more[open] > summary small { visibility: hidden; }
+.sheet-error { padding: 10px 18px; }
+.sheet-error:empty { display: none; }
+.sheet-save { display: flex; align-items: center; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bar); }
+.sheet-save > span { margin-right: auto; font-weight: 600; }
+@media (max-width: 768px) {
+  dialog.sheet { height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+}
+.toast[popover] { right: auto; bottom: auto; margin: 0; color: var(--text-main); }

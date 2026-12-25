@@ -13,6 +13,11 @@
 
 ## 2. Recent Changes
 
+### After `v1.53.4.25`: one panel for a TV or a viewer (Hub)
+- A TV and a web viewer open in the same kind of panel (`dialog.sheet`): at the right on computers, the whole screen on phones. No tabs: the everyday settings are on top, the rest in closed parts (`.sheet-more`) that show their current value (`data-summary`).
+- `SHEETS`/`openSheet` in `app.js` do opening, closing (X, Escape, Android's back gesture, a click beside it) and the question about unsaved changes. A new setting is a `.field` row: name at the left, value at the right; on/off is `role="switch"`, several of a few are `.chip`.
+- The toast is a popover so it shows over open windows.
+
 ### `v1.53.4.25`: the phone or TV choice takes effect at once
 - **TV or phone, per device:** both files contain both layouts. The choice made in setup or in Hub → device → App updates → "This device is a" (`app_type` in `schedule_rules`, sent as `appType`) picks the layout, and `MainActivity` restarts itself in it at once (`DeviceFormFactor.startLayout`, `layoutChoiceListener`). TV hardware always gets the TV layout; `auto` follows the installed file. Ask `DeviceFormFactor.isMobileExperience`, never `BuildConfig.IS_MOBILE`, what to draw. Updates keep the file a device has. (Until 1.53.4.20 the choice only decided which file the next update brought.)
 

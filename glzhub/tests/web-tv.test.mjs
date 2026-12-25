@@ -597,3 +597,18 @@ test("1.53: slim Web TV top bar and no guest Wi-Fi in the viewer bootstrap", () 
   const worker = readFileSync(new URL("../src/web-tv.ts", import.meta.url), "utf8");
   assert.ok(!/wifi_instructions|wifiInstructions/.test(worker), "the Wi-Fi password is not sent to web viewers");
 });
+
+test("the TV and viewer panels hold every field that Save reads", () => {
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const between = (text, from, to) => { const start = text.indexOf(from); assert.ok(start >= 0, from); return text.slice(start, text.indexOf(to, start)); };
+  for (const [panel, code] of [
+    ["deviceSheet", between(app, "async function saveDeviceSettings", "\n}\n")],
+    ["webViewerModal", between(app, '$("#webViewerForm")?.addEventListener("submit"', "\n});\n")]
+  ]) {
+    const markup = between(html, `<dialog id="${panel}"`, "</dialog>");
+    const ids = new Set([...code.matchAll(/\$\("#(\w+)"\)/g)].map((match) => match[1]));
+    assert.ok(ids.size > 15, panel);
+    for (const id of ids) assert.equal(markup.split(`id="${id}"`).length, 2, `${panel} has one #${id}`);
+  }
+});
