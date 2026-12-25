@@ -726,6 +726,15 @@ export function stepSurferIndex(currentIdx, delta, total) {
   return (base + delta + total) % total;
 }
 
+/** Samsung remotes send key codes of their own, most without a usable `key`. */
+const REMOTE_KEYS = {
+  10009: "Escape", 427: "ChannelUp", 428: "ChannelDown", 10252: "MediaPlayPause", 415: "MediaPlay", 19: "MediaPause",
+  413: "MediaStop", 10073: "ChannelList", 458: "Guide", 457: "Info"
+};
+export function remoteKey(event) {
+  return REMOTE_KEYS[event.keyCode] || event.key || "";
+}
+
 export function findBestSpatialCandidate(originRect, candidates, direction) {
   if (!originRect || !Array.isArray(candidates) || !candidates.length) return null;
   const ox = originRect.left + originRect.width / 2;
@@ -761,6 +770,13 @@ export function findBestSpatialCandidate(originRect, candidates, direction) {
     } else {
       continue;
     }
+
+    // Left and right stay in the row: at its end, nothing beats a jump to something far above or below.
+    const sideways = direction === "left" || direction === "right";
+    if (sideways && secondary > (originRect.height + r.height) / 2 + 60) continue;
+
+    // Straight above or below counts as aligned even when the widths differ, or a wide button gets skipped.
+    if (!sideways && r.left < originRect.left + originRect.width && r.left + r.width > originRect.left) secondary /= 4;
 
     // Strongly favor elements aligned along the movement axis
     const score = primary + secondary * 2.4;
@@ -3211,22 +3227,22 @@ if (typeof document !== "undefined") {
   }
 
   /** Remote / keyboard while the YouTube player is up. Returns true when the key was used. */
-  function handleYouTubeKey(e) {
+  function handleYouTubeKey(key) {
     if (!isYouTubeOpen()) return false;
     const player = state.ytPlayer;
     const live = Boolean(state.ytMovie?.youtube_live);
-    if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") { closeYouTubePlayer(); return true; }
+    if (key === "Escape" || key === "Backspace" || key === "GoBack") { closeYouTubePlayer(); return true; }
     if (!player?.getPlayerState) return true;
-    if (e.key === "Enter" || e.key === " " || e.key === "MediaPlayPause") {
+    if (key === "Enter" || key === " " || key === "MediaPlayPause" || key === "MediaPlay" || key === "MediaPause") {
       if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo();
       return true;
     }
-    if (!live && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      player.seekTo(Math.max(0, player.getCurrentTime() + (e.key === "ArrowRight" ? 10 : -10)), true);
+    if (!live && (key === "ArrowLeft" || key === "ArrowRight")) {
+      player.seekTo(Math.max(0, player.getCurrentTime() + (key === "ArrowRight" ? 10 : -10)), true);
       return true;
     }
-    if (e.key === "MediaTrackNext" && player.nextVideo) { player.nextVideo(); return true; }
-    if (e.key === "MediaTrackPrevious" && player.previousVideo) { player.previousVideo(); return true; }
+    if (key === "MediaTrackNext" && player.nextVideo) { player.nextVideo(); return true; }
+    if (key === "MediaTrackPrevious" && player.previousVideo) { player.previousVideo(); return true; }
     return true;
   }
 
@@ -4959,12 +4975,16 @@ if (typeof document !== "undefined") {
     // ── Universal Spatial D-Pad & Xbox Controller Navigation Engine ──────────
     const FOCUS_SELECTOR = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex='0']";
     const isXboxBrowser = /Xbox/i.test(navigator.userAgent || "");
+    // The Samsung app (samsung/) shows this page in a frame and does what only a local app may: leave, and keep the screen on.
+    const samsungApp = new URLSearchParams(location.search).get("app") === "samsung";
+    const tellApp = (message) => { if (window.parent !== window) window.parent.postMessage({ glztv: message }, "*"); };
     let lastNavEventAt = 0;
     let lastGamepadSelectAt = 0;
     let lastMousePos = { x: -1, y: -1 };
 
     function getActiveFocusRoot() {
       if (!$("tvAuthOverlay").classList.contains("hidden")) return $("tvAuthOverlay");
+      if (isOverlayOpen($("seriesModal"))) return $("seriesModal");
       if (isOverlayOpen($("epgDetailSheet"))) return $("epgDetailSheet");
       if (isOverlayOpen($("settingsModal"))) return $("settingsModal");
       if (state.playerOpen) {
@@ -4979,6 +4999,7 @@ if (typeof document !== "undefined") {
       if (!root) return [];
       return Array.from(root.querySelectorAll(FOCUS_SELECTOR)).filter((el) => {
         if (el.closest(".hidden")) return false;
+        if (samsungApp && el.matches(".dtv-epg-ch-cell .fav-btn")) return false; // In the way of the shows; the banner above has the star.
         const rect = el.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0;
       });
@@ -4989,17 +5010,66 @@ if (typeof document !== "undefined") {
       document.querySelectorAll(".tv-focused").forEach((n) => n.classList.remove("tv-focused"));
       el.classList.add("tv-focused");
       state.tvFocusEl = el;
+      if (el.closest(".topbar")) $("tvStage").scrollTop = 0;
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
       // Update EPG Info Banner when virtual focus lands on an EPG cell
       if (el.dataset?.epgCh) {
         el.dispatchEvent(new Event("mouseenter"));
       }
       // On Xbox Edge, NEVER call native DOM .focus() during navigation — doing so forces Edge out of "Use game controls" back into Cursor Mode!
-      if (!isXboxBrowser && typeof el.focus === "function") {
+      if (samsungApp && el.matches("input")) {
+        document.activeElement?.blur(); // Focusing it would open the TV's keyboard; OK does that.
+      } else if (!isXboxBrowser && typeof el.focus === "function") {
         el.focus();
       }
+      const guide = el.closest(".dtv-epg-scroller"); // Its times and channel names stay in place and would cover the show.
+      if (guide) {
+        const box = el.getBoundingClientRect();
+        guide.scrollTop -= Math.max(0, guide.querySelector(".dtv-epg-header").getBoundingClientRect().bottom - box.top);
+        if (el.matches(".dtv-epg-prog")) guide.scrollLeft -= Math.max(0, guide.querySelector(".dtv-epg-ch-cell").getBoundingClientRect().right - box.left);
+      }
+      if (samsungApp) rememberFocus(el);
     }
 
+    // On a TV something is always marked. Lists are redrawn while you look at them and windows open and close,
+    // so the mark goes back to what it was on in that place, or to the nearest thing to it.
+    const lastFocus = new Map();
+    function rememberFocus(el) {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      lastFocus.set(getActiveFocusRoot(), { el, x: left + width / 2, y: top + height / 2, tab: state.activeTab });
+    }
+    function keepTvFocus() {
+      const root = getActiveFocusRoot();
+      if (state.playerOpen && !state.drawerMode && (root !== $("playerOsd") || root.classList.contains("osd-hidden"))) return;
+      if (isYouTubeOpen() || document.activeElement?.matches("input")) return;
+      const items = getFocusableElements(root);
+      if (!items.length || items.includes(state.tvFocusEl)) return;
+      const last = lastFocus.get(root);
+      if (last && items.includes(last.el)) { setTvFocus(last.el); return; }
+      if (last && last.tab === state.activeTab) {
+        const distance = (el) => { const b = el.getBoundingClientRect(); return Math.hypot(b.left + b.width / 2 - last.x, b.top + b.height / 2 - last.y); };
+        setTvFocus(items.reduce((best, el) => distance(el) < distance(best) ? el : best));
+        return;
+      }
+      setTvFocus((root === $("tvApp") && root.querySelector(".nav-tab.active")) || (root === $("playerOsd") && $("osdPlayPauseBtn")) || items[0]);
+    }
+    let leaveAskedAt = -Infinity;
+    function askToLeave() {
+      if (performance.now() - leaveAskedAt < 3000) { tellApp("exit"); return; }
+      leaveAskedAt = performance.now();
+      showToast("Press Back again to leave GLZ TV");
+    }
+    let screenKeptOn = false;
+    if (samsungApp) {
+      document.body.classList.add("dpad-mode", "samsung-app");
+      setInterval(() => {
+        keepTvFocus();
+        const playing = Array.from(document.querySelectorAll("video, audio")).some((media) => !media.paused && media.id !== "homePipVideo");
+        if (playing !== screenKeptOn) { screenKeptOn = playing; tellApp(playing ? "playing" : "idle"); }
+      }, 300);
+    }
+
+    let guideHourX = 0;
     function moveSpatialFocus(direction) {
       document.body.classList.add("dpad-mode");
       const root = getActiveFocusRoot();
@@ -5011,16 +5081,40 @@ if (typeof document !== "undefined") {
         : (document.activeElement && root.contains(document.activeElement) && focusables.includes(document.activeElement) ? document.activeElement : null);
 
       if (!current) {
-        setTvFocus(focusables[0]);
+        if (samsungApp) keepTvFocus(); else setTvFocus(focusables[0]);
         return;
       }
 
+      const vertical = direction === "up" || direction === "down";
       const originRect = current.getBoundingClientRect();
+      const row = current.closest(".dtv-epg-row");
+      if (row) {
+        // The guide goes one channel at a time and stays at the same hour, however long the shows are.
+        const from = row.querySelector(".dtv-epg-ch-cell").getBoundingClientRect().right;
+        if (!vertical) guideHourX = 0;
+        const next = vertical && (direction === "up" ? row.previousElementSibling : row.nextElementSibling);
+        if (next) {
+          if (current.matches(".dtv-epg-prog")) {
+            guideHourX = guideHourX || Math.max(originRect.left, from) + 12;
+            const shows = Array.from(next.querySelectorAll(".dtv-epg-prog"));
+            const show = shows.find((el) => el.getBoundingClientRect().right > guideHourX) || shows[shows.length - 1];
+            if (show) { setTvFocus(show); return; }
+          }
+          setTvFocus(next.querySelector(".dtv-epg-ch-cell"));
+          return;
+        }
+      } else {
+        guideHourX = 0;
+      }
       const candidates = focusables
         .filter((el) => el !== current)
         .map((el) => ({ el, rect: el.getBoundingClientRect() }));
 
-      const best = findBestSpatialCandidate(originRect, candidates, direction);
+      // Up and down finish the list they are in first: what has scrolled out of sight comes before what is above it.
+      let list = vertical ? current.parentElement : null;
+      while (list && !(list.scrollHeight > list.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement;
+      const best = (list && findBestSpatialCandidate(originRect, candidates.filter(({ el }) => list.contains(el)), direction))
+        || findBestSpatialCandidate(originRect, candidates, direction);
       if (best?.el) {
         setTvFocus(best.el);
       }
@@ -5093,7 +5187,11 @@ if (typeof document !== "undefined") {
         active = focusables[0];
       }
       if (active && active !== document.body) {
-        if (active.matches("input, textarea, select")) {
+        if (samsungApp && active.matches("select")) {
+          // The TV's own list for a select doesn't open from here, so OK steps through the choices.
+          active.selectedIndex = (active.selectedIndex + 1) % active.options.length;
+          active.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (active.matches("input, textarea, select")) {
           active.focus();
           if (typeof active.click === "function") active.click();
         } else if (typeof active.click === "function") {
@@ -5128,9 +5226,21 @@ if (typeof document !== "undefined") {
         closePlayer();
       } else if (state.activeTab === "guide" && state.liveStreamActive && state.paneAChannel && !state.paneAChannel.isMovie) {
         openPlayer(state.paneAChannel);
-      } else if (state.activeTab !== "home") {
+      } else if (state.activeTab !== "home" && $("tvAuthOverlay").classList.contains("hidden")) {
         switchTab("home");
+      } else if (samsungApp) {
+        askToLeave();
       }
+    }
+    /** The TV's on-screen keyboard: Done goes on to the next field, Back closes it. */
+    function handleTvKeyboard(event, key) {
+      const done = event.keyCode === 65376 || (key === "Enter" && event.target.value);
+      if (!done && event.keyCode !== 65385 && !["Escape", "ArrowUp", "ArrowDown"].includes(key)) return;
+      event.preventDefault();
+      event.target.blur();
+      if (done && event.target.id === "tvAuthUsername") { setTvFocus($("tvAuthPin")); $("tvAuthPin").focus(); }
+      else if (done && event.target.id === "tvAuthPin") { setTvFocus($("tvAuthSubmit")); $("tvAuthSubmit").click(); }
+      else if (key === "ArrowUp" || key === "ArrowDown") handleDirectionalInput(key.slice(5).toLowerCase(), "key");
     }
 
     // Only leave dpad-mode on deliberate mouse movement (prevents Xbox virtual cursor jitter from killing focus)
@@ -5155,28 +5265,46 @@ if (typeof document !== "undefined") {
     // Keyboard & Remote D-Pad Shortcuts
     document.addEventListener("click", (e) => { if (e.target.closest?.("#ytCloseBtn")) closeYouTubePlayer(); });
     document.addEventListener("keydown", (e) => {
-      if (handleYouTubeKey(e)) { e.preventDefault(); return; }
-      if (e.target.matches("input, textarea, select")) {
-        if (e.key === "Escape") e.target.blur();
+      const key = remoteKey(e);
+      if (handleYouTubeKey(key)) { e.preventDefault(); return; }
+      if (samsungApp && e.target.matches("input")) { handleTvKeyboard(e, key); return; }
+      if (e.target.matches("input, textarea") || (!samsungApp && e.target.matches("select"))) {
+        if (key === "Escape") e.target.blur();
         return;
       }
-      if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack") {
+      if (key === "Escape" || key === "Backspace" || key === "GoBack") {
         e.preventDefault();
         handleBackInput();
-      } else if (e.key === "ArrowUp") {
+      } else if (key === "ArrowUp") {
         e.preventDefault();
         handleDirectionalInput("up", "key");
-      } else if (e.key === "ArrowDown") {
+      } else if (key === "ArrowDown") {
         e.preventDefault();
         handleDirectionalInput("down", "key");
-      } else if (e.key === "ArrowLeft") {
+      } else if (key === "ArrowLeft") {
         e.preventDefault();
         handleDirectionalInput("left", "key");
-      } else if (e.key === "ArrowRight") {
+      } else if (key === "ArrowRight") {
         e.preventDefault();
         handleDirectionalInput("right", "key");
-      } else if (e.key === "Enter" || e.key === " ") {
-        if (state.playerOpen && (!$("channelSurferBanner").classList.contains("hidden") || $("playerOsd").classList.contains("osd-hidden"))) {
+      } else if (key === "ChannelUp" || key === "ChannelDown") {
+        e.preventDefault();
+        if (state.playerOpen && !state.paneAChannel?.isMovie) surfChannel(key === "ChannelUp" ? 1 : -1);
+      } else if (key === "MediaPlayPause" || key === "MediaPlay" || key === "MediaPause") {
+        const paused = $("playerVideoA").paused;
+        if (state.playerOpen && (key === "MediaPlayPause" || paused === (key === "MediaPlay"))) $("osdPlayPauseBtn").click();
+      } else if (key === "MediaStop") {
+        if (state.playerOpen) closePlayer({ forceStop: true });
+      } else if (key === "ChannelList" || key === "Guide") {
+        if (state.playerOpen) { state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide"); }
+        else switchTab("guide");
+      } else if (key === "Info") {
+        if (state.playerOpen) showOsd();
+      } else if (key === "Enter" || key === " ") {
+        if (samsungApp) {
+          e.preventDefault();
+          if (!e.repeat) handleSelectInput("key");
+        } else if (state.playerOpen && (!$("channelSurferBanner").classList.contains("hidden") || $("playerOsd").classList.contains("osd-hidden"))) {
           e.preventDefault();
           handleSelectInput("key");
         } else if (document.activeElement && document.activeElement.getAttribute("tabindex") === "0") {
@@ -5184,18 +5312,18 @@ if (typeof document !== "undefined") {
           handleSelectInput("key");
         }
       } else if (state.playerOpen) {
-        if (e.key.toLowerCase() === "g" || e.key.toLowerCase() === "c") {
+        if (key.toLowerCase() === "g" || key.toLowerCase() === "c") {
           state.drawerMode ? closeQuickDrawer() : openQuickDrawer("guide");
-        } else if (e.key.toLowerCase() === "s") {
+        } else if (key.toLowerCase() === "s") {
           openOrStepSurfer(0);
-        } else if (e.key.toLowerCase() === "m") {
+        } else if (key.toLowerCase() === "m") {
           $("osdMuteBtn").click();
-        } else if (e.key.toLowerCase() === "f") {
+        } else if (key.toLowerCase() === "f") {
           $("osdFullscreenBtn").click();
-        } else if (e.key.toLowerCase() === "t") {
+        } else if (key.toLowerCase() === "t") {
           $("osdTickerToggleBtn").click();
         }
-      } else if (e.key.toLowerCase() === "t") {
+      } else if (key.toLowerCase() === "t") {
         state.prefs.tickerEnabled = !state.prefs.tickerEnabled;
         saveLocalPrefs(); restartTicker();
         showToast(state.prefs.tickerEnabled ? "Live Ticker ON" : "Live Ticker OFF");

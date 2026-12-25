@@ -24,6 +24,7 @@
 | **Android Mobile (`-mob`)** | Kotlin, Touch Player & Adaptive Mobile UI | Signed APK + In-App Auto-Updater | [GitHub Releases](https://github.com/yadielglz/glz-tv/releases) |
 | **Apple TV (`tvOS 16+`)** | Native SwiftUI + AVKit + Apple tvOS HIG Glass | Unsigned arm64 `.ipa` (Sideloadly / Xcode) | [`appletv/README.md`](appletv/README.md) |
 | **Roku OS** | Native BrightScript + SceneGraph | Sideloadable `.zip` package | [`roku/README.md`](roku/README.md) |
+| **Samsung TV (2022 or newer)** | Tizen web app around Web TV | Sideloadable `.wgt` package | [`samsung/README.md`](samsung/README.md) |
 | **Web TV & Mobile PWA** | Responsive Web App + HLS.js + Native HLS | Instant browser & iOS/Android PWA | [`tv.glztech.com`](https://tv.glztech.com) |
 | **GLZ Hub Control Plane** | Cloudflare Workers, Supabase, Cloudflare R2 | Managed Admin Portal & API | [`glzhub/README.md`](glzhub/README.md) |
 
@@ -126,6 +127,12 @@ See [`appletv/README.md`](appletv/README.md) for Sideloadly wireless `.ipa` inst
 cd roku && npm ci && npm test && npm run build
 ```
 See [`roku/README.md`](roku/README.md) for Developer Mode sideloading instructions.
+
+### Samsung TV
+```bash
+bash samsung/build.sh
+```
+See [`samsung/README.md`](samsung/README.md) for installing it on a TV.
 
 ### GLZ Hub & Web TV
 ```bash

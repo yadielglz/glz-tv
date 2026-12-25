@@ -24,6 +24,7 @@ import {
   resolveGuideLayoutMode,
   stepSurferIndex,
   findBestSpatialCandidate,
+  remoteKey,
   canonicalChannelKey,
   formatResumeTime,
   resolveEpgCategoryBucket,
@@ -237,6 +238,50 @@ test("stepSurferIndex wraps cleanly in both directions and findBestSpatialCandid
   assert.equal(findBestSpatialCandidate(origin, candidates, "right")?.id, "right_aligned");
   assert.equal(findBestSpatialCandidate(origin, candidates, "down")?.id, "down_aligned");
   assert.equal(findBestSpatialCandidate(origin, candidates, "left"), null);
+
+  // At the end of a row, right stays put instead of jumping to the top bar.
+  const topBar = [{ id: "weather", rect: { left: 500, top: -300, width: 60, height: 30 } }];
+  assert.equal(findBestSpatialCandidate(origin, topBar, "right"), null);
+  // A wider button right below comes before a narrow one further down.
+  const rows = [
+    { id: "wide", rect: { left: 20, top: 160, width: 180, height: 40 } },
+    { id: "narrow", rect: { left: 100, top: 220, width: 100, height: 40 } }
+  ];
+  assert.equal(findBestSpatialCandidate(origin, rows, "down")?.id, "wide");
+});
+
+test("the Samsung remote's key codes are understood", () => {
+  assert.equal(remoteKey({ keyCode: 10009, key: "XF86Back" }), "Escape");
+  assert.equal(remoteKey({ keyCode: 427, key: "XF86RaiseChannel" }), "ChannelUp");
+  assert.equal(remoteKey({ keyCode: 13, key: "Enter" }), "Enter");
+  assert.equal(remoteKey({ keyCode: 38, key: "ArrowUp" }), "ArrowUp");
+});
+
+test("tv.css works on Samsung TVs from 2022 (Chrome 85)", () => {
+  const css = readFileSync(new URL("../public/tv/tv.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(css, /:is\(|:where\(|:has\(/, "one unknown selector drops the whole rule");
+  assert.doesNotMatch(css, /[;{\s]inset:/, "use top, right, bottom and left");
+  for (const [, selector] of css.matchAll(/([^{}]*:focus-visible[^{}]*)\{/g)) {
+    assert.doesNotMatch(selector, /\.tv-focused|dpad-mode/, "the remote's focus ring needs a rule without :focus-visible");
+  }
+  const supports = css.indexOf("@supports (color: color-mix(");
+  assert.ok(supports > 0);
+  assert.doesNotMatch(css.slice(0, supports), /color-mix\(/, "color-mix() belongs in the @supports block, after a plain color");
+  for (const [line] of css.matchAll(/[^\n]*\d+dvh;/g)) {
+    const fallbacks = [line.replace("dvh", "vh"), line.replace("dvh", "%")];
+    assert.ok(fallbacks.some((fallback) => css.includes(`${fallback}\n${line}`)), `${line.trim()} needs a vh or % line before it`);
+  }
+});
+
+test("the Samsung app and Web TV use the same address and messages", () => {
+  const app = readFileSync(new URL("../../samsung/main.js", import.meta.url), "utf8");
+  const web = readFileSync(new URL("../public/tv/tv.js", import.meta.url), "utf8");
+  assert.match(app, /SITE \+ "\/\?app=samsung"/);
+  assert.match(web, /get\("app"\) === "samsung"/);
+  for (const message of ["exit", "playing", "idle"]) {
+    assert.ok(app.includes(`event.data.glztv === "${message}"`));
+    assert.ok(web.includes(`"${message}"`));
+  }
 });
 
 test("resolveGuideLayoutMode defaults to cards on mobile portrait and respects explicit user toggles", () => {

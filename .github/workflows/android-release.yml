@@ -173,6 +173,15 @@ jobs:
           cp roku/dist/Glz-TV-Roku.zip "Glz-TV-Roku-${{ steps.version.outputs.name }}.zip"
           sha256sum "Glz-TV-Roku-${{ steps.version.outputs.name }}.zip" > "Glz-TV-Roku-${{ steps.version.outputs.name }}.zip.sha256"
 
+      - name: Package Samsung TV app
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          bash samsung/build.sh "GLZ-TV-Samsung-$VERSION.wgt"
+          sha256sum "GLZ-TV-Samsung-$VERSION.wgt" > "GLZ-TV-Samsung-$VERSION.wgt.sha256"
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -184,6 +193,8 @@ jobs:
             GLZ-TV-Mobile-${{ steps.version.outputs.name }}.apk.sha256
             Glz-TV-Roku-${{ steps.version.outputs.name }}.zip
             Glz-TV-Roku-${{ steps.version.outputs.name }}.zip.sha256
+            GLZ-TV-Samsung-${{ steps.version.outputs.name }}.wgt
+            GLZ-TV-Samsung-${{ steps.version.outputs.name }}.wgt.sha256
           if-no-files-found: error
 
       - name: Generate release notes
@@ -285,6 +296,7 @@ jobs:
           tv="GLZ-TV-$VERSION.apk"
           phone="GLZ-TV-Mobile-$VERSION.apk"
           roku="Glz-TV-Roku-$VERSION.zip"
+          samsung="GLZ-TV-Samsung-$VERSION.wgt"
           release_args=(--title "GLZ TV $VERSION" --notes-file release-notes.md)
           if [[ "$VERSION" =~ -(testing|weekly|biweekly|monthly|beta|family|rc) ]]; then
             release_args+=(--prerelease)
@@ -296,7 +308,7 @@ jobs:
           # A draft first: nobody is offered a half-uploaded release.
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --draft "${release_args[@]}"
-            for old in "$tv" "$phone" "$roku"; do
+            for old in "$tv" "$phone" "$roku" "$samsung"; do
               gh release delete-asset "$tag" "$old" --yes 2>/dev/null || true
               gh release delete-asset "$tag" "$old.sha256" --yes 2>/dev/null || true
             done
@@ -306,7 +318,7 @@ jobs:
             gh release create "${create_args[@]}"
           fi
           gh release upload "$tag" "$tv" "$tv.sha256"
-          gh release upload "$tag" "$phone" "$phone.sha256" "$roku" "$roku.sha256"
+          gh release upload "$tag" "$phone" "$phone.sha256" "$roku" "$roku.sha256" "$samsung" "$samsung.sha256"
 
           first="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
             --jq ".[] | select(.tag_name == \"$tag\") | [.assets[].name | select(endswith(\".apk\"))][0]")"

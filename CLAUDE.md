@@ -7,11 +7,18 @@
 - **`app/`** — Android TV / Google TV & Android Mobile app (Jetpack Compose, Kotlin).
 - **`glzhub/`** — Cloudflare Worker backend (`src/index.ts`, `src/web-tv.ts`, `src/roku-guide.ts`), Admin Hub (`public/index.html`, `public/app.js`, `public/sw.js`), and Web TV (`public/tv/index.html`, `public/tv/tv.js`, `public/tv/tv.css`).
 - **`roku/`** — Roku BrightScript channel (`manifest`).
+- **`samsung/`** — Samsung TV app (Tizen 6.5+): a small shell that shows Web TV in a frame.
 - **`appletv/`** — tvOS SwiftUI app (`project.yml`, `Sources/App/AppState.swift`).
 - **`scripts/build-master-epg.mjs`** — Multi-source XMLTV merger that builds `glz-master-epg.xml.gz` (published via `.github/workflows/epg-refresh.yml`).
 - **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
+
+### After `v1.53.4.25`: Samsung TVs (Web TV)
+- **The app is a shell** (`samsung/main.js`): Tizen gives remote keys, leaving and the screensaver only to pages inside the package, so the shell does those and shows `tv.glztech.com/?app=samsung` in a 1280x720 frame the TV enlarges. A Web TV deploy updates it; reinstall only when `samsung/` changes. The two talk with `postMessage({ glztv: "exit" | "playing" | "idle" })`.
+- **`samsungApp` in `tv.js`:** something always has the focus (`keepTvFocus`), OK is handled by us, a field opens the keyboard only on OK, and Back twice on Home leaves. Remote key codes are in `remoteKey`.
+- **Chromium 85** (2022 TVs): no `:is()`, `inset`, `color-mix()`, `aspect-ratio`, `dvh` or `:focus-visible` in `tv.css` without a fallback; a test checks it. Tints are `rgba(var(--bar-rgb), 0.9)`: change the `-rgb` line with its color.
+- **D-pad, every device:** left and right stay in their row, up and down finish the list they are in first, and the guide moves one channel at a time at the same hour.
 
 ### After `v1.53.4.25`: one panel for a TV or a viewer (Hub)
 - A TV and a web viewer open in the same kind of panel (`dialog.sheet`): at the right on computers, the whole screen on phones. No tabs: the everyday settings are on top, the rest in closed parts (`.sheet-more`) that show their current value (`data-summary`).
