@@ -59,6 +59,8 @@ export interface NumberBlock {
   to: number;
   /** Tier ids ("sports", "news"…). When several blocks take a type, the lower numbers fill up first. */
   types: string[];
+  /** Groups of the owner's own lineups, by name ("Premium Entertainment"). They come before the types. */
+  groups: string[];
   /** Channel names that always go here, in this order, before the types. */
   picks: string[];
 }
@@ -73,7 +75,7 @@ export function defaultNumberPlan(): NumberPlan {
   const [local, ...rest] = NUMBERING_TIERS;
   return {
     locals: { from: local.start, to: local.end },
-    blocks: rest.map((tier) => ({ id: tier.id, name: tier.label, from: tier.start, to: tier.end, types: [tier.id], picks: [] }))
+    blocks: rest.map((tier) => ({ id: tier.id, name: tier.label, from: tier.start, to: tier.end, types: [tier.id], groups: [], picks: [] }))
   };
 }
 
@@ -84,6 +86,11 @@ export function channelNameKey(value: unknown): string {
     .replace(/\([^)]*\)/g, " ")
     .replace(/(?:\s+(?:US|USA|EAST|HD|FHD|UHD|SD|4K))+\s*$/, "")
     .replace(/[^A-Z0-9+]+/g, "");
+}
+
+/** "Premium  Entertainment" and "premium entertainment" are one group. */
+export function groupNameKey(value: unknown): string {
+  return stripDiacritics(value).trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export function normalizeNumberPlan(value: unknown): NumberPlan {
@@ -104,6 +111,7 @@ export function normalizeNumberPlan(value: unknown): NumberPlan {
   if (!Array.isArray(input.blocks) || input.blocks.length > 40) throw new Error("Invalid number plan.");
   const ids = new Set<string>(["local"]);
   const picked = new Set<string>();
+  const grouped = new Set<string>();
   const blocks = input.blocks.map((raw, index): NumberBlock => {
     const block = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const name = String(block.name ?? "").trim().slice(0, 40);
@@ -121,7 +129,15 @@ export function normalizeNumberPlan(value: unknown): NumberPlan {
       picked.add(key);
       picks.push(title);
     }
-    return { id, name, ...range(block, name), types, picks };
+    const groups: string[] = [];
+    for (const raw of (Array.isArray(block.groups) ? block.groups : []).slice(0, 100)) {
+      const group = String(raw ?? "").trim().slice(0, 100);
+      const key = groupNameKey(group);
+      if (!key || grouped.has(key)) continue;
+      grouped.add(key);
+      groups.push(group);
+    }
+    return { id, name, ...range(block, name), types, groups, picks };
   });
   return { locals, blocks: blocks.sort((a, b) => a.from - b.from) };
 }
@@ -134,7 +150,10 @@ export function blocksForChannel(
 ): { blocks: NumberBlock[]; pick: number; type: string } {
   const type = resolveCategoryAllocation(meta, title)?.tierId || "";
   const key = channelNameKey(title);
-  const blocks = numberPlan.blocks.filter((block) => type && block.types.includes(type));
+  const group = groupNameKey(meta.group);
+  // Its own group's block first, then the ones that take its type.
+  const own = numberPlan.blocks.filter((block) => group && meta.numbering_category_set !== true && block.groups.some((name) => groupNameKey(name) === group));
+  const blocks = [...own, ...numberPlan.blocks.filter((block) => type && block.types.includes(type) && !own.includes(block))];
   if (key) {
     for (const block of numberPlan.blocks) {
       const pick = block.picks.findIndex((name) => channelNameKey(name) === key);
@@ -619,10 +638,11 @@ export function resolveCategoryAllocation(
   meta: Record<string, unknown>,
   title: unknown = ""
 ): { tierId: string; range: [number, number] } | null {
-  const explicitCat = stripDiacritics(meta.numbering_category || "").trim().toLowerCase();
-  if (explicitCat && Object.hasOwn(CATEGORY_RANGES, explicitCat)) {
-    return CATEGORY_RANGES[explicitCat];
-  }
+  // Numbering saves the type it worked out. Only one that a person chose comes before the group, so moving a channel
+  // to another group moves its number too.
+  const savedCat = stripDiacritics(meta.numbering_category || "").trim().toLowerCase();
+  const saved = Object.hasOwn(CATEGORY_RANGES, savedCat) ? CATEGORY_RANGES[savedCat] : null;
+  if (saved && meta.numbering_category_set === true) return saved;
   const groupRaw = stripDiacritics(meta.group || "").trim().toLowerCase().replace(/\s+/g, " ");
   if (groupRaw && Object.hasOwn(CATEGORY_RANGES, groupRaw)) {
     return CATEGORY_RANGES[groupRaw];
@@ -640,6 +660,7 @@ export function resolveCategoryAllocation(
       return CATEGORY_RANGES.entertainment;
     }
   }
+  if (saved) return saved;
   // If group was generic ("General", "USA", "Cable", or empty) but network family is known, map to its natural tier
   if (!groupRaw || ["general", "usa", "us", "cable", "national", "tv", "live tv"].includes(groupRaw)) {
     const family = inferNetworkFamily(meta, title);
@@ -659,6 +680,23 @@ export interface NumberingOccupiedContext {
   numberPlan?: NumberPlan | null;
   /** Renumbering a whole lineup: channels follow each other in order instead of joining their network's others. */
   inOrder?: boolean;
+  /** The lineup has locals of several cities (the master): they can't share the antenna numbers, so each keeps its own. */
+  severalCities?: boolean;
+}
+
+/** Two cities want the same antenna number (1106 Orlando, 1706 Richmond). Puerto Rico has room beside any city. */
+function hasSeveralCities(items: Record<string, unknown>[]): boolean {
+  const cityOf = new Map<string, string>();
+  for (const item of items) {
+    const meta = channelMetadata(item);
+    const city = localNumberingMarket(meta);
+    const number = channelNumberOf(meta);
+    if (["", "PR", "LOCAL"].includes(city) || !/^[1-9]\d{3}$/.test(number)) continue;
+    const antenna = number.slice(2);
+    if ((cityOf.get(antenna) ?? city) !== city) return true;
+    cityOf.set(antenna, city);
+  }
+  return false;
 }
 
 export function buildOccupiedContext(
@@ -684,7 +722,7 @@ export function buildOccupiedContext(
       }
     }
   }
-  return { usedKeys, familyNumbers };
+  return { usedKeys, familyNumbers, severalCities: hasSeveralCities(items) };
 }
 
 export function suggestFreeNumbersInRange(
@@ -796,6 +834,9 @@ export function assignPlaylistChannelNumber(
     const market = specialPR ? "PR" : localNumberingMarket(next);
     const base = localBase(ctx.numberPlan);
     if (market) {
+      if (ctx.severalCities) {
+        throw new Error("Invalid local assignment: this lineup has locals from several cities; type a number for this one.");
+      }
       if (specialPR !== null) {
         number = String(specialPR.number - 1100 + base);
         next.market_code = "PR";
@@ -871,7 +912,7 @@ export function assignPlaylistChannelNumber(
       }
       const family = inferNetworkFamily(next, effectiveTitle);
       if (family && !next.network_family) next.network_family = family;
-      if (type && !next.numbering_category) next.numbering_category = type;
+      if (type) next.numbering_category = type;
       number = "";
       for (const block of blocks) {
         const free = (n: number) => n >= block.from && n <= block.to && !used.has(String(n));
@@ -893,7 +934,7 @@ export function assignPlaylistChannelNumber(
       number = "";
       const family = inferNetworkFamily(next, effectiveTitle);
       if (family && !next.network_family) next.network_family = family;
-      if (!next.numbering_category) next.numbering_category = tierId;
+      next.numbering_category = tierId;
 
       const famNums = family
         ? (ctx.familyNumbers.get(family) || []).filter((n) => n >= range[0] && n <= range[1]).sort((a, b) => a - b)
@@ -1146,8 +1187,10 @@ export function planBulkNumbering(
         if (mOver.numbering_category) {
           effectiveMeta.numbering_category = mOver.numbering_category;
           extraPatch.numbering_category = mOver.numbering_category;
+          effectiveMeta.numbering_category_set = extraPatch.numbering_category_set = true;
         } else {
           delete effectiveMeta.numbering_category;
+          delete effectiveMeta.numbering_category_set;
         }
       }
       if (mOver.market_code !== undefined) {
@@ -1241,7 +1284,8 @@ export function planBulkNumbering(
     usedKeys: new Set<string>(),
     familyNumbers: new Map<string, number[]>(),
     numberPlan,
-    inOrder: planMode === "reorganize"
+    inOrder: planMode === "reorganize",
+    severalCities: hasSeveralCities(items)
   };
   const inLocals = (number: string) => numberPlan
     ? /^\d{4}$/.test(number) && Number(number) >= numberPlan.locals.from && Number(number) <= numberPlan.locals.to
@@ -1296,6 +1340,10 @@ export function planBulkNumbering(
         prep.market && !inLocals(row.old)
           ? `Manual lock outside local tier; unlock or override to move into ${numberPlan ? `${numberPlan.locals.from}–${numberPlan.locals.to}` : "1100–1199"}`
           : "Manual lock";
+      claim(row);
+    } else if (ctx.severalCities && prep.market && row.old) {
+      row.status = "unchanged";
+      row.reason = "Local channel, keeps its number";
       claim(row);
     } else if (planMode === "missing_only" && /^[1-9]\d{3}$/.test(row.old) && !ctx.usedKeys.has(channelNumberKey(row.old))) {
       row.proposed = row.old;

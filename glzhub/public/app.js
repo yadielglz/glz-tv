@@ -4481,7 +4481,46 @@ const numberPlanChanged = () => {
   clearTimeout(numbers.timer);
   numbers.timer = setTimeout(previewNumbers, 350);
 };
-const organizable = (playlist) => resolvePlaylistPolicyClient(playlist) === "regional";
+// Protected lineups (the master) can be organized too; that turns their protection off.
+const organizable = (playlist) => resolvePlaylistPolicyClient(playlist) !== "manual";
+const isProtected = (playlist) => resolvePlaylistPolicyClient(playlist) === "curated";
+const groupKey = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+/** "A&E (East) US" and "A&E" are the same channel, as in the Worker's channelNameKey. */
+const channelKey = (title) => String(title || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\([^)]*\)/g, " ").replace(/(?:\s+(?:US|USA|EAST|HD|FHD|UHD|SD|4K))+\s*$/, "").replace(/[^A-Z0-9+]+/g, "");
+// Groups that are a city, as in the Worker's localNumberingMarket.
+const LOCAL_GROUP = /^locals?\b|\blocals$|^(orlando|puerto rico|tampa bay|south florida)$/;
+const VAGUE_GROUPS = ["", "general", "usa", "us", "cable", "national", "tv", "live tv"];
+/** The same channel in lineups that have it in another group. Locals are left alone: their group is their city. */
+function inOtherGroups(title, group, exceptId) {
+  const key = channelKey(title);
+  if (!key) return [];
+  return state.playlists.flatMap((pl) => (pl.playlist_items || [])
+    .filter((item) => item.id !== exceptId && channelKey(item.title) === key && !item.metadata?.radio && !item.metadata?.market_code
+      && !LOCAL_GROUP.test(groupKey(item.metadata?.group)) && groupKey(item.metadata?.group) !== groupKey(group))
+    .map((item) => ({ id: item.id, title: item.title, lineup: pl.title })));
+}
+async function putInGroup(group, items) {
+  for (let i = 0; i < items.length; i += 40) await api("/api/v1/admin/channel-group", { method: "POST", body: JSON.stringify({ group, itemIds: items.slice(i, i + 40).map((item) => item.id) }) });
+}
+/** Groups of your own that some lineups don't have yet. */
+function groupsToSpread() {
+  return ownGroups().filter((name) => !VAGUE_GROUPS.includes(groupKey(name))).map((name) => {
+    const titles = new Map(state.playlists.flatMap((pl) => (pl.playlist_items || []).filter((item) => groupKey(item.metadata?.group) === groupKey(name)).map((item) => [channelKey(item.title), item.title])));
+    return { name, items: [...titles.values()].flatMap((title) => inOtherGroups(title, name)) };
+  }).filter((entry) => entry.items.length);
+}
+/** The lineups' own groups: not the ones named like a type, and not the locals, which always go first. */
+function ownGroups() {
+  const names = new Map();
+  for (const pl of state.playlists) for (const item of pl.playlist_items || []) {
+    const name = String(item.metadata?.group || "").trim();
+    if (name && !item.metadata?.radio && !item.metadata?.market_code) names.set(groupKey(name), name);
+  }
+  for (const key of [...names.keys()]) if (LOCAL_GROUP.test(key) || Object.hasOwn(NUMBER_TYPES, key)) names.delete(key);
+  // One that is already in a block stays on the list, even when no channel is in it now.
+  for (const block of numbers.plan.blocks) for (const name of block.groups) if (!names.has(groupKey(name))) names.set(groupKey(name), name);
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
 const planParts = () => [{ id: "local", name: "Locals", ...numbers.plan.locals }, ...numbers.plan.blocks];
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 /** Why a range can't be used, or nothing. The Worker checks the same on saving. */
@@ -4494,7 +4533,7 @@ function rangeProblem({ id, from, to }) {
 
 async function loadNumbers() {
   try {
-    if (!state.playlists.length) await loadPlaylists();
+    await loadPlaylists(); // groups may have changed since
     const { plan, defaults } = await api("/api/v1/admin/number-plan");
     Object.assign(numbers, { plan, defaults, preview: null });
   } catch (error) { showToast(error.message, "error"); return; }
@@ -4516,7 +4555,7 @@ async function previewNumbers() {
   const playlistId = $("#numbersLineup").value;
   if (!playlistId || planParts().some(rangeProblem) || numbers.plan.blocks.some((block) => !block.name.trim())) return;
   try {
-    const preview = await numberingApi(playlistId, { numberPlan: numbers.plan });
+    const preview = await numberingApi(playlistId, { numberPlan: numbers.plan, asIfOpen: true });
     if (seq !== numbers.seq) return;
     numbers.preview = preview;
     renderNumbers();
@@ -4528,7 +4567,7 @@ async function countNumberMoves() {
   numbers.moves.clear();
   renderNumberLineups();
   await Promise.all(state.playlists.filter(organizable).map(async (pl) => {
-    try { numbers.moves.set(pl.id, await numberingApi(pl.id, {})); }
+    try { numbers.moves.set(pl.id, await numberingApi(pl.id, { asIfOpen: true })); }
     catch (error) { numbers.moves.set(pl.id, { error: error.message }); }
     renderNumberLineups();
   }));
@@ -4542,10 +4581,11 @@ function renderNumberLineups() {
   setHtml($("#numbersLineups"), state.playlists.map((pl) => {
     const plan = numbers.moves.get(pl.id);
     let sub = "Checking…", tone = "";
-    if (!organizable(pl)) sub = "Numbers protected, stays as it is";
+    if (!organizable(pl)) sub = "Numbered by hand, stays as it is";
     else if (plan?.error) { sub = plan.error; tone = "bad"; }
     else if (plan) {
       sub = [plan.changes ? `${plural(plan.changes, "channel")} would move` : "In order", plan.conflicts && `${plural(plan.conflicts, "conflict")} to solve`, plan.review && `${plan.review} without a place`].filter(Boolean).join(", ");
+      if (isProtected(pl)) sub += ". Protected until you organize it";
       if (plan.changes) tone = "wait";
     }
     return listRow({ title: escapeHtml(pl.title), sub: escapeHtml(sub), tone, cls: "organize-lineup", attrs: `data-id="${escapeHtml(pl.id)}"${organizable(pl) && !dirty ? "" : " disabled"}` });
@@ -4569,7 +4609,7 @@ function renderNumbers() {
     }
     const room = part.to - part.from + 1 - taken;
     const takes = part.id === "local" ? "Antenna number: channel 9 is " + (Math.floor(part.from / 100) * 100 + 9)
-      : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
+      : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.groups, ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
     return `<div class="row"><button type="button" class="row-main number-block" data-id="${escapeHtml(part.id)}">
       <span class="row-text"><strong>${escapeHtml(part.name || "New block")}</strong><small${problem ? ' class="tone-bad"' : ""}>${escapeHtml(problem || takes)}</small><span class="number-cells" aria-hidden="true">${cells}</span></span>
       <span class="number-range"><b>${part.from || "?"}–${part.to || "?"}</b><small${own.length >= room && !problem && part.id !== "local" ? ' class="tone-wait"' : ""}>${!numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`}</small></span></button></div>`;
@@ -4581,6 +4621,12 @@ function renderNumbers() {
     orphans.length ? `<p class="page-status tone-wait">No block takes ${escapeHtml(orphans.map((type) => NUMBER_TYPES[type]).join(", "))}.</p>` : "",
     left.length ? `<div class="numbers-head"><h3>Without a place</h3></div><p class="page-status">These keep the number they have. Choose a block to give them one.</p><div class="list">${left.map((row) => `<div class="row"><div class="row-main"><span class="row-number">${escapeHtml(row.old || "–")}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.reason.replace(/^Invalid [\w ]+: /, "").replace(/^./, (c) => c.toUpperCase()))}</small></span></div>${row.market || row.category === "local" ? "" : `<select class="place-channel" data-title="${escapeHtml(row.title)}" aria-label="Block for ${escapeHtml(row.title)}"><option value="">Choose</option>${numbers.plan.blocks.map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.name)}</option>`).join("")}</select>`}</div>`).join("")}</div>` : ""
   ].join("");
+  const spread = groupsToSpread();
+  $("#groupSpread").classList.toggle("list", spread.length > 0);
+  $("#groupSpread").innerHTML = spread.map(({ name, items }) => {
+    const titles = [...new Set(items.map((item) => item.title))], lineups = [...new Set(items.map((item) => item.lineup))];
+    return `<div class="row group-spread"><div class="row-main"><span class="row-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(`${titles.slice(0, 4).join(", ")}${titles.length > 4 ? ` and ${titles.length - 4} more` : ""} ${titles.length === 1 ? "is" : "are"} in another group in ${lineups.join(", ")}.`)}</small></span></div><button type="button" class="secondary" data-group="${escapeHtml(name)}">Use everywhere</button></div>`;
+  }).join("");
   renderNumberLineups();
   renderBlockResult();
 }
@@ -4597,6 +4643,9 @@ function openBlockSheet(id) {
   for (const part of ["#blockNameField", "#blockContents", "#blockMenu"]) $(part).classList.toggle("hidden", local);
   if (!local) {
     $("#blockTypes").innerHTML = Object.entries(NUMBER_TYPES).map(([type, name]) => `<label class="chip"><input type="checkbox" value="${type}"${block.types.includes(type) ? " checked" : ""}>${escapeHtml(name)}</label>`).join("");
+    const groups = ownGroups();
+    $("#blockGroupsField").classList.toggle("hidden", !groups.length);
+    $("#blockGroups").innerHTML = groups.map((name) => `<label class="chip"><input type="checkbox" value="${escapeHtml(name)}"${block.groups.some((own) => groupKey(own) === groupKey(name)) ? " checked" : ""}>${escapeHtml(name)}</label>`).join("");
     const names = new Map(state.playlists.flatMap((pl) => (pl.playlist_items || []).filter((item) => !item.metadata?.radio).map((item) => [item.title.toLowerCase(), item.title])));
     $("#blockPickNames").innerHTML = [...names.values()].sort((a, b) => a.localeCompare(b)).map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
     $("#blockPickInput").value = "";
@@ -4646,7 +4695,7 @@ $("#numberBlocks").addEventListener("click", (event) => {
   const last = Math.max(numbers.plan.locals.to, ...numbers.plan.blocks.map((block) => block.to || 0));
   const from = Math.min(9900, Math.ceil((last + 1) / 100) * 100);
   const id = `b${Date.now().toString(36)}`;
-  numbers.plan.blocks.push({ id, name: "", from, to: from + 49, types: [], picks: [] });
+  numbers.plan.blocks.push({ id, name: "", from, to: from + 49, types: [], groups: [], picks: [] });
   numberPlanChanged();
   openBlockSheet(id);
 });
@@ -4663,6 +4712,9 @@ $("#blockForm").addEventListener("input", (event) => {
   if (numbers.openId !== "local") {
     target.name = $("#blockName").value;
     target.types = $$("#blockTypes input:checked").map((input) => input.value);
+    target.groups = $$("#blockGroups input:checked").map((input) => input.value);
+    // A group belongs to one block.
+    for (const other of numbers.plan.blocks) if (other !== target) other.groups = other.groups.filter((name) => !target.groups.some((own) => groupKey(own) === groupKey(name)));
   }
   numberPlanChanged();
 });
@@ -4707,28 +4759,47 @@ $("#resetNumbersBtn").addEventListener("click", () => {
 $("#numbersLineups").addEventListener("click", (event) => {
   const row = event.target.closest(".organize-lineup");
   if (!row || row.disabled) return;
+  const playlist = state.playlists.find((pl) => pl.id === row.dataset.id);
+  if (isProtected(playlist)) { if (numbers.moves.get(playlist.id)?.changes) organize([playlist]); return; }
   state.selectedStudioPlaylistId = row.dataset.id;
   openBulkNumbering(row.dataset.id);
   document.querySelector("dialog.bulk-numbering-dialog")?.addEventListener("close", () => { if (currentView === "numbers" && !unsaved.has("numbers")) { countNumberMoves(); previewNumbers(); } });
 });
-$("#organizeAllBtn").addEventListener("click", async (event) => {
-  const ready = state.playlists.filter((pl) => { const plan = numbers.moves.get(pl.id); return plan?.changes > 0 && !plan.conflicts; });
+$("#groupSpread").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-group]");
+  const entry = button && groupsToSpread().find(({ name }) => name === button.dataset.group);
+  if (!entry) return;
+  button.disabled = true;
+  try {
+    await putInGroup(entry.name, entry.items);
+    showToast(`${entry.name} is now in every lineup that has those channels.`, "success");
+  } catch (error) { showToast(error.message, "error"); }
+  await loadPlaylists();
+  renderNumbers();
+  await Promise.all([countNumberMoves(), previewNumbers()]);
+});
+$("#organizeAllBtn").addEventListener("click", () => organize(state.playlists.filter((pl) => { const plan = numbers.moves.get(pl.id); return plan?.changes > 0 && !plan.conflicts; })));
+
+async function organize(ready) {
   const total = ready.reduce((sum, pl) => sum + numbers.moves.get(pl.id).changes, 0);
-  if (!ready.length || !confirm(`Move ${plural(total, "channel")} in ${ready.map((pl) => pl.title).join(", ")}? Their numbers change on every TV that uses them. This can't be undone with one tap.`)) return;
-  event.target.disabled = true;
+  if (!ready.length || !confirm(`Move ${plural(total, "channel")} in ${ready.map((pl) => pl.title).join(", ")}? Their numbers change on every TV that uses them. This can't be undone with one tap.${ready.some(isProtected) ? ` ${ready.filter(isProtected).map((pl) => pl.title).join(", ")} is no longer protected after this; its locals keep their numbers.` : ""}`)) return;
+  $("#organizeAllBtn").disabled = true;
   const failed = [];
   let sentTo = 0;
   for (const pl of ready) {
+    const policy = (numbering_policy) => api(`/api/v1/admin/playlists/${pl.id}`, { method: "PATCH", body: JSON.stringify({ numbering_policy }) });
     try {
+      if (isProtected(pl)) await policy("regional");
       // Applies exactly what was counted: the Worker refuses if the lineup or the plan changed since.
-      await numberingApi(pl.id, { token: numbers.moves.get(pl.id).token, apply: true, acknowledgeReview: true });
+      try { await numberingApi(pl.id, { token: numbers.moves.get(pl.id).token, apply: true, acknowledgeReview: true, asIfOpen: true }); }
+      catch (error) { if (isProtected(pl)) await policy("curated"); throw error; }
       sentTo += (await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" })).totalDevices || 0;
     } catch (error) { failed.push(`${pl.title}: ${error.message}`); }
   }
   await loadPlaylists();
   showToast(failed.length ? failed.join(" ") : `${plural(ready.length, "lineup")} organized and sent to ${plural(sentTo, "TV")}.`, failed.length ? "error" : "success");
   await Promise.all([countNumberMoves(), previewNumbers()]);
-});
+}
 
 async function openBulkNumbering(playlistId) {
   const playlist = state.playlists.find((p) => p.id === playlistId);
@@ -5518,7 +5589,8 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   }
   if (modeSelect) modeSelect.value = initialMode;
 
-  $("#itemNumberingCategory").value = metadata.numbering_category || "";
+  // Only a type someone chose; one the numbering worked out follows the group.
+  $("#itemNumberingCategory").value = $("#itemNumberingCategory").dataset.before = metadata.numbering_category_set ? metadata.numbering_category || "" : "";
   $("#itemMarketCode").value = metadata.market_code || "";
   $("#itemOtaMajor").value = metadata.ota_major_channel || "";
   $("#itemNumberingReset").checked = false;
@@ -5526,6 +5598,9 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemOtaMinor").value = metadata.ota_minor_channel || "";
   syncItemNumberingMode();
   $("#itemGroup").value = metadata.group || "";
+  $("#itemGroup").dataset.before = groupKey(metadata.group);
+  $("#itemGroupEverywhere").checked = true;
+  syncGroupEverywhere();
   $("#itemMediaUrl").value = item?.media_url || "";
   $("#itemTvgLogo").value = metadata.tvg_logo || "";
   $("#itemHidden").checked = metadata.hidden === true;
@@ -5537,6 +5612,14 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   scheduleNumberPreview();
 }
 
+/** A new group can go to the same channel in the other lineups. */
+function syncGroupEverywhere() {
+  const group = $("#itemGroup").value.trim();
+  const others = group && !LOCAL_GROUP.test(groupKey(group)) && groupKey(group) !== $("#itemGroup").dataset.before ? inOtherGroups($("#itemTitle").value, group, $("#itemId").value) : [];
+  $("#itemGroupEverywhereRow").classList.toggle("hidden", !others.length);
+  $("#itemGroupEverywhereNote").textContent = [...new Set(others.map((item) => item.lineup))].join(", ");
+  return $("#itemGroupEverywhere").checked ? others : [];
+}
 function syncItemNumberingMode() {
   const mode = $("#itemNumberingMode").value;
   const manual = mode === "manual";
@@ -5550,10 +5633,11 @@ let numberPreviewValue = null;
 let numberPreviewError = null;
 function itemNumberingMetadata() {
   const mode = $("#itemNumberingMode").value;
+  const category = $("#itemNumberingCategory");
   return {
     tvg_chno: $("#itemTvgChno").value || null,
     ...(mode !== "preserve" ? { numbering_mode: mode } : {}),
-    numbering_category: $("#itemNumberingCategory").value || null,
+    ...(category.value !== category.dataset.before ? { numbering_category: category.value || null, numbering_category_set: Boolean(category.value) } : {}),
     market_code: $("#itemMarketCode").value || null,
     ota_major_channel: $("#itemOtaMajor").value || null,
     ota_minor_channel: $("#itemOtaMinor").value || null,
@@ -5608,6 +5692,7 @@ $("#itemNumberingMode")?.addEventListener("change", () => {
   syncItemNumberingMode();
   scheduleNumberPreview();
 });
+for (const id of ["itemTitle", "itemGroup"]) $(`#${id}`).addEventListener("input", syncGroupEverywhere);
 for (const id of ["itemTitle", "itemCallsign", "itemTvgChno", "itemNumberingCategory", "itemMarketCode", "itemOtaMajor", "itemOtaMinor", "itemNetworkFamily", "itemNumberingReset", "itemGroup"]) {
   const el = $(`#${id}`);
   if (!el) continue;
@@ -5653,7 +5738,9 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     const path = itemId
       ? `/api/v1/admin/playlists/${playlistId}/items/${itemId}`
       : `/api/v1/admin/playlists/${playlistId}/items`;
+    const everywhere = syncGroupEverywhere();
     await api(path, { method: itemId ? "PATCH" : "POST", body: JSON.stringify(payload) });
+    if (everywhere.length) await putInGroup(payload.metadata.group.trim(), everywhere);
     $("#playlistItemDialog").close();
     await loadPlaylists();
     const reordered = await sortAndPersistPlaylistByChannelNumber(playlistId, { silent: true });

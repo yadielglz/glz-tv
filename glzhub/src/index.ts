@@ -2024,6 +2024,24 @@ async function saveNumberPlanHandler(request: Request, env: Env): Promise<Respon
   return json({ ok: true, plan });
 }
 
+/** Puts the same channels of several lineups in one group: { group, itemIds }. Numbers stay as they are. */
+async function setChannelGroupHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const input = await body(request);
+  const group = requiredString(input.group, "group", 100);
+  const ids = Array.isArray(input.itemIds) ? [...new Set(input.itemIds.map(String))] : [];
+  if (!ids.length || ids.length > 40 || !ids.every((id) => /^[0-9a-f-]{1,40}$/i.test(id))) throw new Error("Invalid channel list");
+  const rows = await supabaseJson(
+    env,
+    `/rest/v1/playlist_items?id=in.(${ids.join(",")})&select=id,playlist_id,metadata,playlists!inner(owner_id)&playlists.owner_id=eq.${encodeURIComponent(user.id)}`
+  ) as Record<string, unknown>[];
+  await Promise.all(rows.map((row) => supabaseJson(env, `/rest/v1/playlist_items?id=eq.${encodeURIComponent(String(row.id))}&playlist_id=eq.${encodeURIComponent(String(row.playlist_id))}`, {
+    method: "PATCH",
+    body: JSON.stringify({ metadata: { ...channelMetadata(row), group } })
+  })));
+  return json({ ok: true, updated: rows.length });
+}
+
 async function numberingPlaylist(env: Env, playlistId: string, ownerId: string): Promise<Record<string, unknown> | undefined> {
   const playlists = await supabaseJson(
     env,
@@ -2432,7 +2450,8 @@ async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: Execution
   const numberPlan = input.numberPlan && input.apply !== true
     ? normalizeNumberPlan(input.numberPlan)
     : await loadNumberPlan(env, user.id);
-  const preserveExisting = policy === "curated";
+  // A protected lineup can be counted as if it followed the plan. Applying needs its protection turned off first (the database checks).
+  const preserveExisting = policy === "curated" && input.asIfOpen !== true;
   const tPlanStart = Date.now();
   const plan = planBulkNumbering(items, overrides as Record<string, unknown>, {
     planMode,
@@ -4688,7 +4707,7 @@ async function addPoolChannelsToPlaylistsHandler(
       // Preserve safe extra metadata fields when copying channels from another playlist
       for (const [k, v] of Object.entries(rawMeta)) {
         if (v === undefined || v === null || v === "") continue;
-        if (["callsign", "group", "tvg_id", "tvg_logo", "tvg_chno", "user_agent", "referer", "origin", "hidden", "proxy", "force_hls", "network", "market", "pool_source_id", "numbering_mode", "numbering_category", "market_code", "ota_major_channel", "ota_minor_channel", "network_family", "number_locked"].includes(k)) {
+        if (["callsign", "group", "tvg_id", "tvg_logo", "tvg_chno", "user_agent", "referer", "origin", "hidden", "proxy", "force_hls", "network", "market", "pool_source_id", "numbering_mode", "numbering_category", "numbering_category_set", "market_code", "ota_major_channel", "ota_minor_channel", "network_family", "number_locked"].includes(k)) {
           metadata[k] = typeof v === "string" ? v.slice(0, 1024) : v;
         }
       }
@@ -7419,6 +7438,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/api/v1/admin/export-m3u-url" && request.method === "POST") return createExternalM3uUrl(request, env);
   if (path === "/api/v1/admin/number-plan" && request.method === "GET") return getNumberPlanHandler(request, env);
   if (path === "/api/v1/admin/number-plan" && request.method === "PUT") return saveNumberPlanHandler(request, env);
+  if (path === "/api/v1/admin/channel-group" && request.method === "POST") return setChannelGroupHandler(request, env);
   if (path === "/api/v1/admin/playlists" && request.method === "GET") return listPlaylists(request, env);
   if (path === "/api/v1/admin/epg/fetch" && request.method === "GET") return fetchGuidePreview(request, env);
   if (path === "/api/v1/admin/epg/proxy" && request.method === "GET") return proxyRawEpgStream(request, env);
