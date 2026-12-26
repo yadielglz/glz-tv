@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.4.25` (codename `caribe`)  
+**Current Version:** `v1.53.7.10` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -14,7 +14,7 @@
 
 ## 2. Recent Changes
 
-### After `v1.53.4.25`: the number plan (Hub → Channels → Numbers)
+### `v1.53.7.10`: the number plan (Hub → Channels → Numbers)
 - **Blocks the owner sets:** name, first and last number, types, and channels that go first (`picks`, matched by `channelNameKey`). Saved per owner in `hub_settings` as `channel_number_plan:<owner>`; without one the fixed `NUMBERING_TIERS` apply, and `defaultNumberPlan()` gives the same numbers as those (tested).
 - **Order:** hand-set numbers, locals (hundred + antenna channel, Puerto Rico from 50), channels no block takes (they keep their number), `picks`, then the rest by type. Blocks may overlap locals and each other: only free numbers are used, and a full block spills into the next one of its type.
 - **Groups:** a block can also take the lineups' own groups by name (`groups`, matched by `groupNameKey`); they come before the types. The type that numbering works out is saved in `numbering_category`, but only one a person chose (`numbering_category_set`) comes before the group, so moving a channel to another group moves its number on the next "Organize".
@@ -23,13 +23,13 @@
 - Everything that numbers a channel gets the plan through `numberingPlaylist` (`number_plan`) or `loadNumberPlan`; a new call site must pass it. `bulk-numbering` accepts a draft `numberPlan` for previews only, never with `apply`.
 - Saving moves nothing. A lineup changes only on "Organize". Lineups numbered by hand (`manual`) never do.
 
-### After `v1.53.4.25`: Samsung TVs (Web TV)
+### `v1.53.7.10`: Samsung TVs (Web TV)
 - **The app is a shell** (`samsung/main.js`): Tizen gives remote keys, leaving and the screensaver only to pages inside the package, so the shell does those and shows `tv.glztech.com/?app=samsung` in a 1280x720 frame the TV enlarges. A Web TV deploy updates it; reinstall only when `samsung/` changes. The two talk with `postMessage({ glztv: "exit" | "playing" | "idle" })`.
 - **`samsungApp` in `tv.js`:** something always has the focus (`keepTvFocus`), OK is handled by us, a field opens the keyboard only on OK, and Back twice on Home leaves. Remote key codes are in `remoteKey`.
 - **Chromium 85** (2022 TVs): no `:is()`, `inset`, `color-mix()`, `aspect-ratio`, `dvh` or `:focus-visible` in `tv.css` without a fallback; a test checks it. Tints are `rgba(var(--bar-rgb), 0.9)`: change the `-rgb` line with its color.
 - **D-pad, every device:** left and right stay in their row, up and down finish the list they are in first, and the guide moves one channel at a time at the same hour.
 
-### After `v1.53.4.25`: one panel for a TV or a viewer (Hub)
+### `v1.53.7.10`: one panel for a TV or a viewer (Hub)
 - A TV and a web viewer open in the same kind of panel (`dialog.sheet`): at the right on computers, the whole screen on phones. No tabs: the everyday settings are on top, the rest in closed parts (`.sheet-more`) that show their current value (`data-summary`).
 - `SHEETS`/`openSheet` in `app.js` do opening, closing (X, Escape, Android's back gesture, a click beside it) and the question about unsaved changes. A new setting is a `.field` row: name at the left, value at the right; on/off is `role="switch"`, several of a few are `.chip`.
 - The toast is a popover so it shows over open windows.
@@ -79,7 +79,7 @@
 - Opens on the :00/:30 before now with four half-hour columns and their times above. `miniEpgCells` (`DtvMiniEpgBar.kt`, unit-tested) gives each column to the programme that fills most of it, and the first always to what's on now; labels keep the real times.
 - Channel numbers have a minimum width, not a fixed one: the app fonts differ in width and a fixed 40 dp cut `1204` to `120`.
 
-### Ticker (`v1.53.3.15` on; one item at a time after `v1.53.4.25`)
+### Ticker (`v1.53.3.15` on; one item at a time from `v1.53.7.10`)
 - **One item at a time:** each slides in, stands still beside the pinned ribbon, and the next pushes it out. Reading time follows its length (3 to 4.5 s); one that doesn't fit waits, scrolls to its end and waits again. Android: `stepHeld` in `TickerTape.kt` (unit-tested) + `TickerCrawl` in `DtvSportsTickerBar.kt`. Web: `stepHeld`/`stepHeldItem` in `tv.js`. Keep the timings in step; scrolling speed on the web is `--tk-speed` (px/s) in `tv.css`.
 - **The ribbon says what an item is**, so the item doesn't repeat it. Only when `ALERT` takes the ribbon's second part does the city or airport move into the item (`TickerSlide.label` / `tickerItemLabel`). Phones (web) have no second part, so there the item carries it (`.tk-phone-only`).
 - **Pinned ribbon:** section + sub-section (`NFL│LIVE`, `NEWS│LOCAL`, `FOUR CORNERS│(I-4)`; red for `BREAKING`/`ALERT`). The second part is laid out *underneath* the first (`overlap` in `TickerRibbon`, negative margin on `.tk-tag-sub`), so a height change can't open a gap. 
