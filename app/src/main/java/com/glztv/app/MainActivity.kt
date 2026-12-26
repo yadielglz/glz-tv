@@ -120,6 +120,8 @@ import com.glztv.app.ui.screens.AmbientScreensaverScreen
 import com.glztv.app.ui.screens.AppsScreen
 import com.glztv.app.ui.screens.GlzSplashScreen
 import com.glztv.app.ui.screens.GoogleTvGuideScreen
+import com.glztv.app.ui.components.CeibaMenu
+import com.glztv.app.ui.screens.CeibaHomeScreen
 import com.glztv.app.ui.screens.GoogleTvHomeScreen
 import com.glztv.app.ui.screens.GuestProfileScreen
 import com.glztv.app.ui.screens.ImmersivePlayerScreen
@@ -134,6 +136,7 @@ import com.glztv.app.ui.screens.WeatherScreen
 import com.glztv.app.ui.screens.startSection
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvNavTab
+import com.glztv.app.ui.theme.GlzLooks
 import com.glztv.app.ui.theme.DtvTopCommandBar
 import com.glztv.app.ui.theme.LivePipNavState
 import com.glztv.app.ui.theme.LocalLivePipNav
@@ -1417,10 +1420,10 @@ internal fun TvScreen(
         immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
     // The guide has no picture behind it: the channel keeps playing for its sound, which spares weak boxes a full
     // screen of video under a full screen of guide.
-    val isLiveBehindGuide = persistentLiveChannel != null &&
-        !immersive && section == AppSection.Live
+    val isLiveBehindGuide = persistentLiveChannel != null && !immersive &&
+        (section == AppSection.Live || (section == AppSection.Home && GlzLooks.current.hasSideMenu))
     // Home shows the live channel inside its big card, so there is no floating player there.
-    val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive
+    val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive && !isLiveBehindGuide
     var homeLiveFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveBehindGuide && !isLiveHomeCard
 
@@ -1770,6 +1773,43 @@ internal fun TvScreen(
                 topBarNow = System.currentTimeMillis()
             }
         }
+        val openSection: (DtvNavTab) -> Unit = { tab ->
+            when (tab) {
+                DtvNavTab.Home -> {
+                    playerActive = false
+                    section = AppSection.Home
+                }
+                DtvNavTab.Guide -> {
+                    stopRadio()
+                    playerActive = false
+                    section = AppSection.Live
+                }
+                DtvNavTab.Sports -> {
+                    playerActive = false
+                    section = AppSection.Sports
+                }
+                DtvNavTab.Apps -> {
+                    playerActive = false
+                    section = AppSection.Apps
+                }
+                DtvNavTab.Movies -> {
+                    playerActive = false
+                    section = AppSection.Movies
+                }
+                DtvNavTab.Radio -> {
+                    playerActive = false
+                    section = AppSection.Radio
+                }
+                DtvNavTab.Weather -> {
+                    playerActive = false
+                    section = AppSection.Weather
+                }
+                DtvNavTab.SportsBar -> {
+                    stopLiveStream()
+                    section = AppSection.SportsBarKiosk
+                }
+            }
+        }
         val sharedDtvTopBar: @Composable (DtvNavTab) -> Unit = { activeTab ->
             DtvTopCommandBar(
                 activeTab = activeTab,
@@ -1779,43 +1819,7 @@ internal fun TvScreen(
                 updateReady = updateReady,
                 showMoviesTab = managedMovies.isNotEmpty(),
                 sportsBarKioskEnabled = sportsBarKioskEnabled,
-                onSelectTab = { tab ->
-                    when (tab) {
-                        DtvNavTab.Home -> {
-                            playerActive = false
-                            section = AppSection.Home
-                        }
-                        DtvNavTab.Guide -> {
-                            stopRadio()
-                            playerActive = false
-                            section = AppSection.Live
-                        }
-                        DtvNavTab.Sports -> {
-                            playerActive = false
-                            section = AppSection.Sports
-                        }
-                        DtvNavTab.Apps -> {
-                            playerActive = false
-                            section = AppSection.Apps
-                        }
-                        DtvNavTab.Movies -> {
-                            playerActive = false
-                            section = AppSection.Movies
-                        }
-                        DtvNavTab.Radio -> {
-                            playerActive = false
-                            section = AppSection.Radio
-                        }
-                        DtvNavTab.Weather -> {
-                            playerActive = false
-                            section = AppSection.Weather
-                        }
-                        DtvNavTab.SportsBar -> {
-                            stopLiveStream()
-                            section = AppSection.SportsBarKiosk
-                        }
-                    }
-                },
+                onSelectTab = openSection,
                 onOpenUpdate = { showUpdateModal = true },
                 onOpenSettings = { showSettings = true },
                 livePipPillFocusRequester = livePipPillFocusRequester
@@ -2105,7 +2109,55 @@ internal fun TvScreen(
                     }
                 }
 
-                GoogleTvHomeScreen(
+                if (GlzLooks.current.hasSideMenu) CeibaHomeScreen(
+                    channels = ordered,
+                    guide = guide,
+                    sportsGames = sportsGames,
+                    resumeChannel = liveStreamChannel ?: resumeChannel,
+                    favorites = favorites,
+                    recentChannels = remember(recentRevision, channels.size) {
+                        recentChannelManager.recentIds().mapNotNull { id -> channels.firstOrNull { it.id == id } }
+                    },
+                    experience = guestExperience,
+                    weather = weather,
+                    trafficIncidents = trafficIncidents,
+                    playingChannelId = liveStreamChannel?.id,
+                    onWatchChannel = { channel ->
+                        stopRadio()
+                        section = AppSection.Live
+                        if (liveStreamChannel?.id == channel.id) {
+                            livePipMuted = false
+                            selected = channel
+                            playerActive = true
+                        } else tuneChannel(channel)
+                    },
+                    onOpenWeather = { openSection(DtvNavTab.Weather) },
+                    onOpenProfile = { showYouModal = true },
+                    menu = {
+                        CeibaMenu(
+                            active = DtvNavTab.Home,
+                            showMovies = managedMovies.isNotEmpty(),
+                            sportsBarEnabled = sportsBarKioskEnabled,
+                            updateLabel = if (availableUpdate == null) null else if (updateReady) "Restart to update" else "Update",
+                            onSelect = openSection,
+                            onOpenUpdate = { showUpdateModal = true },
+                            onOpenSettings = { showSettings = true }
+                        )
+                    },
+                    bottomBar = {
+                        currentRadioStation?.let { station ->
+                            com.glztv.app.ui.components.HomeRadioPlayerBar(
+                                station = station, isPlaying = radioPlaying, playbackState = radioState,
+                                onTogglePlayPause = { toggleRadioPlayPause() }, onStop = { stopRadio() }
+                            )
+                        }
+                        if (sportsTickerEnabled) DtvSportsTickerBar(
+                            games = sportsGames, weather = weather, trafficIncidents = trafficIncidents,
+                            headlines = newsHeadlines, options = tickerOptions, showBrand = false
+                        )
+                    },
+                    firstFocus = homeActionFocusRequester
+                ) else GoogleTvHomeScreen(
                     channels = ordered,
                     guide = guide,
                     sportsGames = sportsGames,

@@ -12,8 +12,22 @@ class GlzLookTest {
         assertEquals(GlzLook.Caribe, GlzLook.fromId(null))
         assertEquals(GlzLook.Night, GlzLook.fromId(GlzLook.Night.id))
         assertEquals(GlzLook.Caribe, GlzLook.fromId("gone"))
-        GlzLook.values().forEach { assertEquals(it, GlzLook.fromId(it.id)) }
-        assertEquals(GlzLook.values().toSet(), GlzLook.choices.toSet())
+        GlzLook.choices.forEach { assertEquals(it, GlzLook.fromId(it.id)) }
+    }
+
+    @Test
+    fun ceibaWaitsForTwoPointOneAndCaribeStays() {
+        listOf("1.53.7.10", "1.53.14.20-mob", "1.53.8.10-BETA").forEach { version ->
+            val offered = GlzLook.choicesFor(version)
+            assertEquals(version, setOf(GlzLook.Caribe, GlzLook.Night, GlzLook.Oled, GlzLook.Light), offered.toSet())
+            assertEquals(GlzLook.Caribe, GlzLook.fromId("ceiba", offered))
+        }
+        listOf("2.1.1.1", "2.1.1.1-mob", "2.4.2.10").forEach { version ->
+            val offered = GlzLook.choicesFor(version)
+            assertEquals(version, GlzLook.values().toSet(), offered.toSet())
+            assertEquals(GlzLook.Ceiba, GlzLook.fromId(null, offered))
+            assertEquals("whoever picked Caribe keeps it", GlzLook.Caribe, GlzLook.fromId("caribe", offered))
+        }
     }
 
     @Test

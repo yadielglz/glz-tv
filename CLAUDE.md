@@ -21,7 +21,7 @@
 - **Version numbers** are year.week.day.version. The day may have two digits (`isNewEra`), but apps up to 1.53.7.10 only see one digit: until they are gone, no 1.53.10 to 1.53.14.
 - **Problems (Hub → TVs):** `ProblemReports.kt` sends crashes and channels that fail on every link to `/api/v1/devices/problems` (table `device_problems`, one counted row per TV and problem; a channel that plays again removes its own). Links are cut out on both sides, since they hold the provider's password. The workflow's files keep `mapping-*` to read a crash with.
 - **Backup links:** a channel's `backup_url` (channel editor) goes to Android TVs and phones as `channelFallbacks` by channel number, and Web TV reads it from the lineup. Roku and Apple TV don't use it yet.
-- **`ceiba`**, the look for 2.1, is in the code but can't be chosen before 2.1 (`GlzLook.choices`). Caribe stays.
+- **`ceiba`**, the look for 2.1, is in the code but can't be chosen before 2.1.1.1 (`GlzLook.choicesFor`, tested); from then on it is the default for whoever never picked a look. Caribe stays as a theme with its own screens. `GlzLook.hasSideMenu` decides which screens are drawn. Done so far: colors, `CeibaMenu`, `CeibaHomeScreen` (still pictures only). Missing: Guide, Watching, the other sections (they still show Caribe's top bar), two games side by side in the ticker.
 
 ### `v1.53.7.10`: the number plan (Hub → Channels → Numbers)
 - **Blocks the owner sets:** name, first and last number, types, and channels that go first (`picks`, matched by `channelNameKey`). Saved per owner in `hub_settings` as `channel_number_plan:<owner>`; without one the fixed `NUMBERING_TIERS` apply, and `defaultNumberPlan()` gives the same numbers as those (tested).

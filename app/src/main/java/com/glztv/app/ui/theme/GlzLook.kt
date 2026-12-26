@@ -1,6 +1,8 @@
 package com.glztv.app.ui.theme
 
 import android.content.SharedPreferences
+import com.glztv.app.BuildConfig
+import com.glztv.app.GithubUpdateManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -126,13 +128,51 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
             logoFill = Color(0xFF35504F),
             isLight = true
         )
+    ),
+    /**
+     * The look of 2.1: near black, aqua focus, the menu at the left and your channels first. It has screens of its
+     * own ([hasSideMenu]); the other looks keep Caribe's. Not offered before 2.1 ([choicesFor]).
+     */
+    Ceiba(
+        "ceiba", "Ceiba", "Ceiba",
+        GlzPalette(
+            ground = Color(0xFF131516),
+            surface = Color(0xFF1F2324),
+            surfaceLater = Color(0xFF191C1D),
+            surfaceFocus = Color(0xFF2B3132),
+            bar = Color(0xFF0B0C0D),
+            accent = Color(0xFF5FE0CF),
+            accentSoft = Color(0xFF5FE0CF),
+            onAccent = Color(0xFF04231F),
+            primaryText = Color(0xFFF3F5F4),
+            secondaryText = Color(0xFFB1BAB8),
+            mutedText = Color(0xFF929C9A),
+            divider = Color(0xFF2B3132),
+            rowDivider = Color(0xFF1F2324),
+            cardBorder = Color(0xFF2B3132),
+            liveRed = Color(0xFFC9302B),
+            gold = Color(0xFFFFD27A),
+            radius = 9.dp,
+            cardRadius = 11.dp
+        )
     );
 
-    companion object {
-        /** What Settings offers, default first. */
-        val choices = listOf(Caribe, Night, Oled, Light)
+    /** The menu stands at the left with names, instead of a bar on top. */
+    val hasSideMenu: Boolean get() = this == Ceiba
 
-        fun fromId(savedId: String?): GlzLook = choices.firstOrNull { it.id == savedId } ?: Caribe
+    companion object {
+        /** [Ceiba] arrives with this version. All four parts: a shorter number reads as the old numbering. */
+        private const val CEIBA_SINCE = "2.1.1.1"
+
+        internal fun choicesFor(version: String): List<GlzLook> = listOf(Caribe, Night, Oled, Light).let {
+            if (GithubUpdateManager.compareVersions(version, CEIBA_SINCE) >= 0) listOf(Ceiba) + it else it
+        }
+
+        /** What Settings offers, default first. */
+        val choices = choicesFor(BuildConfig.VERSION_NAME)
+
+        fun fromId(savedId: String?, offered: List<GlzLook> = choices): GlzLook =
+            offered.firstOrNull { it.id == savedId } ?: offered.first()
     }
 }
 

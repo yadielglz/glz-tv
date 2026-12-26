@@ -233,7 +233,7 @@ fun DtvHomeHeader(
 }
 
 @Composable
-private fun GlzWordmark(height: Dp) {
+internal fun GlzWordmark(height: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Image(
             painter = painterResource(id = com.glztv.app.ui.theme.GlzLogo.horizontal),
