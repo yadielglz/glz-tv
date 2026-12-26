@@ -186,10 +186,7 @@ fun GoogleTvHomeScreen(
 
     // The caller may own this requester so overlays (exit banner) can hand focus back to Home.
     val firstFocus = remember(homeFocusRequester) { homeFocusRequester ?: FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(100)
-        runCatching { firstFocus.requestFocus() }
-    }
+    com.glztv.app.ui.components.FocusWhenOpen(firstFocus)
 
     val radioMode = radioPlaying || currentRadioStation != null
     val heroChannel = liveState?.channel ?: previewChannel ?: resumeChannel ?: channels.firstOrNull()
@@ -594,10 +591,10 @@ private fun HomeShelf(title: String, content: androidx.compose.foundation.lazy.L
 }
 
 @Composable
-private fun HomeArtCard(title: String, subtitle: String, progress: Float?, onClick: () -> Unit, art: @Composable BoxScope.() -> Unit) {
+internal fun HomeArtCard(title: String, subtitle: String, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier, onFocused: () -> Unit = {}, art: @Composable BoxScope.() -> Unit) {
     val radius = GlzLooks.palette.cardRadius
     var focused by remember { mutableStateOf(false) }
-    Column(Modifier.width(190.dp).tvPressable({ focused = it }, onClick)) {
+    Column(modifier.width(190.dp).tvPressable({ focused = it; if (it) onFocused() }, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusRing(focused, radius).clip(RoundedCornerShape(radius))) {
             art()
             if (progress != null) LookProgress(

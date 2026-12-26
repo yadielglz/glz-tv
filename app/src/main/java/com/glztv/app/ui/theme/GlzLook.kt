@@ -1,8 +1,6 @@
 package com.glztv.app.ui.theme
 
 import android.content.SharedPreferences
-import com.glztv.app.BuildConfig
-import com.glztv.app.GithubUpdateManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,8 +37,8 @@ data class GlzPalette(
 )
 
 /**
- * The app's looks, on TVs and phones: [Caribe] (teal, the default), [Night] (near black), [Oled] (true black) and
- * [Light]. Picked in Settings.
+ * The app's colors, on TVs and phones: [Caribe] (teal, the default), [Coral], [Aqua], [Deep], [Night] (near black),
+ * [Oled] (true black) and [Light]. Picked in Settings → Accent. How the screens are laid out is [GlzLayout].
  */
 enum class GlzLook(val id: String, val label: String, val labelEs: String, val palette: GlzPalette) {
     Night(
@@ -67,7 +65,7 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
         )
     ),
     Caribe(
-        "caribe", "Caribe", "Caribe",
+        "caribe", "Teal", "Turquesa",
         GlzPalette(
             ground = Color(0xFF0F3D3E),
             surface = Color(0xFF1D5E5E),
@@ -129,12 +127,57 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
             isLight = true
         )
     ),
-    /**
-     * The look of 2.1: near black, aqua focus, the menu at the left and your channels first. It has screens of its
-     * own ([hasSideMenu]); the other looks keep Caribe's. Not offered before 2.1 ([choicesFor]).
-     */
-    Ceiba(
-        "ceiba", "Ceiba", "Ceiba",
+    /** Night blue with the coral of the flame tree: made for the Flamboyan theme. */
+    Coral(
+        "coral", "Coral", "Coral",
+        GlzPalette(
+            ground = Color(0xFF12326E),
+            surface = Color(0xFF1D468F),
+            surfaceLater = Color(0xFF0D2657),
+            surfaceFocus = Color(0xFF2A58AB),
+            bar = Color(0xFF0A1C42),
+            accent = Color(0xFFFF7F5C),
+            accentSoft = Color(0xFFFFB59F),
+            onAccent = Color(0xFF2A0F06),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFC3D1EE),
+            mutedText = Color(0xFFA3B5DC),
+            divider = Color(0xFF2B4F92),
+            rowDivider = Color(0xFF183B7C),
+            cardBorder = Color(0xFF2B4F92),
+            liveRed = Color(0xFFC9302B),
+            gold = Color(0xFFFFD27A),
+            radius = 6.dp,
+            cardRadius = 7.dp
+        )
+    ),
+    /** Deep water and warm cream: made for the Tide theme. */
+    Deep(
+        "deep", "Deep", "Profundo",
+        GlzPalette(
+            ground = Color(0xFF071A22),
+            surface = Color(0xFF17404D),
+            surfaceLater = Color(0xFF0F323D),
+            surfaceFocus = Color(0xFF215566),
+            bar = Color(0xFF06151B),
+            accent = Color(0xFFFFE9B8),
+            accentSoft = Color(0xFFFFD27A),
+            onAccent = Color(0xFF1C1604),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFB7CDD3),
+            mutedText = Color(0xFF91ACB4),
+            divider = Color(0xFF1E4A58),
+            rowDivider = Color(0xFF0F323D),
+            cardBorder = Color(0xFF1E4A58),
+            liveRed = Color(0xFFC9302B),
+            gold = Color(0xFFFFD27A),
+            radius = 8.dp,
+            cardRadius = 10.dp
+        )
+    ),
+    /** Near black with aqua: made for the Ceiba theme. */
+    Aqua(
+        "aqua", "Aqua", "Agua",
         GlzPalette(
             ground = Color(0xFF131516),
             surface = Color(0xFF1F2324),
@@ -157,22 +200,11 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
         )
     );
 
-    /** The menu stands at the left with names, instead of a bar on top. */
-    val hasSideMenu: Boolean get() = this == Ceiba
-
     companion object {
-        /** [Ceiba] arrives with this version. All four parts: a shorter number reads as the old numbering. */
-        private const val CEIBA_SINCE = "2.1.1.1"
+        /** What Settings → Accent offers, default first. */
+        val choices = listOf(Caribe, Coral, Aqua, Deep, Night, Oled, Light)
 
-        internal fun choicesFor(version: String): List<GlzLook> = listOf(Caribe, Night, Oled, Light).let {
-            if (GithubUpdateManager.compareVersions(version, CEIBA_SINCE) >= 0) listOf(Ceiba) + it else it
-        }
-
-        /** What Settings offers, default first. */
-        val choices = choicesFor(BuildConfig.VERSION_NAME)
-
-        fun fromId(savedId: String?, offered: List<GlzLook> = choices): GlzLook =
-            offered.firstOrNull { it.id == savedId } ?: offered.first()
+        fun fromId(savedId: String?): GlzLook = choices.firstOrNull { it.id == savedId } ?: Caribe
     }
 }
 

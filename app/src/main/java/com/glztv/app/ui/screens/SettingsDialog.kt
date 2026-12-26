@@ -526,8 +526,21 @@ internal fun SettingsDialog(
                             fun stepLook(delta: Int) = com.glztv.app.ui.theme.GlzLooks.set(
                                 lookPrefs, lookChoices[(lookChoices.indexOf(currentLook) + delta + lookChoices.size) % lookChoices.size]
                             )
+                            if (!isMobileSettings) {
+                                val layouts = com.glztv.app.ui.theme.GlzLayout.values()
+                                val layout = com.glztv.app.ui.theme.GlzLayouts.current
+                                fun stepLayout(delta: Int) = com.glztv.app.ui.theme.GlzLayouts.set(
+                                    lookPrefs, layouts[(layout.ordinal + delta + layouts.size) % layouts.size]
+                                )
+                                SettingsChoiceRow(
+                                    name = if (appLanguageValue == "es") "Tema" else "Theme",
+                                    valueText = layout.label + if (layout.ordinal == 0) " (default)" else "",
+                                    onPrev = { stepLayout(-1) },
+                                    onNext = { stepLayout(1) }
+                                )
+                            }
                             SettingsChoiceRow(
-                                name = if (appLanguageValue == "es") "Tema" else "Theme",
+                                name = if (appLanguageValue == "es") "Color" else "Accent",
                                 valueText = (if (appLanguageValue == "es") currentLook.labelEs else currentLook.label) + if (currentLook == lookChoices.first()) " (default)" else "",
                                 onPrev = { stepLook(-1) },
                                 onNext = { stepLook(1) }

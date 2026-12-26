@@ -151,16 +151,18 @@ fun LookChip(
 
 /** Slim progress bar; [onLight] is for bars on top of the focus fill. */
 @Composable
-fun LookProgress(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, onLight: Boolean = false) {
+fun LookProgress(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, onLight: Boolean = false, onVideo: Boolean = false) {
     val shape = RoundedCornerShape(height / 2)
-    val track = if (onLight) DtvChrome.OnAccent.copy(alpha = 0.22f) else DtvChrome.PrimaryText.copy(alpha = 0.28f)
+    // Over a picture the bar keeps its light colors, in the Light accent too.
+    val palette = if (onVideo) GlzLooks.darkPalette else GlzLooks.palette
+    val track = if (onLight) DtvChrome.OnAccent.copy(alpha = 0.22f) else palette.primaryText.copy(alpha = 0.28f)
     Box(modifier.height(height).clip(shape).background(track)) {
         Box(
             Modifier
                 .fillMaxWidth(progress.coerceIn(0f, 1f))
                 .fillMaxHeight()
                 .clip(shape)
-                .background(if (onLight) DtvChrome.OnAccent else DtvChrome.ElectricBlueSoft)
+                .background(if (onLight) DtvChrome.OnAccent else palette.accentSoft)
         )
     }
 }

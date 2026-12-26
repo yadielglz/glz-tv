@@ -16,18 +16,23 @@ class GlzLookTest {
     }
 
     @Test
-    fun ceibaWaitsForTwoPointOneAndCaribeStays() {
-        listOf("1.53.7.10", "1.53.14.20-mob", "1.53.8.10-BETA").forEach { version ->
-            val offered = GlzLook.choicesFor(version)
-            assertEquals(version, setOf(GlzLook.Caribe, GlzLook.Night, GlzLook.Oled, GlzLook.Light), offered.toSet())
-            assertEquals(GlzLook.Caribe, GlzLook.fromId("ceiba", offered))
-        }
-        listOf("2.1.1.1", "2.1.1.1-mob", "2.4.2.10").forEach { version ->
-            val offered = GlzLook.choicesFor(version)
-            assertEquals(version, GlzLook.values().toSet(), offered.toSet())
-            assertEquals(GlzLook.Ceiba, GlzLook.fromId(null, offered))
-            assertEquals("whoever picked Caribe keeps it", GlzLook.Caribe, GlzLook.fromId("caribe", offered))
-        }
+    fun everyAccentCanBeChosenAndOnlyOnce() {
+        assertEquals(GlzLook.values().toSet(), GlzLook.choices.toSet())
+        assertEquals(GlzLook.values().size, GlzLook.choices.size)
+    }
+
+    @Test
+    fun aTvThatNeverChoseAThemeStaysOnCaribe() {
+        assertEquals(GlzLayout.Caribe, GlzLayout.fromId(null))
+        assertEquals(GlzLayout.Caribe, GlzLayout.fromId("gone"))
+        GlzLayout.values().forEach { assertEquals(it, GlzLayout.fromId(it.id)) }
+    }
+
+    @Test
+    fun aThemeBringsItsColorsUnlessTheViewerPickedOthers() {
+        assertEquals(GlzLook.Aqua, GlzLayout.accentAfter(GlzLayout.Caribe, GlzLayout.Ceiba, GlzLook.Caribe))
+        assertEquals(GlzLook.Caribe, GlzLayout.accentAfter(GlzLayout.Tide, GlzLayout.Caribe, GlzLook.Deep))
+        assertEquals(GlzLook.Light, GlzLayout.accentAfter(GlzLayout.Caribe, GlzLayout.Tide, GlzLook.Light))
     }
 
     @Test

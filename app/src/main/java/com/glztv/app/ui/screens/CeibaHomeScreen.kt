@@ -46,17 +46,23 @@ import com.glztv.app.data.SportsGame
 import com.glztv.app.model.TrafficIncident
 import com.glztv.app.model.WeatherInfo
 import com.glztv.app.ui.components.ChannelMark
+import com.glztv.app.ui.components.FocusWhenOpen
+import com.glztv.app.ui.components.LivePlayingChips
+import com.glztv.app.ui.components.SideMenuHeader
 import com.glztv.app.ui.components.LookProgress
 import com.glztv.app.ui.components.LookTag
 import com.glztv.app.ui.components.ShowArt
 import com.glztv.app.ui.components.focusRing
 import com.glztv.app.ui.components.isLocalNight
 import com.glztv.app.ui.components.isTravelTime
+import com.glztv.app.ui.components.listedTitle
 import com.glztv.app.ui.components.resolveDtvWeatherVisual
 import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.ui.components.weatherConditionLabel
 import com.glztv.app.ui.components.weatherTintForLook
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.GlzLayout
+import com.glztv.app.ui.theme.GlzLayouts
 import com.glztv.app.ui.theme.GlzLooks
 import com.glztv.app.ui.theme.formatDtvCompactTime
 import kotlinx.coroutines.delay
@@ -73,7 +79,7 @@ internal fun timeLeft(endMillis: Long, now: Long): String {
 }
 
 /**
- * Home of the `ceiba` look (2.1): your channels in a list, and beside it the picture of what's on the one in focus.
+ * Home of the Ceiba and Coqui themes: your channels in a list (with logo and picture in Ceiba, a big number in Coqui), and beside it the picture of what's on the one in focus.
  * Only still pictures: no video runs behind or inside this screen, so small boxes keep up. A channel that is already
  * playing goes on with its sound.
  */
@@ -88,7 +94,7 @@ fun CeibaHomeScreen(
     experience: GuestExperience,
     weather: WeatherInfo?,
     trafficIncidents: List<TrafficIncident>,
-    playingChannelId: String?,
+    liveState: HomeLiveState?,
     onWatchChannel: (Channel) -> Unit,
     onOpenWeather: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -108,35 +114,25 @@ fun CeibaHomeScreen(
     val list = remember(channels, favorites) { ceibaChannels(channels, resumeChannel, recentChannels, favorites) }
     var shownId by remember { mutableStateOf<String?>(null) }
     val shown = list.firstOrNull { it.id == shownId } ?: list.firstOrNull()
-    LaunchedEffect(list.isNotEmpty()) {
-        delay(100)
-        runCatching { firstFocus.requestFocus() }
-    }
+    FocusWhenOpen(firstFocus, ready = list.isNotEmpty())
 
+    val numbers = GlzLayouts.current == GlzLayout.Coqui
     Column(modifier.fillMaxSize().background(DtvChrome.ScreenBg)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             menu()
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 21.dp, end = 36.dp, top = 21.dp)) {
-                Row(Modifier.fillMaxWidth().height(33.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Your channels", color = DtvChrome.PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (weather != null) {
-                        val (icon, tint) = resolveDtvWeatherVisual(weather.weatherCode, isLocalNight())
-                        Icon(icon, null, tint = weatherTintForLook(tint), modifier = Modifier.size(19.dp))
-                        Text("${weather.temperature}°", color = DtvChrome.PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
-                    }
-                    Text(formatDtvCompactTime(now), color = DtvChrome.PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                }
+                SideMenuHeader("Your channels", now, weather) { if (liveState != null) LivePlayingChips(liveState) }
                 Row(Modifier.weight(1f).fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
                     LazyColumn(
-                        Modifier.width(369.dp).fillMaxHeight(),
+                        Modifier.width(if (numbers) 390.dp else 369.dp).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(top = 3.dp, bottom = 12.dp)
                     ) {
                         itemsIndexed(list, key = { _, ch -> ch.id }) { index, ch ->
                             CeibaChannelRow(
-                                ch, guide, sportsGames, now, playing = ch.id == playingChannelId,
+                                ch, guide, sportsGames, now, playing = ch.id == liveState?.channel?.id, numbers = numbers,
                                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                onFocused = { shownId = ch.id }, onClick = { onWatchChannel(ch) }
+                                onFocused = { shownId = ch.id }, onClick = { if (ch.id == liveState?.channel?.id) liveState.onExpand() else onWatchChannel(ch) }
                             )
                         }
                     }
@@ -153,7 +149,7 @@ fun CeibaHomeScreen(
 
 @Composable
 private fun CeibaChannelRow(
-    channel: Channel, guide: EpgGuide, games: List<SportsGame>, now: Long, playing: Boolean,
+    channel: Channel, guide: EpgGuide, games: List<SportsGame>, now: Long, playing: Boolean, numbers: Boolean,
     modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit
 ) {
     val palette = GlzLooks.palette
@@ -164,7 +160,7 @@ private fun CeibaChannelRow(
     Row(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(if (numbers) 53.dp else 64.dp)
             .clip(RoundedCornerShape(palette.cardRadius))
             .background(if (focused) palette.accent else palette.surface)
             .tvPressable({ focused = it; if (it) onFocused() }, onClick)
@@ -172,28 +168,41 @@ private fun CeibaChannelRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
+        if (numbers) ChannelNumber(channel, focused, Modifier.width(64.dp))
+        else Box(
             // On the aqua row the box has to be dark itself: most logos are made for dark backgrounds.
             Modifier.size(width = 50.dp, height = 36.dp).clip(RoundedCornerShape(6.dp)).background(if (focused) palette.onAccent else palette.logoFill).padding(4.dp),
             contentAlignment = Alignment.Center
         ) { ChannelMark(channel, guide, Modifier.fillMaxSize(), textSize = 13.sp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                title.ifBlank { channel.name }, color = if (focused) palette.onAccent else palette.primaryText, fontSize = 16.sp, lineHeight = 19.sp,
+                listedTitle(title, prog, channel), color = if (focused) palette.onAccent else palette.primaryText, fontSize = 16.sp, lineHeight = 19.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                listOf(channel.number.trim(), channel.name, if (playing) "playing" else "").filter(String::isNotBlank).joinToString(", "),
+                listOf(if (numbers) "" else channel.number.trim(), channel.name, if (playing) "playing" else "").filter(String::isNotBlank).joinToString(", "),
                 color = if (focused) palette.onAccent.copy(alpha = 0.85f) else palette.secondaryText,
                 fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            if (prog != null) LookProgress(
+            if (prog != null && !numbers) LookProgress(
                 (now - prog.startMillis).toFloat() / (prog.endMillis - prog.startMillis).coerceAtLeast(1L),
                 Modifier.fillMaxWidth().padding(top = 2.dp), height = 3.dp, onLight = focused
             )
         }
-        ShowArt(channel, prog?.iconUrl, guide, Modifier.size(width = 78.dp, height = 45.dp).clip(RoundedCornerShape(6.dp)), game = game)
+        if (numbers) {
+            if (prog != null) LookProgress((now - prog.startMillis).toFloat() / (prog.endMillis - prog.startMillis).coerceAtLeast(1L), Modifier.width(57.dp), height = 4.dp, onLight = focused)
+        } else ShowArt(channel, prog?.iconUrl, guide, Modifier.size(width = 78.dp, height = 45.dp).clip(RoundedCornerShape(6.dp)), game = game)
     }
+}
+
+/** Coqui's big channel number, or a dash for a channel without one. */
+@Composable
+internal fun ChannelNumber(channel: Channel, focused: Boolean, modifier: Modifier = Modifier) {
+    val number = channel.number.trim()
+    Text(
+        number.ifBlank { "–" }, color = if (focused) GlzLooks.palette.onAccent else GlzLooks.palette.accentSoft,
+        fontSize = if (number.length > 4) 18.sp else 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = modifier
+    )
 }
 
 @Composable
@@ -205,13 +214,13 @@ private fun CeibaShowPanel(channel: Channel, guide: EpgGuide, games: List<Sports
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ShowArt(channel, prog?.iconUrl, guide, Modifier.weight(1f).fillMaxWidth().padding(bottom = 5.dp).clip(RoundedCornerShape(12.dp)), game = game)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (game?.isLive == true) LookTag("Live", fontSize = 13.sp)
+            if (game?.isLive == true || prog?.isLive == true) LookTag("Live", fontSize = 13.sp)
             if (prog != null) Text(
                 "${formatDtvCompactTime(prog.startMillis)} to ${formatDtvCompactTime(prog.endMillis)}, ${timeLeft(prog.endMillis, now)}",
                 color = DtvChrome.SecondaryText, fontSize = 15.sp, maxLines = 1
             )
         }
-        Text(title.ifBlank { channel.name }, color = DtvChrome.PrimaryText, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(listedTitle(title, prog, channel), color = DtvChrome.PrimaryText, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (next != null) Text("Next: ${next.title}, ${formatDtvCompactTime(next.startMillis)}", color = DtvChrome.SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

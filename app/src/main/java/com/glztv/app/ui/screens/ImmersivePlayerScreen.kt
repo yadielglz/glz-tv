@@ -443,10 +443,15 @@ internal fun ImmersivePlayerScreen(
     var miniEpgIndex by remember { mutableStateOf<Int?>(null) }
     var miniEpgRevision by remember { mutableStateOf(0) }
     val surfCountdown = remember { androidx.compose.animation.core.Animatable(1f) }
+    // Tide's words on the picture stand taller than the flat panel of the other themes.
+    val osdExtra = if (com.glztv.app.ui.theme.GlzLayouts.current == com.glztv.app.ui.theme.GlzLayout.Tide) 40.dp else 0.dp
+    // Coqui's panel stands at the side: captions stay where they are.
+    val sidePanel = com.glztv.app.ui.theme.GlzLayouts.current == com.glztv.app.ui.theme.GlzLayout.Coqui
     val computedCaptionBottomPadding = when {
         drawer != PlayerDrawer.None -> 0.dp
-        showOsd && sportsTickerEnabled -> 212.dp
-        showOsd -> 164.dp
+        showOsd && sidePanel -> if (sportsTickerEnabled) 52.dp else 0.dp
+        showOsd && sportsTickerEnabled -> 212.dp + osdExtra
+        showOsd -> 164.dp + osdExtra
         miniEpgIndex != null -> 210.dp
         sportsTickerEnabled -> 52.dp
         else -> 0.dp
@@ -1749,63 +1754,68 @@ internal fun ImmersivePlayerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .then(if (sidePanel) Modifier.fillMaxHeight() else Modifier)
         ) {
-            AnimatedVisibility(
-                visible = drawer == PlayerDrawer.None && showOsd,
-                enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(180)) { it / 2 },
-                exit = fadeOut(animationSpec = tween(260)) + slideOutVertically(animationSpec = tween(260)) { it / 2 }
-            ) {
-                GoogleTvPlayerOsd(
-                    channel = channel,
-                    currentProgramme = currentProgramme,
-                    nextProgramme = nextProgramme,
-                    guide = guide,
-                    now = now,
-                    isFavorite = channel.id in favorites,
-                    captionsEnabled = captionsEnabled,
-                    captionLanguage = captionLanguage,
-                    diagnostics = playbackControls.diagnostics,
-                    firstButtonFocusRequester = osdActionFocus,
-                    showOptions = osdOptionsVisible,
-                    onToggleFavorite = { onToggleFavorite?.invoke(channel.id) },
-                    onToggleCaptions = {
-                        val newEnabled = !captionsEnabled
-                        onCaptionsChanged(newEnabled, captionLanguage)
-                    },
-                    onOpenAudioSelector = {
-                        showOsd = false
-                        drawer = PlayerDrawer.Services
-                    },
-                    onOpenApps = {
-                        showOsd = false
-                        drawer = PlayerDrawer.Apps
-                    },
-                    onOpenGuide = {
-                        showOsd = false
-                        onExit()
-                    },
-                    onOpenChannels = {
-                        showOsd = false
-                        selectingMultiViewChannel = false
-                        drawer = PlayerDrawer.Channels
-                    },
-                    onOpenMultiView = {
-                        showOsd = false
-                        now = System.currentTimeMillis()
-                        selectingMultiViewChannel = true
-                        drawer = PlayerDrawer.Channels
-                    },
-                    sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
-                    onCycleSleepTimer = {
-                        osdRevision++
-                        onCycleSleepTimer()
-                    },
-                    nyeCountdown = nyeCountdown,
-                    onInteraction = {
-                        osdRevision++
-                    }
-                )
+            val osd: @Composable () -> Unit = {
+                AnimatedVisibility(
+                    visible = drawer == PlayerDrawer.None && showOsd,
+                    enter = fadeIn(animationSpec = tween(180)) + if (sidePanel) androidx.compose.animation.slideInHorizontally(tween(180)) { -it / 4 } else slideInVertically(animationSpec = tween(180)) { it / 2 },
+                    exit = fadeOut(animationSpec = tween(260)) + if (sidePanel) androidx.compose.animation.slideOutHorizontally(tween(260)) { -it / 4 } else slideOutVertically(animationSpec = tween(260)) { it / 2 }
+                ) {
+                    GoogleTvPlayerOsd(
+                        channel = channel,
+                        currentProgramme = currentProgramme,
+                        nextProgramme = nextProgramme,
+                        guide = guide,
+                        now = now,
+                        isFavorite = channel.id in favorites,
+                        captionsEnabled = captionsEnabled,
+                        captionLanguage = captionLanguage,
+                        diagnostics = playbackControls.diagnostics,
+                        firstButtonFocusRequester = osdActionFocus,
+                        showOptions = osdOptionsVisible,
+                        onToggleFavorite = { onToggleFavorite?.invoke(channel.id) },
+                        onToggleCaptions = {
+                            val newEnabled = !captionsEnabled
+                            onCaptionsChanged(newEnabled, captionLanguage)
+                        },
+                        onOpenAudioSelector = {
+                            showOsd = false
+                            drawer = PlayerDrawer.Services
+                        },
+                        onOpenApps = {
+                            showOsd = false
+                            drawer = PlayerDrawer.Apps
+                        },
+                        onOpenGuide = {
+                            showOsd = false
+                            onExit()
+                        },
+                        onOpenChannels = {
+                            showOsd = false
+                            selectingMultiViewChannel = false
+                            drawer = PlayerDrawer.Channels
+                        },
+                        onOpenMultiView = {
+                            showOsd = false
+                            now = System.currentTimeMillis()
+                            selectingMultiViewChannel = true
+                            drawer = PlayerDrawer.Channels
+                        },
+                        sleepTimerRemainingMinutes = sleepTimerRemainingMinutes,
+                        onCycleSleepTimer = {
+                            osdRevision++
+                            onCycleSleepTimer()
+                        },
+                        nyeCountdown = nyeCountdown,
+                        onInteraction = {
+                            osdRevision++
+                        }
+                    )
+                }
             }
+            // The box keeps its height while the panel slides away, so the ticker under it never moves.
+            if (sidePanel) Box(Modifier.weight(1f).fillMaxWidth()) { osd() } else osd()
 
             // Optional ESPN BottomLine-style Live Sports Score Ticker
             AnimatedVisibility(

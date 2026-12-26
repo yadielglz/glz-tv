@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -120,8 +121,15 @@ import com.glztv.app.ui.screens.AmbientScreensaverScreen
 import com.glztv.app.ui.screens.AppsScreen
 import com.glztv.app.ui.screens.GlzSplashScreen
 import com.glztv.app.ui.screens.GoogleTvGuideScreen
-import com.glztv.app.ui.components.CeibaMenu
+import com.glztv.app.ui.components.SideMenu
+import com.glztv.app.ui.components.sideMenuWidth
+import com.glztv.app.ui.components.LookChip
+import com.glztv.app.ui.components.SideMenuHeader
 import com.glztv.app.ui.screens.CeibaHomeScreen
+import com.glztv.app.ui.screens.FlamboyanHomeScreen
+import com.glztv.app.ui.screens.TideHomeScreen
+import com.glztv.app.ui.theme.GlzLayout
+import com.glztv.app.ui.theme.GlzLayouts
 import com.glztv.app.ui.screens.GoogleTvHomeScreen
 import com.glztv.app.ui.screens.GuestProfileScreen
 import com.glztv.app.ui.screens.ImmersivePlayerScreen
@@ -188,6 +196,7 @@ class MainActivity : ComponentActivity() {
         deepLinkChannelId.value = intent?.data?.takeIf { it.host == "channel" }?.lastPathSegment
         // App font (Settings → Font) is loaded before the first frame so nothing flashes in another one.
         com.glztv.app.ui.theme.GlzLooks.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
+        com.glztv.app.ui.theme.GlzLayouts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
             if (DeviceFormFactor.isMobileExperience(this)) PhoneBars()
@@ -1420,12 +1429,18 @@ internal fun TvScreen(
         immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
     // The guide has no picture behind it: the channel keeps playing for its sound, which spares weak boxes a full
     // screen of video under a full screen of guide.
-    val isLiveBehindGuide = persistentLiveChannel != null && !immersive &&
-        (section == AppSection.Live || (section == AppSection.Home && GlzLooks.current.hasSideMenu))
+    val themeLayout = if (isMobileExperience) GlzLayout.Caribe else GlzLayouts.current
+    // Tide is the exception: there the picture stays on, full screen, behind Home and the guide.
+    val isLiveBackdrop = persistentLiveChannel != null && !immersive && themeLayout == GlzLayout.Tide &&
+        (section == AppSection.Live || section == AppSection.Home)
+    val isLiveBehindGuide = persistentLiveChannel != null && !immersive && !isLiveBackdrop &&
+        (section == AppSection.Live || (section == AppSection.Home && themeLayout.hasSideMenu))
     // Home shows the live channel inside its big card, so there is no floating player there.
-    val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive && !isLiveBehindGuide
+    val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive && !isLiveBehindGuide && !isLiveBackdrop
+    // Every Home can mute the channel that goes on playing, wherever its picture is.
+    val isLiveOnHome = persistentLiveChannel != null && section == AppSection.Home && !immersive
     var homeLiveFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveBehindGuide && !isLiveHomeCard
+    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveBehindGuide && !isLiveHomeCard && !isLiveBackdrop
 
     LaunchedEffect(isLivePip) {
         if (!isLivePip && livePipFocused) {
@@ -1530,6 +1545,7 @@ internal fun TvScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled,
         LocalLivePipNav provides livePipNav,
+        com.glztv.app.ui.components.LocalScreenCovered provides (showSettings || showYouModal || showUpdateModal || showSpeedTestDialog || showFirstRunSetup || showScreensaver),
         com.glztv.app.ui.components.LocalTickerContext provides tickerContext,
         com.glztv.app.ui.components.LocalTickerFlights provides tickerFlights
     ) {
@@ -1698,9 +1714,9 @@ internal fun TvScreen(
                     captionsEnabled = if (isLiveFullscreen) captionsEnabled else false,
                     captionLanguage = captionLanguage,
                     modifier = Modifier.fillMaxSize(),
-                    muted = (isLivePip || isLiveHomeCard) && livePipMuted,
+                    muted = (isLivePip || isLiveOnHome) && livePipMuted,
                     createMediaSession = true,
-                    keepScreenOn = isLiveFullscreen || isLiveBehindGuide,
+                    keepScreenOn = isLiveFullscreen || isLiveBehindGuide || (isLiveBackdrop && section == AppSection.Live),
                     cropVideo = isLivePip || isLiveHomeCard,
                     behindWindow = true,
                     captionBottomPadding = if (isLiveFullscreen) liveCaptionBottomPadding else 0.dp,
@@ -1811,7 +1827,23 @@ internal fun TvScreen(
             }
         }
         val sharedDtvTopBar: @Composable (DtvNavTab) -> Unit = { activeTab ->
-            DtvTopCommandBar(
+            if (themeLayout.hasSideMenu) SideMenuHeader(
+                // Apps has its own title on the page.
+                if (activeTab == DtvNavTab.Apps) "" else activeTab.label, topBarNow, weather,
+                Modifier.padding(start = if (activeTab == DtvNavTab.Guide) 21.dp else 36.dp, end = 36.dp, top = 21.dp)
+            ) {
+                // With the menu at the side, this is the D-pad's way into the floating player.
+                LocalLivePipNav.current?.let { pip ->
+                    LookChip(
+                        "Live ${pip.channelNumber.ifBlank { pip.channelName.take(10) }}", pip.onExpand, height = 28.dp,
+                        modifier = Modifier.focusRequester(livePipPillFocusRequester).onPreviewKeyEvent { e ->
+                            val down = e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
+                            if (down) pip.onFocusPip()
+                            down
+                        }
+                    )
+                }
+            } else DtvTopCommandBar(
                 activeTab = activeTab,
                 nowMillis = topBarNow,
                 weather = weather,
@@ -1825,7 +1857,26 @@ internal fun TvScreen(
                 livePipPillFocusRequester = livePipPillFocusRequester
             )
         }
-        Box(Modifier.fillMaxSize()) {
+        val sideMenuPanel: @Composable () -> Unit = { SideMenu(
+            active = when (section) {
+                AppSection.Home -> DtvNavTab.Home
+                AppSection.Live -> DtvNavTab.Guide
+                AppSection.Sports -> DtvNavTab.Sports
+                AppSection.Movies -> DtvNavTab.Movies
+                AppSection.Weather -> DtvNavTab.Weather
+                else -> DtvNavTab.Apps
+            },
+            showMovies = managedMovies.isNotEmpty(),
+            sportsBarEnabled = sportsBarKioskEnabled,
+            updateLabel = if (availableUpdate == null) null else if (updateReady) "Restart to update" else "Update",
+            onSelect = openSection,
+            onOpenUpdate = { showUpdateModal = true },
+            onOpenSettings = { showSettings = true }
+        ) }
+        // Home draws the menu itself, so that the ticker under it takes the whole width.
+        val sideMenu = themeLayout.hasSideMenu && !immersive && section != AppSection.Home
+        if (sideMenu) sideMenuPanel()
+        Box(Modifier.fillMaxSize().padding(start = if (sideMenu) sideMenuWidth else 0.dp)) {
             if (immersive) {
                 val activeMovie = selectedMovie
                 val activeChannel = selected
@@ -1990,6 +2041,7 @@ internal fun TvScreen(
                     reminders = reminders,
                     onToggleReminder = ::handleToggleReminder,
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
+                    liveBehind = persistentLiveChannel.takeIf { isLiveBackdrop },
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (section == AppSection.Sports) {
@@ -2109,54 +2161,70 @@ internal fun TvScreen(
                     }
                 }
 
-                if (GlzLooks.current.hasSideMenu) CeibaHomeScreen(
-                    channels = ordered,
-                    guide = guide,
-                    sportsGames = sportsGames,
-                    resumeChannel = liveStreamChannel ?: resumeChannel,
-                    favorites = favorites,
-                    recentChannels = remember(recentRevision, channels.size) {
-                        recentChannelManager.recentIds().mapNotNull { id -> channels.firstOrNull { it.id == id } }
-                    },
-                    experience = guestExperience,
-                    weather = weather,
-                    trafficIncidents = trafficIncidents,
-                    playingChannelId = liveStreamChannel?.id,
-                    onWatchChannel = { channel ->
-                        stopRadio()
-                        section = AppSection.Live
-                        if (liveStreamChannel?.id == channel.id) {
+                val homeLive = persistentLiveChannel?.takeIf { isLiveOnHome }?.let { live ->
+                    com.glztv.app.ui.screens.HomeLiveState(
+                        channel = live,
+                        muted = livePipMuted,
+                        onExpand = {
                             livePipMuted = false
-                            selected = channel
+                            selected = live
+                            section = AppSection.Live
                             playerActive = true
-                        } else tuneChannel(channel)
-                    },
+                        },
+                        onToggleMute = { livePipMuted = !livePipMuted },
+                        onStop = {
+                            runCatching { homeActionFocusRequester.requestFocus() }
+                            closeLivePip()
+                        },
+                        onFrame = { homeLiveFrame = it }
+                    )
+                }
+                val homeRecent = remember(recentRevision, channels.size) {
+                    recentChannelManager.recentIds().mapNotNull { id -> channels.firstOrNull { it.id == id } }
+                }
+                val watchFromHome: (Channel) -> Unit = { channel ->
+                    stopRadio()
+                    section = AppSection.Live
+                    tuneChannel(channel)
+                }
+                val homeBottomBar: @Composable () -> Unit = {
+                    currentRadioStation?.let { station ->
+                        com.glztv.app.ui.components.HomeRadioPlayerBar(
+                            station = station, isPlaying = radioPlaying, playbackState = radioState,
+                            onTogglePlayPause = { toggleRadioPlayPause() }, onStop = { stopRadio() }
+                        )
+                    }
+                    if (sportsTickerEnabled) DtvSportsTickerBar(
+                        games = sportsGames, weather = weather, trafficIncidents = trafficIncidents,
+                        headlines = newsHeadlines, options = tickerOptions, showBrand = false
+                    )
+                }
+                if (themeLayout.hasSideMenu) CeibaHomeScreen(
+                    channels = ordered, guide = guide, sportsGames = sportsGames,
+                    resumeChannel = liveStreamChannel ?: resumeChannel, favorites = favorites, recentChannels = homeRecent,
+                    experience = guestExperience, weather = weather, trafficIncidents = trafficIncidents, liveState = homeLive,
+                    onWatchChannel = watchFromHome,
                     onOpenWeather = { openSection(DtvNavTab.Weather) },
                     onOpenProfile = { showYouModal = true },
-                    menu = {
-                        CeibaMenu(
-                            active = DtvNavTab.Home,
-                            showMovies = managedMovies.isNotEmpty(),
-                            sportsBarEnabled = sportsBarKioskEnabled,
-                            updateLabel = if (availableUpdate == null) null else if (updateReady) "Restart to update" else "Update",
-                            onSelect = openSection,
-                            onOpenUpdate = { showUpdateModal = true },
-                            onOpenSettings = { showSettings = true }
-                        )
-                    },
-                    bottomBar = {
-                        currentRadioStation?.let { station ->
-                            com.glztv.app.ui.components.HomeRadioPlayerBar(
-                                station = station, isPlaying = radioPlaying, playbackState = radioState,
-                                onTogglePlayPause = { toggleRadioPlayPause() }, onStop = { stopRadio() }
-                            )
-                        }
-                        if (sportsTickerEnabled) DtvSportsTickerBar(
-                            games = sportsGames, weather = weather, trafficIncidents = trafficIncidents,
-                            headlines = newsHeadlines, options = tickerOptions, showBrand = false
-                        )
-                    },
-                    firstFocus = homeActionFocusRequester
+                    menu = sideMenuPanel, bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
+                ) else if (themeLayout == GlzLayout.Flamboyan) FlamboyanHomeScreen(
+                    channels = ordered, guide = guide, sportsGames = sportsGames,
+                    resumeChannel = liveStreamChannel ?: resumeChannel, favorites = favorites, recentChannels = homeRecent,
+                    experience = guestExperience, weather = weather, trafficIncidents = trafficIncidents, liveState = homeLive,
+                    reminders = reminders, onToggleReminder = ::handleToggleReminder,
+                    onWatchChannel = watchFromHome,
+                    onOpenWeather = { openSection(DtvNavTab.Weather) },
+                    onOpenProfile = { showYouModal = true },
+                    topBar = { sharedDtvTopBar(DtvNavTab.Home) },
+                    bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
+                ) else if (themeLayout == GlzLayout.Tide) TideHomeScreen(
+                    channels = ordered, guide = guide, sportsGames = sportsGames,
+                    resumeChannel = liveStreamChannel ?: resumeChannel, favorites = favorites, recentChannels = homeRecent,
+                    experience = guestExperience, trafficIncidents = trafficIncidents, liveState = homeLive,
+                    onWatchChannel = watchFromHome,
+                    onOpenProfile = { showYouModal = true },
+                    topBar = { sharedDtvTopBar(DtvNavTab.Home) },
+                    bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
                 ) else GoogleTvHomeScreen(
                     channels = ordered,
                     guide = guide,
@@ -2212,24 +2280,7 @@ internal fun TvScreen(
                     onOpenWeather = { playerActive = false; section = AppSection.Weather },
                     onOpenSettings = { showSettings = true },
                     onOpenProfile = { showYouModal = true },
-                    liveState = persistentLiveChannel?.takeIf { isLiveHomeCard }?.let { live ->
-                        com.glztv.app.ui.screens.HomeLiveState(
-                            channel = live,
-                            muted = livePipMuted,
-                            onExpand = {
-                                livePipMuted = false
-                                selected = live
-                                section = AppSection.Live
-                                playerActive = true
-                            },
-                            onToggleMute = { livePipMuted = !livePipMuted },
-                            onStop = {
-                                runCatching { homeActionFocusRequester.requestFocus() }
-                                closeLivePip()
-                            },
-                            onFrame = { homeLiveFrame = it }
-                        )
-                    },
+                    liveState = homeLive,
                     sportsBarKioskEnabled = sportsBarKioskEnabled,
                     onStartSportsBarKiosk = {
                         stopLiveStream()
