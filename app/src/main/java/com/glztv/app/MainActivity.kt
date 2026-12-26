@@ -162,7 +162,10 @@ class MainActivity : ComponentActivity() {
     private val networkPermissionRevision = mutableStateOf(0)
 
     /** Phone or TV, chosen in setup or GLZ Hub: starts over in the other layout as soon as it changes. */
-    private val layoutChoiceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    private val layoutChoiceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { saved, key ->
+        // A theme or accent chosen in the Hub: repaint at once.
+        if (key == GlzLayouts.PREF_KEY) runOnUiThread { GlzLayouts.load(saved) }
+        if (key == GlzLooks.PREF_KEY) runOnUiThread { GlzLooks.load(saved) }
         if (key == GlzHubManager.APP_TYPE) runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 DeviceFormFactor.chosenLayoutIsPhone(this) != DeviceFormFactor.isMobileExperience(this)

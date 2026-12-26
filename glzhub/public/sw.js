@@ -1,13 +1,14 @@
 // GLZ Hub Service Worker
-const CACHE_NAME = "glzhub-v1.53.8.15";
+const CACHE_NAME = "glzhub-v1.53.8.20";
 const PRECACHE_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=1.53.8.15",
-  "/app.js?v=1.53.8.15",
+  "/styles.css?v=1.53.8.20",
+  "/app.js?v=1.53.8.20",
   "/epg-report.js",
   "/device-health.js",
-  "/live-tv.js?v=1.53.8.15",
+  "/device-look.js",
+  "/live-tv.js?v=1.53.8.20",
   "/manifest.json",
   "/assets/glzhub_icon_192.png",
   "/assets/glzhub_favicon.png"
@@ -35,7 +36,7 @@ self.addEventListener("fetch", (event) => {
   // Media segments and Google Cast must use their normal network behavior.
   // Never store third-party streams or return the HTML shell for failed media.
   if (event.request.method !== "GET" || url.origin !== self.location.origin ||
-      !["/", "/index.html", "/styles.css", "/app.js", "/epg-report.js", "/device-health.js", "/live-tv.js", "/manifest.json"].includes(url.pathname)) return;
+      !["/", "/index.html", "/styles.css", "/app.js", "/epg-report.js", "/device-health.js", "/device-look.js", "/live-tv.js", "/manifest.json"].includes(url.pathname)) return;
 
   // Do not cache API or auth calls via Service Worker; let Worker & Edge caching handle them
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {

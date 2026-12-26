@@ -595,6 +595,15 @@ function normalizeAppType(value: unknown): string {
   return value === "tv" || value === "mobile" ? value : "auto";
 }
 
+const LOOK_ID = /^[a-z]{1,20}$/;
+/** Theme and accent for a TV, as ids the app knows. `at` tells the TV whether it already took this choice. */
+function normalizeLook(value: unknown, at: unknown): Record<string, string> | null {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const look: Record<string, string> = {};
+  for (const key of ["theme", "accent"]) if (typeof v[key] === "string" && LOOK_ID.test(v[key] as string)) look[key] = v[key] as string;
+  return Object.keys(look).length && typeof at === "string" ? { ...look, at } : null;
+}
+
 /** The type chosen in the app's setup. Only what differs from the app it runs is kept: "auto" follows the app. */
 function enrolledAppType(platform: unknown, appVersion: unknown): string {
   const phoneApp = /-mob/i.test(String(appVersion ?? ""));
@@ -614,6 +623,11 @@ function enrichDeviceRecord(d: Record<string, unknown>): Record<string, unknown>
     app_language: appLanguage,
     app_type: normalizeAppType(rules.app_type)
   };
+}
+
+function deviceLook(device: Record<string, unknown>): Record<string, string> | null {
+  const look = (device.schedule_rules as { look?: { at?: unknown } } | null)?.look;
+  return normalizeLook(look, look?.at);
 }
 
 async function listDevices(request: Request, env: Env): Promise<Response> {
@@ -709,6 +723,12 @@ async function updateDevice(request: Request, env: Env, deviceId: string): Promi
   }
   if ("app_type" in input) {
     existingRules.app_type = normalizeAppType(input.app_type);
+    patch.schedule_rules = existingRules;
+  }
+  if ("look" in input) {
+    const look = normalizeLook(input.look, new Date().toISOString());
+    if (!look) throw new Error("Invalid look");
+    existingRules.look = look;
     patch.schedule_rules = existingRules;
   }
   if ("site_id" in input) {
@@ -1094,6 +1114,7 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
     wifiOnly: device.wifi_only ?? false,
     updateChannel: enrichedDevice.update_channel ?? "production",
     appType: enrichedDevice.app_type as string,
+    look: deviceLook(device),
     forceRefreshToken: device.force_refresh_token ?? null,
     commands: pendingCommandList,
     movies: (await expandMoviesForClients(env, movies)).map((movie) => ({
@@ -1602,14 +1623,16 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
 }
 
 const UPDATE_STATES = ["current", "available", "downloading", "ready", "waiting_ok", "no_permission", "failed"];
-type AppHealth = { android: string; updateState: string; updateVersion: string; updateMessage: string };
+type AppHealth = { android: string; updateState: string; updateVersion: string; updateMessage: string; theme: string; accent: string; lookAt: string };
 
-/** The Android version and how the last update went, from a heartbeat. Null from apps that don't say. */
+/** The Android version, the look and how the last update went, from a heartbeat. Null from apps that don't say. */
 function appHealth(input: Record<string, unknown>): AppHealth | null {
   const update = input.update && typeof input.update === "object" && !Array.isArray(input.update) ? input.update as Record<string, unknown> : null;
   if (!update && typeof input.androidVersion !== "string") return null;
+  const look = (input.look && typeof input.look === "object" ? input.look : {}) as Record<string, unknown>;
   return appHealthOf({
-    android: input.androidVersion, updateState: update?.state, updateVersion: update?.version, updateMessage: update?.message
+    android: input.androidVersion, updateState: update?.state, updateVersion: update?.version, updateMessage: update?.message,
+    theme: look.theme, accent: look.accent, lookAt: look.at
   });
 }
 /** Same keys in the same order whatever the database returns, so two can be compared as text. */
@@ -1621,7 +1644,10 @@ function appHealthOf(value: unknown): AppHealth {
     android: text(v.android, 20),
     updateState: UPDATE_STATES.includes(state) ? state : "",
     updateVersion: text(v.updateVersion, 40),
-    updateMessage: text(v.updateMessage, 200)
+    updateMessage: text(v.updateMessage, 200),
+    theme: LOOK_ID.test(text(v.theme, 20)) ? text(v.theme, 20) : "",
+    accent: LOOK_ID.test(text(v.accent, 20)) ? text(v.accent, 20) : "",
+    lookAt: text(v.lookAt, 40)
   };
 }
 /** Stream links can hold the provider's user name and password. */

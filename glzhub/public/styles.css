@@ -3092,3 +3092,5 @@ button.field:not(:disabled):hover, .sheet-more > summary:hover { background: col
 #blockPicks:empty { display: none; }
 button.chip { background: none; cursor: pointer; }
 .field-join input { flex: 1; min-width: 0; }
+
+.fields > .field-help { margin: 0; padding: 10px 16px 12px; }

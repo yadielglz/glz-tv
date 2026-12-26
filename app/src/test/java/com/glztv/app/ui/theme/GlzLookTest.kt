@@ -36,6 +36,15 @@ class GlzLookTest {
     }
 
     @Test
+    fun aChoiceFromTheHubFollowsTheSameRuleAndIgnoresWhatItDoesNotKnow() {
+        fun after(theme: String?, accent: String?) = GlzLayout.afterHubChoice(theme, accent, GlzLayout.Caribe, GlzLook.Caribe)
+        assertEquals(GlzLayout.Tide to GlzLook.Light, after("tide", "light"))
+        assertEquals(GlzLayout.Coqui to GlzLook.Aqua, after("coqui", null))
+        assertEquals(GlzLayout.Caribe to GlzLook.Oled, after(null, "oled"))
+        assertEquals(GlzLayout.Caribe to GlzLook.Caribe, after("yunque", "gold"))
+    }
+
+    @Test
     fun textIsReadableInEveryLook() {
         fun contrast(a: Color, b: Color): Float {
             val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()

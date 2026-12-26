@@ -1,5 +1,6 @@
 import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
 import { groupProblems, isBehind, latestRelease, problemsTitle, whyBehind } from "./device-health.js";
+import { TV_ACCENTS, TV_THEMES, accentWith, lookChange, lookNote, lookOf } from "./device-look.js";
 
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
@@ -939,6 +940,7 @@ async function openDevice(id) {
   $("#appType").value = device.app_type || "auto";
   $("#appTypeField").classList.toggle("hidden", !/android/i.test(device.platform || ""));
   showAppTypeNote(device);
+  showDeviceLook(device);
   $("#autoUpdate").checked = device.auto_update !== false;
   $("#wifiOnly").checked = Boolean(device.wifi_only);
   const enabledApps = new Set(
@@ -1551,6 +1553,7 @@ async function saveDeviceSettings(syncToTv = true) {
   $("#deviceError").textContent = "";
   try {
     const id = $("#deviceId").value;
+    const look = lookChange(state.devices.find((item) => item.id === id) || {}, $("#deviceTheme").value, $("#deviceAccent").value);
     await api(`/api/v1/admin/devices/${id}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -1570,7 +1573,7 @@ async function saveDeviceSettings(syncToTv = true) {
         custom_connection_label: $("#customConnectionLabel").value || null,
         custom_isp_name: $("#customIspName").value || null,
         start_destination: $("#startDestination").value,
-        theme_mode: "dark", // The older color themes clash with the current look; TVs choose theirs under Settings > Theme.
+        theme_mode: "dark", // The older color themes clash with the current look; `look` is what sets theme and accent.
         osd_timeout_seconds: Number($("#osdTimeoutSeconds").value || 8),
         app_language: $("#appLanguage") ? $("#appLanguage").value : "en",
         captions_enabled: $("#captionsEnabled").checked,
@@ -1581,6 +1584,7 @@ async function saveDeviceSettings(syncToTv = true) {
         sports_bar_kiosk_enabled: $("#sportsBarKioskEnabled").checked,
         update_channel: $("#updateChannel") ? $("#updateChannel").value : "production",
         app_type: $("#appType").value,
+        ...(look && { look }),
         auto_update: $("#autoUpdate").checked,
         wifi_only: $("#wifiOnly").checked,
         visible_apps: $$("#visibleApps input:checked").map((input) => input.value),
@@ -1595,6 +1599,27 @@ async function saveDeviceSettings(syncToTv = true) {
     showToast(error.message, "error");
   }
 }
+
+/** Theme and accent as the TV has them now. A TV that hasn't said yet shows "Set on TV". */
+let shownTheme = "";
+function showDeviceLook(device) {
+  const look = lookOf(device);
+  const options = (list, value) => (value ? "" : `<option value="">Set on TV</option>`) + list.map(({ id, name }) => `<option value="${id}">${escapeHtml(name)}</option>`).join("");
+  $("#deviceTheme").innerHTML = options(TV_THEMES, look.theme);
+  $("#deviceTheme").value = shownTheme = look.theme;
+  $("#deviceAccent").innerHTML = options(TV_ACCENTS, look.accent);
+  $("#deviceAccent").value = look.accent;
+  $("#deviceLookPart").classList.toggle("hidden", !/android/i.test(device.platform || ""));
+  $("#deviceThemeField").classList.toggle("hidden", isPhone(device)); // Phones have one layout.
+  const note = lookNote(device);
+  $("#deviceLookNote").textContent = note;
+  $("#deviceLookNote").classList.toggle("hidden", !note);
+}
+$("#deviceTheme").addEventListener("change", () => {
+  const theme = $("#deviceTheme").value;
+  $("#deviceAccent").value = accentWith(shownTheme, theme, $("#deviceAccent").value);
+  shownTheme = theme;
+});
 
 function showAppTypeNote(device) {
   const chosen = $("#appType").value;

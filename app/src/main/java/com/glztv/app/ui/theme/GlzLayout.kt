@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONObject
 
 /**
  * The TV's themes (Settings → Theme): each has its own Home, Guide and watching panel. Colors are a separate choice
@@ -37,12 +38,19 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
         /** A new theme brings its own colors, unless the viewer had picked others. */
         internal fun accentAfter(from: GlzLayout, to: GlzLayout, accent: GlzLook): GlzLook =
             if (accent == from.accent) to.accent else accent
+
+        /** A choice made in the Hub. Ids this version doesn't know (a newer theme) leave things as they are. */
+        internal fun afterHubChoice(theme: String?, accent: String?, layout: GlzLayout, look: GlzLook): Pair<GlzLayout, GlzLook> {
+            val next = values().firstOrNull { it.id == theme } ?: layout
+            return next to (GlzLook.choices.firstOrNull { it.id == accent } ?: accentAfter(layout, next, look))
+        }
     }
 }
 
 /** Current theme. Backed by Compose state, like [GlzLooks]. */
 object GlzLayouts {
     const val PREF_KEY = "app_layout"
+    private const val HUB_CHOICE_AT = "hub_look_at"
     var current by mutableStateOf(GlzLayout.Caribe)
         private set
 
@@ -56,6 +64,24 @@ object GlzLayouts {
         prefs.edit().putString(PREF_KEY, next.id).apply()
         if (accent != GlzLooks.current) GlzLooks.set(prefs, accent)
     }
+
+    /**
+     * Takes a choice made in the Hub, once: whoever changes it at the TV afterwards keeps theirs. Runs off the main
+     * thread, so it only saves; [com.glztv.app.MainActivity] listens and repaints.
+     */
+    fun takeHubChoice(prefs: SharedPreferences, theme: String?, accent: String?, at: String) {
+        if (at.isBlank() || at == prefs.getString(HUB_CHOICE_AT, null)) return
+        val (layout, look) = GlzLayout.afterHubChoice(
+            theme, accent, GlzLayout.fromId(prefs.getString(PREF_KEY, null)), GlzLook.fromId(prefs.getString(GlzLooks.PREF_KEY, null))
+        )
+        prefs.edit().putString(PREF_KEY, layout.id).putString(GlzLooks.PREF_KEY, look.id).putString(HUB_CHOICE_AT, at).apply()
+    }
+
+    /** For the heartbeat, so the Hub shows what this TV has. */
+    fun report(prefs: SharedPreferences): JSONObject = JSONObject()
+        .put("theme", GlzLayout.fromId(prefs.getString(PREF_KEY, null)).id)
+        .put("accent", GlzLook.fromId(prefs.getString(GlzLooks.PREF_KEY, null)).id)
+        .put("at", prefs.getString(HUB_CHOICE_AT, "").orEmpty())
 
     /** For previews and tests. */
     fun use(layout: GlzLayout) {

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.8.15` (codename `caribe`)  
+**Current Version:** `v1.53.8.20` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -14,12 +14,16 @@
 
 ## 2. Recent Changes
 
+### `v1.53.8.20`: theme and accent from the Hub
+- **Hub → TV → Look** (Android, `glzhub/public/device-look.js`): saved as `schedule_rules.look` `{theme, accent, at}`, sent as `look` in the config. The TV takes each choice once (`GlzLayouts.takeHubChoice`, by `at`), so whoever changes it at the TV afterwards keeps theirs. The heartbeat reports what the TV has (`app_health.theme`, `accent`, `lookAt`), and that is what the panel shows. A save sends `look` only when it was changed.
+- A new theme or accent has to be added in `GlzLayout.kt`/`GlzLook.kt` and in `device-look.js`; a test compares them. Phones only get the accent.
+
 ### `v1.53.8.15`: five themes, colors apart (Android TV)
 - **Theme and accent are two settings.** Theme (`GlzLayout`, `app_layout`, TVs only) is how Home, the guide and the watching panel are laid out: Caribe (default), `flamboyan`, `coqui`, `ceiba`, `tide`. Accent (`GlzLook`, `app_look`, also on phones) is the colors; ids of the old looks are unchanged, only their labels (Caribe is "Teal"). A new theme brings its own accent unless the viewer picked another (`accentAfter`). Any theme works with any accent, Light included.
 - **Flamboyan:** Home in three columns, now, next and tonight (`comingUp`, `tonightStart`); OK on a later show sets a reminder. **Coqui:** icon rail, big numbers, a guide that opens as a list of on now and next ("Full schedule" for the grid), player panel down the left side (`CoquiOsd`). **Ceiba:** menu with names, channels with logo and picture. **Tide:** the channel goes on full screen behind Home and beside the guide (`isLiveBackdrop`), the only theme that keeps full-size video under a menu: heaviest for weak boxes.
 - **Files:** `ThemeKit.kt` has what they share (`showKind` colors, `FocusWhenOpen`, `LivePlayingChips`, `SideMenuHeader`), `SideMenu.kt` the menu of Coqui and Ceiba. Ask `hasSideMenu`/`hasColorGuide`, not the theme, where that is the question. `FocusWhenOpen` waits while `LocalScreenCovered`, or changing the theme in Settings would lose the focus to the screen behind.
 - **Over a picture** use `DtvOnVideo` or `LookProgress(onVideo = true)`: the Light accent is dark on light.
-- **Not done:** phones and Web TV have only the accents they had; the Hub can't set a theme; the preview channel and property video on Home show only in Caribe; two games side by side in the ticker.
+- **Not done:** phones and Web TV have only the accents they had; the preview channel and property video on Home show only in Caribe; two games side by side in the ticker.
 
 ### `v1.53.8.10`: repairs before 2.1
 - **Live picture (Android TV):** drawn on a plain video surface under the app's window (`behindWindow` in `VideoPlayer`), not a texture: less work and power for weak boxes, and full TV resolution. Home, the mini player and full screen are still one player that only changes size. Texture views remain for the small previews and property videos.

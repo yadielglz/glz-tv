@@ -228,6 +228,16 @@ test('device config says which app the device should run', async () => {
   assert.equal(await appType(), 'auto');
 });
 
+test('device config carries the look chosen in the Hub', async () => {
+  const look = async () => (await (await run(new Request('https://hub.example/api/v1/devices/config', {
+    headers: { authorization: 'Bearer test-device-token' }
+  }))).json()).look;
+  state.device.schedule_rules = {};
+  assert.equal(await look(), null);
+  state.device.schedule_rules = { look: { theme: 'tide', accent: 'deep', at: '2026-12-27T10:00:00Z' } };
+  assert.deepEqual(await look(), { theme: 'tide', accent: 'deep', at: '2026-12-27T10:00:00Z' });
+});
+
 test('radio station CRUD bumps device config_version without rotating force_refresh_token', async () => {
   const headers = { authorization: 'Bearer admin-jwt', 'content-type': 'application/json' };
   const createRes = await run(new Request('https://hub.example/api/v1/admin/radio-stations', {

@@ -227,6 +227,10 @@ object GlzHubManager {
         } else {
             null
         }
+        // Before the version check: a TV that just updated to an app that knows looks has this version already.
+        config.optJSONObject("look")?.let {
+            com.glztv.app.ui.theme.GlzLayouts.takeHubChoice(prefs, it.stringOrNull("theme"), it.stringOrNull("accent"), it.optString("at"))
+        }
         val version = config.optString("version", "0")
         val previousVersion = prefs.all[CONFIG_VERSION]?.toString()
         val experienceVersion = config.optString("experienceVersion", "default")
@@ -585,6 +589,7 @@ object GlzHubManager {
                 }
             )
             .put("androidVersion", Build.VERSION.RELEASE.orEmpty().take(20))
+            .put("look", com.glztv.app.ui.theme.GlzLayouts.report(prefs))
         GithubUpdateManager.updateReport(prefs)?.let { payload.put("update", it) }
         lastError?.take(200)?.let { payload.put("lastError", it) }
         syncProgress?.let { sync ->
