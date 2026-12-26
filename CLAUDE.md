@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.7.10` (codename `caribe`)  
+**Current Version:** `v1.53.8.10` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -14,7 +14,7 @@
 
 ## 2. Recent Changes
 
-### Next release: repairs before 2.1
+### `v1.53.8.10`: repairs before 2.1
 - **Live picture (Android TV):** drawn on a plain video surface under the app's window (`behindWindow` in `VideoPlayer`), not a texture: less work and power for weak boxes, and full TV resolution. Home, the mini player and full screen are still one player that only changes size. Texture views remain for the small previews and property videos.
 - **No video behind the guide:** the live player shrinks to 16x9 dp under it and only its sound is noticed. Don't remove it from the screen there: that would restart the stream.
 - **Updates:** "Update automatically" on a TV installs by itself after 20 idle minutes or on the screensaver (Android 12+, `mayInstallNow`). Android 11 and older always ask, so the update window opens once a day while nothing plays. `noteState` records where an update stands; the heartbeat sends it with the Android version (`devices.app_health`) and the Hub says why a TV is behind (`device-health.js`). Commands to a TV that is off wait for it. Apps before 1.48 get `install_app` with the file's link, because they don't know `check_update`.
