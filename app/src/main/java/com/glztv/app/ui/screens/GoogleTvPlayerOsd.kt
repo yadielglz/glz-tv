@@ -62,7 +62,6 @@ import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.GlzLooks
 import com.glztv.app.ui.theme.formatDtvCompactTime
 import com.glztv.app.ui.components.LookProgress
-import com.glztv.app.ui.components.LookTag
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.ClosedCaption
@@ -372,7 +371,6 @@ fun GoogleTvPlayerOsd(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LookTag("Live", fontSize = 13.sp)
                     Text(
                         displayTitle, color = DtvChrome.PrimaryText, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.weight(1f).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 36.dp)
