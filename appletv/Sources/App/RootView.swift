@@ -911,16 +911,6 @@ struct FullscreenPlayerOverlay: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle().fill(GlzTheme.liveRed).frame(width: 9, height: 9)
-                        Text("LIVE")
-                            .font(.system(size: 15, weight: .heavy, design: .rounded))
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(GlzTheme.liveRed.opacity(0.85), in: Capsule())
-
                     Text("CH \(ch.number)")
                         .font(.system(size: 19, weight: .bold, design: .rounded))
                         .foregroundColor(GlzTheme.accent)

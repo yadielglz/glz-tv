@@ -19,6 +19,11 @@ import com.glztv.app.data.createPermissiveOkHttpClient
  */
 class GlzApplication : Application(), SingletonImageLoader.Factory {
 
+    override fun onCreate() {
+        super.onCreate()
+        ProblemReports.install(this)
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
             .components {

@@ -545,6 +545,17 @@ object GlzHubManager {
             .post(payload.toString().toRequestBody(jsonMediaType)).build()).execute().close()
     }
 
+    /** Crashes and dead channels, built by [ProblemReports]. True when the Hub has them. */
+    fun reportProblems(prefs: SharedPreferences, client: OkHttpClient, problems: JSONArray): Boolean {
+        if (!prefs.getString(PAIRING_CODE, null).isNullOrBlank()) return false
+        val token = prefs.getString(DEVICE_TOKEN, null) ?: return false
+        return client.newCall(Request.Builder()
+            .url("$HUB_URL/api/v1/devices/problems")
+            .header("Authorization", "Bearer $token")
+            .post(JSONObject().put("problems", problems).toString().toRequestBody(jsonMediaType)).build()
+        ).execute().use { it.isSuccessful }
+    }
+
     data class HeartbeatResult(
         val configVersion: String? = null,
         val pendingCommandsCount: Int = 0,
@@ -573,6 +584,8 @@ object GlzHubManager {
                     }
                 }
             )
+            .put("androidVersion", Build.VERSION.RELEASE.orEmpty().take(20))
+        GithubUpdateManager.updateReport(prefs)?.let { payload.put("update", it) }
         lastError?.take(200)?.let { payload.put("lastError", it) }
         syncProgress?.let { sync ->
             payload.put("sync", JSONObject()

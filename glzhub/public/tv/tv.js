@@ -1650,6 +1650,15 @@ if (typeof document !== "undefined") {
   }
 
   // ── Media Playback Helper (Native iOS Safari HLS + Desktop HLS.js + Direct MP4 + Proxy Fallback) ─
+  /** The backup link of a channel, by its own link. A backup has none, so a dead channel is tried twice and no more. */
+  function backupStreamFor(rawUrl) {
+    for (const pl of state.playlists || []) {
+      const item = (pl.playlist_items || []).find((it) => it.media_url === rawUrl && it.metadata?.backup_url);
+      if (item) return item.metadata.backup_url === rawUrl ? "" : item.metadata.backup_url;
+    }
+    return "";
+  }
+
   function attachStream(videoEl, rawUrl, existingHls, onTracks, forceProxy = false, forceNative = false) {
     if (existingHls) {
       try { existingHls.destroy(); } catch {}
@@ -1673,6 +1682,8 @@ if (typeof document !== "undefined") {
       videoEl.onerror = () => {
         if (!forceProxy) {
           attachStream(videoEl, rawUrl, null, onTracks, true, forceNative || !isHls);
+        } else if (backupStreamFor(rawUrl)) {
+          attachStream(videoEl, backupStreamFor(rawUrl), null, onTracks);
         }
       };
       videoEl.play().catch(() => {});
@@ -1705,6 +1716,11 @@ if (typeof document !== "undefined") {
           } else if (!forceProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
             // Automatic HTTPS/CORS proxy failover when direct stream fails CORS
             const nextHls = attachStream(videoEl, rawUrl, hls, onTracks, true, false);
+            if (videoEl.id === "playerVideoA") state.hlsA = nextHls;
+            else if (videoEl.id === "playerVideoB") state.hlsB = nextHls;
+            else if (videoEl.id === "homePipVideo") state.pipHls = nextHls;
+          } else if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && backupStreamFor(rawUrl)) {
+            const nextHls = attachStream(videoEl, backupStreamFor(rawUrl), hls, onTracks);
             if (videoEl.id === "playerVideoA") state.hlsA = nextHls;
             else if (videoEl.id === "playerVideoB") state.hlsB = nextHls;
             else if (videoEl.id === "homePipVideo") state.pipHls = nextHls;

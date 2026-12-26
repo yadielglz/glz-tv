@@ -384,10 +384,16 @@
               <button type="button" class="filter-pill" data-filter="online">Online</button>
               <button type="button" class="filter-pill" data-filter="offline">Offline</button>
               <button type="button" class="filter-pill" data-filter="attention">Needs help</button>
+              <button type="button" class="filter-pill" data-filter="behind">Old app</button>
               <button type="button" class="filter-pill" data-filter="phones">Phones</button>
             </div>
           </div>
 
+          <details id="problems" class="problems hidden">
+            <summary><span id="problemsTitle"></span></summary>
+            <div id="problemList" class="list"></div>
+            <button id="clearProblems" type="button" class="secondary">Clear all</button>
+          </details>
           <div id="deviceGrid" class="list"></div>
           <details id="streamUsage" class="stream-usage hidden">
             <summary id="streamUsageCount"></summary>
@@ -1111,6 +1117,7 @@
             <button id="forceRefreshDevice" type="button" class="secondary">Refresh TV</button>
             <button id="updateNowDevice" type="button" class="secondary">Update the app</button>
           </div>
+          <p id="deviceUpdateNote" class="update-note hidden"></p>
           <div class="fields">
             <label class="field"><span>Name</span><input id="deviceName" placeholder="Living room TV" required></label>
             <label class="field"><span>Location</span><select id="deviceSite"></select></label>
@@ -2010,6 +2017,8 @@
         <label id="itemGroupEverywhereRow" class="check-card wide hidden"><input id="itemGroupEverywhere" type="checkbox"> <div><strong>Same group in every lineup</strong><small id="itemGroupEverywhereNote"></small></div></label>
         <label>Position<input id="itemPosition" type="number" value="0"></label>
         <label class="wide">Stream link<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
+        <label class="wide">Backup link (optional)<input id="itemBackupUrl" type="url" placeholder="Plays when the stream link doesn’t work"></label>
+        <label id="itemBackupEverywhereRow" class="check-card wide hidden"><input id="itemBackupEverywhere" type="checkbox" checked> <div><strong>Same backup in every lineup</strong><small id="itemBackupEverywhereNote"></small></div></label>
         <label class="wide">Logo link<input id="itemTvgLogo" type="url" placeholder="https://static.epg.best/us/WKAQ.us.png"></label>
         <label class="check-card wide"><input id="itemHidden" type="checkbox"> <div><strong>Hide this channel</strong><small>It stays in the lineup but TVs don’t show it</small></div></label>
       </div>

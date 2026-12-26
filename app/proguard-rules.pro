@@ -6,3 +6,6 @@
 
 # WorkManager instantiates workers by class name from persisted work specifications.
 -keep class com.glztv.app.GlzSyncWorker { <init>(...); }
+
+# Crash reports in GLZ Hub name the file and line. The full map is kept with each release build.
+-keepattributes SourceFile,LineNumberTable

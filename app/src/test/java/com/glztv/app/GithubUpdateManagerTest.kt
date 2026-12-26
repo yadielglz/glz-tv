@@ -270,4 +270,42 @@ class GithubUpdateManagerTest {
         // Releases from before have no phone app in them, so phones skip those.
         assertEquals(null, GithubUpdateManager.apkFor(listOf("GLZ-TV-1.53.4.15.apk"), isMobileBuild = true))
     }
+
+    @Test
+    fun aWeekCanRunPastDayNineAndIntoYearTwo() {
+        listOf("v1.53.8.10", "v1.53.10.05", "v1.53.14.20", "v2.1.1.1").forEach { tag ->
+            assertTrue(tag, GithubUpdateManager.matchesChannel(tag, UpdateChannel.PRODUCTION))
+        }
+        // The old numbering must stay out: it would read as year 26.
+        listOf("v26.828.01", "v26.825.09").forEach { tag ->
+            assertFalse(tag, GithubUpdateManager.isNewEra(tag))
+            assertFalse(tag, GithubUpdateManager.matchesChannel(tag, UpdateChannel.PRODUCTION))
+        }
+        assertFalse(GithubUpdateManager.isNewEra("2026.1016.12"))
+        assertTrue(GithubUpdateManager.compareVersions("1.53.10.05", "1.53.9.90") > 0)
+        assertTrue(GithubUpdateManager.compareVersions("2.1.1.1", "1.53.14.20") > 0)
+    }
+
+    @Test
+    fun releaseDatesFollowTheYearAndLongWeeks() {
+        fun date(version: String): String {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT-5")).apply { timeInMillis = GithubUpdateManager.parseReleaseDate(version)!! }
+            return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
+        }
+        assertEquals("2027-1-3", date("2.1.1.1"))
+        assertEquals("2027-1-11", date("2.2.2.05"))
+        assertEquals(
+            24 * 60 * 60_000L,
+            GithubUpdateManager.parseReleaseDate("1.53.8.10")!! - GithubUpdateManager.parseReleaseDate("1.53.7.10")!!
+        )
+    }
+
+    @Test
+    fun anUpdateInstallsItselfOnlyWhileNobodyUsesTheTv() {
+        val minute = 60_000L
+        assertTrue(GithubUpdateManager.mayInstallNow(screensaver = true, busy = false, idleMillis = 0))
+        assertTrue(GithubUpdateManager.mayInstallNow(screensaver = false, busy = false, idleMillis = 20 * minute))
+        assertFalse(GithubUpdateManager.mayInstallNow(screensaver = false, busy = false, idleMillis = 19 * minute))
+        assertFalse(GithubUpdateManager.mayInstallNow(screensaver = true, busy = true, idleMillis = 90 * minute))
+    }
 }

@@ -97,6 +97,8 @@ internal fun VideoPlayer(
     cropVideo: Boolean = false,
     showControls: Boolean = false,
     useTextureView: Boolean = false,
+    /** A plain video surface under the app's window, so menus, the ticker and rounded corners draw over it. */
+    behindWindow: Boolean = false,
     loop: Boolean = false,
     controlState: PlaybackControlState? = null,
     preferredAudioLanguage: String? = null,
@@ -582,7 +584,7 @@ internal fun VideoPlayer(
     val isMobilePlayer = remember(context) { DeviceFormFactor.isMobileExperience(context) }
     val showEmbeddedSubtitles = captionsEnabled && sidecarCues.isEmpty()
     val captionBottomPx = with(LocalDensity.current) { captionBottomPadding.roundToPx() }
-    Box(modifier.background(Color.Black, if (useTextureView || isMobilePlayer) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(24.dp))) {
+    Box(modifier.background(Color.Black, if (useTextureView || behindWindow || isMobilePlayer) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(24.dp))) {
         if (useTextureView) {
             AndroidView(
                 factory = { ctx ->
@@ -627,7 +629,10 @@ internal fun VideoPlayer(
                         isFocusableInTouchMode = showControls
                         subtitleView?.visibility = if (showEmbeddedSubtitles) android.view.View.VISIBLE else android.view.View.GONE
                         subtitleView?.setPadding(0, 0, 0, captionBottomPx)
-                        if (!isMobilePlayer) {
+                        if (behindWindow) {
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                        } else if (!isMobilePlayer) {
                             (videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
                             // Start on the player, so OK pauses without hunting for it first.
                             if (showControls) post { requestFocus() }

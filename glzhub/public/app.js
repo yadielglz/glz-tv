@@ -1,4 +1,5 @@
 import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
+import { groupProblems, isBehind, latestRelease, problemsTitle, whyBehind } from "./device-health.js";
 
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
@@ -407,6 +408,7 @@ function renderDevices() {
     online: isOnline,
     offline: (device) => !isOnline(device),
     attention: needsHelp,
+    behind: (device) => isBehind(device, newestApp),
     phones: isPhone
   };
   $$("#deviceFilterPills .filter-pill").forEach((pill) => {
@@ -436,13 +438,53 @@ function renderDevices() {
       <span class="row-text"><strong>${escapeHtml(device.name || "Unnamed TV")}</strong></span>
       <span class="tv-site">${isPhone(device) ? "Phone, " : ""}${site}</span>
       <span class="tv-status tone-${status.tone}">${escapeHtml(status.label)}</span>
-      <span class="tv-version">${escapeHtml(device.app_version || "")}${ring ? `<small>${ring}</small>` : ""}</span>
+      <span class="tv-version">${escapeHtml(device.app_version || "")}${isBehind(device, newestApp) ? '<small class="tone-wait">old app</small>' : ring ? `<small>${ring}</small>` : ""}</span>
     </button></div>`;
   }).join("");
   if (setHtml($("#deviceGrid"), html || (total ? '<p class="list-empty">No TVs match.</p>' : ""))) {
     $$(".device-row").forEach((row) => row.addEventListener("click", () => openDevice(row.dataset.deviceId)));
   }
 }
+
+/** The newest release, asked from GitHub once an hour. Without an answer nothing is called old. */
+let newestApp = "";
+let newestAppAt = 0;
+async function loadNewestApp() {
+  if (Date.now() - newestAppAt < 60 * 60_000) return;
+  newestAppAt = Date.now();
+  const response = await fetch("https://api.github.com/repos/yadielglz/glz-tv/releases?per_page=30");
+  if (!response.ok) return;
+  newestApp = latestRelease(await response.json());
+  renderDevices();
+}
+
+async function loadProblems() {
+  const { problems } = await api("/api/v1/admin/problems");
+  const groups = groupProblems(problems, state.devices);
+  $("#problems").classList.toggle("hidden", !groups.length);
+  $("#problemsTitle").textContent = problemsTitle(groups);
+  const html = groups.map((group) => {
+    const tvs = [...new Set(group.tvs)];
+    const where = tvs.length > 3 ? `${tvs.slice(0, 3).join(", ")} and ${tvs.length - 3} more` : tvs.join(", ");
+    const facts = [where, group.times > 1 && `${group.times} times`, formatRelativeTime(group.lastAt), group.kind === "crash" && group.version && `app ${group.version}`].filter(Boolean).join(", ");
+    return `<div class="row"><details class="row-main problem"><summary><span class="dot dot-bad"></span><span class="row-text"><strong>${escapeHtml(group.title)}</strong><small>${escapeHtml(facts)}</small></span></summary><pre>${escapeHtml(group.detail)}</pre></details>
+      <button type="button" class="icon-button" data-problem-kind="${group.kind}" data-problem-key="${escapeHtml(group.key)}" aria-label="Clear ${escapeHtml(group.title)}" title="Clear"><svg class="icon"><use href="#icon-close"/></svg></button></div>`;
+  }).join("");
+  setHtml($("#problemList"), html);
+}
+async function clearProblem(query = "") {
+  try {
+    await api(`/api/v1/admin/problems${query}`, { method: "DELETE" });
+    await loadProblems();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+$("#problemList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-problem-key]");
+  if (button) clearProblem(`?${new URLSearchParams({ kind: button.dataset.problemKind, key: button.dataset.problemKey })}`);
+});
+$("#clearProblems").addEventListener("click", () => clearProblem());
 
 let deviceActivityRefresh = false;
 async function refreshDeviceActivity() {
@@ -454,6 +496,8 @@ async function refreshDeviceActivity() {
     renderDevices();
     if (SHEETS["device-editor"].open) showDeviceStatus();
     refreshStreamUsage().catch(() => { });
+    loadProblems().catch(() => { });
+    loadNewestApp().catch(() => { });
   } finally {
     deviceActivityRefresh = false;
   }
@@ -519,6 +563,8 @@ async function loadDevices() {
   ]);
   state.devices = deviceResult.devices;
   refreshStreamUsage().catch(() => { });
+  loadProblems().catch(() => { });
+  loadNewestApp().catch(() => { });
   state.apps = appResult.apps;
   state.sites = siteResult.sites;
   state.groups = groupResult.groups || [];
@@ -820,12 +866,13 @@ function showDeviceStatus() {
   const device = state.devices.find((item) => item.id === $("#deviceId").value);
   if (!device) return;
   const status = deviceStatus(device);
-  const facts = [device.model, device.app_version && `app ${device.app_version}`].filter(Boolean).map(escapeHtml).join(", ");
+  const facts = [device.model, device.app_health?.android && `Android ${device.app_health.android}`, device.app_version && `app ${device.app_version}`].filter(Boolean).map(escapeHtml).join(", ");
   setHtml($("#editorDeviceStatus"), `<span class="tone-${status.tone}"><span class="dot dot-${status.tone}"></span>${escapeHtml(status.label)}</span>${facts ? `<span>${facts}</span>` : ""}`);
-  for (const id of ["#forceRefreshDevice", "#updateNowDevice"]) {
-    $(id).disabled = !isOnline(device);
-    $(id).title = isOnline(device) ? "" : "This TV is offline";
-  }
+  $("#forceRefreshDevice").disabled = !isOnline(device);
+  $("#forceRefreshDevice").title = isOnline(device) ? "" : "This TV is offline";
+  const why = whyBehind(device, newestApp);
+  $("#deviceUpdateNote").textContent = why;
+  $("#deviceUpdateNote").classList.toggle("hidden", !why);
 }
 
 /** The channels of the lineup chosen in the panel, saved or not. */
@@ -1590,8 +1637,10 @@ $("#updateNowDevice")?.addEventListener("click", async () => {
   if (!id) return;
   $("#deviceError").textContent = "";
   try {
-    await api(`/api/v1/admin/devices/${id}/update-now`, { method: "POST", body: JSON.stringify({}) });
-    showToast("The TV is updating. GLZ TV restarts when it’s done.", "success");
+    await api(`/api/v1/admin/devices/${id}/update-now`, { method: "POST", body: JSON.stringify({ latest: newestApp }) });
+    const device = state.devices.find((item) => item.id === id);
+    showToast(!isOnline(device || {}) ? "The TV gets the update when it’s next on." : device.app_health?.updateState && Number.parseInt(device.app_health.android, 10) >= 12
+      ? "The TV is updating. GLZ TV restarts when it’s done." : "The TV is getting the update. It may ask someone to press OK.", "success");
   } catch (error) {
     $("#deviceError").textContent = error.message;
     showToast(error.message, "error");
@@ -1600,11 +1649,11 @@ $("#updateNowDevice")?.addEventListener("click", async () => {
 
 $("#updateAllScreensButton")?.addEventListener("click", async () => {
   const btn = $("#updateAllScreensButton");
-  if (!confirm("Install the latest GLZ TV on every online Android TV now? Each TV restarts the app, including any that are playing.")) return;
+  if (!confirm("Install the latest GLZ TV on every Android TV and phone that doesn’t have it? The app restarts on each, including any that are playing. The ones that are off get it when they’re next on.")) return;
   if (btn) btn.disabled = true;
   try {
-    const res = await api("/api/v1/admin/devices/update-all", { method: "POST", body: JSON.stringify({}) });
-    showToast(`Update queued for ${res.queued ?? 0} Android TV${res.queued === 1 ? "" : "s"}`, "success");
+    const res = await api("/api/v1/admin/devices/update-all", { method: "POST", body: JSON.stringify({ latest: newestApp }) });
+    showToast(res.queued || res.later ? `${res.queued || 0} updating now, ${res.later || 0} when they’re next on. Older ones may ask someone to press OK on the TV.` : "They all have the newest app.", "success");
   } catch (error) {
     showToast(error.message, "error");
   } finally {
@@ -5602,6 +5651,9 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   $("#itemGroupEverywhere").checked = true;
   syncGroupEverywhere();
   $("#itemMediaUrl").value = item?.media_url || "";
+  $("#itemBackupUrl").value = $("#itemBackupUrl").dataset.before = metadata.backup_url || "";
+  $("#itemBackupEverywhere").checked = true;
+  syncBackupEverywhere();
   $("#itemTvgLogo").value = metadata.tvg_logo || "";
   $("#itemHidden").checked = metadata.hidden === true;
   $("#itemPosition").value = String(item?.position || (playlist?.playlist_items?.length || 0) + 1);
@@ -5620,6 +5672,21 @@ function syncGroupEverywhere() {
   $("#itemGroupEverywhereNote").textContent = [...new Set(others.map((item) => item.lineup))].join(", ");
   return $("#itemGroupEverywhere").checked ? others : [];
 }
+/** The same channel in the other lineups, when its backup link changed. */
+function syncBackupEverywhere() {
+  const link = $("#itemBackupUrl").value.trim();
+  const key = channelKey($("#itemTitle").value);
+  const others = key && link !== $("#itemBackupUrl").dataset.before
+    ? state.playlists.flatMap((pl) => (pl.playlist_items || [])
+      .filter((item) => item.id !== $("#itemId").value && channelKey(item.title) === key && !item.metadata?.radio && (item.metadata?.backup_url || "") !== link)
+      .map((item) => ({ id: item.id, lineup: pl.title })))
+    : [];
+  $("#itemBackupEverywhereRow").classList.toggle("hidden", !others.length);
+  $("#itemBackupEverywhereNote").textContent = [...new Set(others.map((item) => item.lineup))].join(", ");
+  return $("#itemBackupEverywhere").checked ? others : [];
+}
+$("#itemBackupUrl").addEventListener("input", syncBackupEverywhere);
+$("#itemTitle").addEventListener("input", syncBackupEverywhere);
 function syncItemNumberingMode() {
   const mode = $("#itemNumberingMode").value;
   const manual = mode === "manual";
@@ -5730,6 +5797,7 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
       callsign: callsignVal,
       tvg_logo: $("#itemTvgLogo").value || null,
       group: $("#itemGroup").value || null,
+      backup_url: $("#itemBackupUrl").value.trim() || null,
       hidden: $("#itemHidden").checked
     },
     duration_seconds: -1
@@ -5741,6 +5809,10 @@ $("#playlistItemForm")?.addEventListener("submit", async (event) => {
     const everywhere = syncGroupEverywhere();
     await api(path, { method: itemId ? "PATCH" : "POST", body: JSON.stringify(payload) });
     if (everywhere.length) await putInGroup(payload.metadata.group.trim(), everywhere);
+    const backups = syncBackupEverywhere().map((item) => item.id);
+    for (let i = 0; i < backups.length; i += 40) {
+      await api("/api/v1/admin/channel-group", { method: "POST", body: JSON.stringify({ backupUrl: payload.metadata.backup_url, itemIds: backups.slice(i, i + 40) }) });
+    }
     $("#playlistItemDialog").close();
     await loadPlaylists();
     const reordered = await sortAndPersistPlaylistByChannelNumber(playlistId, { silent: true });

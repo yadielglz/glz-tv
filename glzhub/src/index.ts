@@ -827,40 +827,54 @@ async function forceRefreshDevice(request: Request, env: Env, deviceId: string):
   return json({ ok: true, device: enrichDeviceRecord(devices[0]), isOnline: Boolean(isOnline) });
 }
 
+/** Apps before 1.48 don't know "check_update"; they do know how to install an app from a link. */
+function appUpdateCommand(appVersion: unknown, latest: string, install: boolean): { action: string; payload: Record<string, unknown> } {
+  const [major, week] = String(appVersion ?? "").split(".").map(Number);
+  const old = major > 20 || (major === 1 && week < 48);
+  if (install && old && latest) {
+    return {
+      action: "install_app",
+      payload: {
+        name: "GLZ TV", packageName: "glz.tv.app", sourceType: "repository", versionName: latest,
+        sourceUrl: `https://github.com/yadielglz/glz-tv/releases/download/v${latest}/GLZ-TV-${latest}.apk`
+      }
+    };
+  }
+  // install: the TV downloads and installs right away (Android 12+: no prompt, the app restarts).
+  return { action: "check_update", payload: { timestamp: new Date().toISOString(), install } };
+}
+/** The newest release, as the Hub page read it from GitHub (GitHub refuses the Worker's shared address too often). */
+const releaseNumber = (value: unknown) => typeof value === "string" && /^\d{1,2}(\.\d{1,2}){3}$/.test(value) ? value : "";
+
+/** A TV that is off gets it when it is next on, once. */
+async function queueAppUpdates(env: Env, ownerId: string, devices: Record<string, unknown>[], latest: string, install: boolean): Promise<number> {
+  if (!devices.length) return 0;
+  const waiting = await supabaseJson(
+    env,
+    `/rest/v1/device_commands?owner_id=eq.${ownerId}&status=eq.pending&action=in.(check_update,install_app)&select=device_id,action,payload`
+  ) as Record<string, unknown>[];
+  const has = new Set((waiting || []).filter((row) => {
+    const payload = (row.payload || {}) as Record<string, unknown>;
+    return row.action === "check_update" ? !install || payload.install === true : payload.packageName === "glz.tv.app";
+  }).map((row) => String(row.device_id)));
+  const rows = devices.filter((device) => !has.has(String(device.id)))
+    .map((device) => ({ owner_id: ownerId, device_id: device.id, ...appUpdateCommand(device.app_version, latest, install) }));
+  if (rows.length) await supabaseJson(env, "/rest/v1/device_commands", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(rows) });
+  return rows.length;
+}
+const seenLately = (device: Record<string, unknown>) =>
+  Boolean(device.last_seen_at) && new Date(String(device.last_seen_at)).getTime() > Date.now() - 10 * 60_000;
+
 async function checkUpdateDevice(request: Request, env: Env, deviceId: string, install = false): Promise<Response> {
   const user = await adminUser(request, env);
-  const currentRows = await supabaseJson(
+  const input = await body(request).catch(() => ({})) as Record<string, unknown>;
+  const rows = await supabaseJson(
     env,
-    `/rest/v1/devices?id=eq.${encodeURIComponent(deviceId)}&owner_id=eq.${user.id}&select=config_version,last_seen_at`
+    `/rest/v1/devices?id=eq.${encodeURIComponent(deviceId)}&owner_id=eq.${user.id}&select=id,app_version,last_seen_at`
   ) as Record<string, unknown>[];
-  if (!currentRows[0]) return json({ error: "Device not found." }, 404);
-
-  const tenMinutesAgo = Date.now() - 10 * 60_000;
-  const isOnline = currentRows[0].last_seen_at && (new Date(String(currentRows[0].last_seen_at)).getTime() > tenMinutesAgo);
-  if (!isOnline) {
-    return json({ error: "Cannot check for updates: Device is currently offline." }, 400);
-  }
-
-  const nowIso = new Date().toISOString();
-  await supabaseJson(env, "/rest/v1/device_commands?select=*", {
-    method: "POST", headers: { prefer: "return=representation" },
-    body: JSON.stringify({
-      owner_id: user.id, device_id: deviceId, action: "check_update",
-      // install: the TV downloads and installs right away (Android 12+: no prompt, the app restarts).
-      payload: { timestamp: nowIso, install }
-    })
-  }).catch(async () => {
-    // Fallback if migration 028 check constraint hasn't been applied yet
-    await supabaseJson(env, "/rest/v1/device_commands?select=*", {
-      method: "POST", headers: { prefer: "return=representation" },
-      body: JSON.stringify({
-        owner_id: user.id, device_id: deviceId, action: "force_refresh",
-        payload: { timestamp: nowIso, checkUpdate: true }
-      })
-    });
-  });
-
-  return json({ ok: true });
+  if (!rows[0]) return json({ error: "Device not found." }, 404);
+  await queueAppUpdates(env, user.id, [rows[0]], releaseNumber(input.latest), install);
+  return json({ ok: true, isOnline: seenLately(rows[0]) });
 }
 
 async function unpairDevice(request: Request, env: Env, deviceId: string): Promise<Response> {
@@ -919,6 +933,24 @@ async function deviceSources(request: Request, env: Env, device: Record<string, 
   };
 }
 
+/** Channel number → backup link, for the channels of a lineup that have one. The Android app has always read this. */
+async function backupLinks(env: Env, playlistId: string | null): Promise<Record<string, string[]>> {
+  if (!playlistId) return {};
+  const rows = await supabaseJson(
+    env,
+    `/rest/v1/playlist_items?playlist_id=eq.${encodeURIComponent(playlistId)}&metadata->>backup_url=not.is.null&select=metadata&order=position.asc`
+  ).catch(() => []) as Record<string, unknown>[];
+  const links: Record<string, string[]> = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const metadata = channelMetadata(row);
+    const number = channelNumberOf(metadata);
+    const link = typeof metadata.backup_url === "string" ? metadata.backup_url.trim() : "";
+    // The app keeps them as "number = link, link", so a comma inside a link has to be escaped.
+    if (number && isHttpsUrl(link)) links[number] = [link.replace(/,/g, "%2C")];
+  }
+  return links;
+}
+
 async function deviceConfig(request: Request, env: Env): Promise<Response> {
   const device = await deviceForToken(request, env);
   if (device.sync_status === "queued") {
@@ -972,6 +1004,7 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
   ]);
 
   const { playlistUrl, epgUrl: rawEpgUrl, effectivePlaylistId, playlistUpdatedAt } = sources;
+  const channelFallbacks = await backupLinks(env, effectivePlaylistId);
   const profile = siteProfiles[0] ?? fallbackProfiles[0] ?? {};
   const pendingCommandList = Array.isArray(commands) ? commands : [];
   if (pendingCommandList.length) {
@@ -1014,7 +1047,9 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
       String(device.box_group_id ?? ""),
       String(device.channel_policy_mode ?? ""),
       String(device.force_refresh_token ?? ""),
-      eventSignature
+      eventSignature,
+      // Only when there are any, so TVs don't reload their channels just because this exists.
+      ...(Object.keys(channelFallbacks).length ? [JSON.stringify(channelFallbacks)] : [])
     ].join("::")),
     sha256([
       String(epgUrl ?? ""),
@@ -1039,6 +1074,7 @@ async function deviceConfig(request: Request, env: Env): Promise<Response> {
     playlistUrl,
     epgUrl,
     requestHeaders: device.request_headers ?? {},
+    channelFallbacks,
     visibleApps: device.visible_apps ?? [],
     themeMode: device.theme_mode,
     weatherLocation: device.weather_location,
@@ -1427,26 +1463,19 @@ async function deleteApp(request: Request, env: Env, appId: string): Promise<Res
   return json({ ok: true });
 }
 
-/** "Update all TVs": queue an install-now update for every online Android device of this owner. */
+/** "Update all TVs": an install-now update for every Android device that isn't on the newest release yet. */
 async function updateAllDevices(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
-  const since = encodeURIComponent(new Date(Date.now() - 10 * 60_000).toISOString());
+  const latest = releaseNumber((await body(request).catch(() => ({})) as Record<string, unknown>).latest);
   const devices = await supabaseJson(
     env,
-    `/rest/v1/devices?owner_id=eq.${user.id}&last_seen_at=gt.${since}&select=id,platform`
+    `/rest/v1/devices?owner_id=eq.${user.id}&select=id,platform,app_version,last_seen_at`
   ) as Record<string, unknown>[];
-  const android = (devices || []).filter((d) => /android/i.test(String(d.platform || "")));
-  if (!android.length) return json({ ok: true, queued: 0 });
-  const nowIso = new Date().toISOString();
-  await supabaseJson(env, "/rest/v1/device_commands", {
-    method: "POST",
-    headers: { prefer: "return=minimal" },
-    body: JSON.stringify(android.map((d) => ({
-      owner_id: user.id, device_id: d.id, action: "check_update",
-      payload: { timestamp: nowIso, install: true }
-    })))
-  });
-  return json({ ok: true, queued: android.length });
+  const behind = (devices || []).filter((d) => /android/i.test(String(d.platform || "")) &&
+    (!latest || String(d.app_version || "").replace(/-mob$/, "") !== latest));
+  await queueAppUpdates(env, user.id, behind, latest, true);
+  const online = behind.filter(seenLately).length;
+  return json({ ok: true, queued: online, later: behind.length - online });
 }
 
 async function queueInstall(request: Request, env: Env, deviceId: string): Promise<Response> {
@@ -1561,8 +1590,105 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
       `/rest/v1/device_commands?device_id=eq.${device.id}&status=eq.pending&select=id&limit=10`
     ).catch(() => []) as Promise<Record<string, unknown>[]>
   ]);
+  const health = appHealth(input);
+  if (health && JSON.stringify(health) !== JSON.stringify(appHealthOf(device.app_health))) {
+    // On its own, so a database without the column still records that the TV is there.
+    await supabaseJson(env, `/rest/v1/devices?id=eq.${device.id}`, {
+      method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ app_health: health })
+    }).catch(() => null);
+  }
   const pendingCommandsCount = Array.isArray(pendingRows) ? pendingRows.length : 0;
   return json({ ok: true, configVersion: device.config_version, pendingCommandsCount });
+}
+
+const UPDATE_STATES = ["current", "available", "downloading", "ready", "waiting_ok", "no_permission", "failed"];
+type AppHealth = { android: string; updateState: string; updateVersion: string; updateMessage: string };
+
+/** The Android version and how the last update went, from a heartbeat. Null from apps that don't say. */
+function appHealth(input: Record<string, unknown>): AppHealth | null {
+  const update = input.update && typeof input.update === "object" && !Array.isArray(input.update) ? input.update as Record<string, unknown> : null;
+  if (!update && typeof input.androidVersion !== "string") return null;
+  return appHealthOf({
+    android: input.androidVersion, updateState: update?.state, updateVersion: update?.version, updateMessage: update?.message
+  });
+}
+/** Same keys in the same order whatever the database returns, so two can be compared as text. */
+function appHealthOf(value: unknown): AppHealth {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const text = (raw: unknown, max: number) => typeof raw === "string" ? withoutLinks(raw).slice(0, max) : "";
+  const state = text(v.updateState, 20);
+  return {
+    android: text(v.android, 20),
+    updateState: UPDATE_STATES.includes(state) ? state : "",
+    updateVersion: text(v.updateVersion, 40),
+    updateMessage: text(v.updateMessage, 200)
+  };
+}
+/** Stream links can hold the provider's user name and password. */
+function withoutLinks(text: string): string {
+  return text.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "(link)");
+}
+
+/** POST /api/v1/devices/problems: crashes and channels that don't play. The same one again only counts up. */
+async function deviceProblems(request: Request, env: Env): Promise<Response> {
+  const device = await deviceForToken(request, env);
+  const input = await body(request);
+  const list = (Array.isArray(input.problems) ? input.problems : []).slice(0, 10) as Record<string, unknown>[];
+  const now = Date.now();
+  let isNew = false;
+  for (const raw of list) {
+    const kind = raw?.kind === "crash" || raw?.kind === "channel" ? raw.kind : null;
+    const key = typeof raw?.key === "string" ? withoutLinks(raw.key).trim().slice(0, 160) : "";
+    if (!kind || !key) continue;
+    const same = `/rest/v1/device_problems?device_id=eq.${device.id}&kind=eq.${kind}&problem_key=eq.${encodeURIComponent(key)}`;
+    if (raw.resolved === true) {
+      await supabaseJson(env, same, { method: "DELETE" });
+      continue;
+    }
+    const text = (value: unknown, max: number) => typeof value === "string" ? withoutLinks(value).trim().slice(0, max) : "";
+    const at = Number(raw.at);
+    const lastAt = new Date(Number.isFinite(at) && at > now - 30 * 86_400_000 && at < now ? at : now).toISOString();
+    const row = { title: text(raw.title, 160) || key, detail: text(raw.detail, 1200), app_version: text(raw.appVersion, 40) || null, last_at: lastAt };
+    const known = await supabaseJson(env, `${same}&select=id,times`) as Record<string, unknown>[];
+    if (known[0]) {
+      await supabaseJson(env, `/rest/v1/device_problems?id=eq.${known[0].id}`, {
+        method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ ...row, times: Number(known[0].times || 1) + 1 })
+      });
+    } else {
+      isNew = true;
+      await supabaseJson(env, "/rest/v1/device_problems", {
+        method: "POST", headers: { prefer: "return=minimal" },
+        body: JSON.stringify({ ...row, owner_id: device.owner_id, device_id: device.id, kind, problem_key: key, first_at: lastAt })
+      });
+    }
+  }
+  if (isNew) {
+    const old = encodeURIComponent(new Date(now - 30 * 86_400_000).toISOString());
+    await supabaseJson(env, `/rest/v1/device_problems?owner_id=eq.${device.owner_id}&last_at=lt.${old}`, { method: "DELETE" }).catch(() => null);
+  }
+  return json({ ok: true });
+}
+
+async function listProblems(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const since = encodeURIComponent(new Date(Date.now() - 14 * 86_400_000).toISOString());
+  const problems = await supabaseJson(
+    env,
+    `/rest/v1/device_problems?owner_id=eq.${user.id}&last_at=gt.${since}&select=device_id,kind,problem_key,title,detail,app_version,times,first_at,last_at&order=last_at.desc&limit=300`
+  );
+  return json({ problems } as unknown as JsonValue);
+}
+
+/** DELETE /api/v1/admin/problems?kind=&key=: one problem on every TV, or all of them without a key. */
+async function clearProblems(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const url = new URL(request.url);
+  const kind = url.searchParams.get("kind");
+  const key = url.searchParams.get("key");
+  const one = key && (kind === "crash" || kind === "channel") ? `&kind=eq.${kind}&problem_key=eq.${encodeURIComponent(key)}` : "";
+  if (key && !one) throw new Error("Invalid problem");
+  await supabaseJson(env, `/rest/v1/device_problems?owner_id=eq.${user.id}${one}`, { method: "DELETE" });
+  return json({ ok: true });
 }
 
 /** GET /api/v1/devices/ticker?lat=&lon=&loc= — traffic (TomTom) and news headlines for the TV ticker. */
@@ -2028,7 +2154,13 @@ async function saveNumberPlanHandler(request: Request, env: Env): Promise<Respon
 async function setChannelGroupHandler(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
-  const group = requiredString(input.group, "group", 100);
+  const change: Record<string, unknown> = {};
+  if (input.group !== undefined) change.group = requiredString(input.group, "group", 100);
+  if (input.backupUrl !== undefined) {
+    change.backup_url = input.backupUrl;
+    checkBackupLink(change);
+  }
+  if (!Object.keys(change).length) throw new Error("Invalid group");
   const ids = Array.isArray(input.itemIds) ? [...new Set(input.itemIds.map(String))] : [];
   if (!ids.length || ids.length > 40 || !ids.every((id) => /^[0-9a-f-]{1,40}$/i.test(id))) throw new Error("Invalid channel list");
   const rows = await supabaseJson(
@@ -2037,7 +2169,7 @@ async function setChannelGroupHandler(request: Request, env: Env): Promise<Respo
   ) as Record<string, unknown>[];
   await Promise.all(rows.map((row) => supabaseJson(env, `/rest/v1/playlist_items?id=eq.${encodeURIComponent(String(row.id))}&playlist_id=eq.${encodeURIComponent(String(row.playlist_id))}`, {
     method: "PATCH",
-    body: JSON.stringify({ metadata: { ...channelMetadata(row), group } })
+    body: JSON.stringify({ metadata: { ...channelMetadata(row), ...change } })
   })));
   return json({ ok: true, updated: rows.length });
 }
@@ -2715,6 +2847,7 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
   if (input.tvgLogo || input.tvg_logo) metadata.tvg_logo = input.tvgLogo || input.tvg_logo;
   if (input.callsign || input.x_callsign) metadata.callsign = input.callsign || input.x_callsign;
   if (input.isRadio || input.radio) metadata.radio = true;
+  checkBackupLink(metadata);
 
   const mediaUrl = requiredString(input.media_url || input.mediaUrl, "media URL", 2048);
   if (!isHttpsUrl(mediaUrl)) throw new Error("Invalid media URL");
@@ -2743,6 +2876,14 @@ async function addPlaylistItem(request: Request, env: Env, ctx: ExecutionContext
   return json({ item: items[0] }, 201);
 }
 
+/** An empty backup link is taken out rather than stored, so "has a backup" is one question to the database. */
+function checkBackupLink(metadata: Record<string, unknown>): void {
+  if (!Object.hasOwn(metadata, "backup_url")) return;
+  const link = typeof metadata.backup_url === "string" ? metadata.backup_url.trim() : "";
+  if (link && (!isHttpsUrl(link) || link.length > 2048)) throw new Error("Invalid backup link. It has to start with https://");
+  metadata.backup_url = link || null;
+}
+
 async function updatePlaylistItem(
   request: Request,
   env: Env,
@@ -2769,6 +2910,7 @@ async function updatePlaylistItem(
   if (input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)) {
     if (!current) return json({ error: "Channel not found." }, 404);
     const incoming = input.metadata as Record<string, unknown>;
+    checkBackupLink(incoming);
     patch.metadata = assignNumberForPlaylist(
       playlist,
       {
@@ -7405,6 +7547,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const result = path.match(/^\/api\/v1\/devices\/commands\/([0-9a-f-]+)\/result$/i);
   if (result && request.method === "POST") return commandResult(request, env, result[1]);
   if (path === "/api/v1/devices/heartbeat" && request.method === "POST") return heartbeat(request, env);
+  if (path === "/api/v1/devices/problems" && request.method === "POST") return deviceProblems(request, env);
+  if (path === "/api/v1/admin/problems" && request.method === "GET") return listProblems(request, env);
+  if (path === "/api/v1/admin/problems" && request.method === "DELETE") return clearProblems(request, env);
   if (path === "/api/v1/devices/ticker" && request.method === "GET") return deviceTickerFeeds(request, env);
   if (path === "/api/v1/devices/flights" && request.method === "POST") return devicePostedFlights(request, env);
   // Radio Stations & Playlists API endpoints

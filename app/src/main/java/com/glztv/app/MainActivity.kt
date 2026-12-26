@@ -230,8 +230,18 @@ class MainActivity : ComponentActivity() {
         deepLinkChannelId.value = intent.data?.takeIf { it.host == "channel" }?.lastPathSegment
     }
 
+    override fun onPause() {
+        GithubUpdateManager.appOnScreen = false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        GithubUpdateManager.appOnScreen = true
+        GithubUpdateManager.pendingConfirm?.let { confirm ->
+            GithubUpdateManager.pendingConfirm = null
+            runCatching { startActivity(confirm) }
+        }
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (GlzHubManager.restoreActivityAfterApp(prefs)) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -870,6 +880,13 @@ internal fun TvScreen(
         }.fold(
             onSuccess = { update ->
                 availableUpdate = update
+                val state = when {
+                    update == null -> GithubUpdateManager.UpdateState.CURRENT
+                    !GithubUpdateManager.canInstall(context) -> GithubUpdateManager.UpdateState.NO_PERMISSION
+                    update.version == readyUpdateVersion -> GithubUpdateManager.UpdateState.READY
+                    else -> GithubUpdateManager.UpdateState.AVAILABLE
+                }
+                GithubUpdateManager.noteState(prefs, state, update?.version.orEmpty())
                 if (update == null) "Version ${BuildConfig.VERSION_NAME} is current"
                 else "Version ${update.version} is ready to install"
             },
@@ -884,6 +901,7 @@ internal fun TvScreen(
     suspend fun prepareAppUpdate(installNow: Boolean): String {
         val update = availableUpdate ?: return "Version ${BuildConfig.VERSION_NAME} is current"
         if (!GithubUpdateManager.canInstall(context)) {
+            GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.NO_PERMISSION, update.version)
             showUpdateModal = true
             return "Version ${update.version} available · allow installs from GLZ TV on this TV"
         }
@@ -894,15 +912,22 @@ internal fun TvScreen(
             }
             runCatching {
                 withContext(Dispatchers.IO) { GithubUpdateManager.download(context, client, update) }
-            }.getOrElse { return "Update download failed: ${it.message}" }
+            }.getOrElse {
+                GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.FAILED, update.version, "Download failed: ${it.message}")
+                return "Update download failed: ${it.message}"
+            }
         }
         readyUpdateApk = apk
         readyUpdateVersion = update.version
+        GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.READY, update.version)
         if (!installNow) return "Version ${update.version} downloaded · Restart to update"
         return runCatching {
-            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
+            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk, update.version) }
             "Installing ${update.version} · GlzTV will restart"
-        }.getOrElse { "Update install failed: ${it.message}" }
+        }.getOrElse {
+            GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.FAILED, update.version, it.message.orEmpty())
+            "Update install failed: ${it.message}"
+        }
     }
 
     suspend fun syncEverythingNow(onProgress: (Int, String) -> Unit): String {
@@ -1291,6 +1316,31 @@ internal fun TvScreen(
             }
         }
     }
+    // "Update automatically" on a TV: a downloaded update installs itself while nobody is using the TV. Android 11 and
+    // older always ask first, so there the update window opens instead, once a day and never over a picture.
+    val updateBusy = isVideoPlaybackActive || radioPlaying || showSettings || showSpeedTestDialog || showFirstRunSetup || showYouModal
+    LaunchedEffect(updateReady, updateBusy, showScreensaver) {
+        if (!updateReady || updateBusy || DeviceFormFactor.isMobileExperience(context)) return@LaunchedEffect
+        while (prefs.getBoolean(AUTO_UPDATE_CHECK, true)) {
+            delay(30_000L)
+            val now = System.currentTimeMillis()
+            if (now - prefs.getLong("update_last_try", 0L) < 24 * 60 * 60_000L) continue
+            if (GithubUpdateManager.installsSilently(context)) {
+                if (!GithubUpdateManager.mayInstallNow(showScreensaver, false, now - lastUserInteractionTime)) continue
+                prefs.edit().putLong("update_last_try", now).apply()
+                prepareAppUpdate(installNow = true)
+            } else if (!showScreensaver) {
+                prefs.edit().putLong("update_last_try", now).apply()
+                GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.WAITING_OK, availableUpdate?.version.orEmpty())
+                showUpdateModal = true
+            }
+        }
+    }
+    // Crashes of earlier runs go to the Hub once the network has had a moment.
+    LaunchedEffect(Unit) {
+        delay(20_000L)
+        withContext(Dispatchers.IO) { runCatching { ProblemReports.sendKept(context, prefs, client) } }
+    }
     val resumeChannel = remember(ordered, recentRevision) {
         prefs.getString(LAST_CHANNEL_ID, null)?.let { id -> ordered.firstOrNull { it.id == id } }
     }
@@ -1365,12 +1415,14 @@ internal fun TvScreen(
     }
     val isLiveFullscreen = persistentLiveChannel != null &&
         immersive && selectedMovie == null && multiViewSecondary == null && section == AppSection.Live
-    val isLiveGuideBackdrop = persistentLiveChannel != null &&
+    // The guide has no picture behind it: the channel keeps playing for its sound, which spares weak boxes a full
+    // screen of video under a full screen of guide.
+    val isLiveBehindGuide = persistentLiveChannel != null &&
         !immersive && section == AppSection.Live
     // Home shows the live channel inside its big card, so there is no floating player there.
     val isLiveHomeCard = persistentLiveChannel != null && section == AppSection.Home && !immersive
     var homeLiveFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveGuideBackdrop && !isLiveHomeCard
+    val isLivePip = persistentLiveChannel != null && !isLiveFullscreen && !isLiveBehindGuide && !isLiveHomeCard
 
     LaunchedEffect(isLivePip) {
         if (!isLivePip && livePipFocused) {
@@ -1566,7 +1618,13 @@ internal fun TvScreen(
                         captionLanguage = captionLanguage,
                         modifier = mod,
                         controlState = controlState,
-                        showMessages = !mini
+                        showMessages = !mini,
+                        onPlaybackReady = {
+                            scope.launch(Dispatchers.IO) { ProblemReports.channelBack(context, prefs, client, ch) }
+                        },
+                        onStreamUnavailable = { failed ->
+                            scope.launch(Dispatchers.IO) { ProblemReports.channelDown(context, prefs, client, failed, controlState?.diagnostics?.lastError) }
+                        }
                     )
                 },
                 youtubeResumeSec = { id -> phoneResumeSec(id) },
@@ -1622,6 +1680,9 @@ internal fun TvScreen(
                             }
                         }
                         .background(Color.Black)
+                } else if (isLiveBehindGuide) {
+                    // Not gone, only tiny and covered: taking the picture away and back would interrupt the sound.
+                    Modifier.zIndex(0f).size(width = 16.dp, height = 9.dp)
                 } else {
                     Modifier
                         .fillMaxSize()
@@ -1636,9 +1697,9 @@ internal fun TvScreen(
                     modifier = Modifier.fillMaxSize(),
                     muted = (isLivePip || isLiveHomeCard) && livePipMuted,
                     createMediaSession = true,
-                    keepScreenOn = isLiveFullscreen || isLiveGuideBackdrop,
+                    keepScreenOn = isLiveFullscreen || isLiveBehindGuide,
                     cropVideo = isLivePip || isLiveHomeCard,
-                    useTextureView = true,
+                    behindWindow = true,
                     captionBottomPadding = if (isLiveFullscreen) liveCaptionBottomPadding else 0.dp,
                     controlState = livePlaybackControls,
                     preferredAudioLanguage = liveTrackPreferences.audioLanguage,
@@ -1666,6 +1727,7 @@ internal fun TvScreen(
                             liveUnavailableChannelId = null
                             liveReadyEvent = readyChannelId to System.currentTimeMillis()
                             streamHealth.markHealthy(persistentLiveChannel)
+                            scope.launch(Dispatchers.IO) { ProblemReports.channelBack(context, prefs, client, persistentLiveChannel) }
                         }
                     },
                     onStreamUnavailable = { failedChannel ->
@@ -1673,6 +1735,9 @@ internal fun TvScreen(
                             liveUnavailableChannelId = failedChannel.id
                         }
                         streamHealth.markUnavailable(failedChannel)
+                        scope.launch(Dispatchers.IO) {
+                            ProblemReports.channelDown(context, prefs, client, failedChannel, livePlaybackControls.diagnostics?.lastError)
+                        }
                     }
                 )
                 if (isLivePip) {
@@ -1920,7 +1985,6 @@ internal fun TvScreen(
                     },
                     reminders = reminders,
                     onToggleReminder = ::handleToggleReminder,
-                    liveBackdropActive = isLiveGuideBackdrop,
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -2541,8 +2605,9 @@ internal fun TvScreen(
                             updateDownloadStatus = "Installing · GlzTV will restart…"
                             // Android 12+: no confirmation, the app restarts on the new version.
                             // Older Android shows the system install prompt.
-                            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk) }
+                            withContext(Dispatchers.IO) { GithubUpdateManager.installUpdate(context, apk, update.version) }
                         }.onFailure {
+                            GithubUpdateManager.noteState(prefs, GithubUpdateManager.UpdateState.FAILED, update.version, it.message.orEmpty())
                             updateDownloadStatus = "Update failed: ${it.message}"
                         }
                         updateDownloading = false

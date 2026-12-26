@@ -135,6 +135,9 @@ jobs:
             "$tools/aapt2" dump badging "$apk" | grep -F "versionName='$2'"
             cp "$apk" "$3"
             sha256sum "$3" > "$3.sha256"
+            # Turns the short names in a crash report back into ours. Only in the workflow's files, not in the release.
+            # The Android plugin writes mapping.prt or mapping.txt, depending on its version.
+            for map in app/build/outputs/mapping/release/mapping.*; do cp "$map" "mapping-$2.${map##*.}"; done
           }
           build false "$VERSION" "GLZ-TV-$VERSION.apk"
           build true "$VERSION-mob" "GLZ-TV-Mobile-$VERSION.apk"
@@ -195,6 +198,7 @@ jobs:
             Glz-TV-Roku-${{ steps.version.outputs.name }}.zip.sha256
             GLZ-TV-Samsung-${{ steps.version.outputs.name }}.wgt
             GLZ-TV-Samsung-${{ steps.version.outputs.name }}.wgt.sha256
+            mapping-*
           if-no-files-found: error
 
       - name: Generate release notes

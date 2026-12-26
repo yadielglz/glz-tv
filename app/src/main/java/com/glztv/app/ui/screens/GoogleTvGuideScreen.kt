@@ -80,7 +80,6 @@ fun GoogleTvGuideScreen(
     favorites: Set<String>,
     onToggleFavorite: (String) -> Unit,
     onWatchChannel: (Channel) -> Unit,
-    liveBackdropActive: Boolean = false,
     reminders: List<GlzHubManager.ProgramReminder> = emptyList(),
     onToggleReminder: ((Channel, Programme) -> Unit)? = null,
     topBar: (@Composable () -> Unit)? = null,
@@ -179,12 +178,11 @@ fun GoogleTvGuideScreen(
         remember(ch.id, guide, sportsGames, now) { SportsChannelMatcher.findMatchingGameForChannel(ch, guide, sportsGames, now) }
     }.takeIf { shownIsNow }
     val ground = DtvChrome.ScreenBg
-    val showsLivePicture = liveBackdropActive && shownIsNow && displayChannel?.id == activeTunedChannel?.id
 
     Box(
         modifier
             .fillMaxSize()
-            .then(if (liveBackdropActive) Modifier else Modifier.background(ground))
+            .background(ground)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                     keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
@@ -195,7 +193,7 @@ fun GoogleTvGuideScreen(
             }
     ) {
         // Picture, then the ground fading over it from the left and from below.
-        if (!showsLivePicture && displayChannel != null) {
+        if (displayChannel != null) {
             key(displayChannel.id, shownProg?.iconUrl) {
                 ShowArt(
                     displayChannel, shownProg?.iconUrl, guide,

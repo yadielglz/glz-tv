@@ -3,6 +3,7 @@ package com.glztv.app
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
@@ -106,20 +107,29 @@ object GithubUpdateManager {
      * Returns timestamp in millis at start of day in GMT-5, or null if unparseable.
      */
     fun parseReleaseDate(versionName: String): Long? {
-        val weekMatch = Regex("""^(?:v)?(\d+)\.(\d{1,2})\.(\d)\.(\d{1,2})""").find(versionName)
+        val weekMatch = Regex("""^(?:v)?(\d{1,2})\.(\d{1,2})\.(\d{1,2})\.(\d{1,2})""").find(versionName)
         if (weekMatch != null) {
-            val (_, weekStr, dayStr, _) = weekMatch.destructured
+            val (yearStr, weekStr, dayStr, _) = weekMatch.destructured
             val week = weekStr.toIntOrNull() ?: return null
             val day = dayStr.toIntOrNull() ?: return null
+            val year = yearStr.toIntOrNull() ?: return null
             val tz = TimeZone.getTimeZone("GMT-5")
-            val cal = Calendar.getInstance(tz).apply {
-                set(Calendar.YEAR, 2026)
-                set(Calendar.WEEK_OF_YEAR, week)
-                set(Calendar.DAY_OF_WEEK, day)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
+            // Fixed to US weeks (Sunday first): the box's own language must not move the date.
+            val cal = Calendar.getInstance(tz, java.util.Locale.US).apply {
+                clear()
+                if (year <= 1) {
+                    set(Calendar.YEAR, 2026)
+                    set(Calendar.WEEK_OF_YEAR, week)
+                    set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                } else {
+                    // Year 2 is 2027. Its week 1 starts on the first Sunday of January: 2.1.1.1 is January 3.
+                    set(2025 + year, Calendar.JANUARY, 1)
+                    while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_MONTH, 1)
+                    add(Calendar.DAY_OF_MONTH, (week - 1) * 7)
+                }
+                // The day can go past 7 when a week runs long (1.53.8 is the day after 1.53.7).
+                timeInMillis
+                add(Calendar.DAY_OF_MONTH, day - 1)
             }
             return cal.timeInMillis
         }
@@ -307,8 +317,12 @@ object GithubUpdateManager {
             .toList()
     }
 
+    /**
+     * Year.week.day.version. The day usually is one digit but a week can run on past 9. The numbering before it
+     * (26.902.05, 2026.1016.12) has three or four digits in the second place, so it never matches.
+     */
     internal fun isNewEra(version: String): Boolean {
-        return Regex("""^(?:v)?\d{1,2}\.\d{1,2}\.\d\.\d{1,2}""").containsMatchIn(version) ||
+        return Regex("""^(?:v)?\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}""").containsMatchIn(version) ||
             Regex("""^(?:v)?1\.(?:[4-9]\d|\d{3,})\.\d{3}(?:$|-).*""").containsMatchIn(version)
     }
 
@@ -445,6 +459,48 @@ object GithubUpdateManager {
     /** Set before a self-update is committed; BootReceiver reopens the app once the new version is in. */
     const val PREF_RELAUNCH_AFTER_UPDATE = "relaunch_after_update"
     const val PREF_LAST_UPDATE_ERROR = "last_update_error"
+    const val EXTRA_VERSION = "glz_update_version"
+    private const val PREF_UPDATE_STATE = "update_state"
+    private const val PREF_UPDATE_VERSION = "update_state_version"
+
+    /** Where this device stands with an update. The Hub shows it, so a TV that waits for someone says so. */
+    enum class UpdateState { CURRENT, AVAILABLE, DOWNLOADING, READY, WAITING_OK, NO_PERMISSION, FAILED }
+
+    fun noteState(prefs: SharedPreferences, state: UpdateState, version: String = "", message: String = "") {
+        prefs.edit()
+            .putString(PREF_UPDATE_STATE, state.name)
+            .putString(PREF_UPDATE_VERSION, version)
+            .apply { if (state == UpdateState.FAILED) putString(PREF_LAST_UPDATE_ERROR, message.take(200)) }
+            .apply()
+    }
+
+    /** For the heartbeat. Null until the first check. */
+    fun updateReport(prefs: SharedPreferences): JSONObject? {
+        val state = prefs.getString(PREF_UPDATE_STATE, null) ?: return null
+        val failed = state == UpdateState.FAILED.name
+        return JSONObject()
+            .put("state", state.lowercase())
+            .put("version", prefs.getString(PREF_UPDATE_VERSION, "").orEmpty())
+            .put("message", if (failed) prefs.getString(PREF_LAST_UPDATE_ERROR, "").orEmpty() else "")
+    }
+
+    /** Android 12 and newer install an update of the app itself without asking, once "install unknown apps" is allowed. */
+    fun installsSilently(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canInstall(context)
+
+    /**
+     * Whether an update may install itself now: the TV sits idle, nothing plays and no window is open. [idleMillis]
+     * is the time since the last key.
+     */
+    internal fun mayInstallNow(screensaver: Boolean, busy: Boolean, idleMillis: Long): Boolean =
+        !busy && (screensaver || idleMillis >= 20 * 60_000L)
+
+    /** Android's own install question, kept while GLZ TV isn't on screen: Android 10+ doesn't let it open then. */
+    @Volatile
+    var pendingConfirm: Intent? = null
+
+    @Volatile
+    var appOnScreen = false
     private const val PREFS_NAME = "glz_tv"
 
     /**
@@ -456,7 +512,7 @@ object GithubUpdateManager {
      * BootReceiver reopens it. On older Android, or if the system still wants confirmation,
      * UpdateInstallReceiver shows the normal install prompt instead.
      */
-    fun installUpdate(context: Context, apk: File) {
+    fun installUpdate(context: Context, apk: File, version: String = "") {
         val app = context.applicationContext
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -475,7 +531,7 @@ object GithubUpdateManager {
                         session.fsync(output)
                     }
                 }
-                val callback = Intent(app, UpdateInstallReceiver::class.java)
+                val callback = Intent(app, UpdateInstallReceiver::class.java).putExtra(EXTRA_VERSION, version)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
                 val pending = PendingIntent.getBroadcast(app, sessionId, callback, flags)
