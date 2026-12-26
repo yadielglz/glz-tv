@@ -5,6 +5,7 @@ import {
   resolveEffectiveLocation,
   filterGuideChannels,
   buildTickerSlides,
+  nextInLoop,
   isBreakingHeadline,
   tickerItemLabel,
   tickerSection,
@@ -85,7 +86,7 @@ test("buildStreamPlaybackUrl auto-proxies http:// streams and preserves direct h
   assert.ok(httpsForced.startsWith("/api/v1/web/stream?token=tok_abc&u="));
 });
 
-test("ticker order: live games first and between sections, news (local 4, national 4, PR 3), weather, traffic, then the other scores", () => {
+test("ticker order: leagues with live games, all the news, weather, traffic, then the other leagues; each section once", () => {
   const mk = (scope, n, lang = "en") => Array.from({ length: n }, (_, i) => ({ title: `${scope} story ${i}`, source: "S", scope, lang }));
   const headlines = [...mk("local", 6), ...mk("national", 6), ...mk("pr", 5, "es")];
   const games = [
@@ -99,16 +100,15 @@ test("ticker order: live games first and between sections, news (local 4, nation
   const slides = buildTickerSlides({ games, weather, trafficIncidents, headlines, includePuertoRico: true });
   const tags = slides.map((s) => `${s.category}|${s.sub}`);
   assert.equal(tags[0], "SPORTS|NHL", "a live game opens the loop");
-  assert.equal(tags.filter((t) => t === "NEWS|LOCAL").length, 4);
-  assert.equal(tags.filter((t) => t === "NEWS|NATIONAL").length, 4);
-  assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 3);
+  assert.equal(tags.filter((t) => t === "NEWS|LOCAL").length, 6);
+  assert.equal(tags.filter((t) => t === "NEWS|NATIONAL").length, 6);
+  assert.equal(tags.filter((t) => t === "NEWS|PUERTO RICO").length, 5);
   const firstIdx = (prefix) => tags.findIndex((t) => t.startsWith(prefix));
   assert.ok(firstIdx("NEWS|LOCAL") < firstIdx("NEWS|NATIONAL"));
   assert.ok(firstIdx("NEWS|PUERTO RICO") < firstIdx("WEATHER|NOW"));
   assert.ok(firstIdx("WEATHER|5-DAY") < firstIdx("TRAFFIC|"));
-  // The live game comes back between news/weather and weather/traffic; the finished and later games close the loop.
-  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => s.league), ["NHL", "NHL", "NHL", "NFL", "NBA"]);
-  assert.deepEqual(slides.filter((s) => s.type === "game").map((s) => Boolean(s.quick)), [false, true, true, false, false]);
+  const sections = slides.map(tickerSection).filter((name, n, all) => name !== all[n - 1]);
+  assert.deepEqual(sections, ["NHL", "NEWS", "WEATHER", "TRAFFIC", "NFL", "NBA"], "nothing is slipped in between sections");
   assert.ok(!slides.some((s) => s.type === "brand"), "no logo slide when there is something to show");
   const nhl = slides.find((s) => s.type === "game" && s.league === "NHL");
   assert.deepEqual([nhl.category, nhl.sub, nhl.third.label, nhl.third.live], ["SPORTS", "NHL", "LIVE", true]);
@@ -122,7 +122,7 @@ test("ticker order: live games first and between sections, news (local 4, nation
   assert.equal(breakingNews.find((s) => s.type === "news").third.label, "BREAKING");
   assert.equal(breakingNews.find((s) => s.type === "weather_now").fourth.label, "ALERT");
   assert.equal(breakingNews.find((s) => s.type === "traffic").fourth.label, "CRASH");
-  assert.deepEqual(breakingNews.slice(0, 2).map((s) => [s.type, s.priority]), [["news", true], ["weather_now", true]], "alerts open the loop");
+  assert.deepEqual(breakingNews.slice(0, 2).map((s) => s.type), ["news", "weather_now"], "alerts open the loop");
   assert.equal(breakingNews.filter((s) => s.type === "news").length, 1, "an alert is moved, not repeated");
   const siteSlides = buildTickerSlides({
     headlines,
@@ -139,9 +139,6 @@ test("ticker order: live games first and between sections, news (local 4, nation
 
   const noPr = buildTickerSlides({ headlines, includePuertoRico: false, options: { showSports: false, showWeather: false, showTraffic: false } });
   assert.ok(!noPr.some((s) => s.sub === "PUERTO RICO"), "PR news only when the lineup has PR channels");
-  const next = buildTickerSlides({ headlines, cycle: 1, options: { showSports: false, showWeather: false, showTraffic: false } });
-  assert.notEqual(next.find((s) => s.sub === "LOCAL").headline.title, slides.find((s) => s.sub === "LOCAL").headline.title, "next loop shows the next articles");
-
   const allOff = buildTickerSlides({ games, weather, trafficIncidents, headlines, options: { showSports: false, showWeather: false, showTraffic: false, showNews: false } });
   assert.deepEqual(allOff.map((s) => s.type), ["brand"]);
 });
@@ -459,30 +456,26 @@ test("Continuous live playback, Color-Coded EPG, and Movies Hero/Series markup &
 
 
 
-test("busy nights: each ticker pass caps games per league so Weather and Traffic still come around", () => {
-  const mk = (league, n) => Array.from({ length: n }, (_, i) => ({
-    league, away: { abbr: `A${i}`, score: "1" }, home: { abbr: `H${i}`, score: "2" }, isLive: true, statusText: "LIVE", id: `${league}-${i}`
+test("busy nights: every game shows, and scores changing in the middle never skip or repeat a section", () => {
+  const mk = (league, n, isLive) => Array.from({ length: n }, (_, i) => ({
+    league, away: { abbr: `A${i}`, score: "1" }, home: { abbr: `H${i}`, score: "2" }, isLive, isFinal: !isLive, id: `${league}-${i}`
   }));
-  const games = [...mk("NCAAF", 20), ...mk("NBA", 12), ...mk("NHL", 9)];
-  const weather = { location: "Orlando", temp: 63, code: 3, forecast: [{ day: "SAT", code: 1, high: 70, low: 55 }] };
-  const trafficIncidents = [{ road: "I-4", summary: "Crash", severity: "MAJOR" }];
-  const pass = (cycle) => buildTickerSlides({ games, weather, trafficIncidents, options: {}, cycle });
-
-  const first = pass(0);
-  const gameSlides = first.filter((s) => s.type === "game" && !s.quick); // quick = a live game shown again between sections
-  assert.ok(gameSlides.length <= 18, "at most 6 games per league per pass");
-  assert.ok(first.some((s) => s.category === "WEATHER"), "weather is in every pass");
-  assert.ok(first.some((s) => s.type === "traffic"), "traffic is in every pass");
-  const loopMs = first.reduce((sum, s) => sum + s.durationMs, 0);
-  assert.ok(loopMs < 120_000, `a full pass stays under 2 minutes (was ${loopMs}ms)`);
-
-  // Later passes continue with the other games, so every game still gets shown.
-  const seen = new Set();
-  for (let c = 0; c < 4; c++) for (const s of pass(c)) if (s.type === "game") seen.add(s.game.id);
-  assert.equal(seen.size, games.length);
+  const rest = {
+    weather: { location: "Orlando", temp: 63, code: 3, forecast: [{ day: "SAT", code: 1, high: 70, low: 55 }] },
+    trafficIncidents: [{ road: "I-4", summary: "Crash", severity: "MAJOR" }]
+  };
+  const before = buildTickerSlides({ games: [...mk("NFL", 20, true), ...mk("NBA", 12, false)], ...rest });
+  assert.equal(before.filter((s) => s.type === "game").length, 32);
+  // The NFL ends and the NBA starts while the weather is on.
+  const after = buildTickerSlides({ games: [...mk("NFL", 20, false), ...mk("NBA", 12, true)], ...rest });
+  const loop = { index: 0 };
+  const shown = Array.from({ length: before.length + 1 }, (_, n) => nextInLoop(loop, n < 21 ? before : after));
+  assert.deepEqual(shown.map(tickerSection).filter((name, n, all) => name !== all[n - 1]), ["NFL", "WEATHER", "NBA", "TRAFFIC", "NBA"]);
+  assert.equal(new Set(shown.slice(0, -1).map((s) => s.game?.id || s.type)).size, before.length);
+  assert.equal(nextInLoop({ index: 0 }, []), null);
 });
 
-test("flight slides: one overhead and one airport-board flight per loop, alerts first, after traffic and before the closing scores", () => {
+test("flight slides: every flight, alerts first, after traffic", () => {
   const flights = [
     { kind: "overhead", flight: "DAL1452", distanceMi: 6, bearing: "NE", origin: "ATL", destination: "MCO", altitudeFt: 12400, trend: "DESCENDING" },
     { kind: "overhead", flight: "JBU9", distanceMi: 2, bearing: "" },
@@ -496,12 +489,9 @@ test("flight slides: one overhead and one airport-board flight per loop, alerts 
   const tags = slides.map((s) => `${s.category}|${s.sub}`);
   const first = (p) => tags.findIndex((t) => t.startsWith(p));
   assert.ok(first("TRAFFIC|") < first("FLIGHTS|"));
-  assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES"]);
+  assert.deepEqual(tags.filter((t) => t.startsWith("FLIGHTS|")), ["FLIGHTS|OVERHEAD", "FLIGHTS|OVERHEAD", "FLIGHTS|MCO DEPARTURES", "FLIGHTS|MCO ARRIVALS"]);
   const dal = slides.find((s) => s.flight?.flight === "DAL1452");
   assert.equal(dal.third.label, "6 MI NE");
-  const second = buildTickerSlides({ games, weather, trafficIncidents, flights, cycle: 1 }).filter((s) => s.type === "flight");
-  assert.deepEqual(second.map((s) => s.flight.flight), ["JBU9", "AA 55"], "the next loop shows the next flights");
-  assert.equal(second[0].third.label, "2 MI");
   const stop = buildTickerSlides({ games, flights: [...flights, { kind: "departure", flight: "MCO", airport: "MCO", airline: "FAA NAS", status: "GROUND STOP" }] });
   assert.equal(stop[0].flight.status, "GROUND STOP", "a ground stop opens the loop");
   assert.equal(slides.find((s) => s.flight?.flight === "B6 1123").third.label, "3:45 PM");
@@ -578,7 +568,7 @@ test("one pinned ribbon says what each item is; an alert there moves the city or
   });
   const ribbon = (s) => { const [name, second] = tickerRibbon(s); return `${name}|${second?.shield ? second.shield.num : second?.label}`; };
   assert.deepEqual([...new Set(slides.map(ribbon))], [
-    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAVEL TIMES|4", "ORLANDO|408", "FLIGHTS|OVERHEAD"
+    "NEWS|BREAKING", "NEWS|LOCAL", "NFL|LIVE", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAVEL TIMES|4", "ORLANDO|408", "FLIGHTS|OVERHEAD"
   ]);
   assert.ok(slides.every((s) => tickerItemLabel(s) === null), "nothing the ribbon says is repeated");
   const alert = { label: "ALERT", tone: "major" };

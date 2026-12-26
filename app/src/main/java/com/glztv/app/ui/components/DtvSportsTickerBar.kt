@@ -52,7 +52,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,11 +105,6 @@ import java.util.Locale
 
 private val LEAD_SCORE_YELLOW = Color(0xFFFFD43B)
 
-/** Games per league section (Live / Final / Today / Upcoming) in one pass; the next pass continues with the rest. */
-private const val MAX_GAMES_PER_SECTION = 6
-private const val LOCAL_HEADLINES_PER_PASS = 4
-private const val NATIONAL_HEADLINES_PER_PASS = 4
-private const val PR_HEADLINES_PER_PASS = 3
 private val CONTENT_EDGE_PADDING = 16.dp
 
 private val TICKER_HEIGHT = 48.dp
@@ -475,10 +469,7 @@ private fun gameSection(game: SportsGame, nowMillis: Long): String = when {
     else -> "UPCOMING"
 }
 
-/**
- * One loop: urgent alerts → live games → news → weather → traffic → flights (live games return between
- * them) → the remaining scores by league. Long sections rotate by [cycle], so each loop shows the next items.
- */
+/** Everything the ticker has to say, in the order of [planTickerOrder]. */
 private fun buildTickerSlides(
     games: List<SportsGame>,
     weather: WeatherInfo?,
@@ -486,7 +477,6 @@ private fun buildTickerSlides(
     headlines: List<NewsHeadline>,
     options: TickerDisplayOptions,
     context: TickerContext,
-    cycle: Int,
     nowMillis: Long,
     flights: List<TickerFlight> = emptyList()
 ): List<TickerSlide> {
@@ -495,12 +485,12 @@ private fun buildTickerSlides(
     val news = buildList {
         if (options.showNews) {
             val sections = buildList {
-                add(Triple("local", "LOCAL", LOCAL_HEADLINES_PER_PASS))
-                add(Triple("national", "NATIONAL", NATIONAL_HEADLINES_PER_PASS))
-                if (context.includePuertoRico) add(Triple("pr", "PUERTO RICO", PR_HEADLINES_PER_PASS))
+                add("local" to "LOCAL")
+                add("national" to "NATIONAL")
+                if (context.includePuertoRico) add("pr" to "PUERTO RICO")
             }
-            for ((scope, sub, perPass) in sections) {
-                headlines.filter { it.scope == scope }.rotatingWindow(cycle, perPass).forEach { h ->
+            for ((scope, sub) in sections) {
+                headlines.filter { it.scope == scope }.forEach { h ->
                     val isBreaking = isBreakingHeadline(h.title)
                     add(TickerSlide("NEWS", sub, if (isBreaking) TagThird.Label("BREAKING", LIVE_RED) else null,
                         categoryAccentColor("NEWS"), TickerSlideContent.News(h)))
@@ -558,22 +548,19 @@ private fun buildTickerSlides(
         if (options.showFlights && flights.isNotEmpty()) {
             val accent = categoryAccentColor("FLIGHTS")
             fun isAlert(f: TickerFlight) = f.emergency || f.status == "GROUND STOP" || f.status == "CLOSED"
-            // One aircraft overhead and one airport board item per loop; emergencies and ground stops come first.
-            fun pick(list: List<TickerFlight>) = list.filter(::isAlert).ifEmpty { list }.rotatingWindow(cycle, 1)
             fun slide(f: TickerFlight, sub: String, detail: String) = TickerSlide(
                 "FLIGHTS", sub, detail.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) }, accent,
                 TickerSlideContent.Flight(f),
                 fourth = if (isAlert(f)) TagFourth("ALERT", ALERT_RED) else null
             )
-            pick(flights.filter { it.kind == "overhead" }).forEach { f ->
+            flights.filter { it.kind == "overhead" }.forEach { f ->
                 add(slide(f, "OVERHEAD", listOf(if (f.distanceMi > 0) "${f.distanceMi} MI" else "", f.bearing).filter { it.isNotBlank() }.joinToString(" ")))
             }
-            pick(flights.filter { it.kind == "departure" || it.kind == "arrival" }).forEach { f ->
+            flights.filter { it.kind == "departure" || it.kind == "arrival" }.forEach { f ->
                 add(slide(f, "${f.airport} ${if (f.kind == "departure") "DEPARTURES" else "ARRIVALS"}".trim(), f.time))
             }
         }
     }
-    val live = mutableListOf<TickerSlide>()
     val sports = buildList {
         if (options.showSports) {
             val upcomingHorizon = nowMillis + 16L * 3600_000L
@@ -585,33 +572,28 @@ private fun buildTickerSlides(
             val leagues = LEAGUE_DISPLAY_ORDER.filter { it in grouped } + grouped.keys.filter { it !in LEAGUE_DISPLAY_ORDER }
             for (league in leagues) {
                 val leagueGames = grouped[league].orEmpty()
-                for (section in listOf("LIVE", "FINAL", "TODAY", "UPCOMING")) {
-                    leagueGames.filter { gameSection(it, nowMillis) == section }.rotatingWindow(cycle, MAX_GAMES_PER_SECTION).forEach { g ->
-                        val slide = TickerSlide("SPORTS", leagueLabel(league),
+                add(listOf("LIVE", "FINAL", "TODAY", "UPCOMING").flatMap { section ->
+                    leagueGames.filter { gameSection(it, nowMillis) == section }.map { g ->
+                        TickerSlide("SPORTS", leagueLabel(league),
                             TagThird.Label(section, if (section == "LIVE") LIVE_RED else Color.White),
                             categoryAccentColor(league), TickerSlideContent.Game(g))
-                        if (section == "LIVE") live += slide
-                        add(slide)
                     }
-                }
+                })
             }
         }
     }
 
-    // Active alerts move to the front of the loop (moved, not copied: each shows once per loop).
-    val urgent = (news + weatherSlides + flightSlides).filter { s ->
-        when (s.content) {
-            is TickerSlideContent.News -> s.third != null
-            is TickerSlideContent.WeatherNow, is TickerSlideContent.Flight -> s.fourth != null
-            else -> false
-        }
-    }.take(2)
     return planTickerOrder(
-        urgent = urgent,
-        live = live,
-        sections = listOf(news - urgent.toSet(), weatherSlides - urgent.toSet(), traffic, flightSlides - urgent.toSet()),
-        closing = sports,
-        cycle = cycle
+        leagues = sports,
+        sections = listOf(news, weatherSlides, traffic, flightSlides),
+        isUrgent = { s ->
+            when (s.content) {
+                is TickerSlideContent.News -> s.third != null
+                is TickerSlideContent.WeatherNow, is TickerSlideContent.Flight -> s.fourth != null
+                else -> false
+            }
+        },
+        isLive = { (it.content as? TickerSlideContent.Game)?.game?.isLive == true }
     ).ifEmpty {
         // Nothing to show (every section off, or no data yet): just the brand.
         listOf(TickerSlide("", "", null, categoryAccentColor("GLZ TV"), TickerSlideContent.Intro))
@@ -677,22 +659,15 @@ fun DtvSportsTickerBar(
     val clockFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val clockText = remember(nowMillis) { clockFmt.format(Date(nowMillis)) }
 
-    var cycle by remember { mutableIntStateOf(0) }
-    val slides = remember(games, weather, trafficIncidents, headlines, flights, options, context, nowMillis / 60_000L, cycle) {
-        buildTickerSlides(games, weather, trafficIncidents, headlines, options, context, cycle, nowMillis, flights)
+    val slides = remember(games, weather, trafficIncidents, headlines, flights, options, context, nowMillis / 60_000L) {
+        buildTickerSlides(games, weather, trafficIncidents, headlines, options, context, nowMillis, flights)
     }
     val latestSlides by rememberUpdatedState(slides)
 
     val tape = remember { TickerTape<TickerSlide> { it.section } }
-    var slideIndex by remember { mutableIntStateOf(0) }
+    val loop = remember { TickerLoop<TickerSlide> { it.section } }
     // Scores and headlines refresh all the time; what's on screen stays, and new data rides in with the next items.
-    val nextSlide = {
-        if (slideIndex >= latestSlides.size) {
-            slideIndex = 0
-            cycle++
-        }
-        latestSlides.getOrNull(slideIndex++)
-    }
+    val nextSlide = { loop.next(latestSlides) }
 
     val holidayEnabled = LocalHolidayThemeEnabled.current
     val accent by animateColorAsState(tape.current?.value?.accent ?: slides.first().accent, tween(500, easing = TickerEase), label = "ticker_accent")

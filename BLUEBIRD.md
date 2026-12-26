@@ -101,7 +101,7 @@ Non-scrollable 2-band layout on Android TV (`GoogleTvHomeScreen.kt`) and matchin
 
 ## 5. Ticker (`48 dp` strip; `56 px` on 1080p Web TV)
 
-- **Order:** urgent alerts → live games (up to 6) → `NEWS` (Local 4, National 4, PR 3 when the lineup has PR channels) → `WEATHER` (now + one 5-day slide) → `TRAFFIC` (travel times, incidents with OpenStreetMap Americana shields) → `FLIGHTS` (one overhead via `adsb.lol` + `adsbdb`, one airport board item via FAA NAS / `adsb.lol` / optional `AeroDataBox`) → remaining `SPORTS`. Two live games come back between sections.
+- **Order:** each section once per loop, complete and with its own intro: any section with an alert → leagues with live games → `NEWS` (Local, National, PR when the lineup has PR channels) → `WEATHER` (now + one 5-day slide) → `TRAFFIC` (travel times, incidents with OpenStreetMap Americana shields) → `FLIGHTS` (overhead via `adsb.lol` + `adsbdb`, airport board via FAA NAS / `adsb.lol` / optional `AeroDataBox`) → the other leagues.
 - **Section bumper**: a change of section wipes the new color across the whole bar behind a white slanted edge, holds the name in big letters, then folds back into the ribbon. Only section changes get one.
 - **One item at a time**: it slides in, stands still beside the ribbon to be read (3 to 4.5 s by length), and the next pushes it out. One that doesn't fit scrolls to its end first. Traffic's ribbon shows the city and the road sign.
 - **One pinned ribbon** in two parts: the section, then its sub-section in a darker shade tucked under it (`NFL│LIVE`, `NEWS│LOCAL`, `WEATHER│5-DAY`; red for `BREAKING` and `ALERT`). It always says what the item beside it is, so the item doesn't repeat it.

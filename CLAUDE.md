@@ -90,8 +90,8 @@
 
 ### `v1.53.1.10`: slimmer top bar, simpler ticker
 - **Top bar (Android TV):** Home, Guide, Sports, Movies, Apps (+ Sports Bar when enabled). Weather opens from the temperature, Radio from Apps or Home's Radio tile, and the viewer name is the first row in Settings. The `LIVE` tab stays on every screen because it is the D-pad way into the mini player. **Web TV:** Home, Guide, Sports, Movies, Radio (no Apps screen there); `LIVE` is hidden on Home only.
-- **Ticker order:** urgent alerts → live games → news → weather → traffic → flights, with two live games between sections → remaining scores. The rules live in `planTickerOrder` (`tv.js`) and `TickerPlan.kt`; keep both in step.
-- **Ticker layout:** one data line. One 5-day slide, at most two flights per loop. The logo/clock block shows only where there is no top bar.
+- **Ticker order:** every section once per loop, whole and with its own intro; nothing is slipped in between and there are no limits per section (the owner asked for it; a long loop is fine). A section with an alert opens the loop, then leagues with live games, news, weather, traffic (at all hours), flights, other leagues. `planTickerOrder` + `nextInLoop` in `tv.js`, `TickerPlan.kt` on Android; keep both in step.
+- **Ticker layout:** one data line. One 5-day slide. The logo/clock block shows only where there is no top bar.
 - **`BREAKING`:** only real alerts match (`isBreakingHeadline`), so words like "restaurant alert" don't.
 - **Guest Wi-Fi:** shown on Android TVs only; `/api/v1/web/bootstrap` no longer returns it.
 

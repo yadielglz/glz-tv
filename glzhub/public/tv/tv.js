@@ -298,18 +298,6 @@ export function buildStreamPlaybackUrl(rawUrl, sessionToken, forceProxy = false)
 /** How long each item holds when the viewer prefers reduced motion (the ticker then steps instead of crawling). */
 export const TICKER_SLIDE_MS = 4000;
 
-/** Games per league section (Live / Final / Today / Upcoming) in one pass. */
-export const TICKER_GAMES_PER_SECTION = 6;
-export const TICKER_GAMES_PER_LEAGUE = TICKER_GAMES_PER_SECTION;
-/** Headlines per pass for each news section. */
-export const TICKER_NEWS_COUNTS = { local: 4, national: 4, pr: 3 };
-
-function rotatingWindow(list, cycle, max) {
-  if (list.length <= max) return list;
-  const start = (cycle * max) % list.length;
-  return Array.from({ length: max }, (_, i) => list[(start + i) % list.length]);
-}
-
 /** True when the lineup has Puerto Rico channels (shows the Puerto Rico news section). */
 export function lineupHasPuertoRico(channels = []) {
   return channels.some((ch) => /(\bPR\b|puerto\s*rico)/i.test(`${ch.group || ""} ${ch.title || ""} ${ch.name || ""}`));
@@ -419,34 +407,35 @@ export function isBreakingHeadline(title) {
   return BREAKING_HEADLINE.test(String(title || ""));
 }
 
-/** Live games that open each loop, and how many come back between the other sections. */
-const TICKER_LEAD_GAMES = 6;
-const TICKER_REPEAT_GAMES = 2;
-
 /**
- * Loop order: urgent items, live games, then each section with a couple of live games in between, then the
- * rest of the scores. [repeat] marks a live game that is shown again (the renderer skips its intro).
+ * Loop order: every section once, whole and with its own intro. One with an alert opens the loop with that alert,
+ * then the leagues with live games, news, weather, traffic, flights, and the other leagues.
  */
-export function planTickerOrder({ urgent = [], live = [], sections = [], closing = [], cycle = 0, repeat = (x) => x } = {}) {
-  const lead = rotatingWindow(live, cycle, TICKER_LEAD_GAMES);
-  const rest = live.filter((x) => !lead.includes(x));
-  const pool = [...rest, ...lead];
-  const out = [...urgent, ...lead];
-  let next = 0;
-  const filled = sections.filter((s) => s.length);
-  filled.forEach((section, i) => {
-    out.push(...section);
-    if (i === filled.length - 1) return;
-    for (let n = 0; n < Math.min(TICKER_REPEAT_GAMES, pool.length); n++) out.push(repeat(pool[next++ % pool.length]));
-  });
-  return [...out, ...closing.filter((x) => !lead.includes(x))];
+export function planTickerOrder({ leagues = [], sections = [], isUrgent = () => false, isLive = () => false } = {}) {
+  const alertFirst = (list) => [...list.filter(isUrgent), ...list.filter((x) => !isUrgent(x))];
+  const all = [...leagues.filter((l) => l.some(isLive)), ...sections, ...leagues.filter((l) => !l.some(isLive))].map(alertFirst);
+  return [...all.filter((l) => l.some(isUrgent)), ...all.filter((l) => !l.some(isUrgent))].flat();
 }
 
 /**
- * One loop: urgent alerts → live games → news → weather → traffic → flights (live games return between
- * them) → the remaining scores. What the ribbon says: see tickerRibbon.
+ * The next item of the loop. The list is made anew for every item (scores change), so the place is kept as "which
+ * section, which item, what is done": a section is finished before another starts and none is skipped or repeated.
  */
-export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
+export function nextInLoop(loop, slides, sectionOf = tickerSection) {
+  const own = loop.section === undefined ? [] : slides.filter((s) => sectionOf(s) === loop.section);
+  if (loop.index < own.length) return own[loop.index++];
+  loop.done ??= new Set();
+  if (loop.section !== undefined) loop.done.add(loop.section);
+  let next = slides.find((s) => !loop.done.has(sectionOf(s)));
+  if (!next) { loop.done.clear(); next = slides[0]; }
+  if (!next) return null;
+  loop.section = sectionOf(next);
+  loop.index = 1;
+  return next;
+}
+
+/** Everything the ticker has to say, in the order of planTickerOrder. What the ribbon says: see tickerRibbon. */
+export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], options = {}, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
     showFlights: options.showFlights !== false,
     showSports: options.showSports !== false,
@@ -485,7 +474,7 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
       ...(includePuertoRico ? [["pr", "PUERTO RICO"]] : [])
     ];
     for (const [scope, sub] of sections) {
-      const items = rotatingWindow(headlines.filter((h) => h.scope === scope), cycle, TICKER_NEWS_COUNTS[scope]);
+      const items = headlines.filter((h) => h.scope === scope);
       items.forEach((headline) => {
         const breaking = isBreakingHeadline(headline.title);
         news.push({
@@ -546,22 +535,17 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     });
   }
 
-  // At most one aircraft overhead and one airport board item per loop; emergencies and ground stops come first.
   if (opts.showFlights && Array.isArray(flights) && flights.length) {
     const near = city ? `NEAR ${city}` : "";
     const isAlert = (f) => Boolean(f.emergency) || f.status === "GROUND STOP" || f.status === "CLOSED";
-    const pick = (list) => {
-      const alerts = list.filter(isAlert);
-      return rotatingWindow(alerts.length ? alerts : list, cycle, 1);
-    };
     const add = (flight, sub, detail) => flightSlides.push({
       type: "flight", category: "FLIGHTS", sub, durationMs: isAlert(flight) ? 5000 : TICKER_SLIDE_MS, flight,
       third: detail ? { label: detail } : null,
       fourth: isAlert(flight) ? { label: "ALERT", icon: "warning", tone: "major" } : null
     });
-    pick(flights.filter((f) => f.kind === "overhead")).forEach((f) =>
+    flights.filter((f) => f.kind === "overhead").forEach((f) =>
       add(f, "OVERHEAD", [f.distanceMi > 0 ? `${f.distanceMi} MI` : "", f.bearing || ""].filter(Boolean).join(" ")));
-    pick(flights.filter((f) => f.kind === "departure" || f.kind === "arrival")).forEach((f) =>
+    flights.filter((f) => f.kind === "departure" || f.kind === "arrival").forEach((f) =>
       add(f, `${f.airport || ""} ${f.kind === "departure" ? "DEPARTURES" : "ARRIVALS"}`.trim(), f.time || ""));
   }
 
@@ -569,29 +553,23 @@ export function buildTickerSlides({ games = [], weather = null, trafficIncidents
     for (const league of LEAGUE_ENDPOINTS) {
       const leagueGames = games.filter((g) => g.league === league.key);
       if (!leagueGames.length) continue;
+      const slides = [];
       for (const section of ["LIVE", "FINAL", "TODAY", "UPCOMING"]) {
-        const items = rotatingWindow(leagueGames.filter((g) => gameSection(g, nowMs) === section), cycle, TICKER_GAMES_PER_SECTION);
-        items.forEach((game) => sports.push({
+        const items = leagueGames.filter((g) => gameSection(g, nowMs) === section);
+        items.forEach((game) => slides.push({
           type: "game", category: "SPORTS", sub: league.label.toUpperCase(), league: league.key, section,
           durationMs: section === "LIVE" ? 5000 : TICKER_SLIDE_MS, game, third: { label: section, live: section === "LIVE" }
         }));
       }
+      sports.push(slides);
     }
   }
 
-  // Active alerts move to the front of the loop (moved, not copied: each shows once per loop).
-  const isUrgent = (s) =>
-    (s.type === "news" && s.third?.label === "BREAKING") || (s.type === "weather_now" && s.fourth) || (s.type === "flight" && s.fourth);
-  const urgent = [...news, ...weatherSlides, ...flightSlides].filter(Boolean).filter(isUrgent).slice(0, 2);
-  const others = (list) => list.filter((s) => !urgent.includes(s));
-  const live = sports.filter((s) => s.section === "LIVE");
   const slides = planTickerOrder({
-    urgent: urgent.map((s) => ({ ...s, priority: true })),
-    live,
-    sections: [others(news), others(weatherSlides), traffic, others(flightSlides)],
-    closing: sports,
-    cycle,
-    repeat: (s) => ({ ...s, quick: true })
+    leagues: sports,
+    sections: [news, weatherSlides, traffic, flightSlides],
+    isUrgent: (s) => (s.type === "news" && s.third?.label === "BREAKING") || ((s.type === "weather_now" || s.type === "flight") && Boolean(s.fourth)),
+    isLive: (s) => s.section === "LIVE"
   });
   // Nothing to show (every section off, or no data yet): just the brand.
   if (!slides.length) slides.push({ type: "brand", category: "", sub: "", third: null, fourth: null, durationMs: TICKER_SLIDE_MS });
@@ -4078,7 +4056,7 @@ if (typeof document !== "undefined") {
   }
 
   // ── ESPN BottomLine Live Ticker ────────────────────────────────────────────
-  function currentTickerSlides(cycle = 0) {
+  function currentTickerSlides() {
     const trafficFresh = !(state.trafficUpdatedAtMs > 0 && Date.now() - state.trafficUpdatedAtMs > 30 * 60_000);
     return buildTickerSlides({
       games: state.games,
@@ -4087,7 +4065,6 @@ if (typeof document !== "undefined") {
       headlines: state.headlines,
       flights: state.flights,
       options: state.prefs,
-      cycle,
       includePuertoRico: lineupHasPuertoRico(state.channels)
     });
   }
@@ -4293,10 +4270,8 @@ if (typeof document !== "undefined") {
   const tickerCrawls = new Map();
 
   function appendTickerItem(crawl) {
-    const slides = currentTickerSlides(crawl.cycle);
-    if (!slides.length) return false;
-    if (crawl.index >= slides.length) { crawl.index = 0; crawl.cycle++; }
-    const slide = slides[crawl.index++];
+    const slide = nextInLoop(crawl.loop, currentTickerSlides());
+    if (!slide) return false;
     const label = tickerItemLabel(slide);
     // Phones have no room for the ribbon's second part, so the item carries it unless it can do without.
     const second = slide.type === "traffic" || slide.type === "game" || (slide.type === "news" && !slide.third) ? null : tickerSubsection(slide);
@@ -4451,7 +4426,7 @@ if (typeof document !== "undefined") {
       tape.innerHTML = "";
       root.querySelector(".tk-bumper").hidden = true;
       tickerCrawls.set(id, {
-        container, root, tape, body: root.querySelector(".tk-body"), items: [], index: 0, cycle: 0, scroll: 0, last: 0, ribbonWidth: 0,
+        container, root, tape, body: root.querySelector(".tk-body"), items: [], loop: { index: 0 }, scroll: 0, last: 0, ribbonWidth: 0,
         reduced: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
         speed: parseFloat(getComputedStyle(root).getPropertyValue("--tk-speed")) || 120
       });

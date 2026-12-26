@@ -25,31 +25,23 @@ class TickerPlanTest {
     }
 
     @Test
-    fun liveGamesOpenTheLoopAndReturnBetweenSections() {
+    fun everySectionShowsOnceAndWhole() {
         val order = planTickerOrder(
-            urgent = listOf("alert"),
-            live = listOf("g1", "g2"),
-            sections = listOf(listOf("news"), emptyList(), listOf("weather")),
-            closing = listOf("g1", "g2", "final"),
-            cycle = 0,
-            markRepeat = { "$it again" }
+            leagues = listOf(listOf("nba final"), listOf("nfl live", "nfl final")),
+            sections = listOf(listOf("news 1", "news 2"), emptyList(), listOf("weather", "weather alert")),
+            isUrgent = { "alert" in it },
+            isLive = { "live" in it }
         )
-        assertEquals(listOf("alert", "g1", "g2", "news", "g1 again", "g2 again", "weather", "final"), order)
+        assertEquals(listOf("weather alert", "weather", "nfl live", "nfl final", "news 1", "news 2", "nba final"), order)
     }
 
     @Test
-    fun liveGamesBeyondTheLeadStillShow() {
-        val live = (1..8).map { "g$it" }
-        val order = planTickerOrder(emptyList(), live, listOf(listOf("news")), live, cycle = 0)
-        assertEquals(live.take(6), order.take(6))
-        assertTrue(order.containsAll(live))
-    }
-
-    @Test
-    fun noLiveGamesLeavesSectionsInOrder() {
-        assertEquals(
-            listOf("news", "weather", "final"),
-            planTickerOrder(emptyList(), emptyList(), listOf(listOf("news"), listOf("weather")), listOf("final"), cycle = 3)
-        )
+    fun scoresChangingInTheMiddleNeverSkipOrRepeatASection() {
+        val loop = TickerLoop<String> { it.substringBefore(' ') }
+        val before = listOf("nfl 1", "nfl 2", "news 1", "news 2", "nba 1")
+        val after = listOf("nba 1", "news 1", "news 2", "nfl 1", "nfl 2")
+        val shown = List(3) { loop.next(before) } + List(3) { loop.next(after) }
+        assertEquals(listOf("nfl 1", "nfl 2", "news 1", "news 2", "nba 1", "nba 1"), shown)
+        assertEquals(null, TickerLoop<String> { it }.next(emptyList()))
     }
 }
