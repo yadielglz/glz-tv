@@ -6,7 +6,7 @@ import {
   filterGuideChannels,
   buildTickerSlides,
   isBreakingHeadline,
-  tickerItemHead,
+  tickerItemLabel,
   tickerSection,
   tickerSubsection,
   tickerBumperTitle,
@@ -482,19 +482,6 @@ test("busy nights: each ticker pass caps games per league so Weather and Traffic
   assert.equal(seen.size, games.length);
 });
 
-test("crawl: a chip when the section changes, a label only when the data doesn't already say it", () => {
-  const news = (sub, third = null) => ({ type: "news", category: "NEWS", sub, third });
-  const game = (sub, live) => ({ type: "game", category: "SPORTS", sub, third: { label: live ? "LIVE" : "FINAL", live } });
-  const local = news("LOCAL");
-  assert.deepEqual(tickerItemHead(local, null), { chip: "NEWS", label: { label: "LOCAL" } });
-  assert.deepEqual(tickerItemHead(local, local), { chip: "", label: null }, "LOCAL is said once per run");
-  assert.deepEqual(tickerItemHead(news("NATIONAL"), local), { chip: "", label: { label: "NATIONAL" } });
-  assert.deepEqual(tickerItemHead(news("LOCAL", { label: "BREAKING" }), local).label, { label: "BREAKING", tone: "major" });
-  assert.deepEqual(tickerItemHead(game("NBA", false), game("NFL", true)), { chip: "NBA", label: null }, "FINAL is shown once, in the score line");
-  assert.equal(tickerItemHead(game("NBA", true), game("NBA", true)).label.live, true);
-  assert.deepEqual(tickerItemHead({ type: "brand", category: "", sub: "" }), { chip: "", label: null });
-});
-
 test("flight slides: one overhead and one airport-board flight per loop, alerts first, after traffic and before the closing scores", () => {
   const flights = [
     { kind: "overhead", flight: "DAL1452", distanceMi: 6, bearing: "NE", origin: "ATL", destination: "MCO", altitudeFt: 12400, trend: "DESCENDING" },
@@ -578,7 +565,7 @@ test("1.53: only real alerts are tagged BREAKING", () => {
   }
 });
 
-test("1.53: one pinned ribbon; items carry their own label on the crawl", () => {
+test("one pinned ribbon says what each item is; an alert there moves the city or airport into the item", () => {
   const slides = buildTickerSlides({
     games: [{ id: "a", league: "NFL", away: { abbr: "BUF", score: "24" }, home: { abbr: "MIA", score: "17" }, isLive: true }],
     weather: { location: "Orlando, FL", temp: 78, code: 1, forecast: [{ date: "2026-12-23", code: 1, high: 80, low: 60 }] },
@@ -589,10 +576,14 @@ test("1.53: one pinned ribbon; items carry their own label on the crawl", () => 
     headlines: [{ scope: "local", title: "City approves plan" }, { scope: "national", title: "BREAKING: Big story" }],
     flights: [{ kind: "overhead", flight: "DL1", distanceMi: 3 }]
   });
-  const label = (s) => { const l = tickerItemHead(s).label; return `${tickerSection(s)}|${l?.shield ? l.shield.num : l?.label}`; };
-  assert.deepEqual([...new Set(slides.map(label))], [
-    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAFFIC|undefined", "FLIGHTS|OVERHEAD"
+  const ribbon = (s) => { const [name, second] = tickerRibbon(s); return `${name}|${second?.shield ? second.shield.num : second?.label}`; };
+  assert.deepEqual([...new Set(slides.map(ribbon))], [
+    "NEWS|BREAKING", "NFL|LIVE", "NEWS|LOCAL", "WEATHER|ORLANDO", "WEATHER|5-DAY", "TRAVEL TIMES|4", "ORLANDO|408", "FLIGHTS|OVERHEAD"
   ]);
+  assert.ok(slides.every((s) => tickerItemLabel(s) === null), "nothing the ribbon says is repeated");
+  const alert = { label: "ALERT", tone: "major" };
+  assert.deepEqual(tickerItemLabel({ type: "weather_now", sub: "NOW", third: { label: "ORLANDO" }, fourth: alert }), { label: "ORLANDO" });
+  assert.deepEqual(tickerItemLabel({ type: "flight", sub: "MCO DEPARTURES", fourth: alert }), { label: "MCO DEPARTURES" });
 });
 
 test("traffic: the ribbon goes to city and road sign, and each item stands still to be read", () => {
@@ -605,6 +596,8 @@ test("traffic: the ribbon goes to city and road sign, and each item stands still
   const read = (opts) => { const held = {}; let ms = 0; while (!held.done && ms < 60_000) { stepHeld(held, { dt: 16, distance: 3, ...opts }); ms += 16; } return { ms, ...held }; };
   const short = read({});
   assert.ok(short.ms > 4800 && short.ms < 5100 && short.crawl === 0 && short.push === 1);
+  const score = read({ fill: 0.2 });
+  assert.ok(score.ms > 3600 && score.ms < 3900, "a score is read sooner than a full line");
   const long = read({ overflow: 300 });
   assert.equal(long.crawl, 300, "a long one crawls to its end");
   assert.ok(long.ms > 5400 && long.ms < 6000);

@@ -444,7 +444,7 @@ export function planTickerOrder({ urgent = [], live = [], sections = [], closing
 
 /**
  * One loop: urgent alerts → live games → news → weather → traffic → flights (live games return between
- * them) → the remaining scores. Labels on the crawl: see tickerItemHead.
+ * them) → the remaining scores. What the ribbon says: see tickerRibbon.
  */
 export function buildTickerSlides({ games = [], weather = null, trafficIncidents = [], headlines = [], flights = [], options = {}, cycle = 0, includePuertoRico = false, nowMs = Date.now() } = {}) {
   const opts = {
@@ -624,29 +624,23 @@ export function tickerBumperPhase(ms) {
   };
 }
 
-/** Traffic is shown one item at a time beside a ribbon with its city and road. */
-export function isHeldSlide(slide) {
-  return slide?.type === "traffic";
-}
-
 const HELD_PUSH_MS = 480;
+const HELD_SHORT_MS = 3000;
 const HELD_MS = 4500;
 const HELD_LEAD_MS = 2000;
 const HELD_TAIL_MS = 1500;
-const HELD_AT = 0.5;
-const MIN_SECTION_MS = 4000;
 
 /**
- * Moves a held item's clock by `dt`: it slides in (`push` 0-1) and stands still; one with `overflow` waits,
- * crawls to its end and waits again. `done` when it has been read. `still` (reduced motion) skips the movement.
+ * Moves an item's clock by `dt`: it slides in (`push` 0-1) and stands still, a score for less time than one that
+ * fills the bar (`fill` 0-1); one with `overflow` waits, crawls to its end and waits again. `done` when it has been read. `still` (reduced motion) skips the movement.
  */
-export function stepHeld(held, { dt, distance, overflow = 0, still = false }) {
+export function stepHeld(held, { dt, distance, overflow = 0, fill = 1, still = false }) {
   held.ms = (held.ms || 0) + dt;
   held.crawl ||= 0;
   held.tail ||= 0;
   const readMs = held.ms - (still ? 0 : HELD_PUSH_MS);
   held.push = still ? 1 : 1 - (1 - Math.min(1, held.ms / HELD_PUSH_MS)) ** 3;
-  if (overflow <= 0) held.done = readMs >= HELD_MS;
+  if (overflow <= 0) held.done = readMs >= HELD_SHORT_MS + (HELD_MS - HELD_SHORT_MS) * fill;
   else {
     if (readMs >= (still ? HELD_MS : HELD_LEAD_MS)) {
       if (held.crawl < overflow) held.crawl = still ? overflow : Math.min(overflow, held.crawl + distance);
@@ -672,25 +666,11 @@ export function tickerSubsection(slide) {
   return slide.sub ? { label: slide.sub } : null;
 }
 
-/**
- * What an item carries on the crawl besides its data: a section chip when the section changes, and a
- * short label (LIVE, BREAKING, a road shield, the city, …) when the data doesn't already say it.
- */
-export function tickerItemHead(slide, prev = null) {
-  const section = tickerSection(slide);
-  const chip = section && section !== tickerSection(prev) ? section : "";
-  const alert = { label: "ALERT", tone: "major" };
-  let label = slide.sub ? { label: slide.sub } : null;
-  switch (slide.type) {
-    case "game": label = slide.third?.live ? slide.third : null; break; // FINAL and start times are in the score line
-    case "news": label = slide.third ? { label: slide.third.label, tone: "major" } : label; break;
-    case "weather_now": label = slide.fourth ? alert : slide.third || null; break;
-    case "flight": label = slide.fourth ? alert : label; break;
-    case "traffic": return { chip: "", label: null }; // the ribbon has both
-  }
-  // "LOCAL" is said once per run, not on every item.
-  const repeats = !chip && prev?.sub === slide.sub && label?.label === slide.sub && slide.type === "news";
-  return { chip, label: repeats ? null : label };
+/** What an "ALERT" on the ribbon takes the place of: the city, or which flights these are. */
+export function tickerItemLabel(slide) {
+  if (!slide.fourth) return null;
+  if (slide.type === "weather_now") return slide.third || null;
+  return slide.type === "flight" && slide.sub ? { label: slide.sub } : null;
 }
 
 const DAY_NAMES = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -4309,7 +4289,7 @@ if (typeof document !== "undefined") {
     return label.tone === "major" ? tkBadge(label.label, "major") : `<span class="tk-label">${escapeHtml(label.label)}</span>`;
   }
 
-  /** Crawl state per bar: how far the tape has moved, and the items on it (oldest first). */
+  /** State per bar: how far the tape has moved, and the items on it (the one shown, the one leaving and the next). */
   const tickerCrawls = new Map();
 
   function appendTickerItem(crawl) {
@@ -4317,21 +4297,20 @@ if (typeof document !== "undefined") {
     if (!slides.length) return false;
     if (crawl.index >= slides.length) { crawl.index = 0; crawl.cycle++; }
     const slide = slides[crawl.index++];
-    const { chip, label } = tickerItemHead(slide, crawl.lastSlide);
-    crawl.lastSlide = slide;
+    const label = tickerItemLabel(slide);
+    // Phones have no room for the ribbon's second part, so the item carries it unless it can do without.
+    const second = slide.type === "traffic" || slide.type === "game" || (slide.type === "news" && !slide.third) ? null : tickerSubsection(slide);
     const el = document.createElement("div");
-    const held = isHeldSlide(slide);
-    el.className = `tk-item${slide.type === "brand" ? " tk-item-brand" : ""}${held ? " tk-item-held" : ""}`;
-    // Held items have the bar to themselves, and stay hidden until it is their turn.
-    if (held) { el.style.minWidth = `${crawl.body.clientWidth}px`; el.style.visibility = "hidden"; }
+    el.className = `tk-item${slide.type === "brand" ? " tk-item-brand" : ""}`;
+    // Every item has the bar to itself, and stays hidden until it is its turn.
+    el.style.minWidth = `${crawl.body.clientWidth}px`;
+    el.style.visibility = "hidden";
     el.style.setProperty("--tk-accent", tickerAccent(slide));
-    el.innerHTML = `${chip ? `<span class="tk-chip"><span>${escapeHtml(chip)}</span></span>` : slide.category && !held ? '<span class="tk-slash"></span>' : ""}` +
-      `<div class="tk-track">${tickerLabelHtml(label)}${tickerBodyHtml(slide)}</div>`;
+    el.innerHTML = `<div class="tk-track">${second ? `<span class="tk-phone-only">${tickerLabelHtml(second)}</span>` : ""}${tickerLabelHtml(label)}${tickerBodyHtml(slide)}</div>`;
     const click = tickerClickAction(slide);
     if (click) { el.classList.add("tk-clickable"); el.addEventListener("click", click); }
     crawl.tape.appendChild(el);
-    crawl.items.push({ el, slide, held, prev: crawl.prevSlide });
-    crawl.prevSlide = slide;
+    crawl.items.push({ el, slide });
     return true;
   }
 
@@ -4392,13 +4371,10 @@ if (typeof document !== "undefined") {
     bumper.ms += dt;
     const phase = tickerBumperPhase(bumper.ms);
     if (bumper.ms >= BUMPER_IN_MS && crawl.current !== bumper.item) {
-      // Text that hasn't been on screen yet starts further in, so it can be read before it reaches the ribbon.
-      const fresh = crawl.current?.held && !bumper.item.held;
       showTickerItem(crawl, bumper.item);
-      crawl.sectionMs = 0;
       // Out of sight, line the item up with the end of its new ribbon, so it is read from its start.
       while (crawl.items.length && crawl.items[0] !== bumper.item) crawl.items.shift().el.remove();
-      crawl.scroll = -Math.max(crawl.ribbonWidth, fresh ? crawl.body.clientWidth * 0.4 : 0);
+      crawl.scroll = -crawl.ribbonWidth;
     }
     drawBumper(crawl, phase);
     if (phase.done) { bumper.el.hidden = true; crawl.bumper = null; }
@@ -4408,7 +4384,7 @@ if (typeof document !== "undefined") {
   function showTickerItem(crawl, item) {
     if (crawl.current === item) return;
     crawl.current = item;
-    if (item.held) item.el.style.visibility = "";
+    item.el.style.visibility = "";
     setTickerRibbon(crawl, item.slide);
   }
 
@@ -4419,56 +4395,30 @@ if (typeof document !== "undefined") {
     else showTickerItem(crawl, item);
   }
 
-  /** Slides the held item up to the ribbon, keeps it there to be read, then calls the next one. */
+  /** Slides the item up to the ribbon, keeps it there to be read, then calls the next one. */
   function stepHeldItem(crawl, item, dt, width) {
     const x = item.el.offsetLeft;
     item.clock ||= { from: x - crawl.scroll - crawl.ribbonWidth };
-    const overflow = item.el.querySelector(".tk-track").offsetWidth - (width - crawl.ribbonWidth);
-    const clock = stepHeld(item.clock, { dt, distance: (crawl.speed * dt) / 1000, overflow, still: crawl.reduced });
+    const room = Math.max(1, width - crawl.ribbonWidth);
+    const content = item.el.querySelector(".tk-track").offsetWidth;
+    const clock = stepHeld(item.clock, { dt, distance: (crawl.speed * dt) / 1000, overflow: content - room, fill: Math.min(1, content / room), still: crawl.reduced });
     crawl.scroll = x - crawl.ribbonWidth - clock.from * (1 - clock.push) + clock.crawl;
     if (!clock.done) return;
-    const index = crawl.items.indexOf(item);
-    if (!crawl.items[index + 1]) appendTickerItem(crawl);
-    const next = crawl.items[index + 1];
-    if (!next) return;
-    moveTickerTo(crawl, next);
-    if (crawl.reduced && !next.held) { crawl.held = 0; crawl.scroll = next.el.offsetLeft - crawl.ribbonWidth - 16; }
-  }
-
-  /** The held item to go to now: the last crawling item before it has been read (its end is well into the bar). */
-  function heldItemDue(crawl, width) {
-    const section = tickerSection(crawl.current?.slide);
-    const next = crawl.items.find((item) => item.held);
-    if (!next || !crawl.current || tickerSection(next.prev) !== section) return null;
-    const x = next.el.offsetLeft - crawl.scroll;
-    return !crawl.reduced && crawl.sectionMs >= MIN_SECTION_MS && x < width * HELD_AT ? next : null;
+    const next = crawl.items[crawl.items.indexOf(item) + 1];
+    if (next) moveTickerTo(crawl, next);
   }
 
   function stepTicker(crawl, now) {
     const width = crawl.body.clientWidth;
     if (!width) { crawl.last = 0; return; } // the bar isn't on screen
-    if (!crawl.started) { crawl.started = true; crawl.scroll = crawl.reduced ? -crawl.ribbonWidth - 16 : -width * 0.4; }
     const dt = crawl.last ? Math.min(100, now - crawl.last) : 0;
     crawl.last = now;
-    crawl.sectionMs = (crawl.sectionMs || 0) + dt;
     const covered = stepBumper(crawl, dt);
-    const held = crawl.current?.held ? crawl.current : null;
-    if (covered) {
-      // The tape waits, lined up for the new section.
-    } else if (held) {
-      if (!crawl.bumper || crawl.bumper.item === held) stepHeldItem(crawl, held, dt, width);
-    } else if (crawl.reduced) {
-      // Reduced motion: hold, then jump to the next item (or the rest of a long one).
-      crawl.held = (crawl.held || 0) + dt;
-      if (crawl.held >= TICKER_SLIDE_MS && crawl.items.length > 1) {
-        crawl.held = 0;
-        const room = width - crawl.ribbonWidth;
-        const next = crawl.items.find(({ el }) => el.offsetLeft > crawl.scroll + crawl.ribbonWidth + 17);
-        const to = next ? next.el.offsetLeft - crawl.ribbonWidth - 16 : crawl.scroll + room * 0.8;
-        crawl.scroll = Math.min(to, crawl.scroll + room * 0.8);
-      }
-    } else {
-      crawl.scroll += (crawl.speed * dt) / 1000;
+    if (!crawl.current) {
+      crawl.scroll = -width;
+      if (crawl.items.length || appendTickerItem(crawl)) showTickerItem(crawl, crawl.items[0]);
+    } else if (!covered && (!crawl.bumper || crawl.bumper.item === crawl.current)) {
+      stepHeldItem(crawl, crawl.current, dt, width);
     }
     while (crawl.items.length > 1) {
       const next = crawl.items[1].el.offsetLeft;
@@ -4476,13 +4426,9 @@ if (typeof document !== "undefined") {
       crawl.items.shift().el.remove();
       crawl.scroll -= next;
     }
-    for (let n = 0; n < 12 && crawl.tape.offsetWidth - crawl.scroll < width + 240; n++) if (!appendTickerItem(crawl)) break;
+    // The next one is laid out early, so its logos are loaded when it comes in.
+    if (crawl.items.length - crawl.items.indexOf(crawl.current) < 2) appendTickerItem(crawl);
     crawl.tape.style.transform = `translate3d(${-crawl.scroll}px, 0, 0)`;
-    if (!crawl.bumper && !crawl.current?.held) {
-      const edge = crawl.scroll + crawl.ribbonWidth;
-      const item = heldItemDue(crawl, width) || crawl.items.find(({ el }) => el.offsetLeft + el.offsetWidth > edge) || crawl.items[0];
-      if (item && item !== crawl.current && !(crawl.items.indexOf(crawl.current) > crawl.items.indexOf(item))) moveTickerTo(crawl, item);
-    }
     // Clock and weather in the brand block.
     if (now - (crawl.brandAt || 0) > 10_000) { crawl.brandAt = now; ensureTickerShell(crawl.container); }
   }
@@ -4492,7 +4438,7 @@ if (typeof document !== "undefined") {
     if (!state.tickerFrame) restartTicker();
   }
 
-  /** Starts the crawl in both bars from the top: items move right to left under the pinned ribbon. */
+  /** Starts both bars from the top: one item at a time beside the pinned ribbon. */
   function restartTicker() {
     cancelAnimationFrame(state.tickerFrame);
     state.tickerFrame = 0;

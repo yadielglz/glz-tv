@@ -1487,12 +1487,9 @@ img {
 .tk-body::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 56px; background: linear-gradient(90deg, transparent, var(--bar)); pointer-events: none; }
 .tk-tape { position: absolute; left: 0; top: 0; height: 100%; display: flex; align-items: center; width: max-content; will-change: transform; }
 .tk-item { display: flex; align-items: center; height: 100%; flex-shrink: 0; font-size: var(--tk-fs); }
-.tk-item-brand { width: 100vw; justify-content: center; }
-.tk-track { display: inline-flex; align-items: center; white-space: nowrap; font-weight: 600; letter-spacing: 0.02em; padding: 0 1.3em; }
+.tk-item-brand { justify-content: center; }
+.tk-track { display: inline-flex; align-items: center; white-space: nowrap; font-weight: 600; letter-spacing: 0.02em; padding: 0 60px 0 1.3em; }
 .tk-track > * { flex-shrink: 0; }
-.tk-slash { width: 3px; height: 1.1em; flex-shrink: 0; transform: skewX(-15deg); border-radius: 1px; background: var(--tk-accent); opacity: 0.85; }
-.tk-chip { display: inline-flex; align-items: center; height: 1.55em; flex-shrink: 0; margin-left: 0.4em; padding: 0 0.6em; transform: skewX(-15deg); border-radius: 2px; background: var(--tk-accent); font-size: 0.86em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
-.tk-chip > span { transform: skewX(15deg); }
 .tk-label { display: inline-flex; align-items: center; gap: 0.35em; color: #fff; font-size: 0.86em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .tk-label-live { color: #fff; }
 .tk-ribbon { display: flex; position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; filter: drop-shadow(5px 0 7px rgba(0, 0, 0, 0.7)); }
@@ -1503,7 +1500,6 @@ img {
 .tk-tag-sub.tk-tag-major { background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.16)) #dc2626; }
 .tk-tag-sub .tk-cat { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(var(--tk-fs) * 0.8); }
 .tk-tag.tk-empty { padding: 0; margin: 0; }
-.tk-item-held .tk-track { padding-right: 60px; }
 .tk-phone-only { display: none; }
 /* Section change: the new color wipes over the whole bar, then folds back into the ribbon (stepBumper moves the layers). */
 .tk-bumper { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; overflow: hidden; display: flex; align-items: center; justify-content: center; }
@@ -4408,6 +4404,7 @@ body.live-backdrop-active .epg-card {
   .tk-has-road .tk-tag:first-child { display: none; }
   .tk-has-road .tk-tag-sub { display: flex; margin-left: 0; padding-left: 10px; }
   .tk-phone-only { display: inline; }
+  .tk-track { padding: 0 24px 0 0.8em; }
 }
 /* The top bar already has the logo, clock and weather; phones hide those, so the ticker keeps them there. */
 @media (min-width: 721px) {

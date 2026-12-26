@@ -6,66 +6,81 @@ import org.junit.Test
 
 class TickerTapeTest {
     private val viewport = 1000
+    private val ribbon = 200
 
-    /** Runs [frames] frames of [step] px, "laying out" every item [width] px wide after each frame. */
-    private fun TickerTape<Int>.run(frames: Int, step: Float, width: Int, next: () -> Int?, check: () -> Unit = {}) {
-        repeat(frames) {
-            advance(step, viewport, 16f, next)
-            items.forEach { onMeasured(it.id, width) }
-            check()
+    /** Runs the tape at 60 frames a second, "laying out" every item [content] px wide after each frame. */
+    private fun TickerTape<Int>.run(frames: Int, content: (Int) -> Int = { 500 }, next: () -> Int?, check: (Int) -> Unit = {}) {
+        ribbonWidth = ribbon
+        repeat(frames) { frame ->
+            advance(3f, viewport, 16f, next)
+            items.forEach { onMeasured(it.id, maxOf(content(it.value), viewport), content(it.value)) }
+            check(frame)
         }
     }
 
+    /** Where the shown item starts on the bar. */
+    private fun TickerTape<Int>.x(content: (Int) -> Int = { 500 }): Float =
+        items.takeWhile { it !== current }.sumOf { maxOf(content(it.value), viewport) } - scroll
+
     @Test
-    fun keepsTheBarFilledAndDropsWhatLeft() {
+    fun itemsAreShownOneAtATimeAndNoneIsSkipped() {
         val tape = TickerTape<Int>()
         var n = 0
-        tape.run(5_000, 3f, 300, next = { n++ }) {
-            assertTrue("only items on or near the screen are kept", tape.items.size <= 7)
+        val shown = mutableListOf<Int>()
+        val still = HashMap<Int, Int>()
+        tape.run(3_000, next = { n++ }) {
+            assertTrue("only a few around the shown one are kept", tape.items.size <= 4)
+            val current = tape.current ?: return@run
+            if (shown.lastOrNull() != current.value) shown += current.value
+            tape.items.filter { it.id > current.id }.forEach { assertTrue("the next one waits its turn", !tape.isVisible(it)) }
+            if (tape.x() == ribbon.toFloat()) still.merge(current.value, 1, Int::plus)
         }
-        assertTrue(tape.items.size * 300 - tape.scroll >= viewport)
-        assertTrue(tape.scroll < 300f)
-        assertEquals("nothing is skipped", (tape.items.first().value until tape.items.first().value + tape.items.size).toList(), tape.items.map { it.value })
-        assertEquals(tape.items[0].value, tape.items[1].previous)
+        assertTrue("it moves on, got $shown", shown.size > 9)
+        assertEquals(shown.indices.toList(), shown)
+        shown.dropLast(1).forEach { assertTrue("$it stands still by the ribbon for over 3 s", still.getValue(it) * 16 > 3_000) }
     }
 
     @Test
-    fun itemsMoveSmoothlyWhenOneIsDropped() {
+    fun anItemSlidesInFromTheRight() {
         val tape = TickerTape<Int>()
         var n = 0
-        val last = HashMap<Long, Float>()
-        tape.run(3_000, 3f, 310, next = { n++ }) {
-            tape.items.forEachIndexed { i, item ->
-                val x = i * 310 - tape.scroll
-                last[item.id]?.let { assertEquals(3f, it - x, 0.01f) }
-                last[item.id] = x
-            }
+        var last = Float.MAX_VALUE
+        var id = -1L
+        tape.run(1_000, next = { n++ }) {
+            val current = tape.current ?: return@run
+            val x = tape.x()
+            if (current.id != id) assertTrue("it comes from the right, was $x", x > viewport / 2f) else assertTrue("and never goes back", x <= last)
+            id = current.id
+            last = x
         }
+        assertTrue(id > 1)
     }
 
     @Test
-    fun theRibbonNeverGoesBack() {
+    fun aLongItemCrawlsToItsEndAndAShortOneIsReadSooner() {
+        val widths = listOf(1_300, 800, 150)
+        val content = { value: Int -> widths[value % 3] }
         val tape = TickerTape<Int>()
         var n = 0
-        var seen = -1
-        tape.run(4_000, 3f, 200, next = { n++ }) {
-            tape.current?.let {
-                assertTrue(it.value >= seen)
-                seen = it.value
-                tape.ribbonWidth = if (it.value % 2 == 0) 80 else 180
-            }
+        val frames = IntArray(3)
+        val end = FloatArray(3) { Float.MAX_VALUE }
+        tape.run(2_000, content, next = { n++ }) {
+            val value = tape.current?.value?.takeIf { it < 3 } ?: return@run
+            frames[value]++
+            end[value] = minOf(end[value], tape.x(content) + content(value))
         }
-        assertTrue(seen > 10)
+        assertEquals("the end of a long one is shown", viewport.toFloat(), end[0], 0.5f)
+        assertTrue("one that fits stays put", end[1] == 1_000f && end[2] == 350f)
+        assertTrue("reading time follows the length: ${frames.toList()}", frames[0] > frames[1] && frames[1] > frames[2] && frames[2] * 16 > 3_000)
     }
 
     @Test
-    fun aSectionChangeShowsABumperAndLosesNoText() {
+    fun aSectionChangeShowsABumperAndTheItemIsReadFromItsStart() {
         val tape = TickerTape<Int> { if (it / 3 % 2 == 0) "NFL" else "NEWS" }
-        tape.ribbonWidth = 150
         var n = 0
         var bumpers = 0
         var last: TickerTape.Item<Int>? = null
-        tape.run(4_000, 3f, 400, next = { n++ }) {
+        tape.run(5_000, next = { n++ }) {
             val bumper = tape.bumper
             if (bumper != null && last == null) {
                 bumpers++
@@ -74,8 +89,7 @@ class TickerTapeTest {
             }
             if (bumper == null && last != null) {
                 assertEquals(last, tape.current)
-                val x = tape.items.indexOf(last) * 400 - tape.scroll
-                assertTrue("the item starts by the ribbon, was $x", x in 60f..150f)
+                assertEquals("the item stands by the ribbon", ribbon.toFloat(), tape.x(), 0.01f)
             }
             last = bumper
         }
@@ -83,45 +97,9 @@ class TickerTapeTest {
     }
 
     @Test
-    fun heldItemsAreShownOneAtATimeAndStandStill() {
-        // NEWS 0-2, then TRAFFIC 3-5 (4 is too long for the bar), and so on.
-        fun isTraffic(n: Int) = n / 3 % 2 == 1
-        val tape = TickerTape<Int>(holds = ::isTraffic) { if (isTraffic(it)) "TRAFFIC" else "NEWS" }
-        tape.ribbonWidth = 200
-        var n = 0
-        var stillFrames = 0
-        var lastX = Float.NaN
-        val shown = LinkedHashSet<Int>()
-        repeat(9_000) {
-            tape.advance(3f, viewport, 16f) { n++ }
-            tape.items.forEach { item ->
-                val content = if (item.value % 3 == 1) 1100 else 500
-                tape.onMeasured(item.id, if (tape.isHeld(item)) maxOf(content, viewport) else content, content)
-            }
-            val current = tape.current
-            if (current != null && shown.add(current.value)) { stillFrames = 0; lastX = Float.NaN }
-            if (tape.bumper == null && current != null && tape.isHeld(current)) {
-                var x = -tape.scroll
-                tape.items.forEach { item ->
-                    if (item.id > current.id && tape.isHeld(item)) assertTrue("the next one waits its turn", !tape.isVisible(item))
-                    if (item.id < current.id) x += if (tape.isHeld(item)) maxOf(if (item.value % 3 == 1) 1100 else 500, viewport) else if (item.value % 3 == 1) 1100 else 500
-                }
-                if (x == lastX) stillFrames++
-                lastX = x
-                if (stillFrames == 100) {
-                    val end = x + if (current.value % 3 == 1) 1100 else 500
-                    assertTrue("it starts at the ribbon or shows its end, was $x", x == 200f || (current.value % 3 == 1 && end == viewport.toFloat()))
-                }
-            }
-        }
-        assertTrue("it moves on, got $shown", shown.size > 12)
-        assertEquals("traffic items are never skipped", (3..11).filter(::isTraffic), shown.filter { it <= 11 && isTraffic(it) })
-    }
-
-    @Test
     fun nothingToShowIsFine() {
         val tape = TickerTape<Int>()
-        tape.run(10, 3f, 100, next = { null })
+        tape.run(10, next = { null })
         assertTrue(tape.items.isEmpty())
     }
 }

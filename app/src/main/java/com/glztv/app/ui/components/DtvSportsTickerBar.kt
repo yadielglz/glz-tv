@@ -358,9 +358,6 @@ private data class TickerSlide(
 ) {
     val section: String get() = if (content is TickerSlideContent.Game) sub else category
 
-    /** Traffic is shown one item at a time beside a ribbon with its city and road. */
-    val isHeld: Boolean get() = content is TickerSlideContent.Traffic
-
     /** The ribbon's two parts. Traffic was just announced by the bumper, so its ribbon goes straight to [city|road sign]. */
     val ribbon: Pair<String, TagThird?>
         get() = when {
@@ -383,21 +380,14 @@ private data class TickerSlide(
             }
         }
 
-    fun label(previous: TickerSlide?): TagThird? {
-        val subLabel = sub.takeIf { it.isNotBlank() }?.let { TagThird.Label(it) }
-        val alert = TagThird.Label("ALERT", Color.White, ALERT_RED)
-        // "LOCAL" or "TRAVEL TIMES" is said once per run, not on every item.
-        val subOnce = subLabel.takeIf { previous?.section != section || previous.sub != sub }
-        return when (content) {
-            is TickerSlideContent.Intro -> null
-            is TickerSlideContent.Game -> third.takeIf { content.game.isLive } // FINAL and start times are in the score line
-            is TickerSlideContent.News -> if (third != null) TagThird.Label("BREAKING", Color.White, ALERT_RED) else subOnce
-            is TickerSlideContent.WeatherNow -> if (fourth != null) alert else third
-            is TickerSlideContent.Flight -> if (fourth != null) alert else subLabel
-            is TickerSlideContent.Traffic -> null // the ribbon has it
-            else -> subLabel
+    /** What an "ALERT" on the ribbon takes the place of: the city, or which flights these are. */
+    val label: TagThird.Label?
+        get() = when {
+            fourth == null -> null
+            content is TickerSlideContent.WeatherNow -> third as? TagThird.Label
+            content is TickerSlideContent.Flight && sub.isNotBlank() -> TagThird.Label(sub)
+            else -> null
         }
-    }
 }
 
 private val ALERT_RED = Color(0xFFDC2626)
@@ -693,7 +683,7 @@ fun DtvSportsTickerBar(
     }
     val latestSlides by rememberUpdatedState(slides)
 
-    val tape = remember { TickerTape<TickerSlide>(holds = { it.isHeld }) { it.section } }
+    val tape = remember { TickerTape<TickerSlide> { it.section } }
     var slideIndex by remember { mutableIntStateOf(0) }
     // Scores and headlines refresh all the time; what's on screen stays, and new data rides in with the next items.
     val nextSlide = {
@@ -787,10 +777,10 @@ private fun TickerCrawl(tape: TickerTape<TickerSlide>, nextSlide: () -> TickerSl
             content = {
                 tape.items.forEach { item ->
                     key(item.id) {
-                        // With nothing else to show, the logo passes by once per screen.
+                        // With nothing else to show, the logo has the whole bar.
                         val fill = item.value.content is TickerSlideContent.Intro
                         Box(Modifier.layoutId(item.id).then(if (fill) Modifier.width(this@BoxWithConstraints.maxWidth) else Modifier), contentAlignment = Alignment.Center) {
-                            TickerTapeItem(item.value, item.previous)
+                            TickerTapeItem(item.value)
                         }
                     }
                 }
@@ -804,7 +794,8 @@ private fun TickerCrawl(tape: TickerTape<TickerSlide>, nextSlide: () -> TickerSl
             val laidOut = measurables.mapIndexed { i, m ->
                 val item = items[m.layoutId as Long]
                 val content = placeables[i].width
-                val width = if (item != null && tape.isHeld(item)) maxOf(content, constraints.maxWidth) else content
+                // Every item has the bar to itself.
+                val width = maxOf(content, constraints.maxWidth)
                 tape.onMeasured(m.layoutId as Long, width, content)
                 item to width
             }
@@ -824,49 +815,15 @@ private fun TickerCrawl(tape: TickerTape<TickerSlide>, nextSlide: () -> TickerSl
     }
 }
 
-/** Leans like the ribbon's edge. */
-private val SlantShape = GenericShape { size, _ ->
-    val slant = size.height * 0.27f
-    moveTo(slant, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width - slant, size.height)
-    lineTo(0f, size.height)
-    close()
-}
-
-/** "[NEWS] LOCAL City approves plan" when the section changes, "/ Next headline" within one. */
 @Composable
-private fun TickerTapeItem(slide: TickerSlide, previous: TickerSlide?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (slide.section.isNotEmpty() && !slide.isHeld) {
-            if (slide.section != previous?.section) {
-                Box(
-                    Modifier.padding(start = 6.dp).height(24.dp).clip(SlantShape).background(slide.accent).padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) { TagText(slide.section) }
-            } else {
-                Box(Modifier.width(8.dp).height(20.dp).clip(SlantShape).background(slide.accent))
-            }
-        }
-        Row(
-            Modifier.padding(start = 22.dp, end = if (slide.isHeld) 40.dp else 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            when (val label = slide.label(previous)) {
-                is TagThird.Shield -> RoadShieldBadge(label.shield, heightDp = 28.dp)
-                is TagThird.Label -> when {
-                    label.background != null -> TickerBadge(label.text, label.background)
-                    label.color == LIVE_RED -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5A4E)))
-                        TagText(label.text)
-                    }
-                    else -> TagText(label.text, lerp(slide.accent, Color.White, 0.38f))
-                }
-                null -> Unit
-            }
-            TickerSlideBody(slide)
-        }
+private fun TickerTapeItem(slide: TickerSlide) {
+    Row(
+        Modifier.padding(start = 22.dp, end = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        slide.label?.let { TagText(it.text, lerp(slide.accent, Color.White, 0.38f)) }
+        TickerSlideBody(slide)
     }
 }
 
