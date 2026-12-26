@@ -48,6 +48,104 @@ export const NUMBERING_TIERS: readonly NumberingTierDefinition[] = [
   { id: "music", label: "Music", shortLabel: "1800 Music", start: 1800, end: 1899 }
 ] as const;
 
+/**
+ * The owner's own number plan (Hub → Channels → Numbers). Without one, the tiers above apply.
+ * Locals always go first and keep their antenna number; blocks may overlap them and fill what is left.
+ */
+export interface NumberBlock {
+  id: string;
+  name: string;
+  from: number;
+  to: number;
+  /** Tier ids ("sports", "news"…). When several blocks take a type, the lower numbers fill up first. */
+  types: string[];
+  /** Channel names that always go here, in this order, before the types. */
+  picks: string[];
+}
+export interface NumberPlan {
+  locals: { from: number; to: number };
+  blocks: NumberBlock[];
+}
+
+export const NUMBER_PLAN_TYPES: readonly string[] = NUMBERING_TIERS.map((tier) => tier.id).filter((id) => id !== "local");
+
+export function defaultNumberPlan(): NumberPlan {
+  const [local, ...rest] = NUMBERING_TIERS;
+  return {
+    locals: { from: local.start, to: local.end },
+    blocks: rest.map((tier) => ({ id: tier.id, name: tier.label, from: tier.start, to: tier.end, types: [tier.id], picks: [] }))
+  };
+}
+
+/** The same channel under slightly different names: "ESPN 2" and "ESPN2", "A&E (East) US" and "A&E". */
+export function channelNameKey(value: unknown): string {
+  return stripDiacritics(value)
+    .toUpperCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/(?:\s+(?:US|USA|EAST|HD|FHD|UHD|SD|4K))+\s*$/, "")
+    .replace(/[^A-Z0-9+]+/g, "");
+}
+
+export function normalizeNumberPlan(value: unknown): NumberPlan {
+  const input = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const range = (raw: unknown, name: string) => {
+    const { from, to } = (raw && typeof raw === "object" ? raw : {}) as { from?: unknown; to?: unknown };
+    const [a, b] = [Number(from), Number(to)];
+    if (![a, b].every((n) => Number.isInteger(n) && n >= 1000 && n <= 9999)) {
+      throw new Error(`Invalid numbers for ${name}: use four digits, 1000 to 9999.`);
+    }
+    if (a > b) throw new Error(`Invalid numbers for ${name}: the first is higher than the last.`);
+    return { from: a, to: b };
+  };
+  const locals = range(input.locals, "Locals");
+  if (Math.floor(locals.from / 100) !== Math.floor(locals.to / 100)) {
+    throw new Error("Invalid numbers for Locals: they need to stay within one hundred, such as 1101 to 1169.");
+  }
+  if (!Array.isArray(input.blocks) || input.blocks.length > 40) throw new Error("Invalid number plan.");
+  const ids = new Set<string>(["local"]);
+  const picked = new Set<string>();
+  const blocks = input.blocks.map((raw, index): NumberBlock => {
+    const block = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const name = String(block.name ?? "").trim().slice(0, 40);
+    if (!name) throw new Error("Invalid number plan: every block needs a name.");
+    let id = String(block.id ?? "").trim().slice(0, 40);
+    if (!/^[\w-]+$/.test(id) || ids.has(id)) id = `block-${index + 1}`;
+    while (ids.has(id)) id += "x";
+    ids.add(id);
+    const types = [...new Set((Array.isArray(block.types) ? block.types : []).map(String))].filter((t) => NUMBER_PLAN_TYPES.includes(t));
+    const picks: string[] = [];
+    for (const pick of (Array.isArray(block.picks) ? block.picks : []).slice(0, 200)) {
+      const title = String(pick ?? "").trim().slice(0, 120);
+      const key = channelNameKey(title);
+      if (!key || picked.has(key)) continue;
+      picked.add(key);
+      picks.push(title);
+    }
+    return { id, name, ...range(block, name), types, picks };
+  });
+  return { locals, blocks: blocks.sort((a, b) => a.from - b.from) };
+}
+
+/** The blocks a channel may go to, best first, and its place among the hand-picked ones. */
+export function blocksForChannel(
+  numberPlan: NumberPlan,
+  meta: Record<string, unknown>,
+  title: unknown
+): { blocks: NumberBlock[]; pick: number; type: string } {
+  const type = resolveCategoryAllocation(meta, title)?.tierId || "";
+  const key = channelNameKey(title);
+  const blocks = numberPlan.blocks.filter((block) => type && block.types.includes(type));
+  if (key) {
+    for (const block of numberPlan.blocks) {
+      const pick = block.picks.findIndex((name) => channelNameKey(name) === key);
+      if (pick >= 0) return { blocks: [block, ...blocks.filter((other) => other !== block)], pick, type };
+    }
+  }
+  return { blocks, pick: -1, type };
+}
+
+const localBase = (numberPlan?: NumberPlan | null) => (numberPlan ? Math.floor(numberPlan.locals.from / 100) * 100 : 1100);
+
 export const PR_RESERVED_START = 1150;
 export const PR_RESERVED_END = 1174;
 export const PR_PRIMARY_OTA_MAX_MAJOR = 16; // 1151–1166
@@ -558,6 +656,9 @@ export function resolveCategoryAllocation(
 export interface NumberingOccupiedContext {
   usedKeys: Set<string>;
   familyNumbers: Map<string, number[]>;
+  numberPlan?: NumberPlan | null;
+  /** Renumbering a whole lineup: channels follow each other in order instead of joining their network's others. */
+  inOrder?: boolean;
 }
 
 export function buildOccupiedContext(
@@ -693,9 +794,10 @@ export function assignPlaylistChannelNumber(
   if (mode === "auto") {
     const specialPR = detectSpecialPuertoRicoFeed(next, effectiveTitle);
     const market = specialPR ? "PR" : localNumberingMarket(next);
+    const base = localBase(ctx.numberPlan);
     if (market) {
       if (specialPR !== null) {
-        number = String(specialPR.number);
+        number = String(specialPR.number - 1100 + base);
         next.market_code = "PR";
         next.numbering_station_source = specialPR.label;
         if (used.has(number)) {
@@ -704,8 +806,11 @@ export function assignPlaylistChannelNumber(
       } else {
         const subErr = detectSubchannelOrAltFeed(next, effectiveTitle);
         if (subErr) throw new Error(subErr);
-        const raw = String(next.ota_major_channel ?? "").trim();
         const station = lookupLocalStation(next, effectiveTitle);
+        // A market that isn't in the directory: "NBC 5" says which station it is.
+        const named = ctx.numberPlan && !station && !Object.hasOwn(LOCAL_STATION_DIRECTORY, market)
+          ? String(effectiveTitle).match(/^\D*\b(\d{1,2})\D*$/)?.[1] : "";
+        const raw = String(next.ota_major_channel ?? "").trim() || named || "";
         if (raw && (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 99)) {
           throw new Error("Invalid OTA major channel; enter 1–99 or use manual override.");
         }
@@ -730,12 +835,12 @@ export function assignPlaylistChannelNumber(
               "Invalid local assignment: Puerto Rico virtual channel is outside the primary 1151–1166 block; use manual override (e.g. 1170–1174)."
             );
           }
-          number = String(1150 + major);
+          number = String(base + 50 + major);
         } else {
-          number = String(1100 + major);
-          if (Number(number) >= PR_RESERVED_START && Number(number) <= PR_RESERVED_END) {
+          number = String(base + major);
+          if (Number(number) >= base + 50 && Number(number) <= base + 74) {
             throw new Error(
-              "Invalid local assignment: station falls in the reserved Puerto Rico block (1150–1174); use manual override."
+              `Invalid local assignment: station falls in the reserved Puerto Rico block (${base + 50}–${base + 74}); use manual override.`
             );
           }
         }
@@ -753,6 +858,32 @@ export function assignPlaylistChannelNumber(
           );
         }
       }
+      const locals = ctx.numberPlan?.locals;
+      if (locals && (Number(number) < locals.from || Number(number) > locals.to)) {
+        throw new Error(`Invalid local assignment: ${number} is outside your numbers for locals (${locals.from}–${locals.to}).`);
+      }
+    } else if (ctx.numberPlan) {
+      const { blocks, type } = blocksForChannel(ctx.numberPlan, next, effectiveTitle);
+      if (!blocks.length) {
+        throw new Error(type
+          ? `Invalid automatic assignment: no block takes ${type}.`
+          : "Invalid numbering category: this channel has no type. Choose one or set its number.");
+      }
+      const family = inferNetworkFamily(next, effectiveTitle);
+      if (family && !next.network_family) next.network_family = family;
+      if (type && !next.numbering_category) next.numbering_category = type;
+      number = "";
+      for (const block of blocks) {
+        const free = (n: number) => n >= block.from && n <= block.to && !used.has(String(n));
+        const siblings = ctx.inOrder ? [] : (ctx.familyNumbers.get(family) || []).filter((n) => n >= block.from && n <= block.to);
+        let found = siblings.sort((a, b) => b - a).map((n) => n + 1).find(free);
+        for (let n = block.from; found === undefined && n <= block.to; n++) if (free(n)) found = n;
+        if (found !== undefined) {
+          number = String(found);
+          break;
+        }
+      }
+      if (!number) throw new Error(`Invalid automatic assignment: ${blocks.map((block) => block.name).join(" and ")} ${blocks.length > 1 ? "are" : "is"} full.`);
     } else {
       const allocation = resolveCategoryAllocation(next, effectiveTitle);
       if (!allocation) {
@@ -812,8 +943,9 @@ export function assignNumberForPlaylist(
   current?: Record<string, unknown>
 ): Record<string, unknown> {
   const policy = resolvePlaylistNumberingPolicy(playlist);
+  const ctx = { ...buildOccupiedContext(items, current?.id), numberPlan: playlist.number_plan as NumberPlan | null | undefined };
   if (policy === "regional") {
-    return assignPlaylistChannelNumber(metadata, items, current);
+    return assignPlaylistChannelNumber(metadata, items, current, ctx);
   }
   const previous = channelMetadata(current);
   const nextMeta = { ...previous, ...metadata };
@@ -849,7 +981,7 @@ export function assignNumberForPlaylist(
   }
   if (rawMode === "auto") {
     if (policy === "curated" && !old) {
-      return assignPlaylistChannelNumber(metadata, items, current);
+      return assignPlaylistChannelNumber(metadata, items, current, ctx);
     }
     const label = policy === "curated" ? "curated numbering" : "manual numbering policy";
     throw new Error(`Invalid automatic assignment: this playlist uses ${label}. Select manual override.`);
@@ -892,6 +1024,7 @@ export interface BulkNumberingOptions {
   lockOverrides?: Record<string, boolean>;
   metaOverrides?: Record<string, BulkMetaOverride>;
   preserveExisting?: boolean;
+  numberPlan?: NumberPlan | null;
 }
 
 export interface PlannedChannelNumberRow {
@@ -937,6 +1070,22 @@ function findTierIdForNumber(numStr: string): string {
   return "other";
 }
 
+type Placement = ReturnType<typeof blocksForChannel> | null;
+
+/** The part of the plan a number counts for. `place` is null for locals. */
+function findBlockId(numberPlan: NumberPlan, number: string, place: Placement): string {
+  if (!/^[1-9]\d{3}$/.test(number)) return place ? place.blocks[0]?.id || "" : "local";
+  const n = Number(number);
+  const holds = (range: { from: number; to: number }) => n >= range.from && n <= range.to;
+  if (!place) return holds(numberPlan.locals) ? "local" : "other";
+  return place.blocks.find(holds)?.id || "other";
+}
+
+function suggestFromPlan(numberPlan: NumberPlan, place: Placement, usedKeys: Set<string>): string[] {
+  const ranges = place ? (place.blocks.length ? place.blocks : numberPlan.blocks) : [numberPlan.locals];
+  return ranges.flatMap((range) => suggestFreeNumbersInRange(range.from, range.to, usedKeys, 4)).slice(0, 4);
+}
+
 function buildSuggestionsForRow(
   meta: Record<string, unknown>,
   title: string,
@@ -970,6 +1119,7 @@ export function planBulkNumbering(
   const planMode: BulkNumberingPlanMode = options.planMode === "missing_only" ? "missing_only" : "reorganize";
   const preserveExisting = options.preserveExisting === true;
   const lockOverrides = options.lockOverrides ?? {};
+  const numberPlan = options.numberPlan ?? null;
   const metaOverrides = options.metaOverrides ?? {};
 
   const itemIds = new Set(items.map((it) => String(it.id)));
@@ -1029,8 +1179,10 @@ export function planBulkNumbering(
     const station = !isRadio && market && !specialPR && !subErr ? lookupLocalStation(effectiveMeta, title) : null;
     const hasExplicitOta = !isRadio && market && !subErr && /^\d{1,2}$/.test(String(effectiveMeta.ota_major_channel ?? "").trim());
     const isVerifiedLocal = Boolean(specialPR || station || hasExplicitOta);
+    const place = numberPlan && !market ? blocksForChannel(numberPlan, effectiveMeta, title) : null;
 
     return {
+      place,
       item,
       id,
       title,
@@ -1051,10 +1203,12 @@ export function planBulkNumbering(
   prepared.sort((a, b) => {
     const rank = (p: typeof prepared[number]) => {
       if (p.isVerifiedLocal) return /^11\d{2}$/.test(p.old) ? 0 : 1;
+      // With a plan: locals, then channels it has no place for (they keep their number), hand-picked ones, the rest.
+      if (numberPlan) return p.market ? 2 : !p.place?.blocks.length ? 3 : p.place.pick >= 0 ? 4 : 5;
       if (!p.market) return /^[1-9]\d{3}$/.test(p.old) ? 2 : 3;
       return 4;
     };
-    return rank(a) - rank(b) || comparePlaylistItemsByChannelNumber(a.item, b.item);
+    return rank(a) - rank(b) || (a.place?.pick ?? -1) - (b.place?.pick ?? -1) || comparePlaylistItemsByChannelNumber(a.item, b.item);
   });
 
   type WorkingRow = {
@@ -1085,8 +1239,13 @@ export function planBulkNumbering(
 
   const ctx: NumberingOccupiedContext = {
     usedKeys: new Set<string>(),
-    familyNumbers: new Map<string, number[]>()
+    familyNumbers: new Map<string, number[]>(),
+    numberPlan,
+    inOrder: planMode === "reorganize"
   };
+  const inLocals = (number: string) => numberPlan
+    ? /^\d{4}$/.test(number) && Number(number) >= numberPlan.locals.from && Number(number) <= numberPlan.locals.to
+    : /^11\d{2}$/.test(number);
   const claim = (row: WorkingRow) => {
     const key = channelNumberKey(row.proposed);
     if (key) ctx.usedKeys.add(key);
@@ -1134,8 +1293,8 @@ export function planBulkNumbering(
       row.mode = "manual";
       row.locked = true;
       row.reason =
-        prep.market && !/^11\d{2}$/.test(row.old)
-          ? "Manual lock outside local tier; unlock or override to move into 1100–1199"
+        prep.market && !inLocals(row.old)
+          ? `Manual lock outside local tier; unlock or override to move into ${numberPlan ? `${numberPlan.locals.from}–${numberPlan.locals.to}` : "1100–1199"}`
           : "Manual lock";
       claim(row);
     } else if (planMode === "missing_only" && /^[1-9]\d{3}$/.test(row.old) && !ctx.usedKeys.has(channelNumberKey(row.old))) {
@@ -1181,6 +1340,14 @@ export function planBulkNumbering(
       claim(row);
     } catch (error) {
       row.reason = error instanceof Error ? error.message : String(error);
+      if (numberPlan && row.old && !ctx.usedKeys.has(channelNumberKey(row.old))) {
+        // Nothing may fill this number behind its back. A local that is already among the locals is fine as it is.
+        const settled = prep.market && inLocals(row.old);
+        row.status = settled ? "unchanged" : "review";
+        if (settled) row.reason = "Local channel, keeps its number";
+        claim(row);
+        continue;
+      }
       reviewQueue.push(row);
     }
   }
@@ -1230,7 +1397,9 @@ export function planBulkNumbering(
       const networkFamily = inferNetworkFamily(meta, row.title);
       const suggestions =
         row.status === "review" || row.status === "conflict"
-          ? buildSuggestionsForRow(meta, row.title, ctx.usedKeys)
+          ? numberPlan
+            ? suggestFromPlan(numberPlan, market ? null : row.prep.place, ctx.usedKeys)
+            : buildSuggestionsForRow(meta, row.title, ctx.usedKeys)
           : [];
       return {
         id: row.id,
@@ -1241,7 +1410,9 @@ export function planBulkNumbering(
         market: market === "LOCAL" ? "" : market,
         category,
         networkFamily,
-        tierId: findTierIdForNumber(row.proposed) || category || "",
+        tierId: numberPlan
+          ? findBlockId(numberPlan, row.proposed, market ? null : row.prep.place)
+          : findTierIdForNumber(row.proposed) || category || "",
         old: row.old,
         proposed: row.proposed,
         status: row.status as PlannedChannelNumberRow["status"],
@@ -1260,7 +1431,22 @@ export function planBulkNumbering(
     );
 }
 
-export function summarizeTierUtilization(plan: PlannedChannelNumberRow[]): TierUtilizationSummary[] {
+export function summarizeTierUtilization(plan: PlannedChannelNumberRow[], numberPlan?: NumberPlan | null): TierUtilizationSummary[] {
+  if (numberPlan) {
+    const parts = [{ id: "local", name: "Locals", ...numberPlan.locals }, ...numberPlan.blocks];
+    return parts.map(({ id, name, from, to }) => {
+      const inside = plan.filter((row) => /^[1-9]\d{3}$/.test(row.proposed) && Number(row.proposed) >= from && Number(row.proposed) <= to);
+      const own = inside.filter((row) => row.tierId === id);
+      // Numbers other channels hold are not free for a block. Locals come before everyone.
+      const capacity = to - from + 1 - (id === "local" ? 0 : inside.length - own.length);
+      return {
+        id, label: name, shortLabel: name, rangeLabel: `${from}–${to}`, start: from, end: to, capacity,
+        used: own.length,
+        changes: own.filter((row) => row.old !== row.proposed).length,
+        percentage: capacity > 0 ? Math.min(100, Math.round((own.length / capacity) * 100)) : 100
+      };
+    });
+  }
   return NUMBERING_TIERS.map((tier) => {
     let used = 0;
     let changes = 0;
@@ -1301,9 +1487,10 @@ export function prepareBatchChannelNumbers(
     autoNumberMissing?: boolean;
     stripProviderCollisions?: boolean;
     isExternalPoolSource?: (row: Record<string, unknown>) => boolean;
+    numberPlan?: NumberPlan | null;
   }
 ): { autoNumbered: number; clearedCollisions: number; needsReview: number } {
-  const ctx = buildOccupiedContext(existing);
+  const ctx: NumberingOccupiedContext = { ...buildOccupiedContext(existing), numberPlan: options.numberPlan };
   let autoNumbered = 0;
   let clearedCollisions = 0;
   let needsReview = 0;

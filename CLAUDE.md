@@ -14,6 +14,12 @@
 
 ## 2. Recent Changes
 
+### After `v1.53.4.25`: the number plan (Hub → Channels → Numbers)
+- **Blocks the owner sets:** name, first and last number, types, and channels that go first (`picks`, matched by `channelNameKey`). Saved per owner in `hub_settings` as `channel_number_plan:<owner>`; without one the fixed `NUMBERING_TIERS` apply, and `defaultNumberPlan()` gives the same numbers as those (tested).
+- **Order:** hand-set numbers, locals (hundred + antenna channel, Puerto Rico from 50), channels no block takes (they keep their number), `picks`, then the rest by type. Blocks may overlap locals and each other: only free numbers are used, and a full block spills into the next one of its type.
+- Everything that numbers a channel gets the plan through `numberingPlaylist` (`number_plan`) or `loadNumberPlan`; a new call site must pass it. `bulk-numbering` accepts a draft `numberPlan` for previews only, never with `apply`.
+- Saving moves nothing. A lineup changes only on "Organize", and protected (`curated`) lineups never do.
+
 ### After `v1.53.4.25`: Samsung TVs (Web TV)
 - **The app is a shell** (`samsung/main.js`): Tizen gives remote keys, leaving and the screensaver only to pages inside the package, so the shell does those and shows `tv.glztech.com/?app=samsung` in a 1280x720 frame the TV enlarges. A Web TV deploy updates it; reinstall only when `samsung/` changes. The two talk with `postMessage({ glztv: "exit" | "playing" | "idle" })`.
 - **`samsungApp` in `tv.js`:** something always has the focus (`keepTvFocus`), OK is handled by us, a field opens the keyboard only on OK, and Back twice on Home leaves. Remote key codes are in `remoteKey`.

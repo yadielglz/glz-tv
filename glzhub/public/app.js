@@ -204,6 +204,7 @@ const VIEWS = {
   experience: { section: "tvs", title: "Home screen", el: "experienceView", back: "sites" },
   studio: { section: "channels", title: "Channels", el: "studioView", panel: "studioLineupsPanel" },
   epg: { section: "channels", title: "Channels", el: "studioView", panel: "studioEpgPanel" },
+  numbers: { section: "channels", title: "Channels", el: "numbersView" },
   events: { section: "channels", title: "Channels", el: "eventsView" },
   pool: { section: "channels", title: "Channels", el: "studioView", panel: "studioBigPoolPanel" },
   movies: { section: "library", title: "Library", el: "moviesView" },
@@ -220,6 +221,7 @@ const SAVE_BARS = {
   "device-editor": { bar: "#deviceSaveBar", root: "#deviceForm", reset: () => openDevice($("#deviceId").value) },
   "web-viewer": { bar: "#wvSaveBar", root: "#webViewerForm", reset: () => openWebViewerModal(state.webViewers.find((v) => v.id === $("#wvId").value)) },
   experience: { bar: "#experienceSaveBar", root: "#experienceForm", reset: () => renderExperience() },
+  numbers: { bar: "#numbersSaveBar", root: "#numberBlocks", reset: () => loadNumbers() },
   settings: { bar: "#settingsSaveBar", root: "#settingsView", reset: () => renderSettings() }
 };
 // These save themselves or have their own button.
@@ -322,12 +324,15 @@ function showView(name) {
   if (name === "movies") loadMovies();
   if (name === "settings") renderSettings();
   if (name === "studio") loadPlaylists();
+  if (name === "numbers") loadNumbers();
   if (name === "epg") openGuideHome();
   if (name === "pool") {
     renderBigPoolTargetChips();
     if (!bigPoolState.loadedOnce) loadBigPoolChannels({ page: 1 });
   }
 }
+
+const closeMenus = () => $$("details.menu[open]").forEach((menu) => menu.removeAttribute("open"));
 
 const listHtml = new WeakMap();
 /** Fills a list. Leaves it alone when nothing changed or a menu in it is open, so the timed refresh doesn't get in the way. */
@@ -2886,7 +2891,6 @@ function renderPlaylists() {
   requestAnimationFrame(() => window.scrollTo(pageScroll.x, pageScroll.y));
 
   // Close Actions menu when clicking any item inside it
-  const closeMenus = () => $$("details.menu[open]").forEach((m) => m.removeAttribute("open"));
 
   $$(".preview-channel-stream").forEach((btn) => btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -4466,6 +4470,265 @@ async function deletePlaylist(id) {
   }
 }
 
+
+// ── Numbers: which range each kind of channel gets ─────────────────────────
+const NUMBER_TYPES = { sports: "Sports", entertainment: "Entertainment", kids: "Kids", news: "News and weather", premium: "Movies and premium", latino: "Latino", international: "International", music: "Music" };
+/** `plan` is what's on the page, saved or not. `preview` is the lineup picked at the top, numbered with it. */
+const numbers = { plan: null, defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
+const numberPlanChanged = () => {
+  setUnsaved("numbers", true);
+  renderNumbers();
+  clearTimeout(numbers.timer);
+  numbers.timer = setTimeout(previewNumbers, 350);
+};
+const organizable = (playlist) => resolvePlaylistPolicyClient(playlist) === "regional";
+const planParts = () => [{ id: "local", name: "Locals", ...numbers.plan.locals }, ...numbers.plan.blocks];
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+/** Why a range can't be used, or nothing. The Worker checks the same on saving. */
+function rangeProblem({ id, from, to }) {
+  if (![from, to].every((n) => Number.isInteger(n) && n >= 1000 && n <= 9999)) return "Use four digits, 1000 to 9999.";
+  if (from > to) return "The first number is higher than the last.";
+  if (id === "local" && Math.floor(from / 100) !== Math.floor(to / 100)) return "Locals need to stay within one hundred, such as 1101 to 1169.";
+  return "";
+}
+
+async function loadNumbers() {
+  try {
+    if (!state.playlists.length) await loadPlaylists();
+    const { plan, defaults } = await api("/api/v1/admin/number-plan");
+    Object.assign(numbers, { plan, defaults, preview: null });
+  } catch (error) { showToast(error.message, "error"); return; }
+  setUnsaved("numbers", false);
+  const lineups = state.playlists.filter(organizable);
+  const select = $("#numbersLineup");
+  const before = select.value || state.selectedStudioPlaylistId;
+  select.innerHTML = lineups.map((pl) => `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)}</option>`).join("");
+  select.value = lineups.some((pl) => pl.id === before) ? before : lineups[0]?.id || "";
+  select.closest("label").classList.toggle("hidden", !lineups.length);
+  renderNumbers();
+  await Promise.all([previewNumbers(), countNumberMoves()]);
+}
+
+const numberingApi = (playlistId, data) => api(`/api/v1/admin/playlists/${encodeURIComponent(playlistId)}/bulk-numbering`, { method: "POST", body: JSON.stringify({ planMode: "reorganize", ...data }) });
+
+async function previewNumbers() {
+  const seq = ++numbers.seq;
+  const playlistId = $("#numbersLineup").value;
+  if (!playlistId || planParts().some(rangeProblem) || numbers.plan.blocks.some((block) => !block.name.trim())) return;
+  try {
+    const preview = await numberingApi(playlistId, { numberPlan: numbers.plan });
+    if (seq !== numbers.seq) return;
+    numbers.preview = preview;
+    renderNumbers();
+  } catch (error) { if (seq === numbers.seq) showToast(error.message, "error"); }
+}
+
+/** How many channels each lineup would move with the saved plan. */
+async function countNumberMoves() {
+  numbers.moves.clear();
+  renderNumberLineups();
+  await Promise.all(state.playlists.filter(organizable).map(async (pl) => {
+    try { numbers.moves.set(pl.id, await numberingApi(pl.id, {})); }
+    catch (error) { numbers.moves.set(pl.id, { error: error.message }); }
+    renderNumberLineups();
+  }));
+}
+
+function renderNumberLineups() {
+  const dirty = unsaved.has("numbers");
+  const ready = [...numbers.moves.values()].filter((plan) => plan.changes > 0 && !plan.conflicts).length;
+  $("#organizeAllBtn").disabled = dirty || !ready;
+  $("#numbersLineupsNote").textContent = dirty ? "Save first. Nothing moves until you organize a lineup." : "Nothing moves until you organize a lineup. New channels already use the saved numbers.";
+  setHtml($("#numbersLineups"), state.playlists.map((pl) => {
+    const plan = numbers.moves.get(pl.id);
+    let sub = "Checking…", tone = "";
+    if (!organizable(pl)) sub = "Numbers protected, stays as it is";
+    else if (plan?.error) { sub = plan.error; tone = "bad"; }
+    else if (plan) {
+      sub = [plan.changes ? `${plural(plan.changes, "channel")} would move` : "In order", plan.conflicts && `${plural(plan.conflicts, "conflict")} to solve`, plan.review && `${plan.review} without a place`].filter(Boolean).join(", ");
+      if (plan.changes) tone = "wait";
+    }
+    return listRow({ title: escapeHtml(pl.title), sub: escapeHtml(sub), tone, cls: "organize-lineup", attrs: `data-id="${escapeHtml(pl.id)}"${organizable(pl) && !dirty ? "" : " disabled"}` });
+  }).join(""));
+}
+
+function renderNumbers() {
+  if (!numbers.plan) return;
+  numbers.plan.blocks.sort((a, b) => a.from - b.from);
+  const rows = numbers.preview?.plan || [];
+  const byNumber = new Map(rows.filter((row) => row.proposed).map((row) => [Number(row.proposed), row]));
+  $("#numberBlocks").innerHTML = planParts().map((part) => {
+    const problem = rangeProblem(part) || (part.name.trim() ? "" : "Needs a name.");
+    const own = rows.filter((row) => row.tierId === part.id);
+    let cells = "", taken = 0;
+    if (!problem) for (let n = part.from; n <= part.to && n < part.from + 200; n++) {
+      const row = byNumber.get(n);
+      const kind = !row ? "" : row.tierId === part.id ? "own" : row.tierId === "local" ? "local" : "other";
+      if (row && kind !== "own") taken++;
+      cells += `<i${kind ? ` class="${kind}" title="${escapeHtml(`${n} ${row.title}`)}"` : ""}></i>`;
+    }
+    const room = part.to - part.from + 1 - taken;
+    const takes = part.id === "local" ? "Antenna number: channel 9 is " + (Math.floor(part.from / 100) * 100 + 9)
+      : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
+    return `<div class="row"><button type="button" class="row-main number-block" data-id="${escapeHtml(part.id)}">
+      <span class="row-text"><strong>${escapeHtml(part.name || "New block")}</strong><small${problem ? ' class="tone-bad"' : ""}>${escapeHtml(problem || takes)}</small><span class="number-cells" aria-hidden="true">${cells}</span></span>
+      <span class="number-range"><b>${part.from || "?"}–${part.to || "?"}</b><small${own.length >= room && !problem && part.id !== "local" ? ' class="tone-wait"' : ""}>${!numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`}</small></span></button></div>`;
+  }).join("") + `<div class="row"><button type="button" class="row-main" id="addNumberBlock"><span class="row-text"><strong>Add a block</strong></span></button></div>`;
+
+  const left = rows.filter((row) => row.status === "review" || row.status === "conflict");
+  const orphans = Object.keys(NUMBER_TYPES).filter((type) => !numbers.plan.blocks.some((block) => block.types.includes(type)));
+  $("#numbersLeft").innerHTML = [
+    orphans.length ? `<p class="page-status tone-wait">No block takes ${escapeHtml(orphans.map((type) => NUMBER_TYPES[type]).join(", "))}.</p>` : "",
+    left.length ? `<div class="numbers-head"><h3>Without a place</h3></div><p class="page-status">These keep the number they have. Choose a block to give them one.</p><div class="list">${left.map((row) => `<div class="row"><div class="row-main"><span class="row-number">${escapeHtml(row.old || "–")}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.reason.replace(/^Invalid [\w ]+: /, "").replace(/^./, (c) => c.toUpperCase()))}</small></span></div>${row.market || row.category === "local" ? "" : `<select class="place-channel" data-title="${escapeHtml(row.title)}" aria-label="Block for ${escapeHtml(row.title)}"><option value="">Choose</option>${numbers.plan.blocks.map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.name)}</option>`).join("")}</select>`}</div>`).join("")}</div>` : ""
+  ].join("");
+  renderNumberLineups();
+  renderBlockResult();
+}
+
+const openBlock = () => numbers.openId === "local" ? { id: "local", name: "Locals", ...numbers.plan.locals } : numbers.plan.blocks.find((block) => block.id === numbers.openId);
+
+function openBlockSheet(id) {
+  numbers.openId = id;
+  const block = openBlock();
+  const local = id === "local";
+  $("#blockName").value = block.name;
+  $("#blockFrom").value = block.from || "";
+  $("#blockTo").value = block.to || "";
+  for (const part of ["#blockNameField", "#blockContents", "#blockMenu"]) $(part).classList.toggle("hidden", local);
+  if (!local) {
+    $("#blockTypes").innerHTML = Object.entries(NUMBER_TYPES).map(([type, name]) => `<label class="chip"><input type="checkbox" value="${type}"${block.types.includes(type) ? " checked" : ""}>${escapeHtml(name)}</label>`).join("");
+    const names = new Map(state.playlists.flatMap((pl) => (pl.playlist_items || []).filter((item) => !item.metadata?.radio).map((item) => [item.title.toLowerCase(), item.title])));
+    $("#blockPickNames").innerHTML = [...names.values()].sort((a, b) => a.localeCompare(b)).map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+    $("#blockPickInput").value = "";
+  }
+  renderBlockResult();
+  $("#blockSheet").showModal();
+  $("#blockSheet .sheet-body").scrollTop = 0;
+  (local || block.name ? $("#blockSheetTitle") : $("#blockName")).focus();
+}
+
+function renderBlockResult() {
+  const block = numbers.openId && openBlock();
+  if (!block) return;
+  $("#blockSheetTitle").textContent = block.name || "New block";
+  const problem = rangeProblem(block);
+  const shared = problem ? [] : planParts().filter((other) => other.id !== block.id && !rangeProblem(other) && other.from <= block.to && other.to >= block.from).map((other) => other.name);
+  $("#blockNote").className = `field-help${problem ? " error" : ""}`;
+  $("#blockNote").textContent = problem || (block.id === "local" ? "Each local gets the hundred plus its antenna channel. Puerto Rico locals start at 50. Nothing else can take a number a local has."
+    : shared.length ? `Shares numbers with ${shared.join(", ")}. ${shared.includes("Locals") ? "Locals keep theirs; this block uses the free ones." : "Each channel takes a free one, so none is used twice."}` : "");
+  if (block.id !== "local") $("#blockPicks").innerHTML = block.picks.map((name, at) => `<button type="button" class="chip" data-pick="${at}" aria-label="Take out ${escapeHtml(name)}">${escapeHtml(name)} <span aria-hidden="true">×</span></button>`).join("");
+  const rows = (numbers.preview?.plan || []).filter((row) => /^\d{4}$/.test(row.proposed) && (row.tierId === block.id || (Number(row.proposed) >= block.from && Number(row.proposed) <= block.to)));
+  const lineup = $("#numbersLineup").selectedOptions[0]?.textContent;
+  $("#blockSheetStatus").textContent = problem ? "" : `${block.from}–${block.to}`;
+  $("#blockResultTitle").textContent = lineup ? `In ${lineup}` : "";
+  $("#blockResult").innerHTML = rows.map((row) => {
+    const own = row.tierId === block.id;
+    const note = !own ? (row.tierId === "local" ? "Local" : planParts().find((other) => other.id === row.tierId)?.name || "Keeps this number")
+      : row.locked ? "Number set by hand" : row.old && row.old !== row.proposed ? `Now ${row.old}` : "";
+    return `<div class="row${own ? "" : " is-dim"}"><div class="row-main"><span class="row-number">${escapeHtml(row.proposed)}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(note)}</small></span></div></div>`;
+  }).join("") || (lineup ? `<p class="list-empty">No channels here yet.</p>` : "");
+}
+
+function addPick(block, title) {
+  const name = title.trim();
+  if (!name) return;
+  const same = (other) => other.toLowerCase() === name.toLowerCase();
+  for (const other of numbers.plan.blocks) other.picks = other.picks.filter((pick) => !same(pick));
+  block.picks.push(name);
+  numberPlanChanged();
+}
+
+$("#numberBlocks").addEventListener("click", (event) => {
+  const row = event.target.closest(".number-block");
+  if (row) return openBlockSheet(row.dataset.id);
+  if (!event.target.closest("#addNumberBlock")) return;
+  // Starts after the last block, at a round number.
+  const last = Math.max(numbers.plan.locals.to, ...numbers.plan.blocks.map((block) => block.to || 0));
+  const from = Math.min(9900, Math.ceil((last + 1) / 100) * 100);
+  const id = `b${Date.now().toString(36)}`;
+  numbers.plan.blocks.push({ id, name: "", from, to: from + 49, types: [], picks: [] });
+  numberPlanChanged();
+  openBlockSheet(id);
+});
+$("#numbersLeft").addEventListener("change", (event) => {
+  const block = numbers.plan.blocks.find((entry) => entry.id === event.target.value);
+  if (block) addPick(block, event.target.dataset.title);
+});
+$("#numbersLineup").addEventListener("change", () => { numbers.preview = null; renderNumbers(); previewNumbers(); });
+$("#blockForm").addEventListener("input", (event) => {
+  if (event.target.id === "blockPickInput") return;
+  const target = numbers.openId === "local" ? numbers.plan.locals : openBlock();
+  target.from = Number($("#blockFrom").value);
+  target.to = Number($("#blockTo").value);
+  if (numbers.openId !== "local") {
+    target.name = $("#blockName").value;
+    target.types = $$("#blockTypes input:checked").map((input) => input.value);
+  }
+  numberPlanChanged();
+});
+$("#blockPickAdd").addEventListener("click", () => { addPick(openBlock(), $("#blockPickInput").value); $("#blockPickInput").value = ""; $("#blockPickInput").focus(); });
+$("#blockPickInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); $("#blockPickAdd").click(); } });
+$("#blockPicks").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-pick]");
+  if (!chip) return;
+  openBlock().picks.splice(Number(chip.dataset.pick), 1);
+  numberPlanChanged();
+});
+$("#blockDeleteBtn").addEventListener("click", () => {
+  closeMenus();
+  const block = openBlock();
+  if (!confirm(`Delete ${block.name || "this block"}? Its channels go to other blocks that take their type.`)) return;
+  numbers.plan.blocks = numbers.plan.blocks.filter((other) => other !== block);
+  $("#blockSheet").close();
+  numberPlanChanged();
+});
+$("#blockSheet").addEventListener("pointerdown", (event) => { if (event.target.id === "blockSheet") { event.preventDefault(); event.target.close(); } });
+$("#blockSheet").addEventListener("close", () => { numbers.openId = null; });
+
+$("#saveNumbersBtn").addEventListener("click", async (event) => {
+  const wrong = planParts().find((part) => rangeProblem(part) || !part.name.trim());
+  if (wrong) { showToast(`${wrong.name || "The new block"}: ${rangeProblem(wrong) || "give it a name."}`, "warning"); return; }
+  event.target.disabled = true;
+  try {
+    numbers.plan = (await api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify({ plan: numbers.plan }) })).plan;
+    setUnsaved("numbers", false);
+    renderNumbers();
+    showToast("Numbers saved. Organize a lineup to use them.", "success");
+    await countNumberMoves();
+  } catch (error) { showToast(error.message, "error"); }
+  finally { event.target.disabled = false; }
+});
+$("#resetNumbersBtn").addEventListener("click", () => {
+  closeMenus();
+  if (!numbers.defaults || !confirm("Go back to the standard blocks? Nothing is saved until you press Save.")) return;
+  numbers.plan = structuredClone(numbers.defaults);
+  numberPlanChanged();
+});
+$("#numbersLineups").addEventListener("click", (event) => {
+  const row = event.target.closest(".organize-lineup");
+  if (!row || row.disabled) return;
+  state.selectedStudioPlaylistId = row.dataset.id;
+  openBulkNumbering(row.dataset.id);
+  document.querySelector("dialog.bulk-numbering-dialog")?.addEventListener("close", () => { if (currentView === "numbers" && !unsaved.has("numbers")) { countNumberMoves(); previewNumbers(); } });
+});
+$("#organizeAllBtn").addEventListener("click", async (event) => {
+  const ready = state.playlists.filter((pl) => { const plan = numbers.moves.get(pl.id); return plan?.changes > 0 && !plan.conflicts; });
+  const total = ready.reduce((sum, pl) => sum + numbers.moves.get(pl.id).changes, 0);
+  if (!ready.length || !confirm(`Move ${plural(total, "channel")} in ${ready.map((pl) => pl.title).join(", ")}? Their numbers change on every TV that uses them. This can't be undone with one tap.`)) return;
+  event.target.disabled = true;
+  const failed = [];
+  let sentTo = 0;
+  for (const pl of ready) {
+    try {
+      // Applies exactly what was counted: the Worker refuses if the lineup or the plan changed since.
+      await numberingApi(pl.id, { token: numbers.moves.get(pl.id).token, apply: true, acknowledgeReview: true });
+      sentTo += (await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" })).totalDevices || 0;
+    } catch (error) { failed.push(`${pl.title}: ${error.message}`); }
+  }
+  await loadPlaylists();
+  showToast(failed.length ? failed.join(" ") : `${plural(ready.length, "lineup")} organized and sent to ${plural(sentTo, "TV")}.`, failed.length ? "error" : "success");
+  await Promise.all([countNumberMoves(), previewNumbers()]);
+});
 
 async function openBulkNumbering(playlistId) {
   const playlist = state.playlists.find((p) => p.id === playlistId);

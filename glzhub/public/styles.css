@@ -2972,7 +2972,7 @@ fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line)
   .channel-item-row, .pairing-request { flex-direction: column; align-items: stretch; }
 }
 @media (min-width: 769px) {
-  .lineup-picker { display: none; }
+  #studioLineupPicker { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -3059,3 +3059,26 @@ button.field:not(:disabled):hover, .sheet-more > summary:hover { background: col
   dialog.sheet { height: 100dvh; margin: 0; border: 0; border-radius: 0; }
 }
 .toast[popover] { right: auto; bottom: auto; margin: 0; color: var(--text-main); }
+
+/* Channels → Numbers */
+.number-block .row-text { flex: 1 1 auto; }
+.number-cells { display: flex; gap: 1px; height: 8px; margin-top: 8px; border-radius: 3px; overflow: hidden; }
+.number-cells:empty { display: none; }
+.number-cells i { flex: 1 1 0; min-width: 0; background: var(--line-strong); }
+.number-cells .own { background: var(--accent); }
+.number-cells .local, .number-key .local { background: #e8703a; }
+.number-cells .other, .number-key .other { background: var(--text-muted); }
+#numbersView .lineup-picker { display: block; max-width: 420px; }
+.number-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.number-key i { width: 12px; height: 8px; border-radius: 2px; background: var(--line-strong); }
+.number-key i:not(:first-child) { margin-left: 10px; }
+.number-key .own { background: var(--accent); }
+.number-range { flex: 0 0 auto; min-width: 104px; text-align: right; font-variant-numeric: tabular-nums; }
+.number-range small { display: block; color: var(--text-muted); font-size: 13px; }
+.numbers-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 28px 0 8px; }
+.numbers-head h3 { margin: 0; font-size: 17px; }
+.row.is-dim { opacity: 0.6; }
+.place-channel { flex: 0 0 auto; width: auto; max-width: 46%; margin-right: 12px; }
+#blockPicks:empty { display: none; }
+button.chip { background: none; cursor: pointer; }
+.field-join input { flex: 1; min-width: 0; }

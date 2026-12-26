@@ -17,6 +17,9 @@ import {
   validatePlaylistNumberBatch,
   type BulkMetaOverride,
   type BulkNumberingPlanMode,
+  defaultNumberPlan,
+  normalizeNumberPlan,
+  type NumberPlan,
   type PlaylistNumberingPolicy
 } from "./channel-numbering";
 export {
@@ -1994,13 +1997,43 @@ async function completeEmbeddedItems(env: Env, playlist: Record<string, unknown>
   }
 }
 
+/** The owner's number plan, or null while they use the standard ranges. */
+async function loadNumberPlan(env: Env, ownerId: string): Promise<NumberPlan | null> {
+  const rows = await supabaseJson(
+    env,
+    `/rest/v1/hub_settings?key=eq.${encodeURIComponent(`channel_number_plan:${ownerId}`)}&select=value&limit=1`
+  ) as Array<{ value?: unknown }>;
+  return rows?.[0]?.value ? normalizeNumberPlan(rows[0].value) : null;
+}
+
+async function getNumberPlanHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const saved = await loadNumberPlan(env, user.id);
+  return json({ plan: saved ?? defaultNumberPlan(), standard: !saved, defaults: defaultNumberPlan() });
+}
+
+/** Saves the plan. No channel moves until its lineup is organized. */
+async function saveNumberPlanHandler(request: Request, env: Env): Promise<Response> {
+  const user = await adminUser(request, env);
+  const plan = normalizeNumberPlan((await body(request)).plan);
+  await supabaseJson(env, "/rest/v1/hub_settings?on_conflict=key&select=key", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify({ key: `channel_number_plan:${user.id}`, value: plan, updated_at: new Date().toISOString() })
+  });
+  return json({ ok: true, plan });
+}
+
 async function numberingPlaylist(env: Env, playlistId: string, ownerId: string): Promise<Record<string, unknown> | undefined> {
   const playlists = await supabaseJson(
     env,
     `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${encodeURIComponent(ownerId)}&select=*,playlist_items(*),item_count:playlist_items(count)`
   ) as Record<string, unknown>[];
   const playlist = playlists[0];
-  if (playlist) await completeEmbeddedItems(env, playlist);
+  if (playlist) {
+    await completeEmbeddedItems(env, playlist);
+    playlist.number_plan = await loadNumberPlan(env, ownerId);
+  }
   return playlist;
 }
 
@@ -2395,13 +2428,18 @@ async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: Execution
     });
   }
 
+  // The Numbers page previews a plan before it is saved; applying always uses the saved one.
+  const numberPlan = input.numberPlan && input.apply !== true
+    ? normalizeNumberPlan(input.numberPlan)
+    : await loadNumberPlan(env, user.id);
   const preserveExisting = policy === "curated";
   const tPlanStart = Date.now();
   const plan = planBulkNumbering(items, overrides as Record<string, unknown>, {
     planMode,
     lockOverrides: lockOverrides as Record<string, boolean>,
     metaOverrides: metaOverrides as Record<string, BulkMetaOverride>,
-    preserveExisting
+    preserveExisting,
+    numberPlan
   });
   const planMs = Date.now() - tPlanStart;
 
@@ -2484,7 +2522,7 @@ async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: Execution
       Object.hasOwn(metaOverrideMap, row.id)
   ).length;
 
-  const tiers = summarizeTierUtilization(plan);
+  const tiers = summarizeTierUtilization(plan, numberPlan);
 
   if (input.apply !== true) {
     return json({
@@ -2806,7 +2844,8 @@ async function importPlaylistItems(request: Request, env: Env, ctx: ExecutionCon
     batchStats = prepareBatchChannelNumbers(imported, existing, {
       policy,
       autoNumberMissing: input.autoNumberMissing === true,
-      stripProviderCollisions: true
+      stripProviderCollisions: true,
+      numberPlan: playlist.number_plan as NumberPlan | null
     });
   }
   validatePlaylistNumberBatch(imported, existing);
@@ -4592,6 +4631,7 @@ async function addPoolChannelsToPlaylistsHandler(
 
   const origin = new URL(request.url).origin;
   const autoNumber = input.autoNumber === true;
+  const numberPlan = await loadNumberPlan(env, user.id);
   const summary: {
     playlistId: string;
     title: string;
@@ -4687,7 +4727,8 @@ async function addPoolChannelsToPlaylistsHandler(
       policy,
       autoNumberMissing: shouldAutoNumberPool,
       stripProviderCollisions: true,
-      isExternalPoolSource: (row) => Boolean(channelMetadata(row).pool_source_id)
+      isExternalPoolSource: (row) => Boolean(channelMetadata(row).pool_source_id),
+      numberPlan
     });
     validatePlaylistNumberBatch(toInsert, existing);
 
@@ -7376,6 +7417,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (adminMovie && request.method === "DELETE") return deleteMovie(request, env, adminMovie[1]);
 
   if (path === "/api/v1/admin/export-m3u-url" && request.method === "POST") return createExternalM3uUrl(request, env);
+  if (path === "/api/v1/admin/number-plan" && request.method === "GET") return getNumberPlanHandler(request, env);
+  if (path === "/api/v1/admin/number-plan" && request.method === "PUT") return saveNumberPlanHandler(request, env);
   if (path === "/api/v1/admin/playlists" && request.method === "GET") return listPlaylists(request, env);
   if (path === "/api/v1/admin/epg/fetch" && request.method === "GET") return fetchGuidePreview(request, env);
   if (path === "/api/v1/admin/epg/proxy" && request.method === "GET") return proxyRawEpgStream(request, env);

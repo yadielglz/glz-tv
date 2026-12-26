@@ -305,6 +305,14 @@
               </div>
             </details>
           </div>
+          <div class="view-actions hidden" data-actions-for="numbers">
+            <details class="menu">
+              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+              <div class="menu-list">
+                <button id="resetNumbersBtn" type="button">Go back to the standard blocks</button>
+              </div>
+            </details>
+          </div>
           <div class="view-actions hidden" data-actions-for="events">
             <button id="browseProviderStreamsBtn" type="button" class="primary">Add</button>
             <details class="menu">
@@ -354,6 +362,7 @@
         <div class="tabs hidden" role="tablist" aria-label="Channels" data-tabs-for="channels">
           <button type="button" class="tab" role="tab" data-view="studio" id="studioTabLineups">Lineups</button>
           <button type="button" class="tab" role="tab" data-view="epg" id="studioTabEpg">Guide</button>
+          <button type="button" class="tab" role="tab" data-view="numbers">Numbers</button>
           <button type="button" class="tab" role="tab" data-view="events">Events</button>
           <button type="button" class="tab" role="tab" data-view="pool" id="studioTabPool">Source</button>
         </div>
@@ -801,6 +810,22 @@
         </dialog>
 
         <!-- Live Event Channels View -->
+        <section id="numbersView" class="hidden">
+          <p class="page-status">Which numbers each kind of channel gets. Locals go first and keep their antenna number; the rest fills the free numbers around them.</p>
+          <label class="lineup-picker">Shown with <select id="numbersLineup"></select></label>
+          <p class="number-key field-help" aria-hidden="true"><i class="own"></i>In use <i class="local"></i>A local <i class="other"></i>Another channel <i></i>Free</p>
+          <div id="numberBlocks" class="list"></div>
+          <div id="numbersLeft"></div>
+          <div class="numbers-head"><h3>Your lineups</h3><button id="organizeAllBtn" type="button" class="primary" disabled>Organize all</button></div>
+          <p id="numbersLineupsNote" class="page-status"></p>
+          <div id="numbersLineups" class="list"></div>
+          <div class="save-bar hidden" id="numbersSaveBar">
+            <span>Unsaved changes</span>
+            <button type="button" class="secondary" data-discard>Discard</button>
+            <button type="button" class="primary" id="saveNumbersBtn">Save</button>
+          </div>
+        </section>
+
         <section id="eventsView" class="hidden">
 
           <div class="device-toolbar events-toolbar">
@@ -1139,6 +1164,43 @@
         <button type="button" class="secondary" data-discard>Discard</button>
         <button type="submit" class="primary" id="saveDeviceSyncBtn">Save</button>
       </footer>
+    </form>
+  </dialog>
+
+  <dialog id="blockSheet" class="sheet" aria-labelledby="blockSheetTitle">
+    <form id="blockForm" method="dialog">
+      <header class="sheet-head">
+        <button type="submit" class="icon-button" aria-label="Close" title="Close"><svg class="icon"><use href="#icon-close"/></svg></button>
+        <div><h2 id="blockSheetTitle" tabindex="-1"></h2><p id="blockSheetStatus"></p></div>
+        <details class="menu" id="blockMenu">
+          <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
+          <div class="menu-list">
+            <button type="button" id="blockDeleteBtn" class="danger">Delete this block</button>
+          </div>
+        </details>
+      </header>
+      <div class="sheet-body">
+        <div class="fields">
+          <label class="field" id="blockNameField"><span>Name</span><input id="blockName" maxlength="40" placeholder="Sports Main" autocomplete="off"></label>
+          <label class="field"><span>First number</span><input id="blockFrom" type="number" inputmode="numeric" min="1000" max="9999"></label>
+          <label class="field"><span>Last number</span><input id="blockTo" type="number" inputmode="numeric" min="1000" max="9999"></label>
+        </div>
+        <p id="blockNote" class="field-help"></p>
+        <div id="blockContents">
+          <h3 class="sheet-title">What goes here</h3>
+          <div class="fields">
+            <div class="field stack" role="group" aria-label="Types"><span>Every channel of these types<small>If two blocks take the same type, the lower numbers fill up first</small></span><div id="blockTypes" class="chips"></div></div>
+            <div class="field stack"><span id="blockPicksLabel">These channels first<small>In this order, whatever their type. Tap one to take it out</small></span>
+              <div id="blockPicks" class="chips"></div>
+              <div class="field-join"><input id="blockPickInput" list="blockPickNames" placeholder="ESPN" aria-labelledby="blockPicksLabel" autocomplete="off"><button type="button" id="blockPickAdd" class="secondary">Add</button></div>
+              <datalist id="blockPickNames"></datalist>
+            </div>
+          </div>
+        </div>
+        <h3 class="sheet-title" id="blockResultTitle"></h3>
+        <div id="blockResult" class="list"></div>
+      </div>
+      <footer class="sheet-save"><span></span><button type="submit" class="primary">Done</button></footer>
     </form>
   </dialog>
 

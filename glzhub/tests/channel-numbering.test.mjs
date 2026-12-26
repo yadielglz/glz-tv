@@ -19,7 +19,9 @@ const {
   lookupLocalStation: lookup,
   resolvePlaylistNumberingPolicy: resolvePolicy,
   prepareBatchChannelNumbers: prepareBatch,
-  summarizeTierUtilization: summarizeTiers
+  summarizeTierUtilization: summarizeTiers,
+  defaultNumberPlan,
+  normalizeNumberPlan
 } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 
 const item = (id, number, extra = {}) => ({ id, metadata: { tvg_chno: number, ...extra } });
@@ -250,12 +252,17 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   ];
   const playlist = { id: playlistId, title: 'Atlanta', playlist_items: items.slice(0, 1), item_count: [{ count: 2 }] };
   const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SECRET_KEY: 'test', SUPABASE_PUBLISHABLE_KEY: 'test' };
-  let saved, approved;
+  let saved, approved, numberPlan;
   const background = [];
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname === '/auth/v1/user') return Response.json({ id: 'owner' });
     if (pathname === '/rest/v1/playlists') return Response.json([playlist]);
+    if (pathname === '/rest/v1/hub_settings') {
+      if (init.method === 'POST') numberPlan = JSON.parse(init.body);
+      else assert.equal(searchParams.get('key'), 'eq.channel_number_plan:owner');
+      return Response.json(numberPlan ? [numberPlan] : []);
+    }
     if (pathname === '/rest/v1/playlist_items') {
       if (init.method === 'PATCH') {
         saved = JSON.parse(init.body);
@@ -297,6 +304,18 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
   await request('/' + playlistId + '/items/02', edit, 'PATCH');
   assert.equal(saved.metadata.tvg_chno, '1147');
   assert.equal(saved.metadata.numbering_title, undefined);
+  // The owner's number plan: a draft only previews, a saved one is what gets applied and what single channels follow.
+  const planUrl = '/../number-plan';
+  assert.equal((await request(planUrl, undefined, 'GET')).standard, true);
+  const draft = { locals: { from: 1201, to: 1269 }, blocks: [] };
+  assert.equal((await request(bulk, { numberPlan: draft })).plan.find((row) => row.id === '02').proposed, '1211');
+  assert.equal((await request(bulk, { numberPlan: draft, apply: true, token: preview.token })).updated, 1);
+  assert.equal(approved.p_updates[0].number, '1111');
+  await request(planUrl, { plan: draft }, 'PUT');
+  assert.equal(numberPlan.key, 'channel_number_plan:owner');
+  assert.equal((await request(bulk, {})).plan.find((row) => row.id === '02').proposed, '1211');
+  assert.equal((await request('/' + playlistId + '/number-preview', { itemId: '02', title: edit.title, metadata: { numbering_mode: 'auto', numbering_reset: true } })).channelNumber, '1247');
+  numberPlan = null;
   playlist.title = 'GLZ-MAIN-LIST';
   items[0].metadata = { group: 'Entertainment', tvg_chno: '1200' };
   items[1].title = 'A&E (East) US';
@@ -311,4 +330,69 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
     { id: '03', number: '1202', mode: 'auto' }
   ]);
   await Promise.all(background);
+});
+
+// ── The owner's number plan (Hub → Channels → Numbers) ──
+const block = (id, from, to, types, picks = []) => ({ id: id.toLowerCase().replaceAll(' ', '-'), name: id, from, to, types, picks });
+const named = (title, group, extra = {}) => ({ id: title, title, position: 0, metadata: { group, ...extra } });
+const numbersOf = (rows) => Object.fromEntries(rows.map((row) => [row.id, row.proposed]));
+
+test('number plan: locals go first and overlapping blocks fill the numbers around them', () => {
+  const numberPlan = normalizeNumberPlan({
+    locals: { from: 1101, to: 1169 },
+    blocks: [block('Sports Main', 1121, 1134, ['sports'], ['ESPN', 'ESPN 2']), block('Basic', 1134, 1137, ['entertainment']), block('More', 1200, 1249, ['entertainment'])]
+  });
+  const items = [
+    named('FS1', 'Sports'), named('ESPN2 (East) US', 'Sports'), named('ESPN', 'Sports'),
+    named('TNT', 'Entertainment'), named('AMC', 'Entertainment'), named('TBS', 'Entertainment'), named('FX', 'Entertainment'),
+    named('Telemundo 22', 'Local TPA', { ota_major_channel: 22 }), named('FOX 35', 'Local MCO'), named('ABC 9', 'Local MCO'),
+    named('Nick', 'Kids', { tvg_chno: '1123' })
+  ];
+  const rows = plan(items, {}, { numberPlan });
+  const got = numbersOf(rows);
+  assert.deepEqual([got['ABC 9'], got['Telemundo 22'], got['FOX 35']], ['1109', '1122', '1135']);
+  // 1122 is a local's and 1123 belongs to a channel no block takes, so ESPN 2 goes on to 1124.
+  assert.deepEqual([got.ESPN, got['ESPN2 (East) US'], got.FS1], ['1121', '1124', '1125']);
+  assert.equal(got.Nick, '1123');
+  assert.equal(rows.find((row) => row.id === 'Nick').status, 'review');
+  // Basic has 1134, 1136 and 1137 around FOX 35; the fourth channel goes to the next block of its type.
+  assert.deepEqual([got.TNT, got.AMC, got.TBS, got.FX].sort(), ['1134', '1136', '1137', '1200']);
+  assert.equal(new Set(Object.values(got)).size, items.length);
+
+  const use = Object.fromEntries(summarizeTiers(rows, numberPlan).map((part) => [part.id, [part.used, part.capacity]]));
+  // Sports Main has 14 numbers, less the local's 1122, Nick's 1123 and the 1134 that Basic uses.
+  assert.deepEqual(use, { local: [3, 69], 'sports-main': [3, 11], basic: [3, 3], more: [1, 50] });
+
+  const moved = items.map((entry) => ({ ...entry, metadata: { ...entry.metadata, tvg_chno: got[entry.id] } }));
+  assert.ok(plan(moved, {}, { numberPlan }).every((row) => row.old === row.proposed));
+});
+
+test('number plan: hand-set numbers stay, a full block says so, and new channels follow the plan', () => {
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1101, to: 1169 }, blocks: [block('Tiny', 1500, 1501, ['sports'])] });
+  const locked = { ...named('YES', 'Sports'), metadata: { group: 'Sports', tvg_chno: '1500', number_locked: true } };
+  const rows = plan([locked, named('ESPN', 'Sports'), named('FS1', 'Sports')], {}, { numberPlan });
+  assert.equal(numbersOf(rows).YES, '1500');
+  assert.equal(rows.filter((row) => row.proposed === '1501').length, 1);
+  assert.match(rows.find((row) => row.status === 'review').reason, /Tiny is full/);
+
+  const playlist = { title: 'Lobby', numbering_policy: 'regional', number_plan: numberPlan };
+  assert.equal(assignForPlaylist(playlist, { numbering_mode: 'auto', group: 'Sports', numbering_title: 'ESPN' }, [locked]).tvg_chno, '1501');
+  assert.throws(() => assignForPlaylist(playlist, { numbering_mode: 'auto', group: 'Kids', numbering_title: 'Nick' }, []), /no block takes kids/);
+  const incoming = [named('ESPN', 'Sports')];
+  prepareBatch(incoming, [locked], { policy: 'regional', autoNumberMissing: true, stripProviderCollisions: true, numberPlan });
+  assert.equal(incoming[0].metadata.tvg_chno, '1501');
+});
+
+test('number plan: the standard blocks give what the fixed ranges gave, and a bad plan is refused', () => {
+  const items = [named('ESPN', 'Sports'), named('TNT', 'Entertainment'), named('CNN', 'News'), named('FOX 35', 'Local MCO'), named('HBO', 'Premium'), named('Nick', 'Kids')];
+  assert.deepEqual(numbersOf(plan(items, {}, { numberPlan: defaultNumberPlan() })), numbersOf(plan(items)));
+  const locals = { from: 1101, to: 1169 };
+  assert.throws(() => normalizeNumberPlan({ locals: { from: 1101, to: 1269 }, blocks: [] }), /within one hundred/);
+  assert.throws(() => normalizeNumberPlan({ locals, blocks: [block('A', 1300, 1200, [])] }), /higher than the last/);
+  assert.throws(() => normalizeNumberPlan({ locals, blocks: [block('A', 99, 1200, [])] }), /four digits/);
+  assert.throws(() => normalizeNumberPlan({ locals, blocks: [block('', 1200, 1210, [])] }), /name/);
+  const clean = normalizeNumberPlan({ locals, blocks: [block('A', 1200, 1210, ['sports', 'local', 'x'], ['ESPN', 'espn'], 1), { ...block('A', 1300, 1310, []), picks: ['ESPN'] }] });
+  assert.deepEqual(clean.blocks[0].types, ['sports']);
+  assert.deepEqual(clean.blocks.map((entry) => entry.picks), [['ESPN'], []]);
+  assert.notEqual(clean.blocks[0].id, clean.blocks[1].id);
 });
