@@ -396,3 +396,46 @@ test('number plan: the standard blocks give what the fixed ranges gave, and a ba
   assert.deepEqual(clean.blocks.map((entry) => entry.picks), [['ESPN'], []]);
   assert.notEqual(clean.blocks[0].id, clean.blocks[1].id);
 });
+
+test('number plan: a group of your own gets a block, and moving a channel to another group moves its number', () => {
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1101, to: 1169 }, blocks: [
+    block('Basic', 1200, 1249, ['entertainment']),
+    { ...block('Premium Ent', 1300, 1309, []), groups: ['Premium Entertainment'] },
+    block('Movies', 1400, 1449, ['premium'])
+  ] });
+  // Numbered before as entertainment, then put in the new group.
+  const hbo = named('HBO', 'premium  entertainment', { tvg_chno: '1201', numbering_mode: 'auto', numbering_category: 'entertainment' });
+  const tnt = named('TNT', 'Entertainment', { tvg_chno: '1200', numbering_mode: 'auto', numbering_category: 'entertainment' });
+  assert.deepEqual(numbersOf(plan([hbo, tnt], {}, { numberPlan })), { HBO: '1300', TNT: '1200' });
+
+  // Without a block for the group, its name still says more than the type saved before.
+  const noGroup = normalizeNumberPlan({ ...numberPlan, blocks: numberPlan.blocks.map((entry) => ({ ...entry, groups: [] })) });
+  const moved = plan([hbo], {}, { numberPlan: noGroup })[0];
+  assert.deepEqual([moved.proposed, moved.inferredMeta.numbering_category], ['1400', 'premium']);
+
+  // A type somebody chose comes first, and one saved earlier still helps where the group says nothing.
+  const chosen = { ...hbo, metadata: { ...hbo.metadata, numbering_category_set: true } };
+  assert.equal(numbersOf(plan([chosen], {}, { numberPlan })).HBO, '1200');
+  assert.equal(numbersOf(plan([named('ION', 'US', { numbering_category: 'entertainment' })], {}, { numberPlan })).ION, '1200');
+  const picked = plan([hbo], {}, { numberPlan, metaOverrides: { [hbo.id]: { numbering_category: 'entertainment' } } })[0];
+  assert.deepEqual([picked.proposed, picked.inferredMeta.numbering_category_set], ['1200', true]);
+});
+
+test('number plan: the master, with locals of several cities, follows the plan and its locals keep their numbers', () => {
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1100, to: 1199 }, blocks: [block('Kids', 1110, 1119, ['kids']), block('Movies', 1200, 1249, ['premium'])] });
+  const items = [
+    named('NBC Orlando', 'Local MCO', { callsign: 'WESH-DT', tvg_chno: '1102' }),
+    named('CBS Orlando', 'Local MCO', { callsign: 'WKMG-DT', tvg_chno: '1106' }),
+    named('FOX Tampa Bay', 'Tampa Bay', { callsign: 'WTVT-DT', tvg_chno: '1313' }),
+    named('CBS', 'Local VA', { callsign: 'WTVR-DT', tvg_chno: '1706' }),
+    named('WAPA América', 'Local PR', { callsign: 'WAPAA', tvg_chno: '1110' }),
+    named('Boomerang', 'Kids', { tvg_chno: '1172' }),
+    named('HBO', 'Premium', { tvg_chno: '1402' })
+  ];
+  assert.deepEqual(numbersOf(plan(items, {}, { numberPlan })), {
+    'NBC Orlando': '1102', 'CBS Orlando': '1106', 'FOX Tampa Bay': '1313', CBS: '1706', 'WAPA América': '1110', Boomerang: '1111', HBO: '1200'
+  });
+  const added = plan([...items, named('FOX Miami', 'Local MIA', { callsign: 'WSVN-DT' })], {}, { numberPlan }).find((row) => row.title === 'FOX Miami');
+  assert.equal(added.status, 'review');
+  assert.match(added.reason, /several cities/);
+});

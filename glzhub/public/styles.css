@@ -3077,6 +3077,8 @@ button.field:not(:disabled):hover, .sheet-more > summary:hover { background: col
 .number-range small { display: block; color: var(--text-muted); font-size: 13px; }
 .numbers-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 28px 0 8px; }
 .numbers-head h3 { margin: 0; font-size: 17px; }
+#groupSpread.list { margin-top: 28px; }
+.group-spread .row-text > * { white-space: normal; }
 .row.is-dim { opacity: 0.6; }
 .place-channel { flex: 0 0 auto; width: auto; max-width: 46%; margin-right: 12px; }
 #blockPicks:empty { display: none; }

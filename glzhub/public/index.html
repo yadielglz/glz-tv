@@ -816,6 +816,7 @@
           <p class="number-key field-help" aria-hidden="true"><i class="own"></i>In use <i class="local"></i>A local <i class="other"></i>Another channel <i></i>Free</p>
           <div id="numberBlocks" class="list"></div>
           <div id="numbersLeft"></div>
+          <div id="groupSpread"></div>
           <div class="numbers-head"><h3>Your lineups</h3><button id="organizeAllBtn" type="button" class="primary" disabled>Organize all</button></div>
           <p id="numbersLineupsNote" class="page-status"></p>
           <div id="numbersLineups" class="list"></div>
@@ -1190,6 +1191,7 @@
           <h3 class="sheet-title">What goes here</h3>
           <div class="fields">
             <div class="field stack" role="group" aria-label="Types"><span>Every channel of these types<small>If two blocks take the same type, the lower numbers fill up first</small></span><div id="blockTypes" class="chips"></div></div>
+            <div class="field stack" id="blockGroupsField" role="group" aria-label="Groups"><span>Your own groups<small>Channels in these groups come here, whatever their type</small></span><div id="blockGroups" class="chips"></div></div>
             <div class="field stack"><span id="blockPicksLabel">These channels first<small>In this order, whatever their type. Tap one to take it out</small></span>
               <div id="blockPicks" class="chips"></div>
               <div class="field-join"><input id="blockPickInput" list="blockPickNames" placeholder="ESPN" aria-labelledby="blockPicksLabel" autocomplete="off"><button type="button" id="blockPickAdd" class="secondary">Add</button></div>
@@ -1997,7 +1999,7 @@
         <label>Guide ID<input id="itemTvgId" maxlength="120" placeholder="WKAQ.us"></label>
         <label>Number<select id="itemNumberingMode"><option value="preserve">Keep existing</option><option value="auto">Automatic</option><option value="manual">I set it</option></select></label>
         <label>Channel number<input id="itemTvgChno" maxlength="20" placeholder="Assigned on save"></label>
-        <label>Number range<select id="itemNumberingCategory"><option value="">By category</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
+        <label>Number range<select id="itemNumberingCategory"><option value="">By its group</option><option value="sports">Sports</option><option value="kids">Kids</option><option value="news">News &amp; Weather</option><option value="entertainment">Entertainment</option><option value="international">International</option><option value="latino">Latino</option><option value="premium">Premium</option><option value="music">Music</option></select></label>
         <label>Local market<select id="itemMarketCode"><option value="">By category</option><option value="MCO">Orlando</option><option value="PR">Puerto Rico</option><option value="TPA">Tampa Bay</option><option value="MIA">Miami</option><option value="ATL">Atlanta</option><option value="RIC">Richmond</option></select></label>
         <label>Antenna channel<input id="itemOtaMajor" type="number" min="1" max="99" placeholder="9"></label>
         <label>Antenna subchannel<input id="itemOtaMinor" type="number" min="1" max="99" placeholder="1"></label>
@@ -2005,6 +2007,7 @@
         <label><input id="itemNumberingReset" type="checkbox"> Give it a new number</label>
         <p id="itemNumberPreview" class="wide item-number-preview-box" role="status" aria-live="polite"></p>
         <label>Group<input id="itemGroup" maxlength="100" placeholder="Local / News / Sports"></label>
+        <label id="itemGroupEverywhereRow" class="check-card wide hidden"><input id="itemGroupEverywhere" type="checkbox"> <div><strong>Same group in every lineup</strong><small id="itemGroupEverywhereNote"></small></div></label>
         <label>Position<input id="itemPosition" type="number" value="0"></label>
         <label class="wide">Stream link<input id="itemMediaUrl" type="url" required placeholder="https://nbculocallive.akamaized.net/…/master.m3u8"></label>
         <label class="wide">Logo link<input id="itemTvgLogo" type="url" placeholder="https://static.epg.best/us/WKAQ.us.png"></label>
