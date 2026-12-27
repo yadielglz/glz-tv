@@ -11,8 +11,8 @@ android {
         applicationId "glz.tv.app"
         minSdk 24
         targetSdk 36
-        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(153825)
-        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.8.25")
+        versionCode providers.gradleProperty("releaseVersionCode").map { it.toInteger() }.getOrElse(153830)
+        versionName providers.gradleProperty("releaseVersionName").getOrElse("1.53.8.30")
         def isMobileBuild = providers.gradleProperty("mobileBuild").map { it.toBoolean() }.getOrElse(false)
         buildConfigField "boolean", "IS_MOBILE", isMobileBuild.toString()
         // Only TVs hide the system bars.
