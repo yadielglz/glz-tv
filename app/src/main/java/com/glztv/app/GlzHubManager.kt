@@ -12,8 +12,15 @@ import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
 
+/** This device has no login the Hub accepts: it was removed there, or its pairing was never finished. */
+class HubNotPairedException(spanish: Boolean) : IllegalStateException(
+    if (spanish) "Este dispositivo no está conectado a GLZ Hub. Conéctalo de nuevo en Ajustes."
+    else "This device isn't connected to GLZ Hub. Pair it again in Settings."
+)
+
 object GlzHubManager {
     const val HUB_URL = "https://glzhub.glztech.com"
+    const val MANAGED_PLAYLIST_URL = "$HUB_URL/api/v1/devices/playlist.m3u"
     const val INSTALLATION_ID = "hub_installation_id"
     const val DEVICE_TOKEN = "hub_device_token"
     const val PAIRING_CODE = "hub_pairing_code"
@@ -90,6 +97,13 @@ object GlzHubManager {
         !prefs.getString(DEVICE_TOKEN, null).isNullOrBlank() &&
             prefs.getString(PAIRING_CODE, null).isNullOrBlank()
 
+    /** The Hub's own channel list needs this device's login. Without one, say so instead of asking and failing. */
+    fun requirePairedFor(prefs: SharedPreferences, url: String) {
+        if (url == MANAGED_PLAYLIST_URL && !isEnrolled(prefs)) {
+            throw HubNotPairedException(prefs.getString(APP_LANGUAGE, "en") == "es")
+        }
+    }
+
     fun activeHubWeatherLocation(prefs: SharedPreferences): String? {
         if (!isEnrolled(prefs)) return null
         return prefs.getString(HUB_WEATHER_LOCATION, null)?.trim()?.takeIf(String::isNotBlank)
@@ -100,7 +114,7 @@ object GlzHubManager {
         url: String,
         headers: Map<String, String>
     ): Map<String, String> {
-        if (url != "$HUB_URL/api/v1/devices/playlist.m3u") return headers
+        if (url != MANAGED_PLAYLIST_URL) return headers
         val token = prefs.getString(DEVICE_TOKEN, null)?.takeIf(String::isNotBlank) ?: return headers
         return headers + ("Authorization" to "Bearer $token")
     }
@@ -165,6 +179,8 @@ object GlzHubManager {
         prefs: SharedPreferences,
         client: OkHttpClient
     ): String {
+        // A new code replaces this device's login, so a paired device would stop working until someone enters it.
+        check(!isEnrolled(prefs)) { "Already connected to GLZ Hub" }
         val payload = JSONObject()
             .put("installationId", installationId(prefs))
             .put("platform", enrollmentPlatform(prefs.getString(APP_TYPE, null), BuildConfig.IS_MOBILE))
@@ -205,6 +221,8 @@ object GlzHubManager {
         ).execute().use { response ->
             Triple(response.code, response.isSuccessful, response.body?.string().orEmpty())
         }
+        // A pairing started while this was on its way: the answer belongs to the old login, so it must not touch the new one.
+        if (prefs.getString(DEVICE_TOKEN, null) != token) return SyncResult(false, null, visibleApps(prefs))
         if (code == 401) {
             // A newly generated token is not recognized by /devices/config until
             // an administrator claims its enrollment. Keep pending credentials so

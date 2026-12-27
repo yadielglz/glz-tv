@@ -28,6 +28,7 @@ class PlaylistRepository(
         val sourceUrl = preferences.playlistUrl
         val existingCache = cached()
         if (!forceRefresh && existingCache != null) return existingCache
+        GlzHubManager.requirePairedFor(preferences.sharedPreferences, sourceUrl)
         val globalHeaders = preferences.requestHeaders
         val sourceHeaders = GlzHubManager.sourceRequestHeaders(
             preferences.sharedPreferences, sourceUrl, globalHeaders

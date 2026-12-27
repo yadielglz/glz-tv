@@ -48,7 +48,11 @@ class GlzSyncWorker(
         runCatching {
             GlzHubManager.sync(prefs, client)
             GlzHubManager.heartbeat(prefs, client)
-            PlaylistRepository(applicationContext, preferences, client).load(forceRefresh = true)
+            try {
+                PlaylistRepository(applicationContext, preferences, client).load(forceRefresh = true)
+            } catch (_: HubNotPairedException) {
+                // Retrying can't help until someone pairs it. The guide and app updates still can.
+            }
             EpgRepository(applicationContext, preferences, client).load(forceRefresh = true)
             val updateChannel = GithubUpdateManager.UpdateChannel.from(prefs.getString("update_channel", null))
             val phoneApp = DeviceFormFactor.updatesWithPhoneFile(applicationContext)

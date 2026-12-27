@@ -1017,10 +1017,12 @@ internal fun TvScreen(
         report(100, result, "complete")
         result
         } catch (error: Throwable) {
+            if (error is HubNotPairedException && GlzHubManager.pairingCode(prefs) == null) hubStatus = "Not connected"
             runCatching {
                 report(
                     100,
-                    if (BuildConfig.DEBUG) "Sync failed · ${error.message}" else "Sync didn't finish — try again",
+                    if (error is HubNotPairedException) error.message.orEmpty()
+                    else if (BuildConfig.DEBUG) "Sync failed · ${error.message}" else "Sync didn't finish — try again",
                     "failed"
                 )
             }

@@ -14,6 +14,11 @@
 
 ## 2. Recent Changes
 
+### Unreleased: a paired device keeps its login (Android)
+- **A pairing code replaces the login.** `beginEnrollment` swaps the device's token at once, so it refuses on a paired device; Settings → GLZ Hub on a TV used to ask for one every time it was pressed, which logged the TV out. To pair again, remove the device in the Hub first (it notices on its next sync).
+- **`GlzHubManager.sync` ignores an answer to an old token.** One that was on its way when a pairing began used to delete the new code.
+- **No login, no request:** the Hub's playlist throws `HubNotPairedException` before it is asked for, with a message that says to pair again. The background sync carries on with the guide and app updates.
+
 ### `v1.53.8.25`: a theme each for Movies, Radio and Apps (Android TV)
 - **Settings → Advanced theme:** `GlzModuleTheme` (Standard, `stage`, `index`, `dial`) is chosen per `GlzModule` (`apps_theme`, `radio_theme`, `movies_theme`), apart from theme and accent; any of them works with any of those. Standard is the default and is the screens as they were. TVs only; the Hub doesn't set them.
 - **Stage:** what has the focus fills the top, rows under it (heaviest, big pictures). **Index:** categories, list or grid, details side by side. **Dial:** a tuner in the middle; number keys open apps 1 to 9 and play radio presets 1 to 6 (favorites first).

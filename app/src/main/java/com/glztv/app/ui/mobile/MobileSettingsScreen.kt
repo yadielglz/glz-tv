@@ -166,7 +166,7 @@ fun MobileSettingsScreen(
                                         syncText = "0%"
                                         scope.launch {
                                             syncText = runCatching { onSync { percent, _ -> syncText = "$percent%" } }.fold(
-                                                { if (es) "Listo" else "Done" }, { if (es) "Falló, intenta de nuevo" else "Failed, try again" }
+                                                { if (es) "Listo" else "Done" }, { if (it is com.glztv.app.HubNotPairedException) it.message.orEmpty() else if (es) "Falló, intenta de nuevo" else "Failed, try again" }
                                             )
                                             syncing = false
                                         }

@@ -773,7 +773,7 @@ internal fun SettingsDialog(
                                             syncProgress = percent
                                             syncMessage = message
                                         }
-                                    }.getOrElse { "Sync failed · ${it.message}" }
+                                    }.getOrElse { if (it is com.glztv.app.HubNotPairedException) it.message.orEmpty() else "Sync failed · ${it.message}" }
                                     syncLoading = false
                                 }
                             }
@@ -783,6 +783,13 @@ internal fun SettingsDialog(
                             valueText = hubMessage,
                             enabled = !hubLoading,
                             onClick = {
+                                // Paired already: a new code would log this TV out. Remove it in the Hub to pair it again.
+                                val hubPrefs = context.getSharedPreferences(PreferencesRepository.FILE_NAME, Context.MODE_PRIVATE)
+                                if (com.glztv.app.GlzHubManager.isEnrolled(hubPrefs)) {
+                                    hubMessage = if (appLanguageValue == "es") "Conectado a GLZ Hub · para cambiarlo, quita este TV en el Hub"
+                                    else "Connected to GLZ Hub · to pair again, remove this TV in the Hub first"
+                                    return@SettingsActionRow
+                                }
                                 hubLoading = true
                                 settingsScope.launch {
                                     runCatching { onBeginHubEnrollment() }
