@@ -1,7 +1,11 @@
 package com.glztv.app.ui.screens
 
 import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.theme.GlzModule
+import com.glztv.app.ui.theme.GlzModuleTheme
+import com.glztv.app.ui.theme.GlzModuleThemes
 import com.glztv.app.ui.components.focusRing
+import com.glztv.app.ui.components.tvHoldable
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
@@ -66,7 +70,6 @@ import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.DtvOnVideo
 import com.glztv.app.ui.theme.DtvSegmentedStripBar
 import com.glztv.app.ui.theme.LocalTvViewport
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -125,7 +128,10 @@ fun AppsScreen(
     val showInstalled = isFamilyMode && installedApps.isNotEmpty()
     val firstFocus = remember { FocusRequester() }
 
-    LaunchedEffect(showInstalled, visibleInstalled.size, entertainmentApps.size) {
+    // Settings → Advanced theme.
+    val theme = GlzModuleThemes[GlzModule.Apps]
+    LaunchedEffect(showInstalled, visibleInstalled.size, entertainmentApps.size, theme) {
+        if (theme != GlzModuleTheme.Standard) return@LaunchedEffect
         delay(100)
         runCatching { firstFocus.requestFocus() }
     }
@@ -135,7 +141,28 @@ fun AppsScreen(
             .fillMaxSize()
             .background(DtvChrome.ScreenBg)
     ) {
-        Column(Modifier.fillMaxSize()) {
+        if (theme != GlzModuleTheme.Standard) ThemedApps(
+            theme, remember(installedApps, entertainmentApps, showInstalled) { appTiles(installedApps, entertainmentApps, showInstalled) },
+            AppActions(
+                open = { tile ->
+                    if (tile.installed != null) LauncherAppsManager.launchApp(context, tile.installed.packageName)
+                    else if (tile.managed != null) onLaunchApp(tile.managed)
+                    else onOpenRadio()
+                },
+                menu = { contextMenuApp = it },
+                favorite = {
+                    LauncherAppsManager.setFavorite(prefs, it.packageName, !it.isFavorite)
+                    refreshInstalledApps()
+                },
+                hide = {
+                    LauncherAppsManager.setHidden(prefs, it.packageName, !it.isHidden)
+                    refreshInstalledApps()
+                },
+                details = { LauncherAppsManager.openAppDetails(context, it.packageName) },
+                uninstall = { LauncherAppsManager.uninstallApp(context, it.packageName) }
+            ),
+            topBar, menuOpen = contextMenuApp != null
+        ) else Column(Modifier.fillMaxSize()) {
             topBar?.invoke()
 
             if (showInstalled && hasFavInstalled) {
@@ -231,14 +258,20 @@ fun AppsScreen(
                 },
                 onOpenDetails = { LauncherAppsManager.openAppDetails(context, app.packageName) },
                 onUninstall = { LauncherAppsManager.uninstallApp(context, app.packageName) },
-                onDismiss = { contextMenuApp = null }
+                onDismiss = {
+                    contextMenuApp = null
+                    if (theme == GlzModuleTheme.Standard) scope.launch {
+                        delay(100)
+                        runCatching { firstFocus.requestFocus() }
+                    }
+                }
             )
         }
     }
 }
 
 @Composable
-private fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     Column(
@@ -247,7 +280,7 @@ private fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
             .height(104.dp)
             .focusRing(isFocused, GlzLooks.palette.cardRadius)
             .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
-            .background(Color(0xFF14663A))
+            .background(GlzRadioGreen)
             .onFocusChanged { isFocused = it.isFocused }
             .onKeyEvent { keyEvent ->
                 val code = keyEvent.nativeKeyEvent.keyCode
@@ -276,17 +309,13 @@ private fun GlzRadioCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DtvAppsInstalledCard(
+internal fun DtvAppsInstalledCard(
     app: LauncherAppItem,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongPress: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val scope = rememberCoroutineScope()
-    var longPressJob by remember { mutableStateOf<Job?>(null) }
-    var longPressTriggered by remember { mutableStateOf(false) }
     val hasBanner = app.banner != null
     val artworkBitmap = remember(app.packageName, app.banner, app.icon) {
         if (app.banner != null) app.banner.toSafeImageBitmap(320, 180)
@@ -313,37 +342,7 @@ private fun DtvAppsInstalledCard(
             .focusRing(isFocused, GlzLooks.palette.cardRadius)
             .clip(RoundedCornerShape(GlzLooks.palette.cardRadius))
             .background(DtvChrome.CellFill)
-            .onFocusChanged {
-                isFocused = it.isFocused
-                if (!it.isFocused) longPressJob?.cancel()
-            }
-            .onKeyEvent { keyEvent ->
-                val code = keyEvent.nativeKeyEvent.keyCode
-                val isSelect = code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                    code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                if (isSelect) {
-                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
-                            longPressTriggered = false
-                            longPressJob?.cancel()
-                            longPressJob = scope.launch {
-                                delay(550L)
-                                longPressTriggered = true
-                                onLongPress()
-                            }
-                        }
-                        return@onKeyEvent true
-                    } else if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
-                        longPressJob?.cancel()
-                        if (!longPressTriggered) onClick()
-                        longPressTriggered = false
-                        return@onKeyEvent true
-                    }
-                }
-                false
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .tvHoldable({ isFocused = it }, onClick, onLongPress)
     ) {
         if (artworkBitmap != null) {
             if (hasBanner) {
@@ -431,7 +430,7 @@ private fun DtvAppsInstalledCard(
 }
 
 @Composable
-private fun DtvAppsManagedCard(
+internal fun DtvAppsManagedCard(
     app: EntertainmentApp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit

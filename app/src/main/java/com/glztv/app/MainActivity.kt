@@ -200,6 +200,7 @@ class MainActivity : ComponentActivity() {
         // App font (Settings → Font) is loaded before the first frame so nothing flashes in another one.
         com.glztv.app.ui.theme.GlzLooks.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzLayouts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
+        com.glztv.app.ui.theme.GlzModuleThemes.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         com.glztv.app.ui.theme.GlzFonts.load(getSharedPreferences(PreferencesRepository.FILE_NAME, MODE_PRIVATE))
         setContent {
             if (DeviceFormFactor.isMobileExperience(this)) PhoneBars()

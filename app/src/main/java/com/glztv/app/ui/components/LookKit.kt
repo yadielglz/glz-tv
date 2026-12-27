@@ -182,6 +182,9 @@ private val ART_COLORS = listOf(
     Color(0xFF17706F) to Color(0xFF0A3838)
 )
 
+/** The same background as one color, dark enough for white text. */
+fun artColor(key: String): Color = ART_COLORS[artColorIndex(key)].first
+
 internal fun artColorIndex(key: String): Int = Math.floorMod(key.trim().lowercase().hashCode(), ART_COLORS.size)
 
 /**

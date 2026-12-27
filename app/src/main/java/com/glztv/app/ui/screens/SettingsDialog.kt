@@ -79,6 +79,9 @@ import com.glztv.app.ui.components.tvFocusableWithPhysics
 import com.glztv.app.ui.i18n.GlzStrings
 import com.glztv.app.ui.navigation.AppSection
 import com.glztv.app.ui.theme.DtvChrome
+import com.glztv.app.ui.theme.GlzModule
+import com.glztv.app.ui.theme.GlzModuleTheme
+import com.glztv.app.ui.theme.GlzModuleThemes
 import com.glztv.app.ui.theme.LocalTvViewport
 import com.glztv.app.ui.theme.sentenceCase
 import kotlinx.coroutines.delay
@@ -333,6 +336,7 @@ internal fun SettingsDialog(
 ) {
     val context = LocalContext.current
     var showAdvanced by remember { mutableStateOf(false) }
+    var showAdvancedTheme by remember { mutableStateOf(false) }
     var playlistValue by remember { mutableStateOf(playlist) }
     var epgValue by remember { mutableStateOf(epg) }
     var headerValue by remember { mutableStateOf(headers) }
@@ -366,7 +370,7 @@ internal fun SettingsDialog(
     val initialFocus = remember { FocusRequester() }
     val bodyScrollState = rememberScrollState()
 
-    LaunchedEffect(showAdvanced) {
+    LaunchedEffect(showAdvanced, showAdvancedTheme) {
         bodyScrollState.scrollTo(0)
         delay(80)
         runCatching { initialFocus.requestFocus() }
@@ -376,6 +380,7 @@ internal fun SettingsDialog(
     val isMobileSettings = DeviceFormFactor.isMobileExperience(context) || !viewport.isTvLayout
     BackHandler(onBack = onDismiss)
     BackHandler(enabled = showAdvanced) { showAdvanced = false }
+    BackHandler(enabled = showAdvancedTheme) { showAdvancedTheme = false }
     // DirecTV HD Right-Side Settings Pane over dimmed scrim (full-width on portrait mobile)
     Box(
         modifier = Modifier
@@ -425,7 +430,11 @@ internal fun SettingsDialog(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (showAdvanced) strings.advancedOptions else strings.settingsTitle,
+                            when {
+                                showAdvanced -> strings.advancedOptions
+                                showAdvancedTheme -> if (appLanguageValue == "es") "Tema avanzado" else "Advanced theme"
+                                else -> strings.settingsTitle
+                            },
                             fontSize = 26.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = DtvChrome.PrimaryText
@@ -505,6 +514,32 @@ internal fun SettingsDialog(
                         ProtectedSourceField(weatherLocationValue, { weatherLocationValue = it }, "Weather Location", "City or municipality used by Open-Meteo")
                         ProtectedSourceField(connectionLabelValue, { connectionLabelValue = it }, "Connection Label", "Example: Home Fiber or Living Room Wi-Fi")
                         ProtectedSourceField(ispNameValue, { ispNameValue = it }, "ISP or Network Name", "Example: GLZ Fiber or Charter Spectrum")
+                    } else if (showAdvancedTheme) {
+                        val spanish = appLanguageValue == "es"
+                        SettingsActionRow(
+                            name = if (spanish) "‹  Volver a Ajustes" else "‹  Back to Settings",
+                            valueText = "",
+                            onClick = { showAdvancedTheme = false },
+                            first = true,
+                            focusRequester = initialFocus
+                        )
+                        val modulePrefs = context.getSharedPreferences(PreferencesRepository.FILE_NAME, Context.MODE_PRIVATE)
+                        GlzModule.values().forEach { module ->
+                            val current = GlzModuleThemes[module]
+                            SettingsChoiceRow(
+                                name = if (spanish) module.labelEs else module.label,
+                                valueText = current.label + if (current == GlzModuleTheme.Standard) " (default)" else "",
+                                onPrev = { GlzModuleThemes.set(modulePrefs, module, current.step(-1)) },
+                                onNext = { GlzModuleThemes.set(modulePrefs, module, current.step(1)) }
+                            )
+                        }
+                        listOf(
+                            if (spanish) "Stage: lo que escoges llena la pantalla. Es el más pesado para equipos lentos." else "Stage: what you pick fills the screen. The heaviest one for slow boxes.",
+                            if (spanish) "Index: categorías, lista y detalles lado a lado." else "Index: categories, list and details side by side.",
+                            if (spanish) "Dial: un sintonizador en el medio y números para saltar." else "Dial: a tuner in the middle, and numbers to jump."
+                        ).forEach { line ->
+                            Text(line, color = DtvChrome.SecondaryText, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp))
+                        }
                     } else {
                         // The viewer name used to be in the top bar.
                         val showProfile = !isMobileSettings && profileLabel.isNotBlank()
@@ -546,6 +581,11 @@ internal fun SettingsDialog(
                                 onNext = { stepLook(1) }
                             )
                         }
+                        if (!isMobileSettings) SettingsActionRow(
+                            name = if (appLanguageValue == "es") "Tema avanzado" else "Advanced theme",
+                            valueText = if (appLanguageValue == "es") "Temas de Apps, Radio y Películas" else "Apps, Radio and Movies themes",
+                            onClick = { showAdvancedTheme = true }
+                        )
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Tema Navideño" else "Holiday Theme",
                             valueText = onOff(holidayThemeEnabled, appLanguageValue),

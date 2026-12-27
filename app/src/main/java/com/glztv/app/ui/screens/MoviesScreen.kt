@@ -2,6 +2,9 @@ package com.glztv.app.ui.screens
 
 import com.glztv.app.ui.theme.sentenceCase
 import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.theme.GlzModule
+import com.glztv.app.ui.theme.GlzModuleTheme
+import com.glztv.app.ui.theme.GlzModuleThemes
 import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.ui.components.focusRing
 import com.glztv.app.ui.components.LookProgress
@@ -103,6 +106,7 @@ fun MoviesScreen(
 
     val catalog = remember(movies) { groupMoviesAndSeries(movies) }
     var activeSeriesTitle by remember { mutableStateOf<String?>(null) }
+    val place = remember { MoviePlace() }
     val activeSeries = remember(activeSeriesTitle, catalog) {
         activeSeriesTitle?.let { key ->
             catalog.series.firstOrNull { it.seriesTitle.equals(key, ignoreCase = true) }
@@ -119,6 +123,16 @@ fun MoviesScreen(
             onRestartEpisode = { ep -> (onRestartMovie ?: onWatchMovie).invoke(ep) },
             onBack = { activeSeriesTitle = null },
             modifier = modifier
+        )
+        return
+    }
+
+    // Settings → Advanced theme. The episodes of a series look the same in all of them.
+    val theme = GlzModuleThemes[GlzModule.Movies]
+    if (theme != GlzModuleTheme.Standard && movies.isNotEmpty()) {
+        ThemedMovies(
+            theme, remember(movies, catalog, vodProgress) { movieShelves(movies, catalog, vodProgress) }, place,
+            MovieActions(onWatchMovie, onRestartMovie ?: onWatchMovie) { activeSeriesTitle = it.seriesTitle }, topBar, modifier
         )
         return
     }
@@ -1038,7 +1052,7 @@ private fun SeriesEpisodeCard(
     }
 }
 
-private fun formatRuntimeMinutes(minutes: Int): String {
+internal fun formatRuntimeMinutes(minutes: Int): String {
     val hours = minutes / 60
     val mins = minutes % 60
     return when {
@@ -1048,7 +1062,7 @@ private fun formatRuntimeMinutes(minutes: Int): String {
     }
 }
 
-private fun formatSeriesCountBadge(seasons: Int, episodes: Int): String {
+internal fun formatSeriesCountBadge(seasons: Int, episodes: Int): String {
     val sLabel = if (seasons == 1) "1 season" else "$seasons seasons"
     val eLabel = if (episodes == 1) "1 episode" else "$episodes episodes"
     return "$sLabel, $eLabel"

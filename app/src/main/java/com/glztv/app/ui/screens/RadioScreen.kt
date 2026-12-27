@@ -2,6 +2,9 @@ package com.glztv.app.ui.screens
 
 import androidx.compose.ui.unit.Dp
 import com.glztv.app.ui.theme.GlzLooks
+import com.glztv.app.ui.theme.GlzModule
+import com.glztv.app.ui.theme.GlzModuleTheme
+import com.glztv.app.ui.theme.GlzModuleThemes
 import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.ui.components.focusRing
 import com.glztv.app.ui.components.LookChip
@@ -117,6 +120,17 @@ fun RadioScreen(
     topBar: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    // Settings → Advanced theme.
+    val theme = GlzModuleThemes[GlzModule.Radio]
+    if (theme != GlzModuleTheme.Standard) {
+        ThemedRadio(
+            theme, stations, favoriteStationKeys, playbackState, loading,
+            RadioActions(onPlayStation, onTogglePlayPause, onStop, onRetry, onNextStation, onPreviousStation, onToggleFavorite, onCycleSleepTimer, onRefreshStations),
+            topBar, modifier
+        )
+        return
+    }
+
     val strings = LocalGlzStrings.current
     val viewport = LocalTvViewport.current
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(28.dp)

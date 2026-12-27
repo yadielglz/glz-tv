@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.8.20` (codename `caribe`)  
+**Current Version:** `v1.53.8.25` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,6 +13,14 @@
 - **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
+
+### `v1.53.8.25`: a theme each for Movies, Radio and Apps (Android TV)
+- **Settings → Advanced theme:** `GlzModuleTheme` (Standard, `stage`, `index`, `dial`) is chosen per `GlzModule` (`apps_theme`, `radio_theme`, `movies_theme`), apart from theme and accent; any of them works with any of those. Standard is the default and is the screens as they were. TVs only; the Hub doesn't set them.
+- **Stage:** what has the focus fills the top, rows under it (heaviest, big pictures). **Index:** categories, list or grid, details side by side. **Dial:** a tuner in the middle; number keys open apps 1 to 9 and play radio presets 1 to 6 (favorites first).
+- **Files:** `MovieThemes.kt`, `RadioThemes.kt`, `AppThemes.kt`, and `ModuleKit.kt` for what they share. The old screens hand over at their top, so callbacks, series episodes and the app menu are the same. Screens under the ticker are lower than `LocalTvViewport` says: measure (`BoxWithConstraints`).
+- **OK and hold OK:** use `tvHoldable`. It looks at the key before `clickable`, which otherwise swallows it: that is why holding OK on an app did nothing until now. It acts only on a press that began on it.
+- **Focus:** something that goes away while it has the focus has to hand it on first (`focusAfterRemoval`, Stop in `Transport`, `menuOpen` in `ThemedApps`).
+- **Radio frequencies** come out of the station's name (`stationDial`, "FM 95.7 | FIDELITY"); without one it counts as online.
 
 ### `v1.53.8.20`: theme and accent from the Hub
 - **Hub → TV → Look** (Android, `glzhub/public/device-look.js`): saved as `schedule_rules.look` `{theme, accent, at}`, sent as `look` in the config. The TV takes each choice once (`GlzLayouts.takeHubChoice`, by `at`), so whoever changes it at the TV afterwards keeps theirs. The heartbeat reports what the TV has (`app_health.theme`, `accent`, `lookAt`), and that is what the panel shows. A save sends `look` only when it was changed.
