@@ -4648,12 +4648,11 @@ function showLineupNumbers() {
 const lineupsOnPlan = () => state.playlists.filter((pl) => organizable(pl) && (numbers.isOwn ? pl.id === numbers.lineup : pl.id === numbers.lineup || !numbers.own[pl.id]));
 
 const CITY_NAMES = { PR: "Local PR", MCO: "Local MCO", TPA: "Local TPA", MIA: "Local MIA", ATL: "Local ATL", RIC: "Local VA" };
-/** Every city that has locals in these lineups, new ones included, with their channels: Map of city → { name, rows }. */
+const numbersRows = () => numbers.preview?.plan || numbers.moves.get(numbers.lineup)?.plan || [];
+/** Every city that has locals in this lineup, new ones included, with their channels: Map of city → { name, rows }. */
 function localCities() {
   const found = new Map();
-  const ids = new Set(lineupsOnPlan().map((pl) => pl.id));
-  const plans = [...numbers.moves].filter(([id]) => ids.has(id) && id !== numbers.lineup).map(([, plan]) => plan.plan || []);
-  for (const row of [...(numbers.preview?.plan || numbers.moves.get(numbers.lineup)?.plan || []), ...plans.flat()]) {
+  for (const row of numbersRows()) {
     if (!row.city) continue;
     if (!found.has(row.city)) found.set(row.city, { rows: [], names: new Map() });
     const city = found.get(row.city);
@@ -4665,6 +4664,11 @@ function localCities() {
     city.name = /local/i.test(name) ? name : `Local ${name}`;
   }
   return new Map([...found].sort((a, b) => a[1].name.localeCompare(b[1].name)));
+}
+/** A shared plan can hold a block for a city this lineup doesn't have. It is set from a lineup that has it. */
+function isElsewhere(block) {
+  if (!block.city || numbersRows().some((row) => row.city === block.city)) return false;
+  return lineupsOnPlan().some((pl) => pl.id !== numbers.lineup && numbers.moves.get(pl.id)?.plan?.some((row) => row.city === block.city));
 }
 const antennaBase = (block) => Math.floor(block.from / 10) * 10;
 
@@ -4691,7 +4695,7 @@ async function countNumberMoves() {
     catch (error) { numbers.moves.set(pl.id, { error: error.message }); }
     renderNumberLineups();
   }));
-  if (currentView === "numbers") renderNumbers(); // Cities only other lineups have.
+  if (currentView === "numbers") renderNumbers(); // Now it is known which cities the other lineups have.
 }
 
 function renderNumberLineups() {
@@ -4724,7 +4728,7 @@ function renderNumbers() {
   const cityBlocks = new Set(numbers.plan.blocks.filter((block) => block.city).map((block) => block.id));
   const rows = numbers.preview?.plan || [];
   const byNumber = new Map(rows.filter((row) => row.proposed).map((row) => [Number(row.proposed), row]));
-  $("#numberBlocks").innerHTML = planParts().map((part) => {
+  $("#numberBlocks").innerHTML = planParts().filter((part) => !isElsewhere(part)).map((part) => {
     const problem = rangeProblem(part) || (part.name.trim() ? "" : "Needs a name.");
     const own = rows.filter((row) => row.tierId === part.id);
     let cells = "", taken = 0;
@@ -4747,7 +4751,7 @@ function renderNumbers() {
   const orphans = Object.keys(NUMBER_TYPES).filter((type) => !numbers.plan.blocks.some((block) => block.types.includes(type)));
   $("#numbersLeft").innerHTML = [
     orphans.length ? `<p class="page-status tone-wait">No block takes ${escapeHtml(orphans.map((type) => NUMBER_TYPES[type]).join(", "))}.</p>` : "",
-    left.length ? `<div class="numbers-head"><h3>Without a place</h3></div><p class="page-status">These keep the number they have. Choose a block to give them one.</p><div class="list">${left.map((row) => `<div class="row"><div class="row-main"><span class="row-number">${escapeHtml(row.old || "–")}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.reason.replace(/^Invalid [\w ]+: /, "").replace(/^./, (c) => c.toUpperCase()))}</small></span></div>${row.market || row.category === "local" ? "" : `<select class="place-channel" data-title="${escapeHtml(row.title)}" aria-label="Block for ${escapeHtml(row.title)}"><option value="">Choose</option>${numbers.plan.blocks.map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.name)}</option>`).join("")}</select>`}</div>`).join("")}</div>` : ""
+    left.length ? `<div class="numbers-head"><h3>Without a place</h3></div><p class="page-status">These keep the number they have. Choose a block to give them one.</p><div class="list">${left.map((row) => `<div class="row"><div class="row-main"><span class="row-number">${escapeHtml(row.old || "–")}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.reason.replace(/^Invalid [\w ]+: /, "").replace(/^./, (c) => c.toUpperCase()))}</small></span></div>${row.market || row.category === "local" ? "" : `<select class="place-channel" data-title="${escapeHtml(row.title)}" aria-label="Block for ${escapeHtml(row.title)}"><option value="">Choose</option>${numbers.plan.blocks.filter((block) => !block.city).map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.name)}</option>`).join("")}</select>`}</div>`).join("")}</div>` : ""
   ].join("");
   const spread = groupsToSpread();
   $("#groupSpread").classList.toggle("list", spread.length > 0);
@@ -4762,15 +4766,13 @@ function renderNumbers() {
 /** Cities that still use the range for all locals. */
 function sharedCities(cities) {
   return [...cities].filter(([city]) => !numbers.plan.blocks.some((block) => block.city === city)).map(([city, { name, rows }]) => {
-    const here = rows.filter((row) => numbers.preview?.plan.includes(row)).length;
-    return `<div class="row city-row"><div class="row-main"><span class="row-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(here ? `${plural(here, "channel")}, with the other locals` : "Only in other lineups")}</small></span></div><button type="button" class="secondary" data-city="${escapeHtml(city)}">Own block</button></div>`;
+    return `<div class="row city-row"><div class="row-main"><span class="row-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(`${plural(rows.length, "channel")}, with the other locals`)}</small></span></div><button type="button" class="secondary" data-city="${escapeHtml(city)}">Own block</button></div>`;
   }).join("");
 }
 /** A city gets its own block, at first where its channels are now. */
 function addCityBlock(city) {
   const { name, rows } = localCities().get(city);
-  const mine = rows.filter((row) => numbers.preview?.plan.includes(row));
-  const now = (mine.length ? mine : rows).filter((row) => !row.locked && /^\d{4}$/.test(row.proposed)).map((row) => Number(row.proposed)).sort((a, b) => a - b);
+  const now = rows.filter((row) => !row.locked && /^\d{4}$/.test(row.proposed)).map((row) => Number(row.proposed)).sort((a, b) => a - b);
   const from = Math.max(1000, Math.floor((now[0] ?? numbers.plan.locals.from) / 10) * 10);
   const id = `city-${city.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`.slice(0, 40);
   numbers.plan.blocks.push({ id, name: name.slice(0, 40), city, antenna: true, from, to: Math.min(9999, Math.max(from + 24, Math.min(now.at(-1) || 0, from + 99))), types: [], groups: [], picks: [] });
@@ -4817,7 +4819,7 @@ function renderBlockResult() {
   if (!block) return;
   $("#blockSheetTitle").textContent = block.name || "New block";
   const problem = rangeProblem(block);
-  const shared = problem ? [] : planParts().filter((other) => other.id !== block.id && !rangeProblem(other) && other.from <= block.to && other.to >= block.from).map((other) => other.name);
+  const shared = problem ? [] : planParts().filter((other) => other.id !== block.id && !isElsewhere(other) && !rangeProblem(other) && other.from <= block.to && other.to >= block.from).map((other) => other.name);
   $("#blockNote").className = `field-help${problem ? " error" : ""}`;
   $("#blockContents").classList.toggle("hidden", block.id === "local" || Boolean(block.city && block.antenna));
   $("#blockAntennaNote").textContent = block.antenna ? `Channel 2 is ${antennaBase(block) + 2}. One that doesn’t fit takes the next free number` : "Off: one after another, in the order you choose";
