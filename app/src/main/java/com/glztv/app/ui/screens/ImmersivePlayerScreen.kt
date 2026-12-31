@@ -492,7 +492,7 @@ internal fun ImmersivePlayerScreen(
     LaunchedEffect(nyePreviewSec) {
         val current = nyePreviewSec ?: return@LaunchedEffect
         delay(1_000L)
-        nyePreviewSec = if (current >= 15) null else current + 1
+        nyePreviewSec = if (current >= com.glztv.app.ui.components.NEW_YEAR_PREVIEW_SEC) null else current + 1
     }
     val nyeCountdown = remember(nyeNowMillis, nyePreviewSec) {
         com.glztv.app.ui.components.computeNewYearCountdown(
@@ -907,9 +907,11 @@ internal fun ImmersivePlayerScreen(
             }
         }
 
-        // New Year's Eve Top-Right Broadcast Corner Bug (final 15 min on Dec 31, 2 min Jan 1 celebration, or 15s Stream Options preview)
-        val showNyeCornerBug = (nyeCountdown is com.glztv.app.ui.components.NewYearCountdownState.Final15Min ||
-            nyeCountdown is com.glztv.app.ui.components.NewYearCountdownState.Celebration) &&
+        // New Year's Eve: a tag for the last six hours, the theme's countdown for the last 15 minutes, fireworks at midnight.
+        val nyeAllowed = nyePreviewSec != null || !com.glztv.app.ui.components.newYearCountdownHidden
+        if (nyeAllowed && nyeCountdown is com.glztv.app.ui.components.NewYearCountdownState.Celebration) com.glztv.app.ui.components.NewYearFireworks()
+        val showNyeCornerBug = nyeAllowed && nyeCountdown != com.glztv.app.ui.components.NewYearCountdownState.None &&
+            (nyeCountdown as? com.glztv.app.ui.components.NewYearCountdownState.OsdOnly)?.showsTag != false &&
             !showOsd && drawer == PlayerDrawer.None && digitBuffer.isEmpty()
         AnimatedVisibility(
             visible = showNyeCornerBug,
@@ -919,7 +921,7 @@ internal fun ImmersivePlayerScreen(
             enter = fadeIn(tween(240)),
             exit = fadeOut(tween(350))
         ) {
-            com.glztv.app.ui.components.NewYearCornerBroadcastBug(state = nyeCountdown)
+            com.glztv.app.ui.components.NewYearCorner(nyeCountdown)
         }
 
         // Smart Stream Unavailable Quick-Recovery Banner with 1-click Next Working Channel
@@ -1589,9 +1591,20 @@ internal fun ImmersivePlayerScreen(
                                     onClick = { onToggleSportsTicker() },
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                if (nyeCountdown != com.glztv.app.ui.components.NewYearCountdownState.None && nyePreviewSec == null) {
+                                    val hidden = com.glztv.app.ui.components.newYearCountdownHidden
+                                    GoogleTvDrawerActionRow(
+                                        title = if (hidden) "Show the New Year countdown" else "Hide the New Year countdown",
+                                        subtitle = if (hidden) "Hidden" else "In the corner from 6 PM",
+                                        icon = Icons.Default.Star,
+                                        active = !hidden,
+                                        onClick = { com.glztv.app.ui.components.newYearCountdownHidden = !hidden },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 GoogleTvDrawerActionRow(
                                     title = if (nyePreviewSec != null) "Stop the preview" else "Preview New Year's countdown",
-                                    subtitle = if (nyePreviewSec != null) "Playing now" else "A 15 second demo",
+                                    subtitle = if (nyePreviewSec != null) "Playing now" else "Ten seconds and the fireworks, in this theme",
                                     icon = Icons.Default.Star,
                                     active = nyePreviewSec != null,
                                     onClick = {

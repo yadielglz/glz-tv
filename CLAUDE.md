@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.8.30` (codename `caribe`)  
+**Current Version:** `v1.53.9.10` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,6 +13,16 @@
 - **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
+
+### `v1.53.9.10`: New Year's countdown, `medianoche` (Android TV)
+- **Each theme counts down its own way** (`NewYearCountdownOverlay.kt`): Caribe a sun that comes up, Flamboyan blocks, Coqui one tall number, Ceiba a ring that closes, Tide water that rises. December 31 from 18:00: a tag in the player's corner (`NewYearTag`); from 23:45 the theme's countdown; at midnight `NewYearFireworks` for 14 seconds. The screensaver shows the same ones large in the clock's place. A new theme needs a branch in `NewYearCountdown` and in the tag's mark.
+- Midnight is the site's (`GlzTimeZoneSync`), not the box's. Player options: a preview any day, and a switch to hide it. The tag moves a few pixels every minute (OLED).
+
+### `v1.53.9.10`: numbers per lineup, cities as blocks, wallpaper upload (Hub)
+- **A lineup can have its own numbers** (Numbers → "Its own numbers"): `hub_settings` key `channel_number_plan:<owner>:<playlist>`; without one it uses the shared `channel_number_plan:<owner>`. `loadNumberPlan` takes the lineup and picks; `PUT number-plan` with `playlistId` saves one, with `plan: null` removes it. A copy of a lineup takes its numbers along.
+- **"Same group in every lineup" is off at first** in the channel editor and remembers what was chosen (it was on, so a change in one lineup changed all).
+- **A city can have its own block** (`NumberBlock.city`, named by `localCity`: a market code, or what the group says, so "Local Boston" needs no code). By antenna number (first number rounded down to ten, plus the channel; what doesn't fit takes a free one) or, with `antenna: false`, one after another with `picks` first. Cities without a block stay in `locals`. With a block for each city, the master's locals are organized too (`hasSeveralCities` skips them). `channel-group` with `unlock` frees hand-set numbers.
+- **Wallpaper** (Locations → Wallpaper, or a TV's panel): `POST /api/v1/admin/wallpaper` puts the file in `EPG_BUCKET` under `wallpapers/<uuid>.<ext>`; `/media/wallpapers/…` serves it in parts. The ending matters (apps tell a video by it) and so does a new name each time (TVs cache by link). Pictures become a JPG of at most 1920 wide in the browser. Uploads no location uses go after a day, on the next upload.
 
 ### `v1.53.8.30`: a paired device keeps its login (Android)
 - **A pairing code replaces the login.** `beginEnrollment` swaps the device's token at once, so it refuses on a paired device; Settings → GLZ Hub on a TV used to ask for one every time it was pressed, which logged the TV out. To pair again, remove the device in the Hub first (it notices on its next sync).

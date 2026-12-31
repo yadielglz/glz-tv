@@ -51,6 +51,7 @@ export const NUMBERING_TIERS: readonly NumberingTierDefinition[] = [
 /**
  * The owner's own number plan (Hub → Channels → Numbers). Without one, the tiers above apply.
  * Locals always go first and keep their antenna number; blocks may overlap them and fill what is left.
+ * A city can have a block of its own; the ones without share `locals`.
  */
 export interface NumberBlock {
   id: string;
@@ -63,6 +64,10 @@ export interface NumberBlock {
   groups: string[];
   /** Channel names that always go here, in this order, before the types. */
   picks: string[];
+  /** The locals of one city, as `localCity` names it ("PR", "BOSTON"). Such a block takes nothing else, only `picks` gives their order. */
+  city?: string;
+  /** Locals go by antenna number (the block's first number, rounded down to ten, plus the channel). Off: one after another. */
+  antenna?: boolean;
 }
 export interface NumberPlan {
   locals: { from: number; to: number };
@@ -110,6 +115,7 @@ export function normalizeNumberPlan(value: unknown): NumberPlan {
   }
   if (!Array.isArray(input.blocks) || input.blocks.length > 40) throw new Error("Invalid number plan.");
   const ids = new Set<string>(["local"]);
+  const cities = new Set<string>();
   const picked = new Set<string>();
   const grouped = new Set<string>();
   const blocks = input.blocks.map((raw, index): NumberBlock => {
@@ -121,14 +127,20 @@ export function normalizeNumberPlan(value: unknown): NumberPlan {
     while (ids.has(id)) id += "x";
     ids.add(id);
     const types = [...new Set((Array.isArray(block.types) ? block.types : []).map(String))].filter((t) => NUMBER_PLAN_TYPES.includes(t));
+    const city = cityKey(block.city);
+    if (city && cities.has(city)) throw new Error(`Invalid number plan: ${name} has two blocks.`);
+    if (city) cities.add(city);
+    // "NBC" can be first in two cities; elsewhere a channel has one block.
+    const taken = city ? new Set<string>() : picked;
     const picks: string[] = [];
     for (const pick of (Array.isArray(block.picks) ? block.picks : []).slice(0, 200)) {
       const title = String(pick ?? "").trim().slice(0, 120);
       const key = channelNameKey(title);
-      if (!key || picked.has(key)) continue;
-      picked.add(key);
+      if (!key || taken.has(key)) continue;
+      taken.add(key);
       picks.push(title);
     }
+    if (city) return { id, name, ...range(block, name), types: [], groups: [], picks, city, antenna: block.antenna !== false };
     const groups: string[] = [];
     for (const raw of (Array.isArray(block.groups) ? block.groups : []).slice(0, 100)) {
       const group = String(raw ?? "").trim().slice(0, 100);
@@ -140,6 +152,56 @@ export function normalizeNumberPlan(value: unknown): NumberPlan {
     return { id, name, ...range(block, name), types, groups, picks };
   });
   return { locals, blocks: blocks.sort((a, b) => a.from - b.from) };
+}
+
+/** "Local TX", "locals - tx" and "TX" are one city. */
+function cityKey(value: unknown): string {
+  return groupNameKey(value).replace(/^locals?\b|\blocals?$/g, "").replace(/[^a-z0-9]+/g, " ").trim().toUpperCase().slice(0, 60);
+}
+
+/**
+ * Whose locals a channel belongs to: a market code ("PR"), or the city in its group's name for one the directory
+ * doesn't know ("Local Boston" is "BOSTON"), so a new city needs nothing here. Empty when it isn't a local, or only says "Locals".
+ */
+export function localCity(meta: Record<string, unknown>, title: unknown = ""): string {
+  if (meta.radio === true) return "";
+  if (detectSpecialPuertoRicoFeed(meta, title)) return "PR";
+  const market = localNumberingMarket(meta);
+  if (market !== "LOCAL") return cityKey(market);
+  const group = groupNameKey(meta.group);
+  return (/^locals?\b|\blocals$/.test(group) && cityKey(group)) || lookupLocalStation(meta, title)?.market || "";
+}
+
+function blockForCity(numberPlan: NumberPlan | null | undefined, meta: Record<string, unknown>, title: unknown): NumberBlock | null {
+  if (!numberPlan?.blocks.some((block) => block.city)) return null;
+  const city = localCity(meta, title);
+  return (city && numberPlan.blocks.find((block) => block.city === city)) || null;
+}
+
+/** The antenna channel of a local, or 0: from the station directory, what was typed in, or the title ("NBC 5"). */
+function antennaChannel(meta: Record<string, unknown>, title: unknown): number {
+  const special = detectSpecialPuertoRicoFeed(meta, title);
+  if (special) return special.number - PR_RESERVED_START;
+  if (detectSubchannelOrAltFeed(meta, title)) return 0;
+  return lookupLocalStation(meta, title)?.major ||
+    Number(String(meta.ota_major_channel ?? "").trim().match(/^\d{1,2}$/)?.[0] || String(title ?? "").match(/^\D*\b(\d{1,2})\D*$/)?.[1] || 0);
+}
+
+/** A free number for a local in its city's own block, or 0 when it is full. */
+function numberInCity(block: NumberBlock, meta: Record<string, unknown>, title: unknown, used: Set<string>): number {
+  const free = (n: number) => n >= block.from && n <= block.to && !used.has(String(n));
+  const known = new Set<number>();
+  if (block.antenna) {
+    const base = Math.floor(block.from / 10) * 10;
+    const channel = antennaChannel(meta, title);
+    if (channel && free(base + channel)) return base + channel;
+    // One without an antenna number doesn't take that of a station that may come later.
+    for (const [major] of Object.values(LOCAL_STATION_DIRECTORY[block.city || ""] || {})) known.add(base + major);
+  }
+  for (const skip of [known, new Set<number>()]) {
+    for (let n = block.from; n <= block.to; n++) if (free(n) && !skip.has(n)) return n;
+  }
+  return 0;
 }
 
 /** The blocks a channel may go to, best first, and its place among the hand-picked ones. */
@@ -156,6 +218,7 @@ export function blocksForChannel(
   const blocks = [...own, ...numberPlan.blocks.filter((block) => type && block.types.includes(type) && !own.includes(block))];
   if (key) {
     for (const block of numberPlan.blocks) {
+      if (block.city) continue;
       const pick = block.picks.findIndex((name) => channelNameKey(name) === key);
       if (pick >= 0) return { blocks: [block, ...blocks.filter((other) => other !== block)], pick, type };
     }
@@ -346,7 +409,7 @@ export function localNumberingMarket(meta: Record<string, unknown>): string {
   };
   if (Object.hasOwn(aliases, group)) return aliases[group];
   const cat = String(meta.numbering_category || "").trim().toLowerCase();
-  if (/^local(?:\b|s\b)/.test(group) || ["local", "locals", "broadcast"].includes(cat)) return "LOCAL";
+  if (/^local(?:\b|s\b)|\blocals$/.test(group) || ["local", "locals", "broadcast"].includes(cat)) return "LOCAL";
   return "";
 }
 
@@ -684,14 +747,17 @@ export interface NumberingOccupiedContext {
   severalCities?: boolean;
 }
 
-/** Two cities want the same antenna number (1106 Orlando, 1706 Richmond). Puerto Rico has room beside any city. */
-function hasSeveralCities(items: Record<string, unknown>[]): boolean {
+/**
+ * Two cities want the same antenna number (1106 Orlando, 1706 Richmond). Puerto Rico has room beside any city, and a
+ * city with its own block isn't in the way of the others.
+ */
+function hasSeveralCities(items: Record<string, unknown>[], numberPlan?: NumberPlan | null): boolean {
   const cityOf = new Map<string, string>();
   for (const item of items) {
     const meta = channelMetadata(item);
     const city = localNumberingMarket(meta);
     const number = channelNumberOf(meta);
-    if (["", "PR", "LOCAL"].includes(city) || !/^[1-9]\d{3}$/.test(number)) continue;
+    if (["", "PR", "LOCAL"].includes(city) || blockForCity(numberPlan, meta, item.title) || !/^[1-9]\d{3}$/.test(number)) continue;
     const antenna = number.slice(2);
     if ((cityOf.get(antenna) ?? city) !== city) return true;
     cityOf.set(antenna, city);
@@ -701,7 +767,8 @@ function hasSeveralCities(items: Record<string, unknown>[]): boolean {
 
 export function buildOccupiedContext(
   items: Record<string, unknown>[],
-  excludeId?: unknown
+  excludeId?: unknown,
+  numberPlan?: NumberPlan | null
 ): NumberingOccupiedContext {
   const usedKeys = new Set<string>();
   const familyNumbers = new Map<string, number[]>();
@@ -722,7 +789,7 @@ export function buildOccupiedContext(
       }
     }
   }
-  return { usedKeys, familyNumbers, severalCities: hasSeveralCities(items) };
+  return { usedKeys, familyNumbers, numberPlan, severalCities: hasSeveralCities(items, numberPlan) };
 }
 
 export function suggestFreeNumbersInRange(
@@ -833,7 +900,18 @@ export function assignPlaylistChannelNumber(
     const specialPR = detectSpecialPuertoRicoFeed(next, effectiveTitle);
     const market = specialPR ? "PR" : localNumberingMarket(next);
     const base = localBase(ctx.numberPlan);
-    if (market) {
+    const cityBlock = market ? blockForCity(ctx.numberPlan, next, effectiveTitle) : null;
+    if (cityBlock) {
+      const found = numberInCity(cityBlock, next, effectiveTitle, used);
+      if (!found) throw new Error(`Invalid local assignment: ${cityBlock.name} is full.`);
+      number = String(found);
+      const station = lookupLocalStation(next, effectiveTitle);
+      if (specialPR || station) next.market_code ||= specialPR ? "PR" : station?.market;
+      if (station) {
+        next.ota_major_channel = station.major;
+        if (!next.callsign) next.callsign = station.callsign;
+      }
+    } else if (market) {
       if (ctx.severalCities) {
         throw new Error("Invalid local assignment: this lineup has locals from several cities; type a number for this one.");
       }
@@ -879,7 +957,7 @@ export function assignPlaylistChannelNumber(
           number = String(base + 50 + major);
         } else {
           number = String(base + major);
-          if (Number(number) >= base + 50 && Number(number) <= base + 74) {
+          if (Number(number) >= base + 50 && Number(number) <= base + 74 && !ctx.numberPlan?.blocks.some((block) => block.city === "PR")) {
             throw new Error(
               `Invalid local assignment: station falls in the reserved Puerto Rico block (${base + 50}–${base + 74}); use manual override.`
             );
@@ -984,7 +1062,7 @@ export function assignNumberForPlaylist(
   current?: Record<string, unknown>
 ): Record<string, unknown> {
   const policy = resolvePlaylistNumberingPolicy(playlist);
-  const ctx = { ...buildOccupiedContext(items, current?.id), numberPlan: playlist.number_plan as NumberPlan | null | undefined };
+  const ctx = buildOccupiedContext(items, current?.id, playlist.number_plan as NumberPlan | null | undefined);
   if (policy === "regional") {
     return assignPlaylistChannelNumber(metadata, items, current, ctx);
   }
@@ -1075,6 +1153,8 @@ export interface PlannedChannelNumberRow {
   callsign: string;
   logo: string;
   market: string;
+  /** Whose locals it belongs to (`localCity`). */
+  city: string;
   category: string;
   networkFamily: string;
   tierId: string;
@@ -1114,16 +1194,17 @@ function findTierIdForNumber(numStr: string): string {
 type Placement = ReturnType<typeof blocksForChannel> | null;
 
 /** The part of the plan a number counts for. `place` is null for locals. */
-function findBlockId(numberPlan: NumberPlan, number: string, place: Placement): string {
-  if (!/^[1-9]\d{3}$/.test(number)) return place ? place.blocks[0]?.id || "" : "local";
+function findBlockId(numberPlan: NumberPlan, number: string, place: Placement, cityBlock?: NumberBlock | null): string {
+  if (!/^[1-9]\d{3}$/.test(number)) return cityBlock ? cityBlock.id : place ? place.blocks[0]?.id || "" : "local";
   const n = Number(number);
   const holds = (range: { from: number; to: number }) => n >= range.from && n <= range.to;
+  if (cityBlock && holds(cityBlock)) return cityBlock.id;
   if (!place) return holds(numberPlan.locals) ? "local" : "other";
   return place.blocks.find(holds)?.id || "other";
 }
 
-function suggestFromPlan(numberPlan: NumberPlan, place: Placement, usedKeys: Set<string>): string[] {
-  const ranges = place ? (place.blocks.length ? place.blocks : numberPlan.blocks) : [numberPlan.locals];
+function suggestFromPlan(numberPlan: NumberPlan, place: Placement, usedKeys: Set<string>, cityBlock?: NumberBlock | null): string[] {
+  const ranges = cityBlock ? [cityBlock] : place ? (place.blocks.length ? place.blocks : numberPlan.blocks) : [numberPlan.locals];
   return ranges.flatMap((range) => suggestFreeNumbersInRange(range.from, range.to, usedKeys, 4)).slice(0, 4);
 }
 
@@ -1224,8 +1305,15 @@ export function planBulkNumbering(
     const isVerifiedLocal = Boolean(specialPR || station || hasExplicitOta);
     const place = numberPlan && !market ? blocksForChannel(numberPlan, effectiveMeta, title) : null;
 
+    const cityBlock = !isRadio && market ? blockForCity(numberPlan, effectiveMeta, title) : null;
+    const key = channelNameKey(title);
+    const listed = cityBlock && !cityBlock.antenna ? cityBlock.picks.findIndex((name) => channelNameKey(name) === key) : -1;
+
     return {
       place,
+      cityBlock,
+      // Within its city, the ones that were put first come first.
+      pick: cityBlock ? (listed < 0 ? Infinity : listed) : place?.pick ?? -1,
       item,
       id,
       title,
@@ -1245,13 +1333,20 @@ export function planBulkNumbering(
   //       (2) National channels already in 1200-1899, (3) Remaining national channels, (4) Unverified locals
   prepared.sort((a, b) => {
     const rank = (p: typeof prepared[number]) => {
+      // A city with its own block: antenna numbers first, then whoever fills the gaps.
+      if (p.cityBlock) {
+        if (!p.cityBlock.antenna) return 1.5;
+        const channel = antennaChannel(p.effectiveMeta, p.title);
+        // Of two on the same antenna number, the one that has it keeps it.
+        return !channel ? 2.5 : Number(p.old) === Math.floor(p.cityBlock.from / 10) * 10 + channel ? 1.4 : 1.5;
+      }
       if (p.isVerifiedLocal) return /^11\d{2}$/.test(p.old) ? 0 : 1;
       // With a plan: locals, then channels it has no place for (they keep their number), hand-picked ones, the rest.
       if (numberPlan) return p.market ? 2 : !p.place?.blocks.length ? 3 : p.place.pick >= 0 ? 4 : 5;
       if (!p.market) return /^[1-9]\d{3}$/.test(p.old) ? 2 : 3;
       return 4;
     };
-    return rank(a) - rank(b) || (a.place?.pick ?? -1) - (b.place?.pick ?? -1) || comparePlaylistItemsByChannelNumber(a.item, b.item);
+    return rank(a) - rank(b) || (a.pick === b.pick ? 0 : a.pick - b.pick) || comparePlaylistItemsByChannelNumber(a.item, b.item);
   });
 
   type WorkingRow = {
@@ -1285,9 +1380,11 @@ export function planBulkNumbering(
     familyNumbers: new Map<string, number[]>(),
     numberPlan,
     inOrder: planMode === "reorganize",
-    severalCities: hasSeveralCities(items)
+    severalCities: hasSeveralCities(items, numberPlan)
   };
-  const inLocals = (number: string) => numberPlan
+  const inLocals = (number: string, cityBlock?: NumberBlock | null) => cityBlock
+    ? Number(number) >= cityBlock.from && Number(number) <= cityBlock.to
+    : numberPlan
     ? /^\d{4}$/.test(number) && Number(number) >= numberPlan.locals.from && Number(number) <= numberPlan.locals.to
     : /^11\d{2}$/.test(number);
   const claim = (row: WorkingRow) => {
@@ -1337,11 +1434,11 @@ export function planBulkNumbering(
       row.mode = "manual";
       row.locked = true;
       row.reason =
-        prep.market && !inLocals(row.old)
-          ? `Manual lock outside local tier; unlock or override to move into ${numberPlan ? `${numberPlan.locals.from}–${numberPlan.locals.to}` : "1100–1199"}`
+        prep.market && !inLocals(row.old, prep.cityBlock)
+          ? `Manual lock outside local tier; unlock or override to move into ${prep.cityBlock ? `${prep.cityBlock.from}–${prep.cityBlock.to}` : numberPlan ? `${numberPlan.locals.from}–${numberPlan.locals.to}` : "1100–1199"}`
           : "Manual lock";
       claim(row);
-    } else if (ctx.severalCities && prep.market && row.old) {
+    } else if (ctx.severalCities && prep.market && !prep.cityBlock && row.old) {
       row.status = "unchanged";
       row.reason = "Local channel, keeps its number";
       claim(row);
@@ -1390,7 +1487,7 @@ export function planBulkNumbering(
       row.reason = error instanceof Error ? error.message : String(error);
       if (numberPlan && row.old && !ctx.usedKeys.has(channelNumberKey(row.old))) {
         // Nothing may fill this number behind its back. A local that is already among the locals is fine as it is.
-        const settled = prep.market && inLocals(row.old);
+        const settled = prep.market && inLocals(row.old, prep.cityBlock);
         row.status = settled ? "unchanged" : "review";
         if (settled) row.reason = "Local channel, keeps its number";
         claim(row);
@@ -1446,7 +1543,7 @@ export function planBulkNumbering(
       const suggestions =
         row.status === "review" || row.status === "conflict"
           ? numberPlan
-            ? suggestFromPlan(numberPlan, market ? null : row.prep.place, ctx.usedKeys)
+            ? suggestFromPlan(numberPlan, market ? null : row.prep.place, ctx.usedKeys, row.prep.cityBlock)
             : buildSuggestionsForRow(meta, row.title, ctx.usedKeys)
           : [];
       return {
@@ -1456,10 +1553,11 @@ export function planBulkNumbering(
         callsign,
         logo: String(meta.tvg_logo || ""),
         market: market === "LOCAL" ? "" : market,
+        city: market ? localCity(meta, row.title) : "",
         category,
         networkFamily,
         tierId: numberPlan
-          ? findBlockId(numberPlan, row.proposed, market ? null : row.prep.place)
+          ? findBlockId(numberPlan, row.proposed, market ? null : row.prep.place, row.prep.cityBlock)
           : findTierIdForNumber(row.proposed) || category || "",
         old: row.old,
         proposed: row.proposed,
@@ -1538,7 +1636,7 @@ export function prepareBatchChannelNumbers(
     numberPlan?: NumberPlan | null;
   }
 ): { autoNumbered: number; clearedCollisions: number; needsReview: number } {
-  const ctx: NumberingOccupiedContext = { ...buildOccupiedContext(existing), numberPlan: options.numberPlan };
+  const ctx: NumberingOccupiedContext = buildOccupiedContext(existing, null, options.numberPlan);
   let autoNumbered = 0;
   let clearedCollisions = 0;
   let needsReview = 0;

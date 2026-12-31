@@ -6,6 +6,7 @@ import {
   channelNumberKey,
   channelNumberOf,
   isMainNumberingPlaylist,
+  localCity,
   localNumberingMarket,
   lookupLocalStation,
   normalizeNumberingPolicy,
@@ -1263,6 +1264,62 @@ async function getGuestExperience(request: Request, env: Env): Promise<Response>
   return json({ profile: profiles[0] ?? null });
 }
 
+// ── Wallpapers: a picture or video loop uploaded for a location ──────────────
+const WALLPAPER_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const WALLPAPER_MAX = 95 * 1024 * 1024; // Cloudflare refuses bodies over 100 MB before they get here.
+const WALLPAPER_PREFIX = "wallpapers/";
+
+/** The file is the body. Answers with the link to put in `hero_image_url`; nothing changes on TVs until that is saved. */
+async function uploadWallpaper(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const user = await adminUser(request, env);
+  const type = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const extension = Object.hasOwn(WALLPAPER_TYPES, type) ? WALLPAPER_TYPES[type] : "";
+  if (!extension) return json({ error: "Use an MP4 or WebM video, or a JPG, PNG or WebP picture." }, 415);
+  const size = Number(request.headers.get("content-length"));
+  if (!size || !request.body) throw new Error("Invalid file: it is empty.");
+  if (size > WALLPAPER_MAX) return json({ error: "That file is over 95 MB. Use a shorter or smaller one." }, 413);
+  const name = `${crypto.randomUUID()}.${extension}`;
+  await env.EPG_BUCKET.put(WALLPAPER_PREFIX + name, request.body, { httpMetadata: { contentType: type }, customMetadata: { owner: user.id } });
+  ctx.waitUntil(removeUnusedWallpapers(env, user.id).catch((error) => console.error(JSON.stringify({ event: "wallpaper_cleanup_failed", message: String(error) }))));
+  return json({ url: `${new URL(request.url).origin}/media/${WALLPAPER_PREFIX}${name}` }, 201);
+}
+
+/** Uploads no location uses. A day old, so one that is waiting for Save stays. */
+async function removeUnusedWallpapers(env: Env, ownerId: string): Promise<void> {
+  const profiles = await supabaseJson(env, `/rest/v1/guest_experience_profiles?owner_id=eq.${encodeURIComponent(ownerId)}&select=hero_image_url`) as { hero_image_url?: string | null }[];
+  if (!Array.isArray(profiles)) return;
+  const links = profiles.map((profile) => profile.hero_image_url || "");
+  const { objects } = await env.EPG_BUCKET.list({ prefix: WALLPAPER_PREFIX, include: ["customMetadata"] });
+  const unused = objects.filter((object) => object.customMetadata?.owner === ownerId && Date.now() - object.uploaded.getTime() > 86_400_000
+    && !links.some((link) => link.includes(object.key))).map((object) => object.key);
+  if (unused.length) await env.EPG_BUCKET.delete(unused);
+}
+
+/** Players ask for videos in parts, and some refuse one that can't be. */
+async function serveWallpaper(request: Request, env: Env, name: string): Promise<Response> {
+  const key = WALLPAPER_PREFIX + name;
+  const file = await env.EPG_BUCKET.head(key);
+  if (!file) return new Response("Not found", { status: 404 });
+  const headers = new Headers({
+    "content-type": file.httpMetadata?.contentType || "application/octet-stream", "x-content-type-options": "nosniff", etag: file.httpEtag,
+    "accept-ranges": "bytes", "cache-control": "public, max-age=31536000, immutable", "access-control-allow-origin": "*"
+  });
+  if (request.headers.get("if-none-match") === file.httpEtag) return new Response(null, { status: 304, headers });
+  let [offset, length, status] = [0, file.size, 200];
+  const asked = request.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if (asked && (asked[1] || asked[2])) {
+    offset = asked[1] ? Number(asked[1]) : Math.max(0, file.size - Number(asked[2]));
+    const last = asked[1] && asked[2] ? Math.min(Number(asked[2]), file.size - 1) : file.size - 1;
+    if (offset > last) return new Response(null, { status: 416, headers: { "content-range": `bytes */${file.size}` } });
+    [length, status] = [last - offset + 1, 206];
+    headers.set("content-range", `bytes ${offset}-${last}/${file.size}`);
+  }
+  headers.set("content-length", String(length));
+  if (request.method === "HEAD") return new Response(null, { status, headers });
+  const part = await env.EPG_BUCKET.get(key, status === 206 ? { range: { offset, length } } : undefined);
+  return part ? new Response(part.body, { status, headers }) : new Response("Not found", { status: 404 });
+}
+
 async function updateGuestExperience(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -2149,34 +2206,59 @@ async function completeEmbeddedItems(env: Env, playlist: Record<string, unknown>
   }
 }
 
-/** The owner's number plan, or null while they use the standard ranges. */
-async function loadNumberPlan(env: Env, ownerId: string): Promise<NumberPlan | null> {
+/** One plan is shared by the owner's lineups; a lineup can have its own instead. */
+const numberPlanKey = (ownerId: string, playlistId = "") => `channel_number_plan:${ownerId}${playlistId ? `:${playlistId}` : ""}`;
+
+/** The plan a lineup is numbered with, or null while the owner uses the standard ranges. */
+async function loadNumberPlan(env: Env, ownerId: string, playlistId: string): Promise<NumberPlan | null> {
+  const keys = [numberPlanKey(ownerId, playlistId), numberPlanKey(ownerId)];
   const rows = await supabaseJson(
     env,
-    `/rest/v1/hub_settings?key=eq.${encodeURIComponent(`channel_number_plan:${ownerId}`)}&select=value&limit=1`
-  ) as Array<{ value?: unknown }>;
-  return rows?.[0]?.value ? normalizeNumberPlan(rows[0].value) : null;
+    `/rest/v1/hub_settings?key=in.${encodeURIComponent(`(${keys.map((key) => `"${key}"`).join(",")})`)}&select=key,value`
+  ) as Array<{ key?: string; value?: unknown }>;
+  const value = keys.map((key) => rows?.find((row) => row.key === key)?.value).find(Boolean);
+  return value ? normalizeNumberPlan(value) : null;
+}
+
+async function storeNumberPlan(env: Env, key: string, value: NumberPlan): Promise<void> {
+  await supabaseJson(env, "/rest/v1/hub_settings?on_conflict=key&select=key", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+    body: JSON.stringify({ key, value, updated_at: new Date().toISOString() })
+  });
 }
 
 async function getNumberPlanHandler(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
-  const saved = await loadNumberPlan(env, user.id);
-  return json({ plan: saved ?? defaultNumberPlan(), standard: !saved, defaults: defaultNumberPlan() });
+  const rows = await supabaseJson(
+    env,
+    `/rest/v1/hub_settings?key=like.${encodeURIComponent(`${numberPlanKey(user.id)}*`)}&select=key,value`
+  ) as Array<{ key: string; value: unknown }>;
+  const plans = new Map(rows.map((row) => [row.key.slice(numberPlanKey(user.id).length + 1), normalizeNumberPlan(row.value)]));
+  const shared = plans.get("");
+  plans.delete("");
+  return json({ plan: shared ?? defaultNumberPlan(), standard: !shared, defaults: defaultNumberPlan(), own: Object.fromEntries(plans) });
 }
 
-/** Saves the plan. No channel moves until its lineup is organized. */
+/** Saves the shared plan, or one lineup's own with `playlistId` (`plan: null` puts it back on the shared one). Nothing moves until a lineup is organized. */
 async function saveNumberPlanHandler(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
-  const plan = normalizeNumberPlan((await body(request)).plan);
-  await supabaseJson(env, "/rest/v1/hub_settings?on_conflict=key&select=key", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-    body: JSON.stringify({ key: `channel_number_plan:${user.id}`, value: plan, updated_at: new Date().toISOString() })
-  });
+  const input = await body(request);
+  const playlistId = optionalString(input.playlistId, "playlistId", 64) || "";
+  if (playlistId) {
+    const owned = await supabaseJson(env, `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}&select=id`) as unknown[];
+    if (!owned[0]) return json({ error: "Playlist not found." }, 404);
+  }
+  if (playlistId && input.plan === null) {
+    await supabaseJson(env, `/rest/v1/hub_settings?key=eq.${encodeURIComponent(numberPlanKey(user.id, playlistId))}`, { method: "DELETE" });
+    return json({ ok: true, plan: null });
+  }
+  const plan = normalizeNumberPlan(input.plan);
+  await storeNumberPlan(env, numberPlanKey(user.id, playlistId), plan);
   return json({ ok: true, plan });
 }
 
-/** Puts the same channels of several lineups in one group: { group, itemIds }. Numbers stay as they are. */
+/** Puts the same channels of several lineups in one group: { group, itemIds }. `unlock` lets hand-set numbers follow the plan. Numbers stay as they are. */
 async function setChannelGroupHandler(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
@@ -2186,6 +2268,7 @@ async function setChannelGroupHandler(request: Request, env: Env): Promise<Respo
     change.backup_url = input.backupUrl;
     checkBackupLink(change);
   }
+  if (input.unlock === true) Object.assign(change, { number_locked: false, numbering_mode: "auto" });
   if (!Object.keys(change).length) throw new Error("Invalid group");
   const ids = Array.isArray(input.itemIds) ? [...new Set(input.itemIds.map(String))] : [];
   if (!ids.length || ids.length > 40 || !ids.every((id) => /^[0-9a-f-]{1,40}$/i.test(id))) throw new Error("Invalid channel list");
@@ -2208,7 +2291,7 @@ async function numberingPlaylist(env: Env, playlistId: string, ownerId: string):
   const playlist = playlists[0];
   if (playlist) {
     await completeEmbeddedItems(env, playlist);
-    playlist.number_plan = await loadNumberPlan(env, ownerId);
+    playlist.number_plan = await loadNumberPlan(env, ownerId, playlistId);
   }
   return playlist;
 }
@@ -2395,6 +2478,9 @@ async function duplicatePlaylist(request: Request, env: Env, ctx: ExecutionConte
 
   let epgPublished = false;
   const newPlaylistId = String(created.id);
+  // A lineup with its own numbers hands them to its copy.
+  const ownPlan = await supabaseJson(env, `/rest/v1/hub_settings?key=eq.${encodeURIComponent(numberPlanKey(user.id, playlistId))}&select=value&limit=1`).catch(() => []) as { value?: unknown }[];
+  if (ownPlan?.[0]?.value) await storeNumberPlan(env, numberPlanKey(user.id, newPlaylistId), normalizeNumberPlan(ownPlan[0].value)).catch(() => undefined);
   if (insertedItems.length > 0) {
     // Fast-path: instantly clone source playlist's managed EPG if present in R2/DB
     try {
@@ -2519,6 +2605,7 @@ async function deletePlaylist(request: Request, env: Env, playlistId: string): P
     `/rest/v1/playlists?id=eq.${encodeURIComponent(playlistId)}&owner_id=eq.${user.id}`,
     { method: "DELETE" }
   );
+  await supabaseJson(env, `/rest/v1/hub_settings?key=eq.${encodeURIComponent(numberPlanKey(user.id, playlistId))}`, { method: "DELETE" }).catch(() => undefined);
   return json({ ok: true });
 }
 
@@ -2578,6 +2665,7 @@ async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: Execution
         callsign: String(meta.callsign || ""),
         logo: String(meta.tvg_logo || ""),
         market: localNumberingMarket(meta),
+        city: localCity(meta, row.title),
         category: String(meta.numbering_category || ""),
         networkFamily: String(meta.network_family || ""),
         tierId: "",
@@ -2607,7 +2695,7 @@ async function bulkPlaylistNumbering(request: Request, env: Env, _ctx: Execution
   // The Numbers page previews a plan before it is saved; applying always uses the saved one.
   const numberPlan = input.numberPlan && input.apply !== true
     ? normalizeNumberPlan(input.numberPlan)
-    : await loadNumberPlan(env, user.id);
+    : await loadNumberPlan(env, user.id, playlistId);
   // A protected lineup can be counted as if it followed the plan. Applying needs its protection turned off first (the database checks).
   const preserveExisting = policy === "curated" && input.asIfOpen !== true;
   const tPlanStart = Date.now();
@@ -4818,7 +4906,6 @@ async function addPoolChannelsToPlaylistsHandler(
 
   const origin = new URL(request.url).origin;
   const autoNumber = input.autoNumber === true;
-  const numberPlan = await loadNumberPlan(env, user.id);
   const summary: {
     playlistId: string;
     title: string;
@@ -4839,6 +4926,7 @@ async function addPoolChannelsToPlaylistsHandler(
     if (!pl) continue;
 
     const policy = resolvePlaylistNumberingPolicy(pl);
+    const numberPlan = await loadNumberPlan(env, user.id, playlistId);
     const existing = Array.isArray(pl.playlist_items) ? (pl.playlist_items as Record<string, unknown>[]) : [];
     const existingUrls = new Set(existing.map((it) => String(it.media_url || "").trim().toLowerCase()).filter(Boolean));
     const existingTvgTitle = new Set(existing.map((it) => {
@@ -7607,6 +7695,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (adminMovie && request.method === "DELETE") return deleteMovie(request, env, adminMovie[1]);
 
   if (path === "/api/v1/admin/export-m3u-url" && request.method === "POST") return createExternalM3uUrl(request, env);
+  if (path === "/api/v1/admin/wallpaper" && request.method === "POST") return uploadWallpaper(request, env, ctx);
+  const wallpaper = path.match(/^\/media\/wallpapers\/([0-9a-f-]{36}\.(?:mp4|webm|jpg|png|webp))$/);
+  if (wallpaper && (request.method === "GET" || request.method === "HEAD")) return serveWallpaper(request, env, wallpaper[1]);
   if (path === "/api/v1/admin/number-plan" && request.method === "GET") return getNumberPlanHandler(request, env);
   if (path === "/api/v1/admin/number-plan" && request.method === "PUT") return saveNumberPlanHandler(request, env);
   if (path === "/api/v1/admin/channel-group" && request.method === "POST") return setChannelGroupHandler(request, env);

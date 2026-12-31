@@ -21,6 +21,7 @@ const {
   prepareBatchChannelNumbers: prepareBatch,
   summarizeTierUtilization: summarizeTiers,
   defaultNumberPlan,
+  localCity,
   normalizeNumberPlan
 } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 
@@ -259,8 +260,9 @@ test('Studio list, bulk approval and station edits use the full selected lineup'
     if (pathname === '/auth/v1/user') return Response.json({ id: 'owner' });
     if (pathname === '/rest/v1/playlists') return Response.json([playlist]);
     if (pathname === '/rest/v1/hub_settings') {
+      if (init.method !== 'POST' && searchParams.get('key').startsWith('like.')) return Response.json(numberPlan ? [numberPlan] : []);
       if (init.method === 'POST') numberPlan = JSON.parse(init.body);
-      else assert.equal(searchParams.get('key'), 'eq.channel_number_plan:owner');
+      else assert.equal(searchParams.get('key'), `in.("channel_number_plan:owner:${playlistId}","channel_number_plan:owner")`);
       return Response.json(numberPlan ? [numberPlan] : []);
     }
     if (pathname === '/rest/v1/playlist_items') {
@@ -438,4 +440,81 @@ test('number plan: the master, with locals of several cities, follows the plan a
   const added = plan([...items, named('FOX Miami', 'Local MIA', { callsign: 'WSVN-DT' })], {}, { numberPlan }).find((row) => row.title === 'FOX Miami');
   assert.equal(added.status, 'review');
   assert.match(added.reason, /several cities/);
+});
+
+const city = (name, key, from, to, extra = {}) => ({ id: key.toLowerCase(), name, city: key, from, to, ...extra });
+
+test('number plan: a city gets its own block, and the cities without one stay together', () => {
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1002, to: 1080 }, blocks: [city('Local PR', 'PR', 1500, 1524), block('Sports', 1050, 1060, ['sports'])] });
+  const items = [
+    named('Telemundo PR', 'Local PR', { market_code: 'PR', tvg_chno: '1052' }), named('Telemundo PR', 'Local PR', { tvg_chno: '1062' }),
+    named('TeleOnce Puerto Rico', 'Local PR'), named('Punto2', 'Local PR'), named('WAPA 2 Deportes', 'Local PR'),
+    named('NBC', 'Local MCO', { callsign: 'WESH-DT' }), named('ION', 'Local MCO', { callsign: 'WOPX-DT' }), named('ESPN', 'Sports')
+  ].map((entry, at) => ({ ...entry, id: String(at) }));
+  const rows = plan(items, {}, { numberPlan });
+  const got = numbersOf(rows);
+  // By antenna; the second Telemundo and the subchannel take free numbers that no station needs.
+  assert.deepEqual([got[0], got[2], got[3]], ['1502', '1511', '1518']);
+  assert.deepEqual([got[1], got[4]].sort(), ['1500', '1501']);
+  // Orlando may use 1056 now that Puerto Rico isn't there.
+  assert.deepEqual([got[5], got[6], got[7]], ['1002', '1056', '1050']);
+  assert.deepEqual([...new Set(rows.filter((row) => row.city === 'PR').map((row) => row.tierId))], ['pr']);
+  assert.ok(rows.every((row) => row.status === 'change' || row.status === 'unchanged'));
+  const settled = items.map((entry) => ({ ...entry, metadata: { ...entry.metadata, ...rows.find((row) => row.id === entry.id).inferredMeta, tvg_chno: got[entry.id] } }));
+  assert.ok(plan(settled, {}, { numberPlan }).every((row) => row.old === row.proposed), 'a second time moves nothing');
+});
+
+test('number plan: a city nobody listed is found by its group, and can go one after another', () => {
+  assert.deepEqual(['Local TX', 'locals - tx', 'TX Locals', 'Locals', 'Tampa Bay', 'Sports'].map((group) => localCity({ group })), ['TX', 'TX', 'TX', '', 'TPA', '']);
+  const items = [named('FOX 4', 'Local TX'), named('NBC 5', 'Local TX'), named('WFAA ABC 8', 'Local TX'), named('CBS 11', 'Local TX')];
+  const antenna = normalizeNumberPlan({ locals: { from: 1101, to: 1199 }, blocks: [city('Local TX', 'local tx', 1800, 1830)] });
+  assert.equal(antenna.blocks[0].city, 'TX');
+  assert.deepEqual(numbersOf(plan(items, {}, { numberPlan: antenna })), { 'FOX 4': '1804', 'NBC 5': '1805', 'WFAA ABC 8': '1808', 'CBS 11': '1811' });
+  const inOrder = normalizeNumberPlan({ locals: { from: 1101, to: 1199 }, blocks: [city('Local TX', 'TX', 1101, 1110, { antenna: false, picks: ['CBS 11', 'NBC 5'] })] });
+  const got = numbersOf(plan(items, {}, { numberPlan: inOrder }));
+  assert.deepEqual([got['CBS 11'], got['NBC 5'], got['FOX 4'], got['WFAA ABC 8']], ['1101', '1102', '1103', '1104']);
+  assert.throws(() => normalizeNumberPlan({ locals: { from: 1101, to: 1199 }, blocks: [city('A', 'TX', 1200, 1210), city('B', 'Local TX', 1300, 1310)] }), /two blocks/);
+  const tiny = normalizeNumberPlan({ locals: { from: 1101, to: 1199 }, blocks: [city('Local TX', 'TX', 1101, 1102)] });
+  assert.match(plan(items, {}, { numberPlan: tiny }).find((row) => row.status === 'review').reason, /Local TX is full/);
+});
+
+test('number plan: with a block for each city the master gets organized too, and hand-set numbers stay', () => {
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1100, to: 1199 }, blocks: [city('Local ATL', 'ATL', 1600, 1699), city('Local VA', 'RIC', 1700, 1799)] });
+  const items = [
+    named('CBS Orlando', 'Local MCO', { callsign: 'WKMG-DT', tvg_chno: '1106' }), named('CBS Richmond', 'Local VA', { callsign: 'WTVR-DT', tvg_chno: '1906' }),
+    named('FOX Atlanta', 'Local ATL', { callsign: 'WAGA-DT' }), named('ABC Atlanta', 'Local ATL', { callsign: 'WSB-DT', tvg_chno: '1147', number_locked: true })
+  ];
+  assert.deepEqual(numbersOf(plan(items, {}, { numberPlan })), { 'CBS Orlando': '1106', 'CBS Richmond': '1706', 'FOX Atlanta': '1605', 'ABC Atlanta': '1147' });
+  const playlist = { title: 'M', numbering_policy: 'regional', number_plan: numberPlan };
+  assert.equal(assignForPlaylist(playlist, { numbering_mode: 'auto', group: 'Local VA', callsign: 'WWBT-DT', numbering_title: 'NBC' }, items).tvg_chno, '1712');
+});
+
+test('a lineup can have its own numbers, and goes back to the shared ones', async (t) => {
+  const store = new Map();
+  const lineup = 'aaaaaaaa-0000-4000-8000-000000000001';
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/auth/v1/user') return Response.json({ id: 'owner' });
+    if (pathname === '/rest/v1/playlists') return Response.json(searchParams.get('id') === `eq.${lineup}` ? [{ id: lineup }] : []);
+    const key = searchParams.get('key');
+    if (init.method === 'POST') { const row = JSON.parse(init.body); store.set(row.key, row); return Response.json([row]); }
+    if (init.method === 'DELETE') { store.delete(key.slice(3)); return Response.json([]); }
+    assert.equal(key, 'like.channel_number_plan:owner*');
+    return Response.json([...store.values()]);
+  });
+  const call = async (method, data) => {
+    const response = await workerModule.default.fetch(new Request('https://hub.test/api/v1/admin/number-plan', { method, headers: { authorization: 'Bearer x', 'content-type': 'application/json' }, body: data && JSON.stringify(data) }),
+      { SUPABASE_URL: 'https://db.test', SUPABASE_SECRET_KEY: 's', SUPABASE_PUBLISHABLE_KEY: 'p' }, { waitUntil() {} });
+    return { status: response.status, ...(await response.json()) };
+  };
+  const shared = { locals: { from: 1101, to: 1169 }, blocks: [] };
+  const own = { locals: { from: 1201, to: 1269 }, blocks: [] };
+  await call('PUT', { plan: shared });
+  assert.equal((await call('PUT', { plan: own, playlistId: lineup })).status, 200);
+  assert.equal((await call('PUT', { plan: own, playlistId: 'someone-elses' })).status, 404);
+  const both = await call('GET');
+  assert.deepEqual([both.plan.locals.from, both.own[lineup].locals.from, Object.keys(both.own).length], [1101, 1201, 1]);
+  await call('PUT', { plan: null, playlistId: lineup });
+  assert.deepEqual((await call('GET')).own, {});
+  assert.equal((await call('PUT', { plan: null })).status, 400, 'the shared plan is never emptied');
 });

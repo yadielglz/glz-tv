@@ -203,7 +203,7 @@ const VIEWS = {
   devices: { section: "tvs", title: "TVs", el: "devicesView" },
   groups: { section: "tvs", title: "TVs", el: "groupsView" },
   sites: { section: "tvs", title: "TVs", el: "sitesView" },
-  experience: { section: "tvs", title: "Home screen", el: "experienceView", back: "sites" },
+  experience: { section: "tvs", title: "Wallpaper and welcome", el: "experienceView", back: "sites" },
   studio: { section: "channels", title: "Channels", el: "studioView", panel: "studioLineupsPanel" },
   epg: { section: "channels", title: "Channels", el: "studioView", panel: "studioEpgPanel" },
   numbers: { section: "channels", title: "Channels", el: "numbersView" },
@@ -682,18 +682,14 @@ function renderSites() {
     const attrs = `data-site-id="${site.id}"`;
     return listRow({
       cls: "edit-site-btn", attrs, title: escapeHtml(site.name), sub: escapeHtml([site.address, tvs].filter(Boolean).join(", ")),
-      actions: `<button type="button" class="secondary open-site-experience" ${attrs}>Home screen</button>`,
+      actions: `<button type="button" class="secondary open-site-experience" ${attrs}>Wallpaper</button>`,
       menu: `<button type="button" class="filter-site-tvs" ${attrs}>Show its TVs</button>`
     });
   }).join(""))) return;
 
   $$(".open-site-experience").forEach((btn) => btn.addEventListener("click", async (e) => {
     e.stopPropagation();
-    state.selectedSiteId = btn.dataset.siteId;
-    $("#experienceSite").value = state.selectedSiteId;
-    await loadExperience();
-    renderExperience();
-    showView("experience");
+    await openSiteExperience(btn.dataset.siteId);
   }));
 
   $$(".filter-site-tvs").forEach((btn) => btn.addEventListener("click", (e) => {
@@ -714,11 +710,20 @@ function renderSites() {
   }));
 }
 
+async function openSiteExperience(siteId) {
+  state.selectedSiteId = siteId;
+  $("#experienceSite").value = siteId;
+  await loadExperience();
+  renderExperience();
+  showView("experience");
+}
+
 function updateBrandingPreview() {
   const name = $("#propertyName").value.trim() || "GLZ TV";
   const msg = $("#welcomeMessage").value.trim() || "Live TV, Movies, Sports & Radio.";
   const logo = $("#logoUrl").value.trim();
   const hero = $("#heroImageUrl").value.trim();
+  $("#wallpaperRemoveBtn").classList.toggle("hidden", !hero);
 
   $("#previewPropertyName").textContent = name;
   $("#previewWelcomeMsg").textContent = msg;
@@ -821,6 +826,7 @@ function renderExperience() {
   $("#welcomeMessage").value = profile.welcome_message || "Live TV, Movies, Sports & Radio.";
   $("#logoUrl").value = profile.logo_url || "";
   $("#heroImageUrl").value = profile.hero_image_url || "";
+  $("#wallpaperNote").textContent = "";
   $("#wifiName").value = profile.wifi_name || "";
   $("#wifiInstructions").value = profile.wifi_instructions || "";
   $("#checkoutTime").value = profile.checkout_time || "";
@@ -1211,7 +1217,7 @@ function renderCommandResults(query = "") {
   const navViews = [
     { id: "devices", title: "TVs", sub: "", icon: "screens" },
     { id: "groups", title: "Groups", sub: "TVs that share a lineup", icon: "groups" },
-    { id: "sites", title: "Locations", sub: "And their Home screen", icon: "property" },
+    { id: "sites", title: "Locations", sub: "And their wallpaper", icon: "property" },
     { id: "studio", title: "Lineups", sub: "Channel lists", icon: "studio" },
     { id: "epg", title: "Guide", sub: "Listings and matching", icon: "epg" },
     { id: "events", title: "Events", sub: "Live games and pay-per-view", icon: "events" },
@@ -1609,12 +1615,19 @@ function showDeviceLook(device) {
   $("#deviceTheme").value = shownTheme = look.theme;
   $("#deviceAccent").innerHTML = options(TV_ACCENTS, look.accent);
   $("#deviceAccent").value = look.accent;
+  $("#deviceWallpaper").classList.toggle("hidden", !device.site_id);
   $("#deviceLookPart").classList.toggle("hidden", !/android/i.test(device.platform || ""));
   $("#deviceThemeField").classList.toggle("hidden", isPhone(device)); // Phones have one layout.
   const note = lookNote(device);
   $("#deviceLookNote").textContent = note;
   $("#deviceLookNote").classList.toggle("hidden", !note);
 }
+$("#deviceWallpaper").addEventListener("click", async () => {
+  const siteId = state.devices.find((item) => item.id === $("#deviceId").value)?.site_id;
+  if (!siteId || !canLeave("device-editor")) return;
+  $("#deviceSheet").close();
+  await openSiteExperience(siteId);
+});
 $("#deviceTheme").addEventListener("change", () => {
   const theme = $("#deviceTheme").value;
   $("#deviceAccent").value = accentWith(shownTheme, theme, $("#deviceAccent").value);
@@ -4547,8 +4560,11 @@ async function deletePlaylist(id) {
 
 // ── Numbers: which range each kind of channel gets ─────────────────────────
 const NUMBER_TYPES = { sports: "Sports", entertainment: "Entertainment", kids: "Kids", news: "News and weather", premium: "Movies and premium", latino: "Latino", international: "International", music: "Music" };
-/** `plan` is what's on the page, saved or not. `preview` is the lineup picked at the top, numbered with it. */
-const numbers = { plan: null, defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
+/**
+ * `plan` is what's on the page, saved or not: the one the lineups share, or the lineup's own while `isOwn`.
+ * `preview` is that lineup numbered with it. `shared` and `own` (by lineup) are what's saved.
+ */
+const numbers = { plan: null, shared: null, own: {}, isOwn: false, lineup: "", defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
 const numberPlanChanged = () => {
   setUnsaved("numbers", true);
   renderNumbers();
@@ -4608,19 +4624,49 @@ function rangeProblem({ id, from, to }) {
 async function loadNumbers() {
   try {
     await loadPlaylists(); // groups may have changed since
-    const { plan, defaults } = await api("/api/v1/admin/number-plan");
-    Object.assign(numbers, { plan, defaults, preview: null });
+    const { plan, defaults, own = {} } = await api("/api/v1/admin/number-plan");
+    Object.assign(numbers, { shared: plan, defaults, own });
   } catch (error) { showToast(error.message, "error"); return; }
-  setUnsaved("numbers", false);
   const lineups = state.playlists.filter(organizable);
   const select = $("#numbersLineup");
   const before = select.value || state.selectedStudioPlaylistId;
   select.innerHTML = lineups.map((pl) => `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)}</option>`).join("");
   select.value = lineups.some((pl) => pl.id === before) ? before : lineups[0]?.id || "";
-  select.closest("label").classList.toggle("hidden", !lineups.length);
-  renderNumbers();
+  $("#numbersFor").classList.toggle("hidden", !lineups.length);
+  showLineupNumbers();
   await Promise.all([previewNumbers(), countNumberMoves()]);
 }
+/** The saved numbers of the lineup picked at the top. */
+function showLineupNumbers() {
+  const lineup = $("#numbersLineup").value;
+  const own = numbers.own[lineup];
+  Object.assign(numbers, { lineup, isOwn: Boolean(own), plan: structuredClone(own || numbers.shared), preview: null });
+  setUnsaved("numbers", false);
+  renderNumbers();
+}
+/** The lineups that follow the plan on the page. */
+const lineupsOnPlan = () => state.playlists.filter((pl) => organizable(pl) && (numbers.isOwn ? pl.id === numbers.lineup : pl.id === numbers.lineup || !numbers.own[pl.id]));
+
+const CITY_NAMES = { PR: "Local PR", MCO: "Local MCO", TPA: "Local TPA", MIA: "Local MIA", ATL: "Local ATL", RIC: "Local VA" };
+/** Every city that has locals in these lineups, new ones included, with their channels: Map of city → { name, rows }. */
+function localCities() {
+  const found = new Map();
+  const ids = new Set(lineupsOnPlan().map((pl) => pl.id));
+  const plans = [...numbers.moves].filter(([id]) => ids.has(id) && id !== numbers.lineup).map(([, plan]) => plan.plan || []);
+  for (const row of [...(numbers.preview?.plan || numbers.moves.get(numbers.lineup)?.plan || []), ...plans.flat()]) {
+    if (!row.city) continue;
+    if (!found.has(row.city)) found.set(row.city, { rows: [], names: new Map() });
+    const city = found.get(row.city);
+    city.rows.push(row);
+    if (LOCAL_GROUP.test(groupKey(row.group))) city.names.set(row.group, (city.names.get(row.group) || 0) + 1);
+  }
+  for (const [key, city] of found) {
+    const name = [...city.names].sort((a, b) => b[1] - a[1])[0]?.[0] || CITY_NAMES[key] || key;
+    city.name = /local/i.test(name) ? name : `Local ${name}`;
+  }
+  return new Map([...found].sort((a, b) => a[1].name.localeCompare(b[1].name)));
+}
+const antennaBase = (block) => Math.floor(block.from / 10) * 10;
 
 const numberingApi = (playlistId, data) => api(`/api/v1/admin/playlists/${encodeURIComponent(playlistId)}/bulk-numbering`, { method: "POST", body: JSON.stringify({ planMode: "reorganize", ...data }) });
 
@@ -4645,6 +4691,7 @@ async function countNumberMoves() {
     catch (error) { numbers.moves.set(pl.id, { error: error.message }); }
     renderNumberLineups();
   }));
+  if (currentView === "numbers") renderNumbers(); // Cities only other lineups have.
 }
 
 function renderNumberLineups() {
@@ -4659,6 +4706,7 @@ function renderNumberLineups() {
     else if (plan?.error) { sub = plan.error; tone = "bad"; }
     else if (plan) {
       sub = [plan.changes ? `${plural(plan.changes, "channel")} would move` : "In order", plan.conflicts && `${plural(plan.conflicts, "conflict")} to solve`, plan.review && `${plan.review} without a place`].filter(Boolean).join(", ");
+      if (numbers.own[pl.id]) sub += ". Its own numbers";
       if (isProtected(pl)) sub += ". Protected until you organize it";
       if (plan.changes) tone = "wait";
     }
@@ -4669,6 +4717,11 @@ function renderNumberLineups() {
 function renderNumbers() {
   if (!numbers.plan) return;
   numbers.plan.blocks.sort((a, b) => a.from - b.from);
+  const others = lineupsOnPlan().filter((pl) => pl.id !== numbers.lineup).map((pl) => pl.title);
+  $("#numbersOwn").checked = numbers.isOwn;
+  $("#numbersSharedNote").textContent = numbers.isOwn ? "Changes here only count for this lineup" : others.length ? `Off: changes here also count for ${others.join(", ")}` : "Off: it uses the shared numbers";
+  const cities = localCities();
+  const cityBlocks = new Set(numbers.plan.blocks.filter((block) => block.city).map((block) => block.id));
   const rows = numbers.preview?.plan || [];
   const byNumber = new Map(rows.filter((row) => row.proposed).map((row) => [Number(row.proposed), row]));
   $("#numberBlocks").innerHTML = planParts().map((part) => {
@@ -4677,16 +4730,17 @@ function renderNumbers() {
     let cells = "", taken = 0;
     if (!problem) for (let n = part.from; n <= part.to && n < part.from + 200; n++) {
       const row = byNumber.get(n);
-      const kind = !row ? "" : row.tierId === part.id ? "own" : row.tierId === "local" ? "local" : "other";
+      const kind = !row ? "" : row.tierId === part.id ? "own" : row.tierId === "local" || cityBlocks.has(row.tierId) ? "local" : "other";
       if (row && kind !== "own") taken++;
       cells += `<i${kind ? ` class="${kind}" title="${escapeHtml(`${n} ${row.title}`)}"` : ""}></i>`;
     }
     const room = part.to - part.from + 1 - taken;
     const takes = part.id === "local" ? "Antenna number: channel 9 is " + (Math.floor(part.from / 100) * 100 + 9)
+      : part.city ? (part.antenna ? `Antenna number: channel 2 is ${antennaBase(part) + 2}` : "One after another")
       : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.groups, ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
     return `<div class="row"><button type="button" class="row-main number-block" data-id="${escapeHtml(part.id)}">
       <span class="row-text"><strong>${escapeHtml(part.name || "New block")}</strong><small${problem ? ' class="tone-bad"' : ""}>${escapeHtml(problem || takes)}</small><span class="number-cells" aria-hidden="true">${cells}</span></span>
-      <span class="number-range"><b>${part.from || "?"}–${part.to || "?"}</b><small${own.length >= room && !problem && part.id !== "local" ? ' class="tone-wait"' : ""}>${!numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`}</small></span></button></div>`;
+      <span class="number-range"><b>${part.from || "?"}–${part.to || "?"}</b><small${own.length >= room && !problem && part.id !== "local" ? ' class="tone-wait"' : ""}>${!numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`}</small></span></button></div>${part.id === "local" ? sharedCities(cities) : ""}`;
   }).join("") + `<div class="row"><button type="button" class="row-main" id="addNumberBlock"><span class="row-text"><strong>Add a block</strong></span></button></div>`;
 
   const left = rows.filter((row) => row.status === "review" || row.status === "conflict");
@@ -4705,6 +4759,25 @@ function renderNumbers() {
   renderBlockResult();
 }
 
+/** Cities that still use the range for all locals. */
+function sharedCities(cities) {
+  return [...cities].filter(([city]) => !numbers.plan.blocks.some((block) => block.city === city)).map(([city, { name, rows }]) => {
+    const here = rows.filter((row) => numbers.preview?.plan.includes(row)).length;
+    return `<div class="row city-row"><div class="row-main"><span class="row-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(here ? `${plural(here, "channel")}, with the other locals` : "Only in other lineups")}</small></span></div><button type="button" class="secondary" data-city="${escapeHtml(city)}">Own block</button></div>`;
+  }).join("");
+}
+/** A city gets its own block, at first where its channels are now. */
+function addCityBlock(city) {
+  const { name, rows } = localCities().get(city);
+  const mine = rows.filter((row) => numbers.preview?.plan.includes(row));
+  const now = (mine.length ? mine : rows).filter((row) => !row.locked && /^\d{4}$/.test(row.proposed)).map((row) => Number(row.proposed)).sort((a, b) => a - b);
+  const from = Math.max(1000, Math.floor((now[0] ?? numbers.plan.locals.from) / 10) * 10);
+  const id = `city-${city.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`.slice(0, 40);
+  numbers.plan.blocks.push({ id, name: name.slice(0, 40), city, antenna: true, from, to: Math.min(9999, Math.max(from + 24, Math.min(now.at(-1) || 0, from + 99))), types: [], groups: [], picks: [] });
+  numberPlanChanged();
+  openBlockSheet(id);
+}
+
 const openBlock = () => numbers.openId === "local" ? { id: "local", name: "Locals", ...numbers.plan.locals } : numbers.plan.blocks.find((block) => block.id === numbers.openId);
 
 function openBlockSheet(id) {
@@ -4714,8 +4787,17 @@ function openBlockSheet(id) {
   $("#blockName").value = block.name;
   $("#blockFrom").value = block.from || "";
   $("#blockTo").value = block.to || "";
-  for (const part of ["#blockNameField", "#blockContents", "#blockMenu"]) $(part).classList.toggle("hidden", local);
-  if (!local) {
+  $("#blockNameField").classList.toggle("hidden", local || Boolean(block.city));
+  $("#blockMenu").classList.toggle("hidden", local);
+  for (const part of ["#blockTypesField", "#blockGroupsField"]) $(part).classList.toggle("hidden", Boolean(block.city));
+  $("#blockAntennaField").classList.toggle("hidden", !block.city);
+  $("#blockAntenna").checked = block.antenna === true;
+  $("#blockDeleteBtn").textContent = block.city ? "Put it with the other locals" : "Delete this block";
+  if (block.city) {
+    const titles = new Set(localCities().get(block.city)?.rows.map((row) => row.title));
+    $("#blockPickNames").innerHTML = [...titles].map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+    $("#blockPickInput").value = "";
+  } else if (!local) {
     $("#blockTypes").innerHTML = Object.entries(NUMBER_TYPES).map(([type, name]) => `<label class="chip"><input type="checkbox" value="${type}"${block.types.includes(type) ? " checked" : ""}>${escapeHtml(name)}</label>`).join("");
     const groups = ownGroups();
     $("#blockGroupsField").classList.toggle("hidden", !groups.length);
@@ -4737,26 +4819,44 @@ function renderBlockResult() {
   const problem = rangeProblem(block);
   const shared = problem ? [] : planParts().filter((other) => other.id !== block.id && !rangeProblem(other) && other.from <= block.to && other.to >= block.from).map((other) => other.name);
   $("#blockNote").className = `field-help${problem ? " error" : ""}`;
-  $("#blockNote").textContent = problem || (block.id === "local" ? "Each local gets the hundred plus its antenna channel. Puerto Rico locals start at 50. Nothing else can take a number a local has."
+  $("#blockContents").classList.toggle("hidden", block.id === "local" || Boolean(block.city && block.antenna));
+  $("#blockAntennaNote").textContent = block.antenna ? `Channel 2 is ${antennaBase(block) + 2}. One that doesn’t fit takes the next free number` : "Off: one after another, in the order you choose";
+  $("#blockNote").textContent = problem || (block.id === "local" ? "Each local gets the hundred plus its antenna channel. Puerto Rico locals start at 50. Cities with their own block don’t use these."
     : shared.length ? `Shares numbers with ${shared.join(", ")}. ${shared.includes("Locals") ? "Locals keep theirs; this block uses the free ones." : "Each channel takes a free one, so none is used twice."}` : "");
   if (block.id !== "local") $("#blockPicks").innerHTML = block.picks.map((name, at) => `<button type="button" class="chip" data-pick="${at}" aria-label="Take out ${escapeHtml(name)}">${escapeHtml(name)} <span aria-hidden="true">×</span></button>`).join("");
-  const rows = (numbers.preview?.plan || []).filter((row) => /^\d{4}$/.test(row.proposed) && (row.tierId === block.id || (Number(row.proposed) >= block.from && Number(row.proposed) <= block.to)));
+  const isOwn = (row) => (block.city ? row.city === block.city : row.tierId === block.id);
+  const rows = (numbers.preview?.plan || []).filter((row) => /^\d{4}$/.test(row.proposed) && (isOwn(row) || (Number(row.proposed) >= block.from && Number(row.proposed) <= block.to)));
   const lineup = $("#numbersLineup").selectedOptions[0]?.textContent;
   $("#blockSheetStatus").textContent = problem ? "" : `${block.from}–${block.to}`;
   $("#blockResultTitle").textContent = lineup ? `In ${lineup}` : "";
   $("#blockResult").innerHTML = rows.map((row) => {
-    const own = row.tierId === block.id;
+    const own = isOwn(row);
     const note = !own ? (row.tierId === "local" ? "Local" : planParts().find((other) => other.id === row.tierId)?.name || "Keeps this number")
       : row.locked ? "Number set by hand" : row.old && row.old !== row.proposed ? `Now ${row.old}` : "";
     return `<div class="row${own ? "" : " is-dim"}"><div class="row-main"><span class="row-number">${escapeHtml(row.proposed)}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(note)}</small></span></div></div>`;
   }).join("") || (lineup ? `<p class="list-empty">No channels here yet.</p>` : "");
+  const fixed = rows.filter((row) => isOwn(row) && row.locked).length;
+  $("#blockUnlock").classList.toggle("hidden", !fixed);
+  $("#blockUnlock").textContent = `Let ${plural(fixed, "hand-set number")} follow the block`;
 }
+$("#blockUnlock").addEventListener("click", async (event) => {
+  const block = openBlock();
+  const ids = numbers.preview.plan.filter((row) => row.locked && (block.city ? row.city === block.city : row.tierId === block.id)).map((row) => row.id);
+  event.target.disabled = true;
+  try {
+    for (let i = 0; i < ids.length; i += 40) await api("/api/v1/admin/channel-group", { method: "POST", body: JSON.stringify({ unlock: true, itemIds: ids.slice(i, i + 40) }) });
+    showToast(`${plural(ids.length, "channel")} will move when you organize this lineup.`, "success");
+    await Promise.all([previewNumbers(), countNumberMoves()]);
+  } catch (error) { showToast(error.message, "error"); }
+  finally { event.target.disabled = false; }
+});
 
 function addPick(block, title) {
   const name = title.trim();
   if (!name) return;
   const same = (other) => other.toLowerCase() === name.toLowerCase();
-  for (const other of numbers.plan.blocks) other.picks = other.picks.filter((pick) => !same(pick));
+  // Two cities can both have an "NBC"; elsewhere a channel is in one block.
+  for (const other of block.city ? [block] : numbers.plan.blocks.filter((entry) => !entry.city)) other.picks = other.picks.filter((pick) => !same(pick));
   block.picks.push(name);
   numberPlanChanged();
 }
@@ -4764,6 +4864,8 @@ function addPick(block, title) {
 $("#numberBlocks").addEventListener("click", (event) => {
   const row = event.target.closest(".number-block");
   if (row) return openBlockSheet(row.dataset.id);
+  const city = event.target.closest("[data-city]");
+  if (city) return addCityBlock(city.dataset.city);
   if (!event.target.closest("#addNumberBlock")) return;
   // Starts after the last block, at a round number.
   const last = Math.max(numbers.plan.locals.to, ...numbers.plan.blocks.map((block) => block.to || 0));
@@ -4777,13 +4879,23 @@ $("#numbersLeft").addEventListener("change", (event) => {
   const block = numbers.plan.blocks.find((entry) => entry.id === event.target.value);
   if (block) addPick(block, event.target.dataset.title);
 });
-$("#numbersLineup").addEventListener("change", () => { numbers.preview = null; renderNumbers(); previewNumbers(); });
+$("#numbersLineup").addEventListener("change", (event) => {
+  if (!canLeave("numbers")) { event.target.value = numbers.lineup; return; }
+  showLineupNumbers();
+  previewNumbers();
+});
+$("#numbersOwn").addEventListener("change", (event) => {
+  numbers.isOwn = event.target.checked;
+  if (!numbers.isOwn) numbers.plan = structuredClone(numbers.shared);
+  numberPlanChanged();
+});
 $("#blockForm").addEventListener("input", (event) => {
   if (event.target.id === "blockPickInput") return;
   const target = numbers.openId === "local" ? numbers.plan.locals : openBlock();
   target.from = Number($("#blockFrom").value);
   target.to = Number($("#blockTo").value);
-  if (numbers.openId !== "local") {
+  if (target.city) target.antenna = $("#blockAntenna").checked;
+  else if (numbers.openId !== "local") {
     target.name = $("#blockName").value;
     target.types = $$("#blockTypes input:checked").map((input) => input.value);
     target.groups = $$("#blockGroups input:checked").map((input) => input.value);
@@ -4803,7 +4915,7 @@ $("#blockPicks").addEventListener("click", (event) => {
 $("#blockDeleteBtn").addEventListener("click", () => {
   closeMenus();
   const block = openBlock();
-  if (!confirm(`Delete ${block.name || "this block"}? Its channels go to other blocks that take their type.`)) return;
+  if (!block.city && !confirm(`Delete ${block.name || "this block"}? Its channels go to other blocks that take their type.`)) return;
   numbers.plan.blocks = numbers.plan.blocks.filter((other) => other !== block);
   $("#blockSheet").close();
   numberPlanChanged();
@@ -4816,8 +4928,16 @@ $("#saveNumbersBtn").addEventListener("click", async (event) => {
   if (wrong) { showToast(`${wrong.name || "The new block"}: ${rangeProblem(wrong) || "give it a name."}`, "warning"); return; }
   event.target.disabled = true;
   try {
-    numbers.plan = (await api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify({ plan: numbers.plan }) })).plan;
-    setUnsaved("numbers", false);
+    const save = (data) => api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify(data) });
+    const { lineup, plan, isOwn } = numbers;
+    if (isOwn) numbers.own[lineup] = (await save({ playlistId: lineup, plan })).plan;
+    else {
+      numbers.shared = (await save({ plan })).plan;
+      if (numbers.own[lineup]) { await save({ playlistId: lineup, plan: null }); delete numbers.own[lineup]; }
+    }
+    const { preview } = numbers;
+    showLineupNumbers();
+    numbers.preview = preview;
     renderNumbers();
     showToast("Numbers saved. Organize a lineup to use them.", "success");
     await countNumberMoves();
@@ -5673,7 +5793,7 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   syncItemNumberingMode();
   $("#itemGroup").value = metadata.group || "";
   $("#itemGroup").dataset.before = groupKey(metadata.group);
-  $("#itemGroupEverywhere").checked = true;
+  $("#itemGroupEverywhere").checked = localStorage.getItem("glzhub-group-everywhere") === "1"; // As it was left; off at first.
   syncGroupEverywhere();
   $("#itemMediaUrl").value = item?.media_url || "";
   $("#itemBackupUrl").value = $("#itemBackupUrl").dataset.before = metadata.backup_url || "";
@@ -5710,6 +5830,7 @@ function syncBackupEverywhere() {
   $("#itemBackupEverywhereNote").textContent = [...new Set(others.map((item) => item.lineup))].join(", ");
   return $("#itemBackupEverywhere").checked ? others : [];
 }
+$("#itemGroupEverywhere").addEventListener("change", (event) => localStorage.setItem("glzhub-group-everywhere", event.target.checked ? "1" : "0"));
 $("#itemBackupUrl").addEventListener("input", syncBackupEverywhere);
 $("#itemTitle").addEventListener("input", syncBackupEverywhere);
 function syncItemNumberingMode() {
@@ -8095,12 +8216,65 @@ document.querySelector('[data-set-tab="set-pane-streaming"]')?.addEventListener(
 updateEventRangePreview();
 
 $("#useGlzAmbientVideoBtn")?.addEventListener("click", () => {
-  const input = $("#heroImageUrl");
-  if (!input) return;
-  input.value = `${window.location.origin}/assets/glztv-ambient-wallpaper.mp4`;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  updateBrandingPreview();
-  showToast("GlzTV video chosen. Save to use it.", "info");
+  chooseWallpaper(`${window.location.origin}/assets/glztv-ambient-wallpaper.mp4`, "GlzTV video chosen. Save to use it.");
+});
+
+const WALLPAPER_MAX_MB = 95;
+/** Phone pictures are far larger than a TV shows, and some are in formats a TV can't read: always a JPG of TV size. */
+async function wallpaperPicture(file) {
+  const picture = await createImageBitmap(file).catch(() => null);
+  if (!picture) throw new Error("This picture can’t be read. Try a JPG or PNG.");
+  const scale = Math.min(1, 1920 / picture.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(picture.width * scale);
+  canvas.height = Math.round(picture.height * scale);
+  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+}
+/** Not `api`: only this tells how far an upload is. */
+function sendWallpaper(blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/v1/admin/wallpaper");
+    request.setRequestHeader("content-type", blob.type);
+    request.setRequestHeader("authorization", `Bearer ${state.session?.access_token}`);
+    request.responseType = "json";
+    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+    request.onload = () => request.status < 300 && request.response?.url ? resolve(request.response.url)
+      : reject(new Error(request.response?.error || `The upload failed (${request.status}).`));
+    request.onerror = () => reject(new Error("The upload was interrupted. Try again."));
+    request.send(blob);
+  });
+}
+function chooseWallpaper(url, note) {
+  $("#heroImageUrl").value = url;
+  $("#heroImageUrl").dispatchEvent(new Event("input", { bubbles: true }));
+  $("#wallpaperNote").textContent = note;
+}
+$("#wallpaperUploadBtn").addEventListener("click", () => $("#wallpaperFile").click());
+$("#wallpaperRemoveBtn").addEventListener("click", () => chooseWallpaper("", "Removed. Save to go back to the drawn sea."));
+// Picking a file is not a change yet: the upload may fail.
+for (const type of ["input", "change"]) $("#wallpaperFile").addEventListener(type, (event) => event.stopPropagation());
+$("#wallpaperFile").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const siteId = state.selectedSiteId;
+  const button = $("#wallpaperUploadBtn");
+  const note = $("#wallpaperNote");
+  button.disabled = true;
+  $("#experienceSite").disabled = true; // The link belongs to the location it was picked for.
+  try {
+    const isVideo = file.type.startsWith("video/");
+    if (isVideo && !["video/mp4", "video/webm"].includes(file.type)) throw new Error("TVs play MP4 or WebM videos. Save this one as MP4 first.");
+    if (!isVideo && !file.type.startsWith("image/")) throw new Error("Choose a picture or a video.");
+    if (isVideo && file.size > WALLPAPER_MAX_MB * 1048576) throw new Error(`This video is ${Math.round(file.size / 1048576)} MB. The most is ${WALLPAPER_MAX_MB} MB: use a shorter one.`);
+    note.textContent = "Uploading…";
+    const url = await sendWallpaper(isVideo ? file : await wallpaperPicture(file), (percent) => { note.textContent = percent < 100 ? `Uploading… ${percent}%` : "Finishing…"; });
+    if (siteId !== state.selectedSiteId) return;
+    chooseWallpaper(url, isVideo && file.size > 30 * 1048576 ? "Uploaded. It’s a large video, so older boxes may stutter. Save to use it." : "Uploaded. Save to use it.");
+  } catch (error) { note.textContent = ""; showToast(error.message, "error"); }
+  finally { button.disabled = false; $("#experienceSite").disabled = false; }
 });
 
 // ── Web Viewers (tv.glztech.com managed logins) ──────────────────────────────

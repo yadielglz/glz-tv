@@ -680,7 +680,7 @@ private fun TideOsdInfo(
                         title, color = DtvOnVideo.PrimaryText, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.weight(1f, fill = false).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 36.dp)
                     )
-                    com.glztv.app.ui.components.NewYearOsdInlineCountdown(state = countdown)
+                    com.glztv.app.ui.components.NewYearOsdInlineCountdown(state = countdown, onVideo = true)
                 }
             }
             OsdClock(now, DtvOnVideo.PrimaryText, DtvOnVideo.SecondaryText, com.glztv.app.R.drawable.glztv_logo_horizontal)

@@ -3094,3 +3094,10 @@ button.chip { background: none; cursor: pointer; }
 .field-join input { flex: 1; min-width: 0; }
 
 .fields > .field-help { margin: 0; padding: 10px 16px 12px; }
+
+.wallpaper-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+#numbersFor { margin-bottom: 16px; }
+.city-row .row-main { padding-left: 32px; }
+#blockUnlock { width: 100%; margin-top: 12px; }
+#wallpaperCard > label { display: grid; gap: 6px; }
+#wallpaperCard > label input { width: 100%; }

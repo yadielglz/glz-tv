@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.53.8.30">
+  <link rel="stylesheet" href="/styles.css?v=1.53.9.10">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -660,7 +660,7 @@
           <div id="siteList" class="list"></div>
           <div id="siteEmpty" class="empty hidden">
             <h3>No locations yet</h3>
-            <p>TVs in the same location share favorites, weather and the Home screen’s look.</p>
+            <p>TVs in the same location share favorites, weather and the wallpaper.</p>
             <button type="button" class="primary" data-trigger-click="#addSiteButton">Add location</button>
           </div>
         </section>
@@ -672,7 +672,7 @@
           <div class="device-toolbar"><label class="inline-field">Location <select id="experienceSite"></select></label></div>
 
           <div class="editor-nav-tabs" data-page-tabs aria-label="Home branding">
-            <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Name and picture</button>
+            <button type="button" class="exp-tab active" data-tab="exp-tab-branding">Wallpaper and name</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-wifi">Wi-Fi and help</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-notices">Notice</button>
             <button type="button" class="exp-tab" data-tab="exp-tab-services">Info cards</button>
@@ -681,19 +681,24 @@
           <form id="experienceForm" class="editor-form" style="display:flex; flex-direction:column; gap:16px; margin-top:4px;">
             <!-- Tab 1: Branding & Welcome -->
             <div class="exp-pane active" id="exp-tab-branding">
+              <div class="editor-card" id="wallpaperCard">
+                <h4 class="card-title">Wallpaper</h4>
+                <p class="field-help">A wide picture or a video, which plays in a loop without sound. Android TVs show it as the screensaver, and on Home in the Caribe theme. Roku shows a still picture.</p>
+                <div class="wallpaper-actions">
+                  <button id="wallpaperUploadBtn" type="button" class="primary">Upload</button>
+                  <button id="useGlzAmbientVideoBtn" type="button" class="secondary">Use the GlzTV video</button>
+                  <button id="wallpaperRemoveBtn" type="button" class="secondary hidden">Remove</button>
+                  <input id="wallpaperFile" type="file" accept="video/mp4,video/webm,image/*" hidden>
+                </div>
+                <p id="wallpaperNote" class="field-help" role="status"></p>
+                <label>Or a link<input id="heroImageUrl" type="url" placeholder="https://…/picture.jpg or video.mp4"></label>
+              </div>
               <div class="editor-card">
                 <h4 class="card-title">Name and welcome</h4>
                 <div class="form-grid">
                   <label>Name on the TV<input id="propertyName" required maxlength="100" placeholder="e.g. GLZ TV"></label>
                   <label>Welcome message<input id="welcomeMessage" required maxlength="180" placeholder="e.g. Live TV, Movies, Sports &amp; Radio."></label>
                   <label class="wide">Logo link<input id="logoUrl" type="url" placeholder="https://…/logo.png"><small class="field-help">A logo with a clear background looks best.</small></label>
-                  <label class="wide">Background picture or video link
-                    <div style="display:flex; gap:8px; align-items:center;">
-                      <input id="heroImageUrl" type="url" placeholder="https://…/picture.jpg or video.mp4" style="flex:1;">
-                      <button id="useGlzAmbientVideoBtn" type="button" class="secondary" style="white-space:nowrap;">Use the GlzTV video</button>
-                    </div>
-                    <small class="field-help">A wide picture or a silent MP4. Roku shows a still picture.</small>
-                  </label>
                 </div>
               </div>
               <div class="editor-card" id="brandingPreviewCard">
@@ -771,7 +776,7 @@
         <dialog id="experienceSimulatorDialog" style="max-width: 860px; width: 94vw;">
           <div class="dialog-head">
             <div>
-              <h3 id="simDialogTitle">Home screen preview</h3>
+              <h3 id="simDialogTitle">Preview</h3>
               <p class="field-help">Roughly what the TV shows.</p>
             </div>
             <button class="icon-button" type="button" id="closeSimDialogBtn">
@@ -817,8 +822,11 @@
 
         <!-- Live Event Channels View -->
         <section id="numbersView" class="hidden">
-          <p class="page-status">Which numbers each kind of channel gets. Locals go first and keep their antenna number; the rest fills the free numbers around them.</p>
-          <label class="lineup-picker">Shown with <select id="numbersLineup"></select></label>
+          <p class="page-status">Which numbers each kind of channel gets. Locals go first; the rest fills the free numbers around them.</p>
+          <div class="fields" id="numbersFor">
+            <label class="field"><span>Lineup</span><select id="numbersLineup"></select></label>
+            <label class="field"><span>Its own numbers<small id="numbersSharedNote"></small></span><input id="numbersOwn" type="checkbox" role="switch"></label>
+          </div>
           <p class="number-key field-help" aria-hidden="true"><i class="own"></i>In use <i class="local"></i>A local <i class="other"></i>Another channel <i></i>Free</p>
           <div id="numberBlocks" class="list"></div>
           <div id="numbersLeft"></div>
@@ -1064,7 +1072,7 @@
 
           <div class="settings-pane hidden" id="set-pane-system">
               <div class="editor-card">
-                <h4 class="card-title">GLZ Hub 1.53.8.30</h4>
+                <h4 class="card-title">GLZ Hub 1.53.9.10</h4>
                 <div class="settings-row"><span id="pingHealthResult">Connection not tested</span><button id="pingHealthBtn" type="button" class="secondary">Test connection</button></div>
                 <div class="settings-row"><span>Web TV for browsers and iPhone</span><a class="secondary" href="https://tv.glztech.com" target="_blank" rel="noopener">Open web TV</a></div>
               </div>
@@ -1131,6 +1139,7 @@
             <summary><span>Look</span><small data-summary="deviceTheme,deviceAccent"></small></summary>
             <label class="field" id="deviceThemeField"><span>Theme<small>The layout</small></span><select id="deviceTheme"></select></label>
             <label class="field"><span>Accent<small>The colors</small></span><select id="deviceAccent"></select></label>
+            <button id="deviceWallpaper" type="button" class="field"><span>Wallpaper<small>Shared by its location</small></span><b>Change</b></button>
             <p id="deviceLookNote" class="field-help hidden"></p>
           </details>
           <details class="fields sheet-more">
@@ -1189,7 +1198,7 @@
         <details class="menu" id="blockMenu">
           <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
           <div class="menu-list">
-            <button type="button" id="blockDeleteBtn" class="danger">Delete this block</button>
+            <button type="button" id="blockDeleteBtn">Delete this block</button>
           </div>
         </details>
       </header>
@@ -1198,12 +1207,13 @@
           <label class="field" id="blockNameField"><span>Name</span><input id="blockName" maxlength="40" placeholder="Sports Main" autocomplete="off"></label>
           <label class="field"><span>First number</span><input id="blockFrom" type="number" inputmode="numeric" min="1000" max="9999"></label>
           <label class="field"><span>Last number</span><input id="blockTo" type="number" inputmode="numeric" min="1000" max="9999"></label>
+          <label class="field" id="blockAntennaField"><span>Use antenna numbers<small id="blockAntennaNote"></small></span><input id="blockAntenna" type="checkbox" role="switch"></label>
         </div>
         <p id="blockNote" class="field-help"></p>
         <div id="blockContents">
           <h3 class="sheet-title">What goes here</h3>
           <div class="fields">
-            <div class="field stack" role="group" aria-label="Types"><span>Every channel of these types<small>If two blocks take the same type, the lower numbers fill up first</small></span><div id="blockTypes" class="chips"></div></div>
+            <div class="field stack" id="blockTypesField" role="group" aria-label="Types"><span>Every channel of these types<small>If two blocks take the same type, the lower numbers fill up first</small></span><div id="blockTypes" class="chips"></div></div>
             <div class="field stack" id="blockGroupsField" role="group" aria-label="Groups"><span>Your own groups<small>Channels in these groups come here, whatever their type</small></span><div id="blockGroups" class="chips"></div></div>
             <div class="field stack"><span id="blockPicksLabel">These channels first<small>In this order, whatever their type. Tap one to take it out</small></span>
               <div id="blockPicks" class="chips"></div>
@@ -1214,6 +1224,7 @@
         </div>
         <h3 class="sheet-title" id="blockResultTitle"></h3>
         <div id="blockResult" class="list"></div>
+        <button type="button" id="blockUnlock" class="secondary hidden"></button>
       </div>
       <footer class="sheet-save"><span></span><button type="submit" class="primary">Done</button></footer>
     </form>
@@ -2086,7 +2097,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=1.53.8.30"></script>
+  <script type="module" src="/app.js?v=1.53.9.10"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 

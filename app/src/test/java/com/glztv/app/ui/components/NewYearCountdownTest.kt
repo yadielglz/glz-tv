@@ -31,7 +31,7 @@ class NewYearCountdownTest {
         assertTrue(state is NewYearCountdownState.OsdOnly)
         val osd = state as NewYearCountdownState.OsdOnly
         assertEquals(2027, osd.targetYear)
-        assertEquals("04:00:00", osd.formattedHms)
+        assertEquals("4:00:00", osd.formattedHms)
     }
 
     @Test
@@ -46,8 +46,39 @@ class NewYearCountdownTest {
         val state10 = computeNewYearCountdown(localMillis(2026, Calendar.DECEMBER, 31, 23, 59, 50))
         assertTrue(state10 is NewYearCountdownState.Final15Min)
         val f10 = state10 as NewYearCountdownState.Final15Min
-        assertEquals("00:10", f10.formattedMs)
+        assertEquals("0:10", f10.formattedMs)
         assertTrue(f10.isFinalTen)
+    }
+
+    @Test
+    fun theTagComesOutForTheLastSixHours() {
+        fun tag(h: Int, m: Int, s: Int) = (computeNewYearCountdown(localMillis(2026, Calendar.DECEMBER, 31, h, m, s)) as NewYearCountdownState.OsdOnly).showsTag
+        assertFalse(tag(17, 59, 59))
+        assertTrue(tag(18, 0, 0))
+        assertTrue(tag(23, 44, 59))
+    }
+
+    @Test
+    fun midnightIsTheSitesMidnight() {
+        val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(2027, Calendar.JANUARY, 1, 4, 0, 30) }.timeInMillis
+        try {
+            com.glztv.app.ui.theme.GlzTimeZoneSync.siteTimeZoneId = "America/Puerto_Rico"
+            assertEquals(NewYearCountdownState.Celebration(2027), computeNewYearCountdown(utc))
+            com.glztv.app.ui.theme.GlzTimeZoneSync.siteTimeZoneId = "America/New_York"
+            assertEquals(3570, (computeNewYearCountdown(utc) as NewYearCountdownState.OsdOnly).remainingSec)
+        } finally {
+            com.glztv.app.ui.theme.GlzTimeZoneSync.siteTimeZoneId = null
+        }
+    }
+
+    @Test
+    fun fireworksStayFewAndEndOnTime() {
+        for (tenth in 0..140) {
+            val sparks = fireworkSparks(tenth / 10f, 14f)
+            assertTrue(sparks.size <= 104 && sparks.all { it.alpha in 0f..1f })
+        }
+        assertTrue(fireworkSparks(3f, 14f).isNotEmpty())
+        assertTrue(fireworkSparks(14f, 14f).none { it.alpha > 0.05f })
     }
 
     @Test
@@ -63,11 +94,11 @@ class NewYearCountdownTest {
     fun previewModeTicksTenDownThenCelebrates() {
         val now = localMillis(2026, Calendar.NOVEMBER, 29, 20, 0, 0)
         val p0 = computeNewYearCountdown(now, previewElapsedSec = 0) as NewYearCountdownState.Final15Min
-        assertEquals("00:10", p0.formattedMs)
+        assertEquals("0:10", p0.formattedMs)
         assertEquals(2027, p0.targetYear)
 
         val p9 = computeNewYearCountdown(now, previewElapsedSec = 9) as NewYearCountdownState.Final15Min
-        assertEquals("00:01", p9.formattedMs)
+        assertEquals("0:01", p9.formattedMs)
 
         val p10 = computeNewYearCountdown(now, previewElapsedSec = 10)
         assertEquals(NewYearCountdownState.Celebration(2027), p10)

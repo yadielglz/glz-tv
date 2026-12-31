@@ -52,6 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.glztv.app.model.WeatherInfo
+import com.glztv.app.ui.components.NewYearCountdown
+import com.glztv.app.ui.components.NewYearCountdownState
+import com.glztv.app.ui.components.NewYearFireworks
+import com.glztv.app.ui.components.NewYearOsdInlineCountdown
+import com.glztv.app.ui.components.computeNewYearCountdown
+import com.glztv.app.ui.components.newYearProgress
 import com.glztv.app.ui.i18n.LocalGlzStrings
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -76,19 +82,22 @@ fun AmbientScreensaverScreen(
     propertyImageUrl: String? = null,
     videoBackdrop: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    clock: () -> Long = System::currentTimeMillis
 ) {
     val strings = LocalGlzStrings.current
     val focusRequester = remember { FocusRequester() }
 
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMillis by remember { mutableLongStateOf(clock()) }
     var driftStep by remember { mutableIntStateOf(0) }
 
-    // Low-overhead clock tick (every 10 seconds instead of 60fps)
+    // Every 10 seconds; every second only while New Year's countdown is on screen.
     LaunchedEffect(Unit) {
         while (true) {
-            delay(10_000L)
-            nowMillis = System.currentTimeMillis()
+            val state = computeNewYearCountdown(clock())
+            // Around midnight on December 30 and 31 the state changes within ten seconds at most.
+            delay(if (state == NewYearCountdownState.None) 10_000L else 1_000L)
+            nowMillis = clock()
         }
     }
 
@@ -139,6 +148,9 @@ fun AmbientScreensaverScreen(
     val hello = greeting.lowercase().replaceFirstChar { it.titlecase() }
     val named = guestName.isNotBlank() && !guestName.equals("Guest", ignoreCase = true) && !guestName.equals("Viewer", ignoreCase = true)
     val scene = remember(hour, weather?.weatherCode) { horizonScene(hour, weather?.weatherCode) }
+    val newYear = remember(nowMillis) { computeNewYearCountdown(nowMillis) }
+    val newYearTakesOver = newYear is NewYearCountdownState.Final15Min || newYear is NewYearCountdownState.Celebration ||
+        (newYear as? NewYearCountdownState.OsdOnly)?.showsTag == true
     val hasPicture = videoBackdrop != null || !propertyImageUrl.isNullOrBlank()
 
     Box(
@@ -162,7 +174,10 @@ fun AmbientScreensaverScreen(
         } else if (!propertyImageUrl.isNullOrBlank()) {
             AsyncImage(propertyImageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Canvas(Modifier.fillMaxSize()) { drawHorizon(scene) }
+            // In the last 15 minutes the year's first sun comes up, in every theme.
+            Canvas(Modifier.fillMaxSize()) {
+                drawHorizon(if (newYear is NewYearCountdownState.Final15Min || newYear is NewYearCountdownState.Celebration) newYearScene(newYearProgress(newYear)) else scene)
+            }
         }
         if (hasPicture) {
             // Pictures vary, so darken where the text sits.
@@ -175,6 +190,8 @@ fun AmbientScreensaverScreen(
         if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
             com.glztv.app.ui.components.HolidaySnowfallOverlay(modifier = Modifier.fillMaxSize(), flakeCount = 44)
         }
+
+        if (newYear is NewYearCountdownState.Celebration) NewYearFireworks(seconds = 120f)
 
         Column(
             Modifier
@@ -200,8 +217,15 @@ fun AmbientScreensaverScreen(
                         AmbientRadio(radioStationName.substringAfter("|").trim(), radioGenre, radioLogoUrl)
                         Spacer(Modifier.height(10.dp))
                     }
+                    if (newYearTakesOver) {
+                        // The countdown gets the clock's place, and the time goes beside the date.
+                        NewYearCountdown(newYear, scale = 2.4f)
+                        Text("$time, $date", color = Color.White.copy(alpha = 0.85f), fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 10.dp))
+                        return@Column
+                    }
                     Text(time, color = Color.White, fontSize = 116.sp, lineHeight = 116.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-3).sp, maxLines = 1)
                     Text(date, color = Color.White.copy(alpha = 0.85f), fontSize = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    NewYearOsdInlineCountdown(newYear, Modifier.padding(top = 6.dp), onVideo = true)
                 }
                 if (weather != null) AmbientWeather(weather)
             }
@@ -254,7 +278,7 @@ private fun AmbientWeather(weather: WeatherInfo) {
     }
 }
 
-internal data class HorizonScene(val skyTop: Color, val skyLow: Color, val seaNear: Color, val disc: Color?, val discHeight: Float)
+internal data class HorizonScene(val skyTop: Color, val skyLow: Color, val seaNear: Color, val disc: Color?, val discHeight: Float, val glitter: Float = 1f)
 
 /** Sky for the hour; clouds and rain grey it and hide the sun or moon. [HorizonScene.discHeight] is 0 at the horizon, 1 at the top. */
 internal fun horizonScene(hour: Int, weatherCode: Int?): HorizonScene {
@@ -269,6 +293,18 @@ internal fun horizonScene(hour: Int, weatherCode: Int?): HorizonScene {
         skyTop = lerp(clear.skyTop, Color(0xFF1A2C33), 0.6f),
         skyLow = lerp(clear.skyLow, Color(0xFF3E5A60), 0.65f),
         disc = null
+    )
+}
+
+/** New Year's Eve: night at 0, the sun just out of the sea at 1, under a sky that stays dark enough for the fireworks. */
+internal fun newYearScene(progress: Float): HorizonScene {
+    val night = horizonScene(0, null)
+    val dawn = horizonScene(6, null)
+    // Most of the light comes in the last minutes.
+    val light = progress * progress * 0.5f
+    return HorizonScene(
+        skyTop = lerp(night.skyTop, dawn.skyTop, light), skyLow = lerp(night.skyLow, dawn.skyLow, light),
+        seaNear = lerp(night.seaNear, dawn.seaNear, light), disc = dawn.disc, discHeight = -0.24f + 0.42f * progress, glitter = progress * progress
     )
 }
 
@@ -292,7 +328,7 @@ internal fun DrawScope.drawHorizon(scene: HorizonScene) {
         val w = r * (1.5f + 2.6f * t) * (if (i % 2 == 0) 1f else 0.66f)
         val h = size.height * (0.004f + 0.006f * t)
         drawRoundRect(
-            scene.disc.copy(alpha = 0.5f * (1f - t) + 0.05f),
+            scene.disc.copy(alpha = (0.5f * (1f - t) + 0.05f) * scene.glitter),
             topLeft = Offset(x - w / 2 + r * 0.22f * (if (i % 3 == 0) -1 else 1) * t, horizon + size.height * (0.012f + 0.27f * t * (0.4f + 0.6f * t))),
             size = Size(w, h), cornerRadius = CornerRadius(h / 2, h / 2)
         )
