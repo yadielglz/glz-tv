@@ -235,7 +235,8 @@ private fun NewYearTag(state: NewYearCountdownState.OsdOnly) {
             val gold = DtvOnVideo.Gold
             when (layout) {
                 // The sun over the water, a little higher every hour.
-                GlzLayout.Caribe -> {
+                // Malecon and Paseo get their own with the rest of them.
+                GlzLayout.Caribe, GlzLayout.Malecon, GlzLayout.Paseo -> {
                     val sea = size.height * 0.72f
                     val r = size.width * 0.3f
                     clipRect(bottom = sea) { drawCircle(gold, r, Offset(center.x, sea + r * (0.5f - 1.5f * gone))) }
@@ -275,7 +276,7 @@ fun NewYearCountdown(state: NewYearCountdownState, modifier: Modifier = Modifier
     val beat = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
     Box(modifier) {
         when (GlzLayouts.current) {
-            GlzLayout.Caribe -> CaribeCountdown(text, progress, scale, beat)
+            GlzLayout.Caribe, GlzLayout.Malecon, GlzLayout.Paseo -> CaribeCountdown(text, progress, scale, beat)
             GlzLayout.Flamboyan -> FlamboyanCountdown(state, text, if (scale > 1f) scale * 0.86f else 1f, beat)
             GlzLayout.Coqui -> CoquiCountdown(state, text, progress, scale, beat)
             GlzLayout.Ceiba -> CeibaCountdown(text, progress, scale, beat)

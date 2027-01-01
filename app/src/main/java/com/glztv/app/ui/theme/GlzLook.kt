@@ -37,8 +37,8 @@ data class GlzPalette(
 )
 
 /**
- * The app's colors, on TVs and phones: [Caribe] (teal, the default), [Coral], [Aqua], [Deep], [Night] (near black),
- * [Oled] (true black) and [Light]. Picked in Settings → Accent. How the screens are laid out is [GlzLayout].
+ * The app's colors, on TVs and phones: [Caribe] (teal, the default), [Coral], [Aqua], [Deep], [Flor], [Cafe],
+ * [Night] (near black), [Oled] (true black), [Light] and [Arena] (light too). Picked in Settings → Accent. How the screens are laid out is [GlzLayout].
  */
 enum class GlzLook(val id: String, val label: String, val labelEs: String, val palette: GlzPalette) {
     Night(
@@ -175,6 +175,83 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
             cardRadius = 10.dp
         )
     ),
+    /** Plum with the pink of the maga flower: made for the Paseo theme. */
+    Flor(
+        "flor", "Flor", "Flor",
+        GlzPalette(
+            ground = Color(0xFF3B1539),
+            surface = Color(0xFF5A2657),
+            surfaceLater = Color(0xFF481C46),
+            surfaceFocus = Color(0xFF74366F),
+            bar = Color(0xFF270D27),
+            accent = Color(0xFFFF9DC6),
+            accentSoft = Color(0xFFFF9DC6),
+            onAccent = Color(0xFF330A1E),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFE3C6DF),
+            mutedText = Color(0xFFCBA8C6),
+            divider = Color(0xFF6B3367),
+            rowDivider = Color(0xFF481C46),
+            cardBorder = Color(0xFF6B3367),
+            liveRed = Color(0xFFC9302B),
+            gold = Color(0xFFFFD27A),
+            radius = 10.dp,
+            cardRadius = 14.dp
+        )
+    ),
+    /** Roast brown and amber: made for the Malecon theme. */
+    Cafe(
+        "cafe", "Café", "Café",
+        GlzPalette(
+            ground = Color(0xFF2E1F17),
+            surface = Color(0xFF4A3428),
+            surfaceLater = Color(0xFF3A281E),
+            surfaceFocus = Color(0xFF62473A),
+            bar = Color(0xFF1F140E),
+            accent = Color(0xFFFFB870),
+            accentSoft = Color(0xFFFFB870),
+            onAccent = Color(0xFF2A1503),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFDCC9BB),
+            mutedText = Color(0xFFC0A897),
+            divider = Color(0xFF5D4435),
+            rowDivider = Color(0xFF3A281E),
+            cardBorder = Color(0xFF5D4435),
+            liveRed = Color(0xFFC9302B),
+            gold = Color(0xFFFFD27A),
+            radius = 8.dp,
+            cardRadius = 12.dp
+        )
+    ),
+    /** The second light one: sand and sea blue. */
+    Arena(
+        "arena", "Arena", "Arena",
+        GlzPalette(
+            ground = Color(0xFFF1E5D0),
+            surface = Color(0xFFFFFDF8),
+            surfaceLater = Color(0xFFF8F0E0),
+            surfaceFocus = Color(0xFFE3D3B4),
+            bar = Color(0xFFFFFDF8),
+            accent = Color(0xFF1B4F8A),
+            accentSoft = Color(0xFF1B4F8A),
+            onAccent = Color(0xFFFFFFFF),
+            primaryText = Color(0xFF2B2118),
+            secondaryText = Color(0xFF56483A),
+            mutedText = Color(0xFF68574A),
+            divider = Color(0xFFDCCBAE),
+            rowDivider = Color(0xFFE8DAC0),
+            cardBorder = Color(0xFFDCCBAE),
+            liveRed = Color(0xFFB3261E),
+            gold = Color(0xFF8A5A00),
+            radius = 10.dp,
+            cardRadius = 14.dp,
+            danger = Color(0xFFB3261E),
+            success = Color(0xFF0F7040),
+            onGold = Color.White,
+            logoFill = Color(0xFF56483A),
+            isLight = true
+        )
+    ),
     /** Near black with aqua: made for the Ceiba theme. */
     Aqua(
         "aqua", "Aqua", "Agua",
@@ -202,7 +279,7 @@ enum class GlzLook(val id: String, val label: String, val labelEs: String, val p
 
     companion object {
         /** What Settings → Accent offers, default first. */
-        val choices = listOf(Caribe, Coral, Aqua, Deep, Night, Oled, Light)
+        val choices = listOf(Caribe, Coral, Aqua, Deep, Flor, Cafe, Night, Oled, Light, Arena)
 
         fun fromId(savedId: String?): GlzLook = choices.firstOrNull { it.id == savedId } ?: Caribe
     }
@@ -216,7 +293,7 @@ object GlzLooks {
 
     val palette: GlzPalette get() = current.palette
 
-    /** For what is always dark: the ticker and anything on top of a video or picture. [Light] borrows Caribe there. */
+    /** For what is always dark: the ticker and anything on top of a video or picture. The light ones borrow Caribe there. */
     val darkPalette: GlzPalette get() = if (palette.isLight) GlzLook.Caribe.palette else palette
 
     fun load(prefs: SharedPreferences) {

@@ -18,6 +18,8 @@
 - **Version numbers are year.month.week.version** (`2.01.01.02`): year 2 is 2027, week is the week of the month (1st to 7th is 1, up to 5), and the version goes up by 2 (`.02`, `.04`). Always two digits for month, week and version. `parseReleaseDate` reads the date from it; year 1 keeps the old rule (year.week.day.version).
 - **Defaults on TVs:** Apps is Stage, VOD is Index, Radio is Dial (`GlzModule.default`). Only for TVs where nobody picked one: a saved choice stays, Standard included.
 - **Movies is called VOD** on every screen, the Hub too, in both languages. Only the label: ids, preference keys, routes and API fields are still `movies`. Kinds of shows and channel number blocks keep "Movies".
+- **Three more accents** (Android TV, phones, Hub): Flor (plum and pink), Café (brown and amber), Arena (sand, the second light one). Ask `isLight`, never `GlzLook.Light`.
+- **Two themes half built, not selectable** (`GlzLayout.ready = false`, so Settings, the Hub and saved choices skip them): `malecon` (`MaleconHomeScreen.kt`, accent Café: Home and guide in one, menu along the bottom) and `paseo` (`PaseoHomeScreen.kt`, accent Flor: one street of large cards). Their Home is done; guide, player panel and New Year's countdown wait for the owner's pick of the mockups. When those are in: take `ready` off and add both to `TV_THEMES`.
 - **The holiday theme is gone** (Android, Web TV, Hub). The New Year's countdown is a different thing and stays.
 
 ### `v2.0.0.10`: Android's screensaver stays away (Android TV)

@@ -10,7 +10,7 @@ import org.json.JSONObject
  * The TV's themes (Settings → Theme): each has its own Home, Guide and watching panel. Colors are a separate choice
  * ([GlzLook], Settings → Accent), and any theme works with any of them. Phones have one layout.
  */
-enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
+enum class GlzLayout(val id: String, val label: String, val accent: GlzLook, /** False while only part of it is built: nobody can choose it yet. */ val ready: Boolean = true) {
     /** One big card for what's on, four tiles, the menu on top. The default. */
     Caribe("caribe", "Caribe", GlzLook.Caribe),
 
@@ -24,7 +24,13 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
     Ceiba("ceiba", "Ceiba", GlzLook.Aqua),
 
     /** The channel you're watching stays on behind Home and the guide. The heaviest one. */
-    Tide("tide", "Tide", GlzLook.Deep);
+    Tide("tide", "Tide", GlzLook.Deep),
+
+    /** Home and guide in one: your channels' next three hours under the live picture. */
+    Malecon("malecon", "Malecón", GlzLook.Cafe, ready = false),
+
+    /** One street of large cards: left and right are all there is. */
+    Paseo("paseo", "Paseo", GlzLook.Flor, ready = false);
 
     /** The menu stands at the left, instead of a bar on top: icons in Coqui, with names in Ceiba. */
     val hasSideMenu: Boolean get() = this == Ceiba || this == Coqui
@@ -33,7 +39,10 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
     val hasColorGuide: Boolean get() = this == Flamboyan || this == Ceiba || this == Coqui
 
     companion object {
-        fun fromId(savedId: String?): GlzLayout = values().firstOrNull { it.id == savedId } ?: Caribe
+        /** What Settings → Theme and the Hub offer, default first. */
+        val choices = values().filter { it.ready }
+
+        fun fromId(savedId: String?): GlzLayout = choices.firstOrNull { it.id == savedId } ?: Caribe
 
         /** A new theme brings its own colors, unless the viewer had picked others. */
         internal fun accentAfter(from: GlzLayout, to: GlzLayout, accent: GlzLook): GlzLook =
@@ -41,7 +50,7 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
 
         /** A choice made in the Hub. Ids this version doesn't know (a newer theme) leave things as they are. */
         internal fun afterHubChoice(theme: String?, accent: String?, layout: GlzLayout, look: GlzLook): Pair<GlzLayout, GlzLook> {
-            val next = values().firstOrNull { it.id == theme } ?: layout
+            val next = choices.firstOrNull { it.id == theme } ?: layout
             return next to (GlzLook.choices.firstOrNull { it.id == accent } ?: accentAfter(layout, next, look))
         }
     }

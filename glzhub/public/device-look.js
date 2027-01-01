@@ -12,7 +12,8 @@ export const TV_THEMES = [
 /** Same ids as GlzLook.kt. */
 export const TV_ACCENTS = [
   { id: "caribe", name: "Teal" }, { id: "coral", name: "Coral" }, { id: "aqua", name: "Aqua" }, { id: "deep", name: "Deep" },
-  { id: "night", name: "Night" }, { id: "oled", name: "OLED" }, { id: "light", name: "Light" }
+  { id: "flor", name: "Flor" }, { id: "cafe", name: "Café" },
+  { id: "night", name: "Night" }, { id: "oled", name: "OLED" }, { id: "light", name: "Light" }, { id: "arena", name: "Arena (light)" }
 ];
 /** The first app that takes its look from the Hub and says which one it has. */
 export const LOOK_SINCE = "1.53.8.20";

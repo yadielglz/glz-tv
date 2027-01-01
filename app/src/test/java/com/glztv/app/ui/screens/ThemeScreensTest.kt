@@ -1,5 +1,6 @@
 package com.glztv.app.ui.screens
 
+import androidx.compose.ui.unit.dp
 import com.glztv.app.Channel
 import com.glztv.app.EpgGuide
 import com.glztv.app.Programme
@@ -74,5 +75,19 @@ class ThemeScreensTest {
     fun theGuideOffersOnlyDaysItHasListingsFor() {
         assertEquals(listOf("Today"), guideDays(at(15), at(20), zone))
         assertEquals(listOf("Today", "Mon 4", "Tue 5"), guideDays(at(15), at(15 + 49), zone))
+    }
+
+    @Test
+    fun theFocusedCardOfPaseoStandsInTheMiddle() {
+        val widths = listOf(150.dp, 150.dp, 430.dp, 150.dp)
+        assertEquals((480 - 215 - 2 * 166).dp, paseoOffset(widths, 2, 960.dp, 16.dp))
+        assertEquals((480 - 75).dp, paseoOffset(widths, 0, 960.dp, 16.dp))
+    }
+
+    @Test
+    fun paseoLeavesOutWhatThisTvDoesNotUse() {
+        assertEquals(listOf("Guide"), paseoBefore(0, 12) {}.map { it.label })
+        assertEquals(listOf("Sports", "Apps", "Radio", "Settings"), paseoAfter(0, false, "", null, {}, {}, {}, {}).map { it.label })
+        assertEquals("Update", paseoAfter(1, true, "Casa", "Update", {}, {}, {}, {}).last().label)
     }
 }

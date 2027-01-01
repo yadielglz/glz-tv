@@ -127,6 +127,9 @@ import com.glztv.app.ui.components.LookChip
 import com.glztv.app.ui.components.SideMenuHeader
 import com.glztv.app.ui.screens.CeibaHomeScreen
 import com.glztv.app.ui.screens.FlamboyanHomeScreen
+import com.glztv.app.ui.screens.HomePlace
+import com.glztv.app.ui.screens.MaleconHomeScreen
+import com.glztv.app.ui.screens.PaseoHomeScreen
 import com.glztv.app.ui.screens.TideHomeScreen
 import com.glztv.app.ui.theme.GlzLayout
 import com.glztv.app.ui.theme.GlzLayouts
@@ -2234,6 +2237,36 @@ internal fun TvScreen(
                     onWatchChannel = watchFromHome,
                     onOpenProfile = { showYouModal = true },
                     topBar = { sharedDtvTopBar(DtvNavTab.Home) },
+                    bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
+                ) else if (themeLayout == GlzLayout.Malecon) MaleconHomeScreen(
+                    channels = ordered, guide = guide, sportsGames = sportsGames,
+                    resumeChannel = liveStreamChannel ?: resumeChannel, favorites = favorites, recentChannels = homeRecent,
+                    weather = weather, liveState = homeLive,
+                    reminders = reminders, onToggleReminder = ::handleToggleReminder,
+                    onWatchChannel = watchFromHome,
+                    places = listOfNotNull(
+                        HomePlace("All channels") { openSection(DtvNavTab.Guide) },
+                        HomePlace("Sports") { openSection(DtvNavTab.Sports) },
+                        HomePlace("VOD") { openSection(DtvNavTab.Movies) }.takeIf { managedMovies.isNotEmpty() },
+                        HomePlace("Radio") { openSection(DtvNavTab.Radio) },
+                        HomePlace("Apps") { openSection(DtvNavTab.Apps) },
+                        HomePlace("Weather") { openSection(DtvNavTab.Weather) },
+                        HomePlace("Sports Bar") { openSection(DtvNavTab.SportsBar) }.takeIf { sportsBarKioskEnabled },
+                        HomePlace("Wi-Fi") { showYouModal = true }.takeIf { !guestExperience.wifiName.isNullOrBlank() },
+                        HomePlace("Settings") { showSettings = true },
+                        HomePlace(if (updateReady) "Restart to update" else "Update") { showUpdateModal = true }.takeIf { availableUpdate != null }
+                    ),
+                    bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
+                ) else if (themeLayout == GlzLayout.Paseo) PaseoHomeScreen(
+                    channel = liveStreamChannel ?: resumeChannel ?: ordered.firstOrNull(), guide = guide, sportsGames = sportsGames,
+                    weather = weather, liveState = homeLive,
+                    onWatchChannel = watchFromHome, onOpenGuide = { openSection(DtvNavTab.Guide) },
+                    before = com.glztv.app.ui.screens.paseoBefore(managedMovies.size, ordered.size, openSection),
+                    after = com.glztv.app.ui.screens.paseoAfter(
+                        sportsGames.count { it.isLive }, sportsBarKioskEnabled, guestExperience.wifiName.orEmpty(),
+                        if (availableUpdate == null) null else if (updateReady) "Restart to update" else "Update", openSection,
+                        onOpenWifi = { showYouModal = true }, onOpenSettings = { showSettings = true }, onOpenUpdate = { showUpdateModal = true }
+                    ),
                     bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
                 ) else GoogleTvHomeScreen(
                     channels = ordered,

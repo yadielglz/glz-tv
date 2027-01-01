@@ -25,7 +25,7 @@ class GlzLookTest {
     fun aTvThatNeverChoseAThemeStaysOnCaribe() {
         assertEquals(GlzLayout.Caribe, GlzLayout.fromId(null))
         assertEquals(GlzLayout.Caribe, GlzLayout.fromId("gone"))
-        GlzLayout.values().forEach { assertEquals(it, GlzLayout.fromId(it.id)) }
+        GlzLayout.values().forEach { assertEquals(if (it.ready) it else GlzLayout.Caribe, GlzLayout.fromId(it.id)) }
     }
 
     @Test

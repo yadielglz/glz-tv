@@ -560,10 +560,10 @@ internal fun SettingsDialog(
                                 lookPrefs, lookChoices[(lookChoices.indexOf(currentLook) + delta + lookChoices.size) % lookChoices.size]
                             )
                             if (!isMobileSettings) {
-                                val layouts = com.glztv.app.ui.theme.GlzLayout.values()
+                                val layouts = com.glztv.app.ui.theme.GlzLayout.choices
                                 val layout = com.glztv.app.ui.theme.GlzLayouts.current
                                 fun stepLayout(delta: Int) = com.glztv.app.ui.theme.GlzLayouts.set(
-                                    lookPrefs, layouts[(layout.ordinal + delta + layouts.size) % layouts.size]
+                                    lookPrefs, layouts[(layouts.indexOf(layout) + delta + layouts.size) % layouts.size]
                                 )
                                 SettingsChoiceRow(
                                     name = if (appLanguageValue == "es") "Tema" else "Theme",
