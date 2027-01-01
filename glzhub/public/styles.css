@@ -3101,3 +3101,14 @@ button.chip { background: none; cursor: pointer; }
 #blockUnlock { width: 100%; margin-top: 12px; }
 #wallpaperCard > label { display: grid; gap: 6px; }
 #wallpaperCard > label input { width: 100%; }
+
+/* Pair a TV: a new one, or one that takes the place of another (codename relevo). */
+.pair-kind { display: grid; gap: 8px; }
+.pair-kind .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.form-grid label.chip { flex-direction: row; align-items: center; color: var(--text-muted); }
+.form-grid label.chip:has(:checked) { color: var(--text-main); }
+.pair-keeps { margin: 14px 0 0; padding: 12px 14px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-header); }
+.pair-keeps > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.pair-keeps > strong { display: block; padding-bottom: 8px; }
+.pair-keeps span:first-child { color: var(--text-muted); }
+#pairReplace > .field-help { margin: 12px 0 0; }

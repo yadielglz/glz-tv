@@ -26,11 +26,27 @@ export function isBehind(device, latest) {
   return Boolean(latest) && runsAndroid(device) && isOlder(device.app_version, latest);
 }
 
+/**
+ * Until October 2026 versions were dates (26.825.09, 2026.1016.12) and the app had another id, so Android can't update
+ * it: the new one goes beside it and pairs again, taking the old one's place. Same rule as in index.ts.
+ */
+export const hasOldAppId = (device) => runsAndroid(device) && Number.parseInt(device.app_version, 10) > 20;
+
+/** The TVs a new one can take the place of: those that need it first, then by name. */
+export function replaceableTvs(devices) {
+  return [...(devices || [])].sort((a, b) => Number(hasOldAppId(b)) - Number(hasOldAppId(a)) || String(a.name || "").localeCompare(String(b.name || "")));
+}
+
+/** In use on an app that updates by itself: replacing it is probably a slip, so it is asked first. Same rule as the Worker. */
+export const replaceNeedsOk = (device, now = Date.now()) =>
+  !hasOldAppId(device) && Boolean(device.last_seen_at) && now - new Date(device.last_seen_at).getTime() < 10 * 60_000;
+
 /** Why a TV still runs an old app, in one line. Empty when it's up to date. */
 export function whyBehind(device, latest) {
   if (!isBehind(device, latest)) return "";
   const health = device.app_health || {};
   const newest = `${latest} is out.`;
+  if (hasOldAppId(device)) return `${newest} This app is too old to update itself. Press “Update the app” while GLZ TV is open on the TV, install it there, then use Pair a TV, “Replacing one I have”.`;
   if (health.updateState === "no_permission") return `${newest} On the TV, allow GLZ TV to install apps: Settings, Apps, Special app access, Install unknown apps.`;
   if (health.updateState === "waiting_ok") return `${newest} The TV shows an Install window and waits for someone to press OK.`;
   if (health.updateState === "failed") return `${newest} The last try failed: ${health.updateMessage || "no reason given"}`;

@@ -453,6 +453,7 @@ internal fun TvScreen(
         )
     }
     var showUpdateModal by remember { mutableStateOf(false) }
+    var showOldAppRemoval by remember { mutableStateOf(false) }
 
     val milestoneStatus = remember(currentUpdateChannel) {
         if (GithubUpdateManager.UpdateChannel.from(currentUpdateChannel) == GithubUpdateManager.UpdateChannel.MONTHLY) {
@@ -1343,6 +1344,17 @@ internal fun TvScreen(
             }
         }
     }
+    // The app had another id until October 2026, so the old one stays beside this one. Home offers to remove it, once this
+    // app is paired and has its settings, and never over a picture.
+    val mayOfferOldAppRemoval = !isMobileExperience && section == AppSection.Home && !isVideoPlaybackActive && !showSplash && !showSettings &&
+        !showYouModal && !showUpdateModal && !isForceUpdate && !showSpeedTestDialog && !showFirstRunSetup && !showScreensaver
+    LaunchedEffect(mayOfferOldAppRemoval) {
+        if (!mayOfferOldAppRemoval) showOldAppRemoval = false
+        while (mayOfferOldAppRemoval) {
+            delay(2_000L)
+            showOldAppRemoval = withContext(Dispatchers.IO) { OldAppRemoval.isDue(context, prefs) }
+        }
+    }
     // "Update automatically" on a TV: a downloaded update installs itself while nobody is using the TV. Android 11 and
     // older always ask first, so there the update window opens instead, once a day and never over a picture.
     val updateBusy = isVideoPlaybackActive || radioPlaying || showSettings || showSpeedTestDialog || showFirstRunSetup || showYouModal
@@ -1558,7 +1570,7 @@ internal fun TvScreen(
     }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalLivePipNav provides livePipNav,
-        com.glztv.app.ui.components.LocalScreenCovered provides (showSettings || showYouModal || showUpdateModal || showSpeedTestDialog || showFirstRunSetup || showScreensaver),
+        com.glztv.app.ui.components.LocalScreenCovered provides (showSettings || showYouModal || showUpdateModal || showOldAppRemoval || showSpeedTestDialog || showFirstRunSetup || showScreensaver),
         com.glztv.app.ui.components.LocalTickerContext provides tickerContext,
         com.glztv.app.ui.components.LocalTickerFlights provides tickerFlights
     ) {
@@ -2724,6 +2736,20 @@ internal fun TvScreen(
     ) {
         GlzSplashScreen(
             statusText = status.ifBlank { "Loading live channels & guide…" }
+        )
+    }
+
+    if (showOldAppRemoval && mayOfferOldAppRemoval) Box(Modifier.fillMaxSize().zIndex(10f)) {
+        com.glztv.app.ui.components.OldAppRemovalDialog(
+            onRemove = {
+                OldAppRemoval.asked(prefs)
+                showOldAppRemoval = false
+                com.glztv.app.launcher.LauncherAppsManager.uninstallApp(context, com.glztv.app.data.DataMigrationManager.LEGACY_PACKAGE)
+            },
+            onLater = {
+                OldAppRemoval.asked(prefs)
+                showOldAppRemoval = false
+            }
         )
     }
 

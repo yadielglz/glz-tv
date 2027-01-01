@@ -277,3 +277,58 @@ test('POST /api/v1/enrollment/claim requires a TV playlist and persists assigned
     assert.equal(insertedDevice.schedule_rules.app_type, type, `${platform} ${app_version}`);
   }
 });
+
+test('a new app takes the place of a TV: the row stays, only its login and app change', async () => {
+  const OWNER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+  let old; let paired; let expires; let patch; let calls;
+  const reset = (over = {}) => {
+    old = { id: 'dev-1', name: 'Living Room', platform: 'Android TV', app_version: '26.825.09', last_seen_at: new Date().toISOString(), config_version: 7, ...over };
+    paired = []; expires = 600_000; patch = null; calls = [];
+  };
+  globalThis.fetch = async (input, init) => {
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.endsWith('/auth/v1/user')) return json({ id: OWNER_ID, email: 'admin@glztech.com' });
+    calls.push(`${method} ${url.slice(url.indexOf('/rest/v1/') + 9)}`);
+    if (url.includes('/enrollments?')) return method === 'DELETE' ? new Response(null, { status: 204 }) : json([{
+      pairing_code: 'GLZ-ABC123', installation_id: 'inst-new', token_hash: 'hash-new', platform: 'Android TV', model: 'Box', app_version: '2.01.01.04',
+      expires_at: new Date(Date.now() + expires).toISOString()
+    }]);
+    if (url.includes('/devices?installation_id=')) return json(paired);
+    if (url.includes('/devices?id=eq.dev-1') && url.includes(`owner_id=eq.${OWNER_ID}`)) {
+      if (method === 'PATCH') { patch = JSON.parse(String(init.body)); return json([{ ...old, ...patch }]); }
+      return json([old]);
+    }
+    if (url.includes('/devices?id=')) return json([]);
+    if (url.includes('/device_commands?') && method === 'DELETE') return new Response(null, { status: 204 });
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  };
+  const claim = (extra = {}) => worker.fetch(new Request('https://hub.example/api/v1/enrollment/claim', {
+    method: 'POST', headers: { authorization: 'Bearer user-jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ pairingCode: 'glz-abc123', replacesDeviceId: 'dev-1', ...extra })
+  }), env, { waitUntil() {} });
+
+  reset();
+  assert.equal((await claim()).status, 200);
+  assert.deepEqual(Object.keys(patch).sort(), ['app_health', 'app_version', 'config_version', 'installation_id', 'last_error', 'last_seen_at', 'model', 'platform', 'token_hash']);
+  assert.equal(patch.token_hash, 'hash-new');
+  assert.equal(patch.config_version, 8);
+  assert.ok(calls.some((c) => c.startsWith('DELETE enrollments?')));
+  assert.ok(calls.some((c) => c.startsWith('DELETE device_commands?') && c.includes('status=eq.pending') && c.includes('glz.tv.app')), 'a waiting install is dropped');
+
+  reset({ app_version: '2.01.01.02' });
+  assert.equal((await claim()).status, 409, 'in use on a good app');
+  assert.equal(patch, null);
+  assert.equal((await claim({ confirmReplace: true })).status, 200);
+  reset({ app_version: '2.01.01.02', last_seen_at: '2026-01-01T00:00:00Z' });
+  assert.equal((await claim()).status, 200, 'off for long');
+
+  reset(); paired = [{ id: 'dev-2' }];
+  assert.equal((await claim()).status, 409, 'paired as another TV');
+  reset(); expires = -1;
+  assert.equal((await claim()).status, 404, 'code too old');
+  reset();
+  assert.equal((await claim({ replacesDeviceId: 'dev-9' })).status, 404, 'not one of ours');
+  assert.equal(patch, null);
+});

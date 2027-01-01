@@ -1,5 +1,5 @@
 import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
-import { groupProblems, isBehind, latestRelease, problemsTitle, whyBehind } from "./device-health.js";
+import { groupProblems, hasOldAppId, isBehind, latestRelease, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from "./device-health.js";
 import { TV_ACCENTS, TV_THEMES, accentWith, lookChange, lookNote, lookOf } from "./device-look.js";
 
 const state = {
@@ -157,6 +157,7 @@ function openPairDialog() {
   const dialog = $("#pairDialog");
   if (!dialog) return;
   $("#pairError").textContent = "";
+  renderPairKind();
   if (!dialog.open) dialog.showModal();
   loadPairingRequests();
   if (!state.playlists.length) {
@@ -582,6 +583,36 @@ async function loadDevices() {
   renderBoxGroups();
 }
 
+/** "New" asks for everything; "Replacing one I have" only for which one, and shows what the new app takes over. */
+function renderPairKind() {
+  const replacing = $('input[name="pairKind"]:checked')?.value === "replace";
+  $$("[data-pair-new]").forEach((field) => {
+    field.classList.toggle("hidden", replacing);
+    field.querySelectorAll("input, select").forEach((el) => { el.disabled = replacing; });
+  });
+  $("#pairReplace").classList.toggle("hidden", !replacing);
+  const select = $("#pairReplaces");
+  const chosen = select.value;
+  select.disabled = !replacing;
+  select.innerHTML = `<option value="">Choose a TV</option>` + replaceableTvs(state.devices).map((device) =>
+    `<option value="${escapeHtml(device.id)}">${escapeHtml(device.name || "Unnamed TV")} (${escapeHtml(hasOldAppId(device) ? `${device.app_version}, old app` : device.app_version || "no version")})</option>`
+  ).join("");
+  select.value = (state.devices || []).some((device) => device.id === chosen) ? chosen : "";
+  const device = replacing ? (state.devices || []).find((d) => d.id === select.value) : null;
+  const titleIn = (list, id) => (list || []).find((item) => item.id === id);
+  const group = device && titleIn(state.groups, device.box_group_id);
+  const rows = device ? [
+    ["Name and viewer", [device.name, device.guest_name].filter(Boolean).join(", ")],
+    ["Location", titleIn(state.sites, device.site_id)?.name || "No location"],
+    ["Lineup and group", [titleIn(state.playlists, device.assigned_playlist_id || group?.playlist_id)?.title || "No lineup", group?.name].filter(Boolean).join(", ")],
+    ["Everything else set in the Hub", "Apps, look, schedule, updates"]
+  ] : [];
+  $("#pairKeeps").classList.toggle("hidden", !device);
+  $("#pairKeeps").innerHTML = `<strong>The new app takes over</strong>` +
+    rows.map(([name, value]) => `<div><span>${name}</span><span>${escapeHtml(value)}</span></div>`).join("");
+  $("#pairSubmit").textContent = !replacing ? "Pair this TV" : device ? `Replace ${device.name || "this TV"}` : "Replace";
+}
+
 function renderPairPlaylistSelectors() {
   const plSel = $("#pairPlaylist");
   if (plSel) {
@@ -623,7 +654,7 @@ async function loadPairingRequests() {
           <small>${escapeHtml(enrollment.platform || "Android TV")} · v${escapeHtml(enrollment.app_version || "unknown")} · requested ${new Date(enrollment.created_at).toLocaleTimeString()}</small>
         </span>
         <button type="button" class="primary" data-pairing-code="${escapeHtml(enrollment.pairing_code)}">Pair</button>
-      </div>`).join("");
+      </div>`).join("") || `<p class="field-help">Only TVs on your own network show up here. For one that is somewhere else, type its code.</p>`;
     $$("[data-pairing-code]").forEach((button) => button.addEventListener("click", () => {
       $("#pairingCode").value = button.dataset.pairingCode;
       $("#pairDeviceName").value ||= state.enrollments.find(
@@ -1519,11 +1550,33 @@ $("#pairBoxGroup")?.addEventListener("change", (e) => {
   }
 });
 
+$$('input[name="pairKind"], #pairReplaces').forEach((el) => el.addEventListener("change", renderPairKind));
+
 $$("[data-close-pair]").forEach((btn) => btn.addEventListener("click", closePairDialog));
 
 $("#pairForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("#pairError").textContent = "";
+  if ($('input[name="pairKind"]:checked')?.value === "replace") {
+    const device = (state.devices || []).find((d) => d.id === $("#pairReplaces").value);
+    if (!device) return;
+    const sure = replaceNeedsOk(device);
+    if (sure && !confirm(`${device.name} is on right now and its app is fine. Replace it anyway? It is signed out at once.`)) return;
+    try {
+      await api("/api/v1/enrollment/claim", {
+        method: "POST",
+        body: JSON.stringify({ pairingCode: $("#pairingCode").value, replacesDeviceId: device.id, confirmReplace: sure })
+      });
+      event.target.reset();
+      closePairDialog();
+      await loadDevices();
+      showView("devices");
+      toast(`${device.name} runs on the new app now, with its settings.`);
+    } catch (error) {
+      $("#pairError").textContent = error.message;
+    }
+    return;
+  }
   const assignedPlaylistId = $("#pairPlaylist")?.value || null;
   const boxGroupId = $("#pairBoxGroup")?.value || null;
   const selectedGroup = (state.groups || []).find((g) => g.id === boxGroupId);

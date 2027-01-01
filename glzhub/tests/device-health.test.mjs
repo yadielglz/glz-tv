@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupProblems, isBehind, isOlder, latestRelease, problemsTitle, whyBehind } from '../public/device-health.js';
+import { groupProblems, hasOldAppId, isBehind, isOlder, latestRelease, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from '../public/device-health.js';
 import { workerModule } from './worker-fixture.mjs';
 
 test('versions compare as numbers, and the numbering before 1.x is the oldest', () => {
@@ -143,4 +143,16 @@ test('TVs get the backup link of each channel by its number', async () => {
   const after = await config();
   assert.deepEqual(after.channelFallbacks, { 206: ['https://b.example/a%2Cb.m3u8'] });
   assert.notEqual(after.playlistRevision, before.playlistRevision, 'a new backup has to reach TVs that are already running');
+});
+
+test('apps with the old id can only be replaced', () => {
+  const tv = (name, app_version, extra = {}) => ({ name, app_version, platform: 'Android TV', last_seen_at: new Date().toISOString(), ...extra });
+  const old = tv('Patio', '26.825.09');
+  assert.ok(hasOldAppId(old) && hasOldAppId(tv('a', '2026.1016.12')));
+  assert.ok(!hasOldAppId(tv('a', '1.42.6.02')) && !hasOldAppId(tv('a', '1.48.100')) && !hasOldAppId(tv('a', '')) && !hasOldAppId(tv('a', '2.01.01.04')));
+  assert.ok(!hasOldAppId(tv('Roku', '1.50.1.10', { platform: 'Roku' })));
+  assert.deepEqual(replaceableTvs([tv('Cocina', '2.01.01.02'), tv('Bar', '2.01.01.02'), old]).map((d) => d.name), ['Patio', 'Bar', 'Cocina']);
+  assert.ok(!replaceNeedsOk(old) && replaceNeedsOk(tv('a', '2.01.01.02')));
+  assert.ok(!replaceNeedsOk(tv('a', '2.01.01.02', { last_seen_at: null })));
+  assert.match(whyBehind(old, '2.01.01.04'), /Replacing one I have/);
 });

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v2.01.01.02` (codename `caribe`)  
+**Current Version:** `v2.01.01.04` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,6 +13,12 @@
 - **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
+
+### `v2.01.01.04`: a new app takes an old TV's place, `relevo` (Hub, Android TV)
+- **Until October 2026 (versions named by date, `26.825.09`, `2026.1016.12`) the Android app was `com.glztv.app`**; since 1.42.6.02 it is `glz.tv.app`. Android sees two apps: the new one installs beside the old one and starts unpaired. The migration provider came with that same change, so nothing can be read from older ones.
+- **Pair a TV → "Replacing one I have"** (Hub): `enrollment/claim` with `replacesDeviceId` keeps the device's row and all its settings, and changes only its login and app details (`replaceDevice`). That signs the old app out. A TV that is on with a good app is asked about first (`confirmReplace`). The rule for "old" is in `device-health.js` and `index.ts` (`hasOldAppId`), keep in step.
+- **Home offers to uninstall the old app** (`OldAppRemoval.kt`, `OldAppRemovalDialog.kt`): only when this app is paired and has its settings, never over a picture, and again a day after an answer. TVs only.
+- **`REQUEST_DELETE_PACKAGES` was missing**, so Android 9 and newer ignored "Uninstall" in Apps.
 
 ### `v2.01.01.02`: new version numbers, VOD, module defaults
 - **Version numbers are year.month.week.version** (`2.01.01.02`): year 2 is 2027, week is the week of the month (1st to 7th is 1, up to 5), and the version goes up by 2 (`.02`, `.04`). Always two digits for month, week and version. `parseReleaseDate` reads the date from it; year 1 keeps the old rule (year.week.day.version).

@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=2.01.01.02">
+  <link rel="stylesheet" href="/styles.css?v=2.01.01.04">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -1072,7 +1072,7 @@
 
           <div class="settings-pane hidden" id="set-pane-system">
               <div class="editor-card">
-                <h4 class="card-title">GLZ Hub 2.01.01.02</h4>
+                <h4 class="card-title">GLZ Hub 2.01.01.04</h4>
                 <div class="settings-row"><span id="pingHealthResult">Connection not tested</span><button id="pingHealthBtn" type="button" class="secondary">Test connection</button></div>
                 <div class="settings-row"><span>Web TV for browsers and iPhone</span><a class="secondary" href="https://tv.glztech.com" target="_blank" rel="noopener">Open web TV</a></div>
               </div>
@@ -1575,17 +1575,32 @@
       <div id="pairingRequestList"></div>
     </div>
     <form id="pairForm" class="form-grid" style="margin-top:12px;">
-      <label>Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
-      <label>Name<input id="pairDeviceName" placeholder="Living Room TV"></label>
-      <label>Viewer name<input id="pairGuestName" placeholder="Viewer"></label>
-      <label>Location<select id="pairSite"></select></label>
-      <label class="wide">Lineup
+      <label class="wide">Pairing code<input id="pairingCode" placeholder="GLZ-ABC123" maxlength="10" required></label>
+      <div class="wide pair-kind" role="radiogroup" aria-label="This TV is">
+        <strong>This TV is</strong>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="pairKind" value="new" checked>New</label>
+          <label class="chip"><input type="radio" name="pairKind" value="replace">Replacing one I have</label>
+        </div>
+      </div>
+      <div id="pairReplace" class="wide hidden">
+        <label>Which TV does it replace?
+          <select id="pairReplaces" required disabled></select>
+          <small class="field-help">TVs on an old app come first.</small>
+        </label>
+        <div id="pairKeeps" class="pair-keeps hidden"></div>
+        <p class="field-help">Favorites and other things saved only on the TV do not come along. The old app on it is signed out, and the TV offers to remove it.</p>
+      </div>
+      <label data-pair-new>Name<input id="pairDeviceName" placeholder="Living Room TV"></label>
+      <label data-pair-new>Viewer name<input id="pairGuestName" placeholder="Viewer"></label>
+      <label data-pair-new>Location<select id="pairSite"></select></label>
+      <label class="wide" data-pair-new>Lineup
         <select id="pairPlaylist" required>
           <option value="">Choose a lineup</option>
         </select>
         <small class="field-help">The TV gets it right after pairing.</small>
       </label>
-      <label class="wide">Group (optional)
+      <label class="wide" data-pair-new>Group (optional)
         <select id="pairBoxGroup">
           <option value="">No group</option>
         </select>
@@ -1593,7 +1608,7 @@
       <p id="pairError" class="error wide"></p>
       <div class="wide form-actions">
         <button type="button" class="secondary" data-close-pair>Cancel</button>
-        <button type="submit" class="primary">Pair this TV</button>
+        <button id="pairSubmit" type="submit" class="primary">Pair this TV</button>
       </div>
     </form>
   </dialog>
@@ -2096,7 +2111,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=2.01.01.02"></script>
+  <script type="module" src="/app.js?v=2.01.01.04"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 

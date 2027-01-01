@@ -492,9 +492,64 @@ async function listNearbyEnrollments(request: Request, env: Env): Promise<Respon
   return json({ enrollments });
 }
 
+/** The TV that shows this pairing code. Null when the code is wrong or older than an hour. */
+async function waitingEnrollment(env: Env, input: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const pairingCode = requiredString(input.pairingCode, "pairingCode", 16).toUpperCase();
+  const rows = await supabaseJson(
+    env,
+    `/rest/v1/enrollments?pairing_code=eq.${encodeURIComponent(pairingCode)}&select=*`
+  ) as Record<string, unknown>[];
+  return rows[0] && new Date(String(rows[0].expires_at)).getTime() >= Date.now() ? rows[0] : null;
+}
+const dropEnrollment = (env: Env, enrollment: Record<string, unknown>) =>
+  supabaseJson(env, `/rest/v1/enrollments?pairing_code=eq.${encodeURIComponent(String(enrollment.pairing_code))}`, { method: "DELETE" });
+
+/** Until October 2026 versions were dates (26.825.09) and the app had another id: it can only be replaced. Same as in device-health.js. */
+const hasOldAppId = (device: Record<string, unknown>) =>
+  /android/i.test(String(device.platform ?? "")) && Number.parseInt(String(device.app_version ?? ""), 10) > 20;
+
+/**
+ * A newly installed app takes the place of a TV that is there already: the row stays, with every setting, and only its
+ * login and what it says about its app change. The old app is signed out by that.
+ */
+async function replaceDevice(env: Env, ownerId: string, deviceId: string, input: Record<string, unknown>): Promise<Response> {
+  const mine = `/rest/v1/devices?id=eq.${encodeURIComponent(deviceId)}&owner_id=eq.${ownerId}`;
+  const [old] = await supabaseJson(env, `${mine}&select=id,name,platform,app_version,last_seen_at,config_version`) as Record<string, unknown>[];
+  if (!old) return json({ error: "Device not found." }, 404);
+  const enrollment = await waitingEnrollment(env, input);
+  if (!enrollment) return json({ error: "Pairing code is invalid or expired." }, 404);
+  if (!hasOldAppId(old) && seenLately(old) && input.confirmReplace !== true) {
+    return json({ error: `${old.name} is on right now and its app is up to date. Reload the page and try again if you do want to replace it.` }, 409);
+  }
+  const [paired] = await supabaseJson(
+    env, `/rest/v1/devices?installation_id=eq.${encodeURIComponent(String(enrollment.installation_id))}&select=id`
+  ) as Record<string, unknown>[];
+  if (paired && paired.id !== old.id) return json({ error: "This app is paired as another TV already. Remove that one first, then pair it again." }, 409);
+
+  const [device] = await supabaseJson(env, `${mine}&select=*`, {
+    method: "PATCH", headers: { prefer: "return=representation" },
+    body: JSON.stringify({
+      installation_id: enrollment.installation_id, token_hash: enrollment.token_hash,
+      platform: enrollment.platform, model: enrollment.model, app_version: enrollment.app_version,
+      app_health: null, last_error: null, last_seen_at: new Date().toISOString(),
+      config_version: (Number(old.config_version) || 0) + 1
+    })
+  }) as Record<string, unknown>[];
+  if (!device) return json({ error: "Device not found." }, 404);
+  await dropEnrollment(env, enrollment);
+  // An install that still waited for the old app would make the new one install itself again.
+  await supabaseJson(
+    env, `/rest/v1/device_commands?device_id=eq.${encodeURIComponent(deviceId)}&owner_id=eq.${ownerId}&status=eq.pending&payload->>packageName=eq.glz.tv.app`,
+    { method: "DELETE" }
+  );
+  return json({ device: enrichDeviceRecord(device) });
+}
+
 async function claimEnrollment(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);
+  const replaces = optionalString(input.replacesDeviceId, "replacesDeviceId", 64);
+  if (replaces) return replaceDevice(env, String(user.id), replaces, input);
   const siteId = optionalString(input.siteId, "siteId", 64);
   if (siteId) {
     const sites = await supabaseJson(
@@ -537,15 +592,8 @@ async function claimEnrollment(request: Request, env: Env): Promise<Response> {
     return json({ error: "Please choose a TV playlist to load on initial sync." }, 400);
   }
 
-  const pairingCode = requiredString(input.pairingCode, "pairingCode", 16).toUpperCase();
-  const rows = await supabaseJson(
-    env,
-    `/rest/v1/enrollments?pairing_code=eq.${encodeURIComponent(pairingCode)}&select=*`
-  ) as Record<string, unknown>[];
-  const enrollment = rows[0];
-  if (!enrollment || new Date(String(enrollment.expires_at)).getTime() < Date.now()) {
-    return json({ error: "Pairing code is invalid or expired." }, 404);
-  }
+  const enrollment = await waitingEnrollment(env, input);
+  if (!enrollment) return json({ error: "Pairing code is invalid or expired." }, 404);
 
   const created = await supabaseJson(env, "/rest/v1/devices?on_conflict=installation_id&select=*", {
     method: "POST",
@@ -568,11 +616,7 @@ async function claimEnrollment(request: Request, env: Env): Promise<Response> {
       last_seen_at: new Date().toISOString()
     })
   }) as Record<string, unknown>[];
-  await supabaseJson(
-    env,
-    `/rest/v1/enrollments?pairing_code=eq.${encodeURIComponent(pairingCode)}`,
-    { method: "DELETE" }
-  );
+  await dropEnrollment(env, enrollment);
   return json({ device: created[0] }, 201);
 }
 
