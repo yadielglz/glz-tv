@@ -7,7 +7,9 @@ export const TV_THEMES = [
   { id: "flamboyan", name: "Flamboyan", accent: "coral" },
   { id: "coqui", name: "Coqui", accent: "aqua" },
   { id: "ceiba", name: "Ceiba", accent: "aqua" },
-  { id: "tide", name: "Tide (heavy for weak boxes)", accent: "deep" }
+  { id: "tide", name: "Tide (heavy for weak boxes)", accent: "deep" },
+  { id: "malecon", name: "Malecón", accent: "cafe" },
+  { id: "paseo", name: "Paseo", accent: "flor" }
 ];
 /** Same ids as GlzLook.kt. */
 export const TV_ACCENTS = [

@@ -92,6 +92,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -365,6 +366,8 @@ internal fun ImmersivePlayerScreen(
     onStreamHealthy: ((Channel) -> Unit)? = null,
     openMultiViewTrigger: Int = 0,
     onCaptionBottomPaddingChanged: (Dp) -> Unit = {},
+    reminders: List<com.glztv.app.GlzHubManager.ProgramReminder> = emptyList(),
+    onToggleReminder: ((Channel, com.glztv.app.Programme) -> Unit)? = null,
     onTune: (Channel) -> Unit,
     onExit: () -> Unit
 ) {
@@ -447,8 +450,18 @@ internal fun ImmersivePlayerScreen(
     val osdExtra = if (com.glztv.app.ui.theme.GlzLayouts.current == com.glztv.app.ui.theme.GlzLayout.Tide) 40.dp else 0.dp
     // Coqui's panel stands at the side: captions stay where they are.
     val sidePanel = com.glztv.app.ui.theme.GlzLayouts.current == com.glztv.app.ui.theme.GlzLayout.Coqui
+    // Malecon and Paseo: as tall as the panel turns out to be, with or without its buttons.
+    val theme = com.glztv.app.ui.theme.GlzLayouts.current
+    val measuredPanel = theme == com.glztv.app.ui.theme.GlzLayout.Malecon || theme == com.glztv.app.ui.theme.GlzLayout.Paseo
+    // Paseo's clock stands at the top, so its panel gets the whole height too.
+    val fullHeight = sidePanel || theme == com.glztv.app.ui.theme.GlzLayout.Paseo
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var panelHeight by remember { mutableStateOf(0.dp) }
+    val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
+    val yourChannels = remember(channel.id, channels, recentChannels, favorites) { ceibaChannels(channels, channel, recentChannels, favorites, max = 3) }
     val computedCaptionBottomPadding = when {
         drawer != PlayerDrawer.None -> 0.dp
+        showOsd && measuredPanel -> panelHeight + if (sportsTickerEnabled) 52.dp else 0.dp
         showOsd && sidePanel -> if (sportsTickerEnabled) 52.dp else 0.dp
         showOsd && sportsTickerEnabled -> 212.dp + osdExtra
         showOsd -> 164.dp + osdExtra
@@ -1767,13 +1780,13 @@ internal fun ImmersivePlayerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .then(if (sidePanel) Modifier.fillMaxHeight() else Modifier)
+                .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
         ) {
             val osd: @Composable () -> Unit = {
                 AnimatedVisibility(
                     visible = drawer == PlayerDrawer.None && showOsd,
-                    enter = fadeIn(animationSpec = tween(180)) + if (sidePanel) androidx.compose.animation.slideInHorizontally(tween(180)) { -it / 4 } else slideInVertically(animationSpec = tween(180)) { it / 2 },
-                    exit = fadeOut(animationSpec = tween(260)) + if (sidePanel) androidx.compose.animation.slideOutHorizontally(tween(260)) { -it / 4 } else slideOutVertically(animationSpec = tween(260)) { it / 2 }
+                    enter = fadeIn(animationSpec = tween(180)) + if (sidePanel) androidx.compose.animation.slideInHorizontally(tween(180)) { -it / 4 } else slideInVertically(animationSpec = tween(180)) { if (fullHeight) it / 12 else it / 2 },
+                    exit = fadeOut(animationSpec = tween(260)) + if (sidePanel) androidx.compose.animation.slideOutHorizontally(tween(260)) { -it / 4 } else slideOutVertically(animationSpec = tween(260)) { if (fullHeight) it / 12 else it / 2 }
                 ) {
                     GoogleTvPlayerOsd(
                         channel = channel,
@@ -1823,12 +1836,21 @@ internal fun ImmersivePlayerScreen(
                         nyeCountdown = nyeCountdown,
                         onInteraction = {
                             osdRevision++
-                        }
+                        },
+                        sportsGames = sportsGames,
+                        yourChannels = yourChannels,
+                        reminderIds = reminderIds,
+                        onTune = { target ->
+                            showOsd = false
+                            if (!isSameChannel(target, channel)) onTune(target)
+                        },
+                        onToggleReminder = onToggleReminder,
+                        modifier = if (measuredPanel) Modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } } else Modifier
                     )
                 }
             }
             // The box keeps its height while the panel slides away, so the ticker under it never moves.
-            if (sidePanel) Box(Modifier.weight(1f).fillMaxWidth()) { osd() } else osd()
+            if (fullHeight) Box(Modifier.weight(1f).fillMaxWidth()) { osd() } else osd()
 
             // Optional ESPN BottomLine-style Live Sports Score Ticker
             AnimatedVisibility(

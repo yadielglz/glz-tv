@@ -10,7 +10,7 @@ import org.json.JSONObject
  * The TV's themes (Settings → Theme): each has its own Home, Guide and watching panel. Colors are a separate choice
  * ([GlzLook], Settings → Accent), and any theme works with any of them. Phones have one layout.
  */
-enum class GlzLayout(val id: String, val label: String, val accent: GlzLook, /** False while only part of it is built: nobody can choose it yet. */ val ready: Boolean = true) {
+enum class GlzLayout(val id: String, val label: String, val accent: GlzLook) {
     /** One big card for what's on, four tiles, the menu on top. The default. */
     Caribe("caribe", "Caribe", GlzLook.Caribe),
 
@@ -27,10 +27,10 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook, /**
     Tide("tide", "Tide", GlzLook.Deep),
 
     /** Home and guide in one: your channels' next three hours under the live picture. */
-    Malecon("malecon", "Malecón", GlzLook.Cafe, ready = false),
+    Malecon("malecon", "Malecón", GlzLook.Cafe),
 
     /** One street of large cards: left and right are all there is. */
-    Paseo("paseo", "Paseo", GlzLook.Flor, ready = false);
+    Paseo("paseo", "Paseo", GlzLook.Flor);
 
     /** The menu stands at the left, instead of a bar on top: icons in Coqui, with names in Ceiba. */
     val hasSideMenu: Boolean get() = this == Ceiba || this == Coqui
@@ -38,9 +38,12 @@ enum class GlzLayout(val id: String, val label: String, val accent: GlzLook, /**
     /** The guide is a full page of half hours with a color per kind of show, without a picture above it. */
     val hasColorGuide: Boolean get() = this == Flamboyan || this == Ceiba || this == Coqui
 
+    /** In the watching panel "More" takes the place of the buttons, instead of a second row above them. */
+    val swapsMore: Boolean get() = this == Coqui || this == Malecon || this == Paseo
+
     companion object {
         /** What Settings → Theme and the Hub offer, default first. */
-        val choices = values().filter { it.ready }
+        val choices = values().toList()
 
         fun fromId(savedId: String?): GlzLayout = choices.firstOrNull { it.id == savedId } ?: Caribe
 

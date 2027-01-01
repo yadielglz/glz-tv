@@ -103,4 +103,22 @@ class NewYearCountdownTest {
         val p10 = computeNewYearCountdown(now, previewElapsedSec = 10)
         assertEquals(NewYearCountdownState.Celebration(2027), p10)
     }
+
+    private fun final(seconds: Int) = NewYearCountdownState.Final15Min(2028, "%d:%02d".format(seconds / 60, seconds % 60), seconds, seconds <= 10)
+
+    @Test
+    fun aLampGoesOnEveryMinuteAndAllAreLitForTheLastOne() {
+        assertEquals(listOf(0, 1, 11, 14, 15, 15), listOf(900, 899, 252, 60, 59, 1).map { lampsLit(final(it)) })
+        assertEquals(15, lampsLit(NewYearCountdownState.Celebration(2028)))
+    }
+
+    @Test
+    fun theNumbersWalkUpToTheYear() {
+        assertEquals(WalkingNumbers(listOf("10", "9", "8", "7", "6"), 2, 10), walkingNumbers(final(8)))
+        assertEquals(listOf(null, null, "10", "9", "8"), walkingNumbers(final(10))?.cards)
+        assertEquals(listOf("3", "2", "1", "2028", null), walkingNumbers(final(1))?.cards)
+        assertEquals(listOf("6", "5", "4:12", "3", "2"), walkingNumbers(final(252))?.cards)
+        assertEquals(listOf("2", "1", "0:45", "2028", null), walkingNumbers(final(45))?.cards)
+        for (second in 1..900) walkingNumbers(final(second))!!.let { assertTrue(it.cards.size == 5 && it.done in 0 until it.of) }
+    }
 }

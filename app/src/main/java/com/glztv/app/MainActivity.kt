@@ -1870,6 +1870,19 @@ internal fun TvScreen(
                 livePipPillFocusRequester = livePipPillFocusRequester
             )
         }
+        // Malecon's menu, along the bottom of Home and of the guide.
+        val maleconPlaces = listOfNotNull(
+            HomePlace("All channels") { openSection(DtvNavTab.Guide) },
+            HomePlace("Sports") { openSection(DtvNavTab.Sports) },
+            HomePlace("VOD") { openSection(DtvNavTab.Movies) }.takeIf { managedMovies.isNotEmpty() },
+            HomePlace("Radio") { openSection(DtvNavTab.Radio) },
+            HomePlace("Apps") { openSection(DtvNavTab.Apps) },
+            HomePlace("Weather") { openSection(DtvNavTab.Weather) },
+            HomePlace("Sports Bar") { openSection(DtvNavTab.SportsBar) }.takeIf { sportsBarKioskEnabled },
+            HomePlace("Wi-Fi") { showYouModal = true }.takeIf { !guestExperience.wifiName.isNullOrBlank() },
+            HomePlace("Settings") { showSettings = true },
+            HomePlace(if (updateReady) "Restart to update" else "Update") { showUpdateModal = true }.takeIf { availableUpdate != null }
+        )
         val sideMenuPanel: @Composable () -> Unit = { SideMenu(
             active = when (section) {
                 AppSection.Home -> DtvNavTab.Home
@@ -1975,6 +1988,8 @@ internal fun TvScreen(
                     }
                 ) else if (activeChannel != null) ImmersivePlayerScreen(
                     channel = activeChannel,
+                    reminders = reminders,
+                    onToggleReminder = ::handleToggleReminder,
                     channels = ordered,
                     guide = guide,
                     captionsEnabled = captionsEnabled,
@@ -2055,6 +2070,7 @@ internal fun TvScreen(
                     onToggleReminder = ::handleToggleReminder,
                     topBar = { sharedDtvTopBar(DtvNavTab.Guide) },
                     liveBehind = persistentLiveChannel.takeIf { isLiveBackdrop },
+                    places = listOf(HomePlace("Home") { openSection(DtvNavTab.Home) }) + maleconPlaces,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (section == AppSection.Sports) {
@@ -2244,18 +2260,7 @@ internal fun TvScreen(
                     weather = weather, liveState = homeLive,
                     reminders = reminders, onToggleReminder = ::handleToggleReminder,
                     onWatchChannel = watchFromHome,
-                    places = listOfNotNull(
-                        HomePlace("All channels") { openSection(DtvNavTab.Guide) },
-                        HomePlace("Sports") { openSection(DtvNavTab.Sports) },
-                        HomePlace("VOD") { openSection(DtvNavTab.Movies) }.takeIf { managedMovies.isNotEmpty() },
-                        HomePlace("Radio") { openSection(DtvNavTab.Radio) },
-                        HomePlace("Apps") { openSection(DtvNavTab.Apps) },
-                        HomePlace("Weather") { openSection(DtvNavTab.Weather) },
-                        HomePlace("Sports Bar") { openSection(DtvNavTab.SportsBar) }.takeIf { sportsBarKioskEnabled },
-                        HomePlace("Wi-Fi") { showYouModal = true }.takeIf { !guestExperience.wifiName.isNullOrBlank() },
-                        HomePlace("Settings") { showSettings = true },
-                        HomePlace(if (updateReady) "Restart to update" else "Update") { showUpdateModal = true }.takeIf { availableUpdate != null }
-                    ),
+                    places = maleconPlaces,
                     bottomBar = homeBottomBar, firstFocus = homeActionFocusRequester
                 ) else if (themeLayout == GlzLayout.Paseo) PaseoHomeScreen(
                     channel = liveStreamChannel ?: resumeChannel ?: ordered.firstOrNull(), guide = guide, sportsGames = sportsGames,

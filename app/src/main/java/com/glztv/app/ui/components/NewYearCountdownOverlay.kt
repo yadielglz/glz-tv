@@ -70,7 +70,8 @@ import kotlin.math.sin
 
 /*
  * New Year's Eve, codename "medianoche". Each theme counts down in its own way (Caribe: the sun comes up; Flamboyan:
- * blocks; Coqui: one tall number; Ceiba: a tree ring that closes; Tide: water that rises), small in the player's corner
+ * blocks; Coqui: one tall number; Ceiba: a tree ring that closes; Tide: water that rises; Malecon: lamps on the seawall;
+ * Paseo: numbers that walk by, both in NewYearStreets.kt), small in the player's corner
  * and large on the screensaver. Everything is drawn over a picture, so colors come from [DtvOnVideo].
  */
 
@@ -165,14 +166,14 @@ fun computeNewYearCountdown(
     return NewYearCountdownState.None
 }
 
-private val Digits = TextStyle(fontFeatureSettings = "tnum")
-private val OnPicture = TextStyle(fontFeatureSettings = "tnum", shadow = Shadow(Color(0xB3000000), Offset(0f, 2f), 10f))
+internal val NewYearDigits = TextStyle(fontFeatureSettings = "tnum")
+internal val NewYearOnPicture = TextStyle(fontFeatureSettings = "tnum", shadow = Shadow(Color(0xB3000000), Offset(0f, 2f), 10f))
 
-private data class NewYearText(val label: String, val value: String)
+internal data class NewYearText(val label: String, val value: String)
 
 /** "2027 in" / "5:42:10", and "Happy New Year" / "2027" after midnight. */
 @Composable
-private fun newYearText(state: NewYearCountdownState): NewYearText? {
+internal fun newYearText(state: NewYearCountdownState): NewYearText? {
     val spanish = LocalGlzStrings.current.languageCode == "es"
     fun until(year: Int) = if (spanish) "$year en" else "$year in"
     return when (state) {
@@ -197,7 +198,7 @@ fun NewYearOsdInlineCountdown(state: NewYearCountdownState, modifier: Modifier =
     val text = newYearText(state) ?: return
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text.label, color = if (onVideo) DtvOnVideo.SecondaryText else DtvChrome.SecondaryText, fontSize = 14.sp, maxLines = 1)
-        Text(text.value, color = if (onVideo) DtvOnVideo.Gold else DtvChrome.Gold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, style = Digits, maxLines = 1)
+        Text(text.value, color = if (onVideo) DtvOnVideo.Gold else DtvChrome.Gold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, style = NewYearDigits, maxLines = 1)
     }
 }
 
@@ -225,7 +226,7 @@ private fun NewYearTag(state: NewYearCountdownState.OsdOnly) {
         .clip(shape)
         .background(Brush.horizontalGradient(listOf(DtvOnVideo.Bar.copy(alpha = 0.72f), DtvOnVideo.Bar.copy(alpha = 0.9f))))
         .border(1.dp, Brush.horizontalGradient(listOf(DtvOnVideo.Gold.copy(alpha = 0.7f), DtvOnVideo.Gold.copy(alpha = 0.12f))), shape)
-    val style = if (layout == GlzLayout.Tide) OnPicture else Digits
+    val style = if (layout == GlzLayout.Tide) NewYearOnPicture else NewYearDigits
     val gone = newYearProgress(state)
     Row(
         panel.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
@@ -235,13 +236,14 @@ private fun NewYearTag(state: NewYearCountdownState.OsdOnly) {
             val gold = DtvOnVideo.Gold
             when (layout) {
                 // The sun over the water, a little higher every hour.
-                // Malecon and Paseo get their own with the rest of them.
-                GlzLayout.Caribe, GlzLayout.Malecon, GlzLayout.Paseo -> {
+                GlzLayout.Caribe -> {
                     val sea = size.height * 0.72f
                     val r = size.width * 0.3f
                     clipRect(bottom = sea) { drawCircle(gold, r, Offset(center.x, sea + r * (0.5f - 1.5f * gone))) }
                     drawLine(gold, Offset(0f, sea), Offset(size.width, sea), 1.5.dp.toPx(), StrokeCap.Round)
                 }
+                GlzLayout.Malecon -> drawLampMark(gone, gold)
+                GlzLayout.Paseo -> drawCardsMark(gold)
                 GlzLayout.Flamboyan -> flamboyanColors.forEachIndexed { i, color ->
                     val w = size.width / 3.6f
                     drawRect(color, Offset(i * w * 1.3f, 0f), Size(w, size.height))
@@ -264,19 +266,12 @@ private fun NewYearTag(state: NewYearCountdownState.OsdOnly) {
 fun NewYearCountdown(state: NewYearCountdownState, modifier: Modifier = Modifier, scale: Float = 1f) {
     val text = newYearText(state) ?: return
     val progress = newYearProgress(state)
-    // The last ten seconds land one by one.
-    val pop = remember { Animatable(1f) }
-    val second = (state as? NewYearCountdownState.Final15Min)?.takeIf { it.isFinalTen }?.remainingSec
-    LaunchedEffect(second) {
-        if (second != null) {
-            pop.snapTo(1.22f)
-            pop.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
-        } else pop.snapTo(1f)
-    }
-    val beat = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+    val beat = newYearBeat(state)
     Box(modifier) {
         when (GlzLayouts.current) {
-            GlzLayout.Caribe, GlzLayout.Malecon, GlzLayout.Paseo -> CaribeCountdown(text, progress, scale, beat)
+            GlzLayout.Malecon -> MaleconCountdown(state, text, scale, beat)
+            GlzLayout.Paseo -> PaseoCountdown(state, text, scale, beat)
+            GlzLayout.Caribe -> CaribeCountdown(text, progress, scale, beat)
             GlzLayout.Flamboyan -> FlamboyanCountdown(state, text, if (scale > 1f) scale * 0.86f else 1f, beat)
             GlzLayout.Coqui -> CoquiCountdown(state, text, progress, scale, beat)
             GlzLayout.Ceiba -> CeibaCountdown(text, progress, scale, beat)
@@ -285,24 +280,38 @@ fun NewYearCountdown(state: NewYearCountdownState, modifier: Modifier = Modifier
     }
 }
 
+/** The last ten seconds land one by one. */
+@Composable
+internal fun newYearBeat(state: NewYearCountdownState): Modifier {
+    val pop = remember { Animatable(1f) }
+    val second = (state as? NewYearCountdownState.Final15Min)?.takeIf { it.isFinalTen }?.remainingSec
+    LaunchedEffect(second) {
+        if (second != null) {
+            pop.snapTo(1.22f)
+            pop.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        } else pop.snapTo(1f)
+    }
+    return Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+}
+
 private fun Modifier.countdownPanel(scale: Float, padding: Dp): Modifier =
     if (scale > 1f) this
     else clip(RoundedCornerShape(14.dp)).background(DtvOnVideo.Bar.copy(alpha = 0.9f)).padding(padding)
 
 @Composable
-private fun Label(text: String, scale: Float, modifier: Modifier = Modifier) = Text(
+internal fun NewYearLabel(text: String, scale: Float, modifier: Modifier = Modifier) = Text(
     text, color = Color.White.copy(alpha = 0.9f), fontSize = if (scale > 1f) 26.sp else 14.sp, fontWeight = FontWeight.Medium,
-    style = OnPicture, maxLines = 1, modifier = modifier
+    style = NewYearOnPicture, maxLines = 1, modifier = modifier
 )
 
 /** The new year's sun comes up out of the sea. On the screensaver the whole screen is that sea. */
 @Composable
 private fun CaribeCountdown(text: NewYearText, progress: Float, scale: Float, beat: Modifier) {
     val words = @Composable {
-        Label(text.label, scale)
+        NewYearLabel(text.label, scale)
         Text(
             text.value, color = Color.White, fontSize = (44 * scale).sp, lineHeight = (46 * scale).sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.8 * scale).sp, style = OnPicture, maxLines = 1,
+            letterSpacing = (-0.8 * scale).sp, style = NewYearOnPicture, maxLines = 1,
             modifier = beat.graphicsLayer { transformOrigin = TransformOrigin(0f, 0.5f) }
         )
     }
@@ -346,7 +355,7 @@ private fun FlamboyanCountdown(state: NewYearCountdownState, text: NewYearText, 
             ) {
                 if (value.isNotEmpty()) Text(
                     value, color = Color.White, fontSize = ((if (words) 24 else 36) * scale).sp, lineHeight = ((if (words) 28 else 40) * scale).sp,
-                    fontWeight = FontWeight.Bold, style = Digits, maxLines = 1, modifier = if (i == 0 && left in 1..10) beat else Modifier
+                    fontWeight = FontWeight.Bold, style = NewYearDigits, maxLines = 1, modifier = if (i == 0 && left in 1..10) beat else Modifier
                 )
                 if (label.isNotEmpty()) Text(
                     label, color = Color.White, fontSize = ((if (value.isEmpty()) (if (scale > 1f && label.length > 4) 16f else 24f) else if (scale > 1f) 9f else 13f) * scale).sp,
@@ -373,15 +382,15 @@ private fun CoquiCountdown(state: NewYearCountdownState, text: NewYearText, prog
             drawRoundRect(DtvOnVideo.Gold, Offset(0f, size.height * (1f - progress)), Size(size.width, size.height * progress), r)
         }
         Column {
-            Label(text.label, scale)
+            NewYearLabel(text.label, scale)
             if (parts.size == 1) Text(
                 text.value, color = DtvOnVideo.Gold, fontSize = ((if (state is NewYearCountdownState.Celebration) 34 else 72) * scale).sp,
                 lineHeight = ((if (state is NewYearCountdownState.Celebration) 38 else 76) * scale).sp, fontWeight = FontWeight.Bold,
-                style = if (scale > 1f) OnPicture else Digits, maxLines = 1, modifier = beat
+                style = if (scale > 1f) NewYearOnPicture else NewYearDigits, maxLines = 1, modifier = beat
             )
             else {
-                Text(parts.dropLast(1).joinToString(":"), color = Color.White, fontSize = (48 * scale).sp, lineHeight = (46 * scale).sp, fontWeight = FontWeight.Bold, style = if (scale > 1f) OnPicture else Digits, maxLines = 1)
-                Text(parts.last(), color = DtvOnVideo.Gold, fontSize = (34 * scale).sp, lineHeight = (36 * scale).sp, fontWeight = FontWeight.Bold, style = if (scale > 1f) OnPicture else Digits, maxLines = 1)
+                Text(parts.dropLast(1).joinToString(":"), color = Color.White, fontSize = (48 * scale).sp, lineHeight = (46 * scale).sp, fontWeight = FontWeight.Bold, style = if (scale > 1f) NewYearOnPicture else NewYearDigits, maxLines = 1)
+                Text(parts.last(), color = DtvOnVideo.Gold, fontSize = (34 * scale).sp, lineHeight = (36 * scale).sp, fontWeight = FontWeight.Bold, style = if (scale > 1f) NewYearOnPicture else NewYearDigits, maxLines = 1)
             }
         }
     }
@@ -398,7 +407,7 @@ private fun CeibaCountdown(text: NewYearText, progress: Float, scale: Float, bea
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text.label, color = Color.White.copy(alpha = 0.9f), fontSize = (if (scale > 1f) 9.5f * scale else 13f).sp, maxLines = 1)
-            Text(text.value, color = Color.White, fontSize = ((if (text.value.length > 5) 25 else 32) * scale).sp, lineHeight = (36 * scale).sp, fontWeight = FontWeight.Bold, style = Digits, maxLines = 1, modifier = beat)
+            Text(text.value, color = Color.White, fontSize = ((if (text.value.length > 5) 25 else 32) * scale).sp, lineHeight = (36 * scale).sp, fontWeight = FontWeight.Bold, style = NewYearDigits, maxLines = 1, modifier = beat)
         }
     }
 }
@@ -407,11 +416,11 @@ private fun CeibaCountdown(text: NewYearText, progress: Float, scale: Float, bea
 @Composable
 private fun TideCountdown(text: NewYearText, progress: Float, scale: Float, beat: Modifier) {
     Column(horizontalAlignment = if (scale > 1f) Alignment.Start else Alignment.End) {
-        Label(text.label, scale)
+        NewYearLabel(text.label, scale)
         Box {
             Text(
                 text.value, color = Color.White, fontSize = (52 * scale).sp, lineHeight = (56 * scale).sp, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.End, style = OnPicture, maxLines = 1,
+                textAlign = TextAlign.End, style = NewYearOnPicture, maxLines = 1,
                 modifier = beat.waterInside(progress, DtvOnVideo.Gold)
             )
         }

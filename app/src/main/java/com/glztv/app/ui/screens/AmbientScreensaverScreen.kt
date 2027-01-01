@@ -56,9 +56,12 @@ import com.glztv.app.ui.components.NewYearCountdown
 import com.glztv.app.ui.components.NewYearCountdownState
 import com.glztv.app.ui.components.NewYearFireworks
 import com.glztv.app.ui.components.NewYearOsdInlineCountdown
+import com.glztv.app.ui.components.NewYearPage
 import com.glztv.app.ui.components.computeNewYearCountdown
+import com.glztv.app.ui.components.hasNewYearPage
 import com.glztv.app.ui.components.newYearProgress
 import com.glztv.app.ui.i18n.LocalGlzStrings
+import com.glztv.app.ui.theme.GlzLayouts
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -188,7 +191,11 @@ fun AmbientScreensaverScreen(
             )
         }
 
+        // Malecon and Paseo have a page of their own for the last fifteen minutes.
+        val newYearPage = hasNewYearPage(GlzLayouts.current, newYear)
+        if (newYearPage) NewYearPage(newYear, Modifier.graphicsLayer { translationX = driftX; translationY = driftY })
         if (newYear is NewYearCountdownState.Celebration) NewYearFireworks(seconds = 120f)
+        if (newYearPage) return@Box
 
         Column(
             Modifier

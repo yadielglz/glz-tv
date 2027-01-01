@@ -2,13 +2,11 @@ package com.glztv.app.ui.screens
 
 import android.view.KeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,10 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,16 +27,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -65,7 +55,6 @@ import com.glztv.app.ui.components.LookProgress
 import com.glztv.app.ui.components.LookTag
 import com.glztv.app.ui.components.ShowArt
 import com.glztv.app.ui.components.listedTitle
-import com.glztv.app.ui.components.tvPressable
 import com.glztv.app.ui.theme.DtvChrome
 import com.glztv.app.ui.theme.GlzLooks
 import com.glztv.app.ui.theme.GlzWordmark
@@ -76,8 +65,6 @@ import kotlinx.coroutines.delay
 /** One place to go from Home: an entry of Malecon's menu or a card of Paseo. */
 class HomePlace(val label: String, val onOpen: () -> Unit)
 
-private const val HALF_HOUR = 30 * 60_000L
-private const val SLOTS = 6
 private const val MALECON_CHANNELS = 6
 
 /**
@@ -111,8 +98,8 @@ fun MaleconHomeScreen(
         }
     }
     val list = remember(channels, favorites) { ceibaChannels(channels, resumeChannel, recentChannels, favorites, max = MALECON_CHANNELS) }
-    val start = now - Math.floorMod(now, HALF_HOUR)
-    val end = start + SLOTS * HALF_HOUR
+    val start = now - Math.floorMod(now, MALECON_HALF_HOUR)
+    val end = start + MALECON_SPAN
     val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
     var focus by remember { mutableStateOf<Pair<String, Programme?>?>(null) }
     val shown = list.firstOrNull { it.id == focus?.first } ?: list.firstOrNull()
@@ -193,86 +180,31 @@ fun MaleconHomeScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
-                Text("Your channels", color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(172.dp))
-                repeat(SLOTS) { Text(formatDtvCompactTime(start + it * HALF_HOUR), color = palette.secondaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f)) }
-            }
+            MaleconTimes(start, Modifier.padding(horizontal = pad)) { Text("Your channels", color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = pad, end = pad, top = 6.dp, bottom = 8.dp)) {
                 // As many whole rows as fit: fewer when the ticker takes its place.
                 val rows = ((maxHeight + 6.dp) / 42.dp).toInt().coerceIn(1, 4)
                 val rowHeight = (maxHeight - 6.dp * (rows - 1)) / rows
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(list, key = { _, ch -> ch.id }) { index, ch ->
-                        val cells = remember(ch.id, guide, start) { guideCells(guide.forChannel(ch), start, end) }
-                        Row(
-                            Modifier.fillMaxWidth().height(rowHeight).then(
-                                // Up from the first row is the short way to the menu.
-                                if (index == 0) Modifier.onPreviewKeyEvent { e ->
-                                    val up = e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && liveState == null
-                                    if (up) runCatching { menuFocus.requestFocus() }
-                                    up
-                                } else Modifier
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(Modifier.width(166.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (ch.number.isNotBlank()) Text(ch.number, color = palette.primaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                Text(ch.name, color = palette.secondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            }
-                            cells.forEachIndexed { at, cell ->
-                                val show = cell.programme
-                                val later = show != null && show.startMillis > now
-                                TimeCell(
-                                    title = show?.title?.ifBlank { null } ?: "No listing",
-                                    reminded = show != null && GlzHubManager.reminderId(GlzHubManager.canonicalChannelKey(ch.id.ifBlank { ch.name }), show.startMillis) in reminderIds,
-                                    onFocused = { focus = ch.id to show },
-                                    onClick = {
-                                        if (later && show != null) onToggleReminder(ch, show)
-                                        else if (ch.id == liveState?.channel?.id) liveState.onExpand() else onWatchChannel(ch)
-                                    },
-                                    modifier = Modifier.weight((cell.endMillis - cell.startMillis).toFloat()).fillMaxHeight()
-                                        .then(if (index == 0 && at == 0) Modifier.focusRequester(firstFocus) else Modifier)
-                                )
-                            }
-                        }
+                        MaleconRow(
+                            ch, guide, start, end, now, reminderIds, rowHeight,
+                            onFocused = { focus = ch.id to it },
+                            onWatch = { if (ch.id == liveState?.channel?.id) liveState.onExpand() else onWatchChannel(ch) },
+                            onToggleReminder = { onToggleReminder(ch, it) },
+                            firstFocus = firstFocus.takeIf { index == 0 },
+                            // Up from the first row is the short way to the menu.
+                            modifier = if (index == 0) Modifier.onPreviewKeyEvent { e ->
+                                val up = e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && liveState == null
+                                if (up) runCatching { menuFocus.requestFocus() }
+                                up
+                            } else Modifier
+                        )
                     }
                 }
             }
-            Row(
-                // From any show above, Down lands on the first entry instead of whichever is nearest.
-                Modifier.fillMaxWidth().height(46.dp).background(palette.bar).padding(horizontal = pad - 12.dp)
-                    .focusProperties { onEnter = { runCatching { menuFocus.requestFocus() } } }.focusGroup(),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                places.forEachIndexed { index, place -> MenuWord(place, if (index == 0) Modifier.focusRequester(menuFocus) else Modifier) }
-            }
+            MaleconMenu(places, menuFocus)
             bottomBar()
         }
     }
-}
-
-@Composable
-private fun TimeCell(title: String, reminded: Boolean, onFocused: () -> Unit, onClick: () -> Unit, modifier: Modifier) {
-    val palette = GlzLooks.palette
-    var focused by remember { mutableStateOf(false) }
-    val text = if (focused) palette.onAccent else palette.primaryText
-    Row(
-        modifier.clip(RoundedCornerShape(palette.radius)).background(if (focused) palette.accent else palette.surface)
-            .tvPressable({ focused = it; if (it) onFocused() }, onClick).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (reminded) Icon(Icons.Default.NotificationsActive, "Reminder set", tint = if (focused) palette.onAccent else palette.gold, modifier = Modifier.size(15.dp))
-        Text(title, color = text, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun MenuWord(place: HomePlace, modifier: Modifier) {
-    val palette = GlzLooks.palette
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier.height(34.dp).clip(RoundedCornerShape(palette.radius)).background(if (focused) palette.accent else Color.Transparent)
-            .tvPressable({ focused = it }, place.onOpen).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(place.label, color = if (focused) palette.onAccent else palette.primaryText, fontSize = 15.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
 }

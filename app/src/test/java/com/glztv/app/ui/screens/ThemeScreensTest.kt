@@ -90,4 +90,26 @@ class ThemeScreensTest {
         assertEquals(listOf("Sports", "Apps", "Radio", "Settings"), paseoAfter(0, false, "", null, {}, {}, {}, {}).map { it.label })
         assertEquals("Update", paseoAfter(1, true, "Casa", "Update", {}, {}, {}, {}).last().label)
     }
+
+    @Test
+    fun aTypedNumberFindsItsChannelOrTheNearestStart() {
+        val numbers = listOf("7", "1204", "120", "1310")
+        assertEquals(2, paseoJump(numbers, "120"))
+        assertEquals(1, paseoJump(numbers, "12"))
+        assertEquals(-1, paseoJump(numbers, "99"))
+    }
+
+    @Test
+    fun paseosCardsKeepTheirGapOnBothSides() {
+        assertEquals(0.dp, paseoCardCenter(0f))
+        assertEquals(326.dp, paseoCardCenter(1f))
+        assertEquals((-532).dp, paseoCardCenter(-2f))
+        assertEquals(listOf(1, 3, 8), listOf(0, 13, 31).map(::paseoStep))
+    }
+
+    @Test
+    fun theDayIsNamedOnceItIsAnother() {
+        assertEquals("Today", maleconDay(at(23), at(18), zone))
+        assertEquals("Mon 4", maleconDay(at(25), at(18), zone))
+    }
 }

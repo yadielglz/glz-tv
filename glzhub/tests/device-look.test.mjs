@@ -7,8 +7,8 @@ import { workerModule } from './worker-fixture.mjs';
 test('the Hub offers the themes and accents the app has', () => {
   const kotlin = (file) => readFileSync(new URL(`../../app/src/main/java/com/glztv/app/ui/theme/${file}`, import.meta.url), 'utf8');
   const looks = Object.fromEntries([...kotlin('GlzLook.kt').matchAll(/^    ([A-Z]\w+)\(\s*"([a-z]+)", "/gm)].map((m) => [m[1], m[2]]));
-  const themes = [...kotlin('GlzLayout.kt').matchAll(/^    [A-Z]\w+\("([a-z]+)", "\w+", GlzLook\.(\w+)\)/gm)].map((m) => ({ id: m[1], accent: looks[m[2]] }));
-  assert.equal(themes.length, 5);
+  const themes = [...kotlin('GlzLayout.kt').matchAll(/^    [A-Z]\w+\("([a-z]+)", "[^"]+", GlzLook\.(\w+)\)/gm)].map((m) => ({ id: m[1], accent: looks[m[2]] }));
+  assert.equal(themes.length, 7);
   assert.deepEqual(TV_THEMES.map(({ id, accent }) => ({ id, accent })), themes);
   assert.deepEqual(TV_ACCENTS.map((a) => a.id).sort(), Object.values(looks).sort());
 });

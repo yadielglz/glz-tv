@@ -94,6 +94,8 @@ fun GoogleTvGuideScreen(
     topBar: (@Composable () -> Unit)? = null,
     /** Tide only: the channel that plays shows through at the left. */
     liveBehind: Channel? = null,
+    /** Malecon only: the menu along the bottom. */
+    places: List<HomePlace> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val layout = GlzLayouts.current
@@ -173,6 +175,27 @@ fun GoogleTvGuideScreen(
         }
     }
 
+    val favoritesKey = Modifier.onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+            selectedCategory = if (selectedCategory == "FAVORITES") "ALL" else "FAVORITES"
+            true
+        } else false
+    }
+    if (layout == GlzLayout.Malecon) {
+        MaleconGuide(
+            filteredChannels, categories, selectedCategory, { selectedCategory = it }, guide, sportsGames, now, activeTunedChannel, favorites, onToggleFavorite,
+            reminderIds, onWatchChannel, onToggleReminder, listState, tunedRowIndex, topChannelFocusRequester, places, modifier.then(favoritesKey)
+        )
+        return
+    }
+    if (layout == GlzLayout.Paseo) {
+        PaseoGuide(
+            filteredChannels, categories, selectedCategory, { selectedCategory = it }, guide, sportsGames, now, favorites, onToggleFavorite,
+            reminderIds, onWatchChannel, onToggleReminder, tunedRowIndex, topChannelFocusRequester, modifier.then(favoritesKey)
+        )
+        return
+    }
+
     val displayChannel = focusedChannel ?: activeTunedChannel ?: filteredChannels.firstOrNull()
     val viewport = LocalTvViewport.current
     val horizontalPad = viewport.safeHorizontal.coerceAtLeast(24.dp)
@@ -206,14 +229,7 @@ fun GoogleTvGuideScreen(
         modifier
             .fillMaxSize()
             .then(if (tide && liveBehind != null) Modifier else Modifier.background(ground))
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                ) {
-                    selectedCategory = if (selectedCategory == "FAVORITES") "ALL" else "FAVORITES"
-                    true
-                } else false
-            }
+            .then(favoritesKey)
     ) {
         // Picture, then the ground fading over it from the left and from below.
         if (displayChannel != null && !colorGuide && !(tide && liveBehind != null)) {

@@ -75,7 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.Locale
 
-private data class DtvOsdTab(
+internal data class DtvOsdTab(
     val id: String,
     val label: String,
     val icon: ImageVector,
@@ -112,6 +112,12 @@ fun GoogleTvPlayerOsd(
     onCycleSleepTimer: () -> Unit = {},
     nyeCountdown: com.glztv.app.ui.components.NewYearCountdownState = com.glztv.app.ui.components.NewYearCountdownState.None,
     onInteraction: () -> Unit = {},
+    sportsGames: List<com.glztv.app.data.SportsGame> = emptyList(),
+    /** Malecon's three rows, and what OK does in them. */
+    yourChannels: List<Channel> = emptyList(),
+    reminderIds: Set<String> = emptySet(),
+    onTune: (Channel) -> Unit = {},
+    onToggleReminder: ((Channel, Programme) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val viewport = LocalTvViewport.current
@@ -233,7 +239,7 @@ fun GoogleTvPlayerOsd(
     )
     val moreRequesters = remember(moreTabs.size) { List(moreTabs.size) { FocusRequester() } }
     LaunchedEffect(showMore) {
-        if (showMore && GlzLayouts.current != GlzLayout.Coqui) {
+        if (showMore && !GlzLayouts.current.swapsMore) {
             kotlinx.coroutines.delay(60)
             runCatching { moreRequesters.first().requestFocus() }
         }
@@ -262,6 +268,28 @@ fun GoogleTvPlayerOsd(
             ),
             onInteraction = onInteraction, modifier = modifier
         )
+        return
+    }
+    if (layout == GlzLayout.Malecon || layout == GlzLayout.Paseo) {
+        val game = remember(channel.id, guide, sportsGames, now / 30_000L) {
+            guide?.let { com.glztv.app.data.SportsChannelMatcher.findMatchingGameForChannel(channel, it, sportsGames, now) }
+        }
+        val show = OsdShow(
+            channel, displayTitle, currentProgramme, nextProgramme, progress, now,
+            live = game?.isLive == true || currentProgramme?.isLive == true, score = homeScoreLine(game), sleepMinutes = sleepTimerRemainingMinutes, countdown = nyeCountdown,
+            description = if (showInfoPanel) currentProgramme?.description?.takeIf(String::isNotBlank) ?: "Live broadcast on ${channel.name}." else null,
+            badges = listOfNotNull(
+                diagnostics?.videoQualityBadge()?.takeIf { it != "LIVE" }, diagnostics?.fpsBadge(), diagnostics?.audioChannelBadge(),
+                "CC ${captionLanguage.uppercase()}".takeIf { captionsEnabled }
+            )
+        )
+        val back = tabs.last().copy(label = "Back", icon = Icons.Outlined.ChevronLeft, indicatorColor = null)
+        // Six circles fit: Multi-View goes behind More there.
+        val main = if (layout == GlzLayout.Paseo) tabs.filter { it.id != "multiview" } else tabs
+        val list = if (showMore) (tabs - main.toSet()) + moreTabs + back else main
+        if (layout == GlzLayout.Malecon) MaleconOsd(
+            show, guide, yourChannels, reminderIds, onTune, onToggleReminder, list, showMore, showOptions, focusRequesters.first(), onInteraction, modifier
+        ) else PaseoOsd(show, list, showMore, showOptions, focusRequesters.first(), onInteraction, modifier)
         return
     }
     // Tide's controls lie on the picture, over a shade; a panel opened above them makes the whole thing solid.
