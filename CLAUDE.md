@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v1.53.9.10` (codename `caribe`)  
+**Current Version:** `v2.0.0.10` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -14,7 +14,7 @@
 
 ## 2. Recent Changes
 
-### Next: Android's screensaver stays away (Android TV)
+### `v2.0.0.10`: Android's screensaver stays away (Android TV)
 - `keepScreenAwake` in `MainActivity.kt` holds the screen while our screensaver is up or counting down (`ownScreensaverKeepsAwake`), while radio is on (`isOn`: buffering and reconnecting too) and while live TV plays, small on Home included. Not with our screensaver off, over an open Settings, after the sleep timer, or on phones. A TV's own energy saver can't be stopped by an app.
 
 ### `v1.53.9.10`: New Year's countdown, `medianoche` (Android TV)
