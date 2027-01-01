@@ -24,7 +24,7 @@ struct MoviesView: View {
                         Image(systemName: "film.stack")
                             .font(.system(size: 54))
                             .foregroundColor(GlzTheme.textTertiary)
-                        Text("No Movies Available")
+                        Text("No Titles Available")
                             .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                         Text("Publish movies or series in GLZ Hub to browse On Demand titles here.")
@@ -60,7 +60,7 @@ struct MoviesView: View {
                                 seriesRail(title: "TV Series", seriesList: catalog.series)
                             }
                             if !catalog.recentlyAdded.isEmpty {
-                                posterRail(title: "Recently Added", subtitle: "\(catalog.recentlyAdded.count) Movies", items: catalog.recentlyAdded)
+                                posterRail(title: "Recently Added", subtitle: "\(catalog.recentlyAdded.count) titles", items: catalog.recentlyAdded)
                             }
                             ForEach(catalog.genreRails) { rail in
                                 posterRail(title: rail.genre, subtitle: "\(rail.items.count) \(rail.items.count == 1 ? "Title" : "Titles")", items: rail.items)

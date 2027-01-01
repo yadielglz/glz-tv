@@ -253,9 +253,6 @@ fun GoogleTvGuideScreen(
                 )
             )
         }
-        if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
-            com.glztv.app.ui.components.HolidaySnowfallOverlay(modifier = Modifier.fillMaxWidth().height(200.dp), flakeCount = 18)
-        }
 
         // At the side menu and beside Tide's picture the grid needs less room at its left.
         val gridStart = if (tide || layout.hasSideMenu) 21.dp else horizontalPad

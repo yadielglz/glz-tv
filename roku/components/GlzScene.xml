@@ -29,7 +29,7 @@
         <Rectangle id="navTabLine3" translation="[432,73]" width="78" height="3" color="0x1990FFFF" visible="false" />
 
         <Rectangle id="navTabBg4" translation="[514,0]" width="88" height="76" color="0x0D111800" />
-        <Label id="navTabLabel4" translation="[514,0]" width="88" height="73" horizAlign="center" vertAlign="center" text="Movies" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
+        <Label id="navTabLabel4" translation="[514,0]" width="88" height="73" horizAlign="center" vertAlign="center" text="VOD" color="0x94A3B8FF" font="font:SmallestBoldSystemFont" />
         <Rectangle id="navTabLine4" translation="[514,73]" width="88" height="3" color="0x1990FFFF" visible="false" />
 
         <Rectangle id="navTabBg5" translation="[606,0]" width="80" height="76" color="0x0D111800" />
@@ -294,7 +294,7 @@
             <Rectangle width="404" height="94" color="0x2B3038FF" />
             <Rectangle translation="[1,1]" width="402" height="92" color="0x0D1118FF" />
             <Rectangle width="4" height="94" color="0x1990FFFF" />
-            <Label translation="[20,14]" width="368" height="28" text="Movies" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
+            <Label translation="[20,14]" width="368" height="28" text="VOD" color="0xFFFFFFFF" font="font:SmallBoldSystemFont" />
             <Label translation="[20,44]" width="368" height="42" wrap="true" text="Stream published on-demand movies directly from GLZ Hub." color="0x94A3B8FF" font="font:SmallestSystemFont" />
           </Group>
           <Group translation="[44,328]">

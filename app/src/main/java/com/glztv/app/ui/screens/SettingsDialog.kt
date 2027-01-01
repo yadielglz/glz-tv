@@ -314,8 +314,6 @@ internal fun SettingsDialog(
     hubStatus: String,
     screensaverTimeoutMinutes: Int = 5,
     appLanguage: String = "en",
-    holidayThemeEnabled: Boolean = false,
-    onToggleHolidayTheme: () -> Unit = {},
     sportsTickerEnabled: Boolean = false,
     onToggleSportsTicker: () -> Unit = {},
     tickerOptions: TickerDisplayOptions = TickerDisplayOptions(),
@@ -528,7 +526,7 @@ internal fun SettingsDialog(
                             val current = GlzModuleThemes[module]
                             SettingsChoiceRow(
                                 name = if (spanish) module.labelEs else module.label,
-                                valueText = current.label + if (current == GlzModuleTheme.Standard) " (default)" else "",
+                                valueText = current.label + if (current == module.default) " (default)" else "",
                                 onPrev = { GlzModuleThemes.set(modulePrefs, module, current.step(-1)) },
                                 onNext = { GlzModuleThemes.set(modulePrefs, module, current.step(1)) }
                             )
@@ -571,28 +569,24 @@ internal fun SettingsDialog(
                                     name = if (appLanguageValue == "es") "Tema" else "Theme",
                                     valueText = layout.label + if (layout.ordinal == 0) " (default)" else "",
                                     onPrev = { stepLayout(-1) },
-                                    onNext = { stepLayout(1) }
+                                    onNext = { stepLayout(1) },
+                                    first = !showProfile,
+                                    focusRequester = if (showProfile) null else initialFocus
                                 )
                             }
                             SettingsChoiceRow(
                                 name = if (appLanguageValue == "es") "Color" else "Accent",
                                 valueText = (if (appLanguageValue == "es") currentLook.labelEs else currentLook.label) + if (currentLook == lookChoices.first()) " (default)" else "",
                                 onPrev = { stepLook(-1) },
-                                onNext = { stepLook(1) }
+                                onNext = { stepLook(1) },
+                                first = isMobileSettings,
+                                focusRequester = if (isMobileSettings) initialFocus else null
                             )
                         }
                         if (!isMobileSettings) SettingsActionRow(
                             name = if (appLanguageValue == "es") "Tema avanzado" else "Advanced theme",
-                            valueText = if (appLanguageValue == "es") "Temas de Apps, Radio y Películas" else "Apps, Radio and Movies themes",
+                            valueText = if (appLanguageValue == "es") "Temas de Apps, Radio y VOD" else "Apps, Radio and VOD themes",
                             onClick = { showAdvancedTheme = true }
-                        )
-                        SettingsChoiceRow(
-                            name = if (appLanguageValue == "es") "Tema Navideño" else "Holiday Theme",
-                            valueText = onOff(holidayThemeEnabled, appLanguageValue),
-                            onPrev = { onToggleHolidayTheme() },
-                            onNext = { onToggleHolidayTheme() },
-                            first = !showProfile,
-                            focusRequester = if (showProfile) null else initialFocus
                         )
                         SettingsChoiceRow(
                             name = if (appLanguageValue == "es") "Barra en Vivo" else "Live Ticker",

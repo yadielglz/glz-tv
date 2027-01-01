@@ -179,7 +179,7 @@ internal fun MobileMoviesTab(
     val keep = remember(movies, progress) { keepWatching(movies, progress) }
 
     Column(Modifier.fillMaxSize()) {
-        MobHeader(tr("Movies", "Películas")) { MobSquareButton(onSearch, icon = Icons.Default.Search, description = tr("Search", "Buscar")) }
+        MobHeader("VOD") { MobSquareButton(onSearch, icon = Icons.Default.Search, description = tr("Search", "Buscar")) }
         LazyVerticalGrid(
             GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = MobGutter, end = MobGutter, bottom = bottom),

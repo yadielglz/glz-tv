@@ -552,7 +552,7 @@ sub updateHomeHero()
     end if
 
     pill = welcome.weatherPill
-    if pill = "" then pill = m.channels.Count().ToStr() + " Live  •  " + m.movies.Count().ToStr() + " Movies"
+    if pill = "" then pill = m.channels.Count().ToStr() + " Live  •  " + m.movies.Count().ToStr() + " VOD"
 
     heroIsStillImage = IsWebUrl(welcome.heroImage) and Instr(1, LCase(welcome.heroImage), ".mp4") = 0 and Instr(1, LCase(welcome.heroImage), ".webm") = 0 and Instr(1, LCase(welcome.heroImage), ".m3u8") = 0
 
@@ -1484,7 +1484,7 @@ sub renderMoviesChips()
     end for
     if m.moviesFilterSummary <> invalid
         if m.view = "series" and m.activeSeries <> invalid
-            m.moviesFilterSummary.text = "Back ← Movies"
+            m.moviesFilterSummary.text = "Back ← VOD"
         else
             m.moviesFilterSummary.text = m.rows.Count().ToStr() + " titles"
         end if
@@ -1568,7 +1568,7 @@ sub updateMoviesHero(item as Dynamic)
         if badgeTxt <> invalid then badgeTxt.text = "CINEMA"
         if metaPills <> invalid then metaPills.text = "On-Demand Movies & Series"
         if hintLbl <> invalid then hintLbl.text = ""
-        if titleLbl <> invalid then titleLbl.text = "Movies On Demand"
+        if titleLbl <> invalid then titleLbl.text = "Video On Demand"
         if synopsisLbl <> invalid then synopsisLbl.text = "Publish movies or TV episodes in GlzHub Movie Studio to stream on demand here."
         if progTrack <> invalid then progTrack.visible = false
         if progFill <> invalid then progFill.visible = false
@@ -1820,7 +1820,7 @@ sub renderRows()
         sports: "Live Sports Scoreboards · OK Tunes Direct to Channel"
         apps: "Entertainment Apps · Full-Bleed Quick Launch"
         movies: "Movies & TV Series · Instant Cinema"
-        series: "Episodes · Press Back for Movies"
+        series: "Episodes · Press Back for VOD"
         radio: "Live Radio · Audio continues while browsing"
         weather: "Weather · Forecast location from GlzHub"
         settings: "Settings & Device Diagnostics"
@@ -1858,7 +1858,7 @@ sub renderRows()
         if m.movieFilters.Count() > 0 and m.movieActiveFilter >= 0 and m.movieActiveFilter < m.movieFilters.Count()
             activeSec = m.movieFilters[m.movieActiveFilter]
             m.rows = activeSec.items
-            sectionText = Text(activeSec.title, "Movies") + " · " + m.rows.Count().ToStr() + " titles"
+            sectionText = Text(activeSec.title, "VOD") + " · " + m.rows.Count().ToStr() + " titles"
         else
             m.rows = m.movies
         end if
@@ -2012,7 +2012,7 @@ sub showDetailsForIndex(index as Integer)
     if index < 0 or index >= m.rows.Count()
         if m.view = "movies" or m.view = "series"
             updateMoviesHero(invalid)
-            m.top.findNode("detailTitle").text = "No Movies Available"
+            m.top.findNode("detailTitle").text = "No Titles Available"
             m.top.findNode("detailGroup").text = "Add and publish movies in GlzHub Movie Studio to stream them on demand here."
         else if m.view = "favorites"
             m.top.findNode("detailTitle").text = "No Favorites Yet"
@@ -2081,7 +2081,7 @@ sub showDetailsForIndex(index as Integer)
         if m.guideError <> "" then epgState = m.guideError
         diag = "Live Channels: " + m.channels.Count().ToStr() + Chr(10)
         diag += "Favorites: " + m.favoriteIds.Count().ToStr() + " · Recents: " + m.recentIds.Count().ToStr() + Chr(10)
-        diag += "Movies On Demand: " + m.movies.Count().ToStr() + Chr(10)
+        diag += "VOD titles: " + m.movies.Count().ToStr() + Chr(10)
         diag += "Radio Stations: " + m.stations.Count().ToStr() + Chr(10)
         diag += "Weather City: " + Text(m.weatherLocation, "San Juan") + Chr(10)
         diag += "EPG Guide: " + epgState
@@ -2104,9 +2104,9 @@ sub showDetailsForIndex(index as Integer)
             m.top.findNode("detailMeta").text = FormatEpisodeResumeHint(m.vodProgress, row)
             resumePos = VodResumePosition(m.vodProgress, row)
             if resumePos >= 10
-                m.top.findNode("detailGroup").text = "Press OK to resume at " + FormatResumeTime(resumePos) + " · Back for Movies"
+                m.top.findNode("detailGroup").text = "Press OK to resume at " + FormatResumeTime(resumePos) + " · Back for VOD"
             else
-                m.top.findNode("detailGroup").text = "Press OK to play episode · Back for Movies"
+                m.top.findNode("detailGroup").text = "Press OK to play episode · Back for VOD"
             end if
         else
             m.top.findNode("detailTitle").text = row.title
@@ -3205,7 +3205,7 @@ sub updateFooter()
     if m.view = "movies"
         footerText = "Up  Filters & Menu   •   OK  Play / Open Series   •   *  Quick Options"
     else if m.view = "series"
-        footerText = "Up  Seasons   •   OK  Play Episode   •   Back  Return to Movies"
+        footerText = "Up  Seasons   •   OK  Play Episode   •   Back  Return to VOD"
     else if m.view = "guide"
         footerText = "OK  Tune Live   •   Right  24h Schedule   •   *  Quick Options / Favorites"
     end if

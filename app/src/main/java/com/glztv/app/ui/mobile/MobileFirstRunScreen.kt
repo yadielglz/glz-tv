@@ -534,7 +534,7 @@ private fun MobileWelcomeStep(
                 )
                 MobileFeatureItem(
                     icon = Icons.Default.Movie,
-                    title = if (isEs) "Películas y radio" else "Movies and radio",
+                    title = if (isEs) "VOD y radio" else "VOD and radio",
                     subtitle = if (isEs) "La radio sigue sonando mientras usas otras apps"
                     else "Radio keeps playing while you use other apps"
                 )

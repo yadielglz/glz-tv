@@ -187,9 +187,6 @@ fun AmbientScreensaverScreen(
                 )
             )
         }
-        if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
-            com.glztv.app.ui.components.HolidaySnowfallOverlay(modifier = Modifier.fillMaxSize(), flakeCount = 44)
-        }
 
         if (newYear is NewYearCountdownState.Celebration) NewYearFireworks(seconds = 120f)
 

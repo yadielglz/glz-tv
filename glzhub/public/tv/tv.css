@@ -231,22 +231,6 @@ img {
     linear-gradient(180deg, var(--bar) 0%, var(--bar) 100%);
 }
 
-/* Holiday Theme Overrides */
-.tv-app.holiday-mode .topbar {
-  border-bottom-color: rgba(212, 175, 55, 0.45);
-}
-
-.tv-app.holiday-mode .ticker-bar {
-  border-top: 1.5px solid #d4af37;
-}
-
-.snow-canvas {
-  position: fixed;
-  top: 0; right: 0; bottom: 0; left: 0;
-  pointer-events: none;
-  z-index: 60;
-}
-
 /* ── DirecTV HD Top Bar ────────────────────────────────────────────────────── */
 /* In an iOS/iPadOS home-screen app (black-translucent status bar + viewport-fit=cover) the page draws
    under the status bar, and iOS blurs that strip. Grow the bar by the top inset so the tabs sit below it.

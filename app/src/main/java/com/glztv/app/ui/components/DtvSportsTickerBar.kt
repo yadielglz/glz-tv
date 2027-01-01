@@ -669,7 +669,6 @@ fun DtvSportsTickerBar(
     // Scores and headlines refresh all the time; what's on screen stays, and new data rides in with the next items.
     val nextSlide = { loop.next(latestSlides) }
 
-    val holidayEnabled = LocalHolidayThemeEnabled.current
     val accent by animateColorAsState(tape.current?.value?.accent ?: slides.first().accent, tween(500, easing = TickerEase), label = "ticker_accent")
 
     BoxWithConstraints(
@@ -679,12 +678,12 @@ fun DtvSportsTickerBar(
             .background(SolidColor(GlzLooks.darkPalette.bar))
     ) {
         val isCompactTv = maxWidth < 960.dp
-        // Top hairline (festive gold when the Holiday Theme is on)
+        // Top hairline
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(if (holidayEnabled) Color(0xFFD4AF37) else Color.White.copy(alpha = 0.08f))
+                .background(Color.White.copy(alpha = 0.08f))
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // 1. Brand: logo │ clock · weather

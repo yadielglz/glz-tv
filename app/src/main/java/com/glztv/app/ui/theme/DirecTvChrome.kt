@@ -137,7 +137,7 @@ enum class DtvNavTab(val label: String) {
     Guide("Guide"),
     Sports("Sports"),
     Apps("Apps"),
-    Movies("Movies"),
+    Movies("VOD"),
     Radio("Radio"),
     Weather("Weather"),
     SportsBar("Sports Bar")
@@ -241,9 +241,6 @@ internal fun GlzWordmark(height: Dp) {
             contentScale = ContentScale.Fit,
             modifier = Modifier.height(height)
         )
-        if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
-            Text("❄", color = com.glztv.app.ui.components.HolidayThemePalette.Gold, fontSize = 13.sp)
-        }
     }
 }
 

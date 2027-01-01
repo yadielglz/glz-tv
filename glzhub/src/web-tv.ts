@@ -123,7 +123,6 @@ export function normalizeViewerSettings(
     : {};
   return {
     forceSettings: Boolean(s.forceSettings ?? s.force_settings),
-    holidayTheme: Boolean(s.holidayTheme ?? s.holiday_theme),
     tickerEnabled: typeof s.tickerEnabled === "boolean"
       ? s.tickerEnabled
       : (typeof s.ticker_enabled === "boolean" ? s.ticker_enabled : defaultTickerEnabled),

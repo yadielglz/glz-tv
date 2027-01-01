@@ -1222,7 +1222,7 @@ function renderCommandResults(query = "") {
     { id: "epg", title: "Guide", sub: "Listings and matching", icon: "epg" },
     { id: "events", title: "Events", sub: "Live games and pay-per-view", icon: "events" },
     { id: "pool", title: "Source", sub: "All channels from your provider", icon: "download" },
-    { id: "movies", title: "Movies", sub: "", icon: "play" },
+    { id: "movies", title: "VOD", sub: "", icon: "play" },
     { id: "radio", title: "Radio", sub: "", icon: "radio" },
     { id: "apps", title: "Apps", sub: "Apps you can install on TVs", icon: "apps" },
     { id: "web-viewers", title: "Viewers", sub: "Logins for web TV", icon: "shield" },
@@ -8401,7 +8401,6 @@ function openWebViewerModal(viewer = null) {
   $("#wvAllowMultiView").checked = viewer ? viewer.allow_multiview !== false : true;
   const vs = viewer?.viewer_settings || {};
   $("#wvForceSettings").checked = Boolean(vs.forceSettings);
-  $("#wvHolidayTheme").checked = Boolean(vs.holidayTheme);
   $("#wvShowSports").checked = vs.showSports !== false;
   $("#wvShowTime").checked = vs.showTime !== false;
   $("#wvShowLocation").checked = vs.showLocation !== false;
@@ -8547,7 +8546,6 @@ $("#webViewerForm")?.addEventListener("submit", async (e) => {
     defaultTickerEnabled: $("#wvDefaultTicker").checked,
     viewerSettings: {
       forceSettings: $("#wvForceSettings").checked,
-      holidayTheme: $("#wvHolidayTheme").checked,
       tickerEnabled: $("#wvDefaultTicker").checked,
       showSports: $("#wvShowSports").checked,
       showTime: $("#wvShowTime").checked,

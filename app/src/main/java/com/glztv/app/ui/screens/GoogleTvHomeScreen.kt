@@ -297,7 +297,7 @@ fun GoogleTvHomeScreen(
                                     if (liveGames.isEmpty()) "Scores and schedule" else if (liveGames.size == 1) "1 game live" else "${liveGames.size} games live",
                                     Icons.Outlined.SportsFootball, TILE_SPORTS, tile, onOpenSports
                                 )
-                                if (movies.isNotEmpty()) HomeTile("Movies", "${movies.size} to watch", Icons.Outlined.Movie, TILE_MOVIES, tile, onOpenMovies)
+                                if (movies.isNotEmpty()) HomeTile("VOD", "${movies.size} to watch", Icons.Outlined.Movie, TILE_MOVIES, tile, onOpenMovies)
                                 HomeTile("Apps", "Streaming, radio", Icons.Outlined.Apps, TILE_APPS, tile, onOpenApps)
                             }
                         }
@@ -374,9 +374,6 @@ fun GoogleTvHomeScreen(
                 options = tickerOptions,
                 showBrand = false // the header already has the logo and clock
             )
-        }
-        if (com.glztv.app.ui.components.LocalHolidayThemeEnabled.current) {
-            com.glztv.app.ui.components.HolidaySnowfallOverlay(modifier = Modifier.fillMaxSize(), flakeCount = 30)
         }
     }
 }

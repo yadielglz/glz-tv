@@ -273,7 +273,7 @@ class GithubUpdateManagerTest {
 
     @Test
     fun aWeekCanRunPastDayNineAndIntoYearTwo() {
-        listOf("v1.53.8.10", "v1.53.10.05", "v1.53.14.20", "v2.1.1.1").forEach { tag ->
+        listOf("v1.53.8.10", "v1.53.10.05", "v1.53.14.20", "v2.0.0.10", "v2.01.01.02").forEach { tag ->
             assertTrue(tag, GithubUpdateManager.matchesChannel(tag, UpdateChannel.PRODUCTION))
         }
         // The old numbering must stay out: it would read as year 26.
@@ -283,17 +283,21 @@ class GithubUpdateManagerTest {
         }
         assertFalse(GithubUpdateManager.isNewEra("2026.1016.12"))
         assertTrue(GithubUpdateManager.compareVersions("1.53.10.05", "1.53.9.90") > 0)
-        assertTrue(GithubUpdateManager.compareVersions("2.1.1.1", "1.53.14.20") > 0)
+        listOf("1.53.14.20", "2.0.0.10", "2.01.01.02", "2.01.01.10", "2.01.02.02", "2.02.01.02", "2.12.05.02").zipWithNext { older, newer ->
+            assertTrue("$newer after $older", GithubUpdateManager.compareVersions(newer, older) > 0)
+        }
     }
 
     @Test
-    fun releaseDatesFollowTheYearAndLongWeeks() {
+    fun releaseDatesFollowTheMonthAndBeforeThatLongWeeks() {
         fun date(version: String): String {
             val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT-5")).apply { timeInMillis = GithubUpdateManager.parseReleaseDate(version)!! }
             return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
         }
-        assertEquals("2027-1-3", date("2.1.1.1"))
-        assertEquals("2027-1-11", date("2.2.2.05"))
+        assertEquals("2027-1-1", date("2.0.0.10"))
+        assertEquals("2027-1-1", date("2.01.01.02"))
+        assertEquals("2027-2-8", date("2.02.02.04"))
+        assertEquals("2027-12-29", date("2.12.05.02"))
         assertEquals(
             24 * 60 * 60_000L,
             GithubUpdateManager.parseReleaseDate("1.53.8.10")!! - GithubUpdateManager.parseReleaseDate("1.53.7.10")!!

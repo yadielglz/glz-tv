@@ -22,12 +22,14 @@ class ModuleThemesTest {
     private val stations = listOf(station("LATINO 99", "Radio"), station("AM 1120 |  RADIO ONCE", "AM Radio"), station("FM 95.7 | FIDELITY"), station("FM 92.5 | RADIO ORO"))
 
     @Test
-    fun eachModuleKeepsItsOwnThemeAndUnknownOnesAreStandard() {
-        GlzModuleThemes.use(GlzModule.Radio, GlzModuleTheme.Dial)
-        assertEquals(GlzModuleTheme.Dial, GlzModuleThemes[GlzModule.Radio])
-        assertEquals(GlzModuleTheme.Standard, GlzModuleThemes[GlzModule.Movies])
-        GlzModuleThemes.use(GlzModule.Radio, GlzModuleTheme.Standard)
-        assertEquals(GlzModuleTheme.Standard, GlzModuleTheme.fromId("from-the-future"))
+    fun eachModuleKeepsItsOwnThemeAndStartsWithItsDefault() {
+        assertEquals(listOf(GlzModuleTheme.Stage, GlzModuleTheme.Dial, GlzModuleTheme.Index), listOf(GlzModule.Apps, GlzModule.Radio, GlzModule.Movies).map { GlzModuleTheme.fromId(null, it) })
+        assertEquals(GlzModuleTheme.Standard, GlzModuleTheme.fromId("standard", GlzModule.Apps))
+        GlzModuleThemes.use(GlzModule.Radio, GlzModuleTheme.Stage)
+        assertEquals(GlzModuleTheme.Stage, GlzModuleThemes[GlzModule.Radio])
+        assertEquals(GlzModuleTheme.Index, GlzModuleThemes[GlzModule.Movies])
+        GlzModuleThemes.use(GlzModule.Radio, GlzModule.Radio.default)
+        assertEquals(GlzModuleTheme.Dial, GlzModuleTheme.fromId("from-the-future", GlzModule.Radio))
         assertEquals(GlzModuleTheme.Dial, GlzModuleTheme.Standard.step(-1))
     }
 

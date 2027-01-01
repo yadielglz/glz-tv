@@ -512,7 +512,7 @@ function ResolveEntertainmentApps(config as Dynamic) as Object
 end function
 
 function TopNavTabs() as Object
-    return ["Home", "Guide", "Sports", "Apps", "Movies", "Radio", "Weather", "Settings"]
+    return ["Home", "Guide", "Sports", "Apps", "VOD", "Radio", "Weather", "Settings"]
 end function
 
 function TopNavViews() as Object

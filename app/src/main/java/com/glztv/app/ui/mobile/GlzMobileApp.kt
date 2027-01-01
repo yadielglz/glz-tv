@@ -81,7 +81,7 @@ import kotlinx.coroutines.delay
 enum class MobileTab(val en: String, val es: String) {
     Home("Home", "Inicio"),
     Guide("Guide", "Guía"),
-    Movies("Movies", "Películas"),
+    Movies("VOD", "VOD"),
     Radio("Radio", "Radio")
 }
 

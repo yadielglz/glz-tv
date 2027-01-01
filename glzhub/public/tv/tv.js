@@ -1021,7 +1021,6 @@ if (typeof document !== "undefined") {
     favorites: new Set(),
     recents: [],
     prefs: {
-      holidayTheme: false,
       tickerEnabled: false,
       showSports: true,
       showTime: true,
@@ -1047,7 +1046,6 @@ if (typeof document !== "undefined") {
     radioStation: null,
     radioPlaying: false,
     tickerFrame: 0,
-    snowRaf: null,
     sleepMinutes: 0,
     sleepTimerId: null,
     nyePreview: false,
@@ -1526,7 +1524,7 @@ if (typeof document !== "undefined") {
     const tick = () => {
       const left = Math.max(0, Math.ceil((streamLease.warnUntilMs - Date.now()) / 1000));
       if (banner) {
-        $("streamCapacityText").textContent = `Live TV is at capacity right now. Live TV will stop in ${left}s. Radio and Movies are still available.`;
+        $("streamCapacityText").textContent = `Live TV is at capacity right now. Live TV will stop in ${left}s. Radio and VOD are still available.`;
         banner.classList.remove("hidden");
       }
       if (left <= 0) {
@@ -1555,7 +1553,7 @@ if (typeof document !== "undefined") {
   function showCapacityNotice(message) {
     const banner = $("streamCapacityBanner");
     if (!banner) { showToast(message || "Live TV is at capacity right now."); return; }
-    $("streamCapacityText").textContent = message || "Live TV is at capacity right now. Radio and Movies are still available.";
+    $("streamCapacityText").textContent = message || "Live TV is at capacity right now. Radio and VOD are still available.";
     banner.classList.remove("hidden");
     clearTimeout(showCapacityNotice._t);
     showCapacityNotice._t = setTimeout(() => { if (!streamLease.warnUntilMs) banner.classList.add("hidden"); }, 8000);
@@ -1898,7 +1896,6 @@ if (typeof document !== "undefined") {
         rawPrefs.tickerEnabled === undefined
       );
       if (shouldApplyHub && vs) {
-        state.prefs.holidayTheme = Boolean(vs.holidayTheme);
         state.prefs.tickerEnabled = typeof vs.tickerEnabled === "boolean"
           ? vs.tickerEnabled
           : (typeof data.defaultTickerEnabled === "boolean" ? data.defaultTickerEnabled : state.prefs.tickerEnabled);
@@ -1928,7 +1925,6 @@ if (typeof document !== "undefined") {
     applyCloudSyncState(data.syncState);
 
     updateGreeting();
-    applyHolidayTheme();
     restartTicker();
 
     const hubPreviewId = String(data.homePreviewChannelId || "").trim();
@@ -2082,7 +2078,7 @@ if (typeof document !== "undefined") {
     const hr = new Date().getHours();
     const part = hr < 12 ? "Good Morning" : hr < 18 ? "Good Afternoon" : "Good Evening";
     $("homeGreeting").textContent = state.guestName ? `${part}, ${state.guestName}` : `${part} · GLZ TV`;
-    $("homeGreetingSub").textContent = `${state.channels.length} Live Channels · ${state.movies.length} Movies · ${state.stations.length} Radio Stations`;
+    $("homeGreetingSub").textContent = `${state.channels.length} Live Channels · ${state.movies.length} VOD titles · ${state.stations.length} Radio Stations`;
   }
 
   function updateClockAndNye() {
@@ -3388,7 +3384,7 @@ if (typeof document !== "undefined") {
         rails.push({ title: "TV Series", meta: `${catalog.series.length} ${catalog.series.length === 1 ? "Show" : "Shows"}`, html: catalog.series.map(renderSeriesCard).join("") });
       }
       if (catalog.recentlyAdded.length) {
-        rails.push({ title: "Recently Added", meta: `${catalog.recentlyAdded.length} Movies`, html: catalog.recentlyAdded.map(renderMovieCard).join("") });
+        rails.push({ title: "Recently Added", meta: `${catalog.recentlyAdded.length} titles`, html: catalog.recentlyAdded.map(renderMovieCard).join("") });
       }
       for (const rail of catalog.genreRails) {
         rails.push({ title: rail.genre, meta: `${rail.items.length} ${rail.items.length === 1 ? "Title" : "Titles"}`, html: rail.items.map(renderMovieCard).join("") });
@@ -4455,39 +4451,6 @@ if (typeof document !== "undefined") {
     state.tickerFrame = requestAnimationFrame(frame);
   }
 
-  // ── Holiday Theme Snowfall ─────────────────────────────────────────────────
-  function applyHolidayTheme() {
-    const enabled = Boolean(state.prefs.holidayTheme);
-    $("tvApp").classList.toggle("holiday-mode", enabled);
-    const canvas = $("snowCanvas");
-    canvas.classList.toggle("hidden", !enabled);
-    if (state.snowRaf) { cancelAnimationFrame(state.snowRaf); state.snowRaf = null; }
-    if (!enabled) return;
-
-    const ctx = canvas.getContext("2d");
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    const flakes = Array.from({ length: 34 }, () => ({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      r: 1.2 + Math.random() * 2.2,
-      vy: 0.45 + Math.random() * 0.9,
-      vx: -0.25 + Math.random() * 0.5
-    }));
-    const tick = () => {
-      if (!state.prefs.holidayTheme) return;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "rgba(255,255,255,0.45)";
-      for (const f of flakes) {
-        f.y += f.vy; f.x += f.vx;
-        if (f.y > canvas.height) { f.y = -4; f.x = Math.random() * canvas.width; }
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
-      }
-      state.snowRaf = requestAnimationFrame(tick);
-    };
-    tick();
-  }
-
   function syncSettingsModal() {
     const locked = Boolean(state.hubSettingsForced);
     const setToggle = (id, on, isLockable = false) => {
@@ -4505,7 +4468,6 @@ if (typeof document !== "undefined") {
     if ($("setLookBtn")) $("setLookBtn").textContent = applyAppLook(loadAppLookId()).label;
     const fontBtn = $("setFontBtn");
     if (fontBtn) fontBtn.textContent = appFontById(loadAppFontId()).label;
-    setToggle("setHolidayBtn", state.prefs.holidayTheme, true);
     setToggle("setTickerBtn", state.prefs.tickerEnabled, true);
     setToggle("setShowSportsBtn", state.prefs.showSports, true);
     setToggle("setShowTimeBtn", state.prefs.showTime, true);
@@ -4861,7 +4823,6 @@ if (typeof document !== "undefined") {
       syncSettingsModal();
     };
     document.querySelectorAll(".home-tile").forEach((tile) => tile.addEventListener("click", () => switchTab(tile.dataset.go)));
-    $("setHolidayBtn").addEventListener("click", () => togglePref("holidayTheme"));
     $("setTickerBtn").addEventListener("click", () => togglePref("tickerEnabled"));
     $("setShowSportsBtn").addEventListener("click", () => togglePref("showSports"));
     $("setShowTimeBtn").addEventListener("click", () => togglePref("showTime"));
@@ -4884,7 +4845,7 @@ if (typeof document !== "undefined") {
         const entered = $("setLocationInput").value.trim();
         if (entered) state.prefs.localLocation = entered;
       }
-      saveLocalPrefs(); applyHolidayTheme(); restartTicker(); loadWeatherAndTraffic();
+      saveLocalPrefs(); restartTicker(); loadWeatherAndTraffic();
       closeAnimatedOverlay($("settingsModal"));
       showToast("Settings saved");
     });
@@ -5335,7 +5296,6 @@ if (typeof document !== "undefined") {
   }
 
   async function bootSignedIn() {
-    applyHolidayTheme();
     updateClockAndNye();
     setInterval(updateClockAndNye, 1000);
     await Promise.allSettled([loadViewerBootstrap(), loadSports()]);

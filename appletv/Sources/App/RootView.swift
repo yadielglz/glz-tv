@@ -108,7 +108,7 @@ struct RootView: View {
                             .tag(AppTab.sports)
 
                         MoviesView()
-                            .tabItem { Label("Movies", systemImage: "film.fill") }
+                            .tabItem { Label("VOD", systemImage: "film.fill") }
                             .tag(AppTab.movies)
 
                         RadioView()

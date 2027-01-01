@@ -728,14 +728,6 @@ internal fun TvScreen(
     }
     var liveCaptionBottomPadding by remember { mutableStateOf(0.dp) }
     var homeMultiViewTrigger by remember { mutableStateOf(0) }
-    var holidayThemeEnabled by remember {
-        mutableStateOf(prefs.getBoolean("holiday_theme_enabled", false))
-    }
-    fun toggleHolidayTheme() {
-        val next = !holidayThemeEnabled
-        holidayThemeEnabled = next
-        prefs.edit().putBoolean("holiday_theme_enabled", next).apply()
-    }
 
     // Sleep Timer (Off -> 15m -> 30m -> 60m -> 90m -> Off): stops playback & enters Ambient Screensaver
     var sleepTimerEndMillis by remember { mutableStateOf<Long?>(null) }
@@ -1562,7 +1554,6 @@ internal fun TvScreen(
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(
-        com.glztv.app.ui.components.LocalHolidayThemeEnabled provides holidayThemeEnabled,
         LocalLivePipNav provides livePipNav,
         com.glztv.app.ui.components.LocalScreenCovered provides (showSettings || showYouModal || showUpdateModal || showSpeedTestDialog || showFirstRunSetup || showScreensaver),
         com.glztv.app.ui.components.LocalTickerContext provides tickerContext,
@@ -2517,8 +2508,6 @@ internal fun TvScreen(
             hubStatus = hubStatus,
             screensaverTimeoutMinutes = screensaverTimeoutMinutes,
             appLanguage = appLanguage,
-            holidayThemeEnabled = holidayThemeEnabled,
-            onToggleHolidayTheme = { toggleHolidayTheme() },
             sportsTickerEnabled = sportsTickerEnabled,
             onToggleSportsTicker = { toggleSportsTicker() },
             tickerOptions = tickerOptions,

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tv/tv.css?v=2.0.0.10">
+  <link rel="stylesheet" href="/tv/tv.css?v=2.01.01.02">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 <body>
@@ -38,9 +38,6 @@
     </form>
   </div>
 
-  <!-- Optional Holiday theme Snowfall Overlay -->
-  <canvas id="snowCanvas" class="snow-canvas hidden"></canvas>
-
   <!-- Pill-Free NYE Broadcast Countdown Corner Bug -->
   <div id="nyeCornerBug" class="nye-bug hidden">
     <span id="nyeBugLabel" class="nye-bug-label">NEW YEAR COUNTDOWN</span>
@@ -58,7 +55,7 @@
           <button class="nav-tab active" data-tab="home">Home</button>
           <button class="nav-tab" data-tab="guide">Guide</button>
           <button class="nav-tab" data-tab="sports">Sports</button>
-          <button class="nav-tab" data-tab="movies" id="tabMovies">Movies</button>
+          <button class="nav-tab" data-tab="movies" id="tabMovies">VOD</button>
           <button class="nav-tab" data-tab="radio" id="tabRadio">Radio</button>
           <button class="nav-tab nav-live-tab hidden" id="navLiveTab" type="button" title="Watch the live channel"><span class="nav-live-dot" aria-hidden="true"></span><span id="navLiveLabel">Live</span></button>
           <span id="navIndicator" class="nav-indicator" aria-hidden="true"></span>
@@ -123,7 +120,7 @@
             <div class="home-tiles">
               <button class="home-tile" data-go="guide" type="button"><b>Guide</b><small id="tileGuide">Live TV</small></button>
               <button class="home-tile" data-go="sports" type="button"><b>Sports</b><small id="tileSports">Live scores</small></button>
-              <button class="home-tile" data-go="movies" type="button"><b>Movies</b><small id="tileMovies">On demand</small></button>
+              <button class="home-tile" data-go="movies" type="button"><b>VOD</b><small id="tileMovies">On demand</small></button>
               <button class="home-tile" data-go="radio" type="button"><b>Radio</b><small id="tileRadio">Live stations</small></button>
             </div>
           </div>
@@ -173,7 +170,7 @@
 
         <div id="homeMoviesBlock" class="hidden">
           <div class="section-header" style="margin-bottom: 12px;">
-            <span class="section-title">Movies</span>
+            <span class="section-title">VOD</span>
             <span id="homeMoviesMeta" class="section-meta"></span>
           </div>
           <div id="homeMoviesGrid" class="movies-grid"></div>
@@ -343,7 +340,7 @@
       </button>
       <button class="mobile-tab-btn" data-tab="movies" id="mobTabMovies">
         <svg class="mob-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="5" x2="7" y2="19"/><line x1="17" y1="5" x2="17" y2="19"/><polygon points="10.5,9.5 15,12 10.5,14.5" fill="currentColor" stroke="none"/></svg>
-        <span>Movies</span>
+        <span>VOD</span>
       </button>
       <button class="mobile-tab-btn" data-tab="weather">
         <svg class="mob-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17.5 19z"/></svg>
@@ -510,10 +507,6 @@
           <button id="setFontBtn" class="setting-toggle on" type="button" title="Cycle the app font">Red Hat Display</button>
         </div>
         <div class="setting-row">
-          <span class="setting-row-name">Holiday theme</span>
-          <button id="setHolidayBtn" class="setting-toggle" type="button">OFF</button>
-        </div>
-        <div class="setting-row">
           <span class="setting-row-name">Ticker</span>
           <button id="setTickerBtn" class="setting-toggle" type="button">OFF</button>
         </div>
@@ -664,9 +657,9 @@
   <!-- Toast -->
   <div id="tvToast" class="toast hidden"></div>
   <div id="streamCapacityBanner" class="stream-capacity-banner hidden" role="status" aria-live="polite">
-    <span id="streamCapacityText">Live TV is at capacity right now. Radio and Movies are still available.</span>
+    <span id="streamCapacityText">Live TV is at capacity right now. Radio and VOD are still available.</span>
   </div>
 
-  <script type="module" src="/tv/tv.js?v=2.0.0.10"></script>
+  <script type="module" src="/tv/tv.js?v=2.01.01.02"></script>
 </body>
 </html>

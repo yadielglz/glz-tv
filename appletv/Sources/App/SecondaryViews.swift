@@ -429,7 +429,7 @@ struct SettingsView: View {
                     Divider().background(Color.white.opacity(0.08))
                     settingRow("EPG Guide", value: epgStatusText)
                     Divider().background(Color.white.opacity(0.08))
-                    settingRow("Movies & Series", value: "\(app.movies.count)")
+                    settingRow("VOD", value: "\(app.movies.count)")
                     Divider().background(Color.white.opacity(0.08))
                     settingRow("Cloud Favorites", value: "\(app.syncState.favorites.count)")
                     if !app.hubForcedSummary.isEmpty {

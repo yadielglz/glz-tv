@@ -45,7 +45,7 @@ struct HomeView: View {
                     }
 
                     if !app.movies.isEmpty {
-                        movieRail(title: "On Demand Movies", subtitle: "Featured", items: Array(app.movies.prefix(14)))
+                        movieRail(title: "Video On Demand", subtitle: "Featured", items: Array(app.movies.prefix(14)))
                     }
                 }
                 .padding(.horizontal, GlzTheme.horizontalMargin)

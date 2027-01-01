@@ -89,13 +89,13 @@ Built on Cloudflare Workers, Supabase PostgreSQL, and Cloudflare R2 ([`glzhub/RE
 
 ## Unified Versioning & Automated Releases
 
-All platforms follow a single synchronized version number (`v<major>.<minor>.<patch>.<build>`), with Android Mobile using the **`-mob`** suffix in the app itself. One GitHub release holds every platform's file:
+All platforms follow a single synchronized version number (`v<year>.<month>.<week>.<version>`, for example `v2.01.01.02`; the version goes up by 2), with Android Mobile using the **`-mob`** suffix in the app itself. One GitHub release holds every platform's file:
 
-- **TV, Roku, Apple TV, Web TV & GLZ Hub**: `v2.0.0.10` (codename **`caribe`**; design notes in [`CLAUDE.md`](CLAUDE.md), the ticker follows [`BLUEBIRD.md`](BLUEBIRD.md))
-  - `GLZ-TV-2.0.0.10.apk` + `.sha256` (Signed Android TV APK)
-  - `Glz-TV-Roku-2.0.0.10.zip` + `.sha256` (Roku package)
-  - `GlzTV-tvOS-v2.0.0.10-unsigned.ipa` (Apple TV tvOS IPA)
-  - `GLZ-TV-Mobile-2.0.0.10.apk` + `.sha256` (Signed Android Mobile APK)
+- **TV, Roku, Apple TV, Web TV & GLZ Hub**: `v2.01.01.02` (codename **`caribe`**; design notes in [`CLAUDE.md`](CLAUDE.md), the ticker follows [`BLUEBIRD.md`](BLUEBIRD.md))
+  - `GLZ-TV-2.01.01.02.apk` + `.sha256` (Signed Android TV APK)
+  - `Glz-TV-Roku-2.01.01.02.zip` + `.sha256` (Roku package)
+  - `GlzTV-tvOS-v2.01.01.02-unsigned.ipa` (Apple TV tvOS IPA)
+  - `GLZ-TV-Mobile-2.01.01.02.apk` + `.sha256` (Signed Android Mobile APK)
 
 Pushing tags automatically runs [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) and [`.github/workflows/appletv-build.yml`](.github/workflows/appletv-build.yml) to build, test, sign, and publish all artifacts to [GitHub Releases](https://github.com/yadielglz/glz-tv/releases).
 

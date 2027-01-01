@@ -129,7 +129,7 @@ internal fun movieShelves(movies: List<Movie>, catalog: GroupedCatalog, progress
     val genres = movies.flatMap { it.genres }.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }
     fun List<String>.has(genre: String) = any { it.trim().equals(genre, ignoreCase = true) }
     return buildList {
-        add(MovieShelf("all", "All movies", films + series))
+        add(MovieShelf("all", "All titles", films + series))
         add(
             MovieShelf(
                 "continue", "Continue watching",
@@ -182,7 +182,7 @@ internal fun ThemedMovies(
 
 @Composable
 private fun StageMovies(all: List<MovieShelf>, place: MoviePlace, actions: MovieActions, pad: Dp, topBar: (@Composable () -> Unit)?) {
-    // "All movies" is the longest and says the least, so it goes last here.
+    // "All titles" is the longest and says the least, so it goes last here.
     val shelves = remember(all) { all.filter { it.id != "all" } + all.filter { it.id == "all" } }
     val startRow = remember { shelves.indexOfFirst { it.id == place.shelf }.coerceAtLeast(0) }
     val startItem = remember { shelves[startRow].items.indexOfFirst { it.key == place.item }.coerceAtLeast(0) }

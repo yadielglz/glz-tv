@@ -245,7 +245,7 @@ fun MoviesScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "No movies yet",
+                        text = "Nothing here yet",
                         color = DtvChrome.PrimaryText,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium
@@ -991,7 +991,7 @@ private fun SeriesDrillInView(
 
 @Composable
 private fun SeriesBackChip(onClick: () -> Unit) =
-    LookChip("Movies", onClick, icon = Icons.AutoMirrored.Filled.ArrowBack, height = 34.dp, fontSize = 14.sp, contentDescription = "Back to Movies")
+    LookChip("VOD", onClick, icon = Icons.AutoMirrored.Filled.ArrowBack, height = 34.dp, fontSize = 14.sp, contentDescription = "Back to VOD")
 
 @Composable
 private fun SeriesEpisodeCard(

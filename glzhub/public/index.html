@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=2.0.0.10">
+  <link rel="stylesheet" href="/styles.css?v=2.01.01.02">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
 </head>
 
@@ -367,7 +367,7 @@
           <button type="button" class="tab" role="tab" data-view="pool" id="studioTabPool">Source</button>
         </div>
         <div class="tabs hidden" role="tablist" aria-label="Library" data-tabs-for="library">
-          <button type="button" class="tab" role="tab" data-view="movies">Movies</button>
+          <button type="button" class="tab" role="tab" data-view="movies">VOD</button>
           <button type="button" class="tab" role="tab" data-view="radio">Radio</button>
           <button type="button" class="tab" role="tab" data-view="apps">Apps</button>
         </div>
@@ -1072,7 +1072,7 @@
 
           <div class="settings-pane hidden" id="set-pane-system">
               <div class="editor-card">
-                <h4 class="card-title">GLZ Hub 2.0.0.10</h4>
+                <h4 class="card-title">GLZ Hub 2.01.01.02</h4>
                 <div class="settings-row"><span id="pingHealthResult">Connection not tested</span><button id="pingHealthBtn" type="button" class="secondary">Test connection</button></div>
                 <div class="settings-row"><span>Web TV for browsers and iPhone</span><a class="secondary" href="https://tv.glztech.com" target="_blank" rel="noopener">Open web TV</a></div>
               </div>
@@ -1264,14 +1264,13 @@
             <label class="field"><span>Channel on Home</span><select id="wvPreviewChannelId"></select></label>
             <label class="field"><span>Weather and traffic</span><input id="wvWeatherLocation" placeholder="Same as location" title="ZIP or City, ST"></label>
             <label class="field"><span>Streams at once<small>Multi-view needs 2 or more</small></span><select id="wvMaxStreams"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
-            <div class="field stack" role="group" aria-label="Can use"><span>Can use</span><div class="chips"><label class="chip"><input type="checkbox" id="wvAllowLive" checked>Live TV</label><label class="chip"><input type="checkbox" id="wvAllowMovies" checked>Movies</label><label class="chip"><input type="checkbox" id="wvAllowRadio" checked>Radio</label><label class="chip"><input type="checkbox" id="wvAllowMultiView" checked>Multi-view</label></div></div>
+            <div class="field stack" role="group" aria-label="Can use"><span>Can use</span><div class="chips"><label class="chip"><input type="checkbox" id="wvAllowLive" checked>Live TV</label><label class="chip"><input type="checkbox" id="wvAllowMovies" checked>VOD</label><label class="chip"><input type="checkbox" id="wvAllowRadio" checked>Radio</label><label class="chip"><input type="checkbox" id="wvAllowMultiView" checked>Multi-view</label></div></div>
           </div>
           <details class="fields sheet-more">
             <summary><span>Ticker and look</span><small data-summary="wvDefaultTicker,wvLanguage,wvForceSettings"></small></summary>
             <label class="field"><span>Ticker</span><input id="wvDefaultTicker" type="checkbox" role="switch" data-on="Ticker on"></label>
             <div class="field stack" role="group" aria-label="On the ticker"><span>On the ticker</span><div class="chips"><label class="chip"><input type="checkbox" id="wvShowSports" checked>Sports</label><label class="chip"><input type="checkbox" id="wvShowNews" checked>News</label><label class="chip"><input type="checkbox" id="wvShowWeather" checked>Weather</label><label class="chip"><input type="checkbox" id="wvShowTraffic" checked>Traffic</label><label class="chip"><input type="checkbox" id="wvShowFlights" checked>Flights</label><label class="chip"><input type="checkbox" id="wvShowTime" checked>Time</label><label class="chip"><input type="checkbox" id="wvShowLocation" checked>Location</label></div></div>
             <label class="field"><span>Language</span><select id="wvLanguage"><option value="en">English</option><option value="es">Español</option></select></label>
-            <label class="field"><span>Holiday theme</span><input id="wvHolidayTheme" type="checkbox" role="switch"></label>
             <label class="field"><span>Lock these settings<small>The viewer can’t change them on tv.glztech.com</small></span><input id="wvForceSettings" type="checkbox" role="switch" data-on="locked"></label>
           </details>
           <div class="fields">
@@ -2097,7 +2096,7 @@
     <span id="toastMessage" class="toast-msg">Notification</span>
   </div>
 
-  <script type="module" src="/app.js?v=2.0.0.10"></script>
+  <script type="module" src="/app.js?v=2.01.01.02"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8a9d9fbda9c14c53b3dec2f41df6f690","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 

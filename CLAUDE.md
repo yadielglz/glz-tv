@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v2.0.0.10` (codename `caribe`)  
+**Current Version:** `v2.01.01.02` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -13,6 +13,12 @@
 - **`BLUEBIRD.md`** — Design spec for the ticker (`bluebird`). Everything else uses the `caribe` look below.
 
 ## 2. Recent Changes
+
+### `v2.01.01.02`: new version numbers, VOD, module defaults
+- **Version numbers are year.month.week.version** (`2.01.01.02`): year 2 is 2027, week is the week of the month (1st to 7th is 1, up to 5), and the version goes up by 2 (`.02`, `.04`). Always two digits for month, week and version. `parseReleaseDate` reads the date from it; year 1 keeps the old rule (year.week.day.version).
+- **Defaults on TVs:** Apps is Stage, VOD is Index, Radio is Dial (`GlzModule.default`). Only for TVs where nobody picked one: a saved choice stays, Standard included.
+- **Movies is called VOD** on every screen, the Hub too, in both languages. Only the label: ids, preference keys, routes and API fields are still `movies`. Kinds of shows and channel number blocks keep "Movies".
+- **The holiday theme is gone** (Android, Web TV, Hub). The New Year's countdown is a different thing and stays.
 
 ### `v2.0.0.10`: Android's screensaver stays away (Android TV)
 - `keepScreenAwake` in `MainActivity.kt` holds the screen while our screensaver is up or counting down (`ownScreensaverKeepsAwake`), while radio is on (`isOn`: buffering and reconnecting too) and while live TV plays, small on Home included. Not with our screensaver off, over an open Settings, after the sleep timer, or on phones. A TV's own energy saver can't be stopped by an app.
@@ -33,7 +39,7 @@
 - **No login, no request:** the Hub's playlist throws `HubNotPairedException` before it is asked for, with a message that says to pair again. The background sync carries on with the guide and app updates.
 
 ### `v1.53.8.25`: a theme each for Movies, Radio and Apps (Android TV)
-- **Settings → Advanced theme:** `GlzModuleTheme` (Standard, `stage`, `index`, `dial`) is chosen per `GlzModule` (`apps_theme`, `radio_theme`, `movies_theme`), apart from theme and accent; any of them works with any of those. Standard is the default and is the screens as they were. TVs only; the Hub doesn't set them.
+- **Settings → Advanced theme:** `GlzModuleTheme` (Standard, `stage`, `index`, `dial`) is chosen per `GlzModule` (`apps_theme`, `radio_theme`, `movies_theme`), apart from theme and accent; any of them works with any of those. Standard is the screens as they were (the defaults are others since 2.01.01.02). TVs only; the Hub doesn't set them.
 - **Stage:** what has the focus fills the top, rows under it (heaviest, big pictures). **Index:** categories, list or grid, details side by side. **Dial:** a tuner in the middle; number keys open apps 1 to 9 and play radio presets 1 to 6 (favorites first).
 - **Files:** `MovieThemes.kt`, `RadioThemes.kt`, `AppThemes.kt`, and `ModuleKit.kt` for what they share. The old screens hand over at their top, so callbacks, series episodes and the app menu are the same. Screens under the ticker are lower than `LocalTvViewport` says: measure (`BoxWithConstraints`).
 - **OK and hold OK:** use `tvHoldable`. It looks at the key before `clickable`, which otherwise swallows it: that is why holding OK on an app did nothing until now. It acts only on a press that began on it.
@@ -55,7 +61,7 @@
 - **Live picture (Android TV):** drawn on a plain video surface under the app's window (`behindWindow` in `VideoPlayer`), not a texture: less work and power for weak boxes, and full TV resolution. Home, the mini player and full screen are still one player that only changes size. Texture views remain for the small previews and property videos.
 - **No video behind the guide:** the live player shrinks to 16x9 dp under it and only its sound is noticed. Don't remove it from the screen there: that would restart the stream.
 - **Updates:** "Update automatically" on a TV installs by itself after 20 idle minutes or on the screensaver (Android 12+, `mayInstallNow`). Android 11 and older always ask, so the update window opens once a day while nothing plays. `noteState` records where an update stands; the heartbeat sends it with the Android version (`devices.app_health`) and the Hub says why a TV is behind (`device-health.js`). Commands to a TV that is off wait for it. Apps before 1.48 get `install_app` with the file's link, because they don't know `check_update`.
-- **Version numbers** are year.week.day.version. The day may have two digits (`isNewEra`), but apps up to 1.53.7.10 only see one digit: until they are gone, no 1.53.10 to 1.53.14.
+- **Version numbers** were year.week.day.version until 2.0.0.10. The day may have two digits (`isNewEra`), but apps up to 1.53.7.10 only see one digit: until they are gone, no 1.53.10 to 1.53.14.
 - **Problems (Hub → TVs):** `ProblemReports.kt` sends crashes and channels that fail on every link to `/api/v1/devices/problems` (table `device_problems`, one counted row per TV and problem; a channel that plays again removes its own). Links are cut out on both sides, since they hold the provider's password. The workflow's files keep `mapping-*` to read a crash with.
 - **Backup links:** a channel's `backup_url` (channel editor) goes to Android TVs and phones as `channelFallbacks` by channel number, and Web TV reads it from the lineup. Roku and Apple TV don't use it yet.
 

@@ -25,7 +25,7 @@ export const WARNING_MS = 30_000;
 
 export const LIVE_ACTIVITY_TYPES = new Set(["channel", "sports_bar"]);
 
-export const CAPACITY_MESSAGE = "Live TV is at capacity right now. Radio and Movies are still available.";
+export const CAPACITY_MESSAGE = "Live TV is at capacity right now. Radio and VOD are still available.";
 
 export interface DeviceActivity {
   id?: string;

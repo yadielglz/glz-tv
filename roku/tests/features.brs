@@ -172,7 +172,7 @@ sub Main()
 
     ' v1.48.7.30 Top Navigation Tab Order, Sports Filter Chips, Clean Scoreboard Formatting & Stale Game Filtering
     navTabs = TopNavTabs()
-    Assert(navTabs.Count() = 8 and navTabs[0] = "Home" and navTabs[1] = "Guide" and navTabs[2] = "Sports" and navTabs[3] = "Apps" and navTabs[4] = "Movies" and navTabs[5] = "Radio" and navTabs[6] = "Weather" and navTabs[7] = "Settings", "TopNavTabs matches exact order: Home, Guide, Sports, Apps, Movies, Radio, Weather, Settings")
+    Assert(navTabs.Count() = 8 and navTabs[0] = "Home" and navTabs[1] = "Guide" and navTabs[2] = "Sports" and navTabs[3] = "Apps" and navTabs[4] = "VOD" and navTabs[5] = "Radio" and navTabs[6] = "Weather" and navTabs[7] = "Settings", "TopNavTabs matches exact order: Home, Guide, Sports, Apps, Movies, Radio, Weather, Settings")
     navViews = TopNavViews()
     Assert(navViews.Count() = 8 and navViews[0] = "home" and navViews[1] = "guide" and navViews[2] = "sports" and navViews[3] = "apps" and navViews[4] = "movies" and navViews[5] = "radio" and navViews[6] = "weather" and navViews[7] = "settings", "TopNavViews replaces live with sports in exact order")
 

@@ -102,16 +102,16 @@ object GithubUpdateManager {
     )
 
     /**
-     * Parse release date from a version name such as "1.42.6.02" (major.week.day.patch)
-     * or legacy "2026.1016.15".
+     * Parse release date from a version name: "2.01.01.02" (year.month.week of the month.version), before year 2
+     * "1.42.6.02" (year.week.day.version), or legacy "2026.1016.15".
      * Returns timestamp in millis at start of day in GMT-5, or null if unparseable.
      */
     fun parseReleaseDate(versionName: String): Long? {
         val weekMatch = Regex("""^(?:v)?(\d{1,2})\.(\d{1,2})\.(\d{1,2})\.(\d{1,2})""").find(versionName)
         if (weekMatch != null) {
-            val (yearStr, weekStr, dayStr, _) = weekMatch.destructured
-            val week = weekStr.toIntOrNull() ?: return null
-            val day = dayStr.toIntOrNull() ?: return null
+            val (yearStr, second, third, _) = weekMatch.destructured
+            val month = second.toIntOrNull() ?: return null
+            val week = third.toIntOrNull() ?: return null
             val year = yearStr.toIntOrNull() ?: return null
             val tz = TimeZone.getTimeZone("GMT-5")
             // Fixed to US weeks (Sunday first): the box's own language must not move the date.
@@ -119,17 +119,16 @@ object GithubUpdateManager {
                 clear()
                 if (year <= 1) {
                     set(Calendar.YEAR, 2026)
-                    set(Calendar.WEEK_OF_YEAR, week)
+                    set(Calendar.WEEK_OF_YEAR, second.toInt())
                     set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                    // The day can go past 7 when a week runs long (1.53.8 is the day after 1.53.7).
+                    timeInMillis
+                    add(Calendar.DAY_OF_MONTH, third.toInt() - 1)
                 } else {
-                    // Year 2 is 2027. Its week 1 starts on the first Sunday of January: 2.1.1.1 is January 3.
-                    set(2025 + year, Calendar.JANUARY, 1)
-                    while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_MONTH, 1)
-                    add(Calendar.DAY_OF_MONTH, (week - 1) * 7)
+                    // Year 2 is 2027. Week 1 is the 1st to the 7th, week 5 what is left after the 28th.
+                    // 2.0.0.10 came before this scheme and counts as January 1.
+                    set(2025 + year, month.coerceIn(1, 12) - 1, (week.coerceIn(1, 5) - 1) * 7 + 1)
                 }
-                // The day can go past 7 when a week runs long (1.53.8 is the day after 1.53.7).
-                timeInMillis
-                add(Calendar.DAY_OF_MONTH, day - 1)
             }
             return cal.timeInMillis
         }
@@ -318,7 +317,7 @@ object GithubUpdateManager {
     }
 
     /**
-     * Year.week.day.version. The day usually is one digit but a week can run on past 9. The numbering before it
+     * Year.month.week.version since 2.01.01.02, year.week.day.version before that. The numbering before both
      * (26.902.05, 2026.1016.12) has three or four digits in the second place, so it never matches.
      */
     internal fun isNewEra(version: String): Boolean {
