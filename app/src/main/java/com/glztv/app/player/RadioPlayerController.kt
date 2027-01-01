@@ -46,6 +46,8 @@ data class RadioPlaybackState(
     val sleepTimerRemainingSec: Int? = null,
 ) {
     val isPlaying: Boolean get() = status == RadioPlaybackStatus.Playing
+    /** Playing, or on its way back to it. */
+    val isOn: Boolean get() = isPlaying || status == RadioPlaybackStatus.Buffering || status == RadioPlaybackStatus.Reconnecting
     val isBuffering: Boolean get() = status == RadioPlaybackStatus.Buffering || status == RadioPlaybackStatus.Reconnecting
     val isActive: Boolean get() = station != null && status != RadioPlaybackStatus.Idle
 }

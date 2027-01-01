@@ -24,6 +24,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
+/**
+ * Keeps Android's own screensaver away while ours is up or still counting down to start; otherwise the one with the
+ * shorter time wins. Not with ours turned off, not where ours can't start (Settings open), not after the sleep timer, and
+ * never on a phone: there the screen should go off.
+ */
+internal fun ownScreensaverKeepsAwake(isTv: Boolean, timeoutMinutes: Int, showing: Boolean, canStart: Boolean, fellAsleep: Boolean): Boolean =
+    isTv && !fellAsleep && (showing || (timeoutMinutes > 0 && canStart))
+
 internal val EntertainmentApps = listOf(
     EntertainmentApp("YouTube", "com.google.android.youtube.tv", Color(0xFFFF2020)),
     EntertainmentApp("Netflix", "com.netflix.ninja", Color(0xFFE50914)),

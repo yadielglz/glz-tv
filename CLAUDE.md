@@ -14,6 +14,9 @@
 
 ## 2. Recent Changes
 
+### Next: Android's screensaver stays away (Android TV)
+- `keepScreenAwake` in `MainActivity.kt` holds the screen while our screensaver is up or counting down (`ownScreensaverKeepsAwake`), while radio is on (`isOn`: buffering and reconnecting too) and while live TV plays, small on Home included. Not with our screensaver off, over an open Settings, after the sleep timer, or on phones. A TV's own energy saver can't be stopped by an app.
+
 ### `v1.53.9.10`: New Year's countdown, `medianoche` (Android TV)
 - **Each theme counts down its own way** (`NewYearCountdownOverlay.kt`): Caribe a sun that comes up, Flamboyan blocks, Coqui one tall number, Ceiba a ring that closes, Tide water that rises. December 31 from 18:00: a tag in the player's corner (`NewYearTag`); from 23:45 the theme's countdown; at midnight `NewYearFireworks` for 14 seconds. The screensaver shows the same ones large in the clock's place. A new theme needs a branch in `NewYearCountdown` and in the tag's mark.
 - Midnight is the site's (`GlzTimeZoneSync`), not the box's. Player options: a preview any day, and a switch to hide it. The tag moves a few pixels every minute (OLED).

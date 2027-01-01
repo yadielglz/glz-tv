@@ -673,6 +673,9 @@ internal fun TvScreen(
     val recentChannelManager = remember { RecentChannelManager(prefs) }
     var recentRevision by remember { mutableStateOf(0) }
     var showScreensaver by remember { mutableStateOf(false) }
+    // The screensaver came from the sleep timer: the TV may go to sleep.
+    var sleepTimerEnded by remember { mutableStateOf(false) }
+    LaunchedEffect(showScreensaver) { if (!showScreensaver) sleepTimerEnded = false }
     var showSpeedTestDialog by remember { mutableStateOf(false) }
     var speedTestTargetUrl by remember { mutableStateOf<String?>(null) }
     var screensaverTimeoutMinutes by remember {
@@ -769,22 +772,12 @@ internal fun TvScreen(
                 multiViewSecondary = null
                 stopRadio()
                 GlzHubManager.reportActivity(prefs, "idle")
+                sleepTimerEnded = true
                 showScreensaver = true
                 break
             }
             sleepTimerRemainingMin = ((remainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
             delay(15_000L)
-        }
-    }
-
-    val keepScreenAwake = radioPlaying || section == AppSection.SportsBarKiosk ||
-        (section == AppSection.Home && keepAwakeAtHome)
-    DisposableEffect(keepScreenAwake) {
-        val window = (context as? Activity)?.window
-        if (keepScreenAwake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            if (keepScreenAwake) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -1319,6 +1312,27 @@ internal fun TvScreen(
         }
     }
 
+    val isMobileExperience = remember(context) { DeviceFormFactor.isMobileExperience(context) }
+    // A stream that buffers or reconnects is still on: letting go there brought Android's screensaver up over ours.
+    val keepScreenAwake = radioState.isOn || section == AppSection.SportsBarKiosk ||
+        (!isMobileExperience && liveStreamChannel != null) ||
+        (section == AppSection.Home && keepAwakeAtHome) ||
+        ownScreensaverKeepsAwake(
+            isTv = !isMobileExperience,
+            timeoutMinutes = screensaverTimeoutMinutes,
+            showing = showScreensaver,
+            canStart = !isVideoPlaybackActive && !showSettings && !showSpeedTestDialog && !showFirstRunSetup,
+            fellAsleep = sleepTimerEnded
+        )
+    DisposableEffect(keepScreenAwake) {
+        val window = (context as? Activity)?.window
+        if (keepScreenAwake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            if (keepScreenAwake) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     LaunchedEffect(screensaverTimeoutMinutes, showScreensaver, isVideoPlaybackActive, showSettings, showSpeedTestDialog, showFirstRunSetup) {
         if (screensaverTimeoutMinutes <= 0 || isVideoPlaybackActive || showFirstRunSetup) return@LaunchedEffect
         while (true) {
@@ -1367,7 +1381,6 @@ internal fun TvScreen(
         else EntertainmentApps.filter { it.packageName in visibleAppPackages }
     }
 
-    val isMobileExperience = remember(context) { DeviceFormFactor.isMobileExperience(context) }
     val radioBackgroundEligible = PlaybackLifecyclePolicy.isRadioBackgroundEligible(radioState)
     val lifecycleOwner = context as? LifecycleOwner
     val focusManager = LocalFocusManager.current
@@ -2662,7 +2675,7 @@ internal fun TvScreen(
                         modifier = Modifier.fillMaxSize(),
                         muted = true,
                         createMediaSession = false,
-                        keepScreenOn = true,
+                        keepScreenOn = !sleepTimerEnded,
                         cropVideo = true,
                         useTextureView = true,
                         loop = true
