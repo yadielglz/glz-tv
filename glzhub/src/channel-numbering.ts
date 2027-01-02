@@ -226,6 +226,70 @@ export function blocksForChannel(
   return { blocks, pick: -1, type };
 }
 
+/**
+ * A number for each channel when blocks overlap. In their order they take the lowest number of their blocks, but never
+ * one that would leave another channel without any: Sports may reach into Kids only as long as Kids still fits.
+ * Whoever doesn't fit at all gets the next free number after its block (`spilled`).
+ */
+export function seatChannels(
+  channels: { id: string; blocks: NumberBlock[] }[],
+  used: Set<string>
+): { seats: Map<string, number>; spilled: Set<string> } {
+  const wants = channels.map(({ blocks }) => {
+    const numbers = new Set<number>();
+    for (const block of blocks) for (let n = block.from; n <= block.to; n++) if (!used.has(String(n))) numbers.add(n);
+    return [...numbers];
+  });
+  const holder = new Map<number, number>();
+  const seat: number[] = channels.map(() => 0);
+  const settled = new Set<number>();
+  // Finds a number for a channel, moving others that aren't settled yet.
+  const place = (who: number, tried: Set<number>): boolean => {
+    for (const n of wants[who]) {
+      if (settled.has(n) || tried.has(n)) continue;
+      tried.add(n);
+      const other = holder.get(n);
+      if (other !== undefined && !place(other, tried)) continue;
+      holder.set(n, who);
+      seat[who] = n;
+      return true;
+    }
+    return false;
+  };
+  channels.forEach((_, who) => place(who, new Set()));
+  channels.forEach((_, who) => {
+    if (!seat[who]) return;
+    for (const n of wants[who]) {
+      if (settled.has(n)) continue;
+      const other = holder.get(n);
+      if (other !== undefined && other !== who) {
+        const mine = seat[who];
+        holder.delete(mine);
+        if (!place(other, new Set([n]))) {
+          holder.set(mine, who);
+          continue;
+        }
+      } else if (seat[who] !== n) holder.delete(seat[who]);
+      holder.set(n, who);
+      seat[who] = n;
+      settled.add(n);
+      return;
+    }
+  });
+  const seats = new Map<string, number>();
+  const spilled = new Set<string>();
+  channels.forEach(({ id, blocks }, who) => {
+    for (let n = blocks[0].to + 1; !seat[who] && n <= 9999; n++) {
+      if (used.has(String(n)) || holder.has(n)) continue;
+      holder.set(n, who);
+      seat[who] = n;
+      spilled.add(id);
+    }
+    if (seat[who]) seats.set(id, seat[who]);
+  });
+  return { seats, spilled };
+}
+
 const localBase = (numberPlan?: NumberPlan | null) => (numberPlan ? Math.floor(numberPlan.locals.from / 100) * 100 : 1100);
 
 export const PR_RESERVED_START = 1150;
@@ -743,6 +807,8 @@ export interface NumberingOccupiedContext {
   numberPlan?: NumberPlan | null;
   /** Renumbering a whole lineup: channels follow each other in order instead of joining their network's others. */
   inOrder?: boolean;
+  /** The number `seatChannels` has for each channel, by id. */
+  seats?: Map<string, number>;
   /** The lineup has locals of several cities (the master): they can't share the antenna numbers, so each keeps its own. */
   severalCities?: boolean;
 }
@@ -991,8 +1057,9 @@ export function assignPlaylistChannelNumber(
       const family = inferNetworkFamily(next, effectiveTitle);
       if (family && !next.network_family) next.network_family = family;
       if (type) next.numbering_category = type;
-      number = "";
-      for (const block of blocks) {
+      // "Organize" has worked out a number for everyone at once, so that overlapping blocks don't starve each other.
+      number = String(ctx.seats?.get(String(current?.id)) ?? "");
+      for (const block of number ? [] : blocks) {
         const free = (n: number) => n >= block.from && n <= block.to && !used.has(String(n));
         const siblings = ctx.inOrder ? [] : (ctx.familyNumbers.get(family) || []).filter((n) => n >= block.from && n <= block.to);
         let found = siblings.sort((a, b) => b - a).map((n) => n + 1).find(free);
@@ -1453,9 +1520,17 @@ export function planBulkNumbering(
 
   // Phase 2: Deterministic Verified Locals & National Auto-Assignment (O(N log N))
   const reviewQueue: WorkingRow[] = [];
+  let spilled = new Set<string>();
   for (const row of rows) {
     if (row.status !== "pending") continue;
     const { prep } = row;
+    // Locals and channels that keep their number come first in the order, so by now theirs are taken.
+    if (ctx.inOrder && !ctx.seats && prep.place?.blocks.length) {
+      const waiting = rows.filter((r) => r.status === "pending" && r.prep.place?.blocks.length);
+      const seating = seatChannels(waiting.map((r) => ({ id: r.id, blocks: r.prep.place!.blocks })), ctx.usedKeys);
+      ctx.seats = seating.seats;
+      spilled = seating.spilled;
+    }
     try {
       const assigned = assignPlaylistChannelNumber(
         {
@@ -1473,6 +1548,7 @@ export function planBulkNumbering(
       row.mode = "auto";
       row.locked = false;
       row.status = row.old === row.proposed ? "unchanged" : "change";
+      if (spilled.has(row.id)) row.reason = `${prep.place!.blocks[0].name} is full, so it takes the next free number. Give it more room under Numbers.`;
       if (prep.defaultLocked && !prep.effectiveLocked && row.status === "unchanged") {
         // Explicit unlock persisted even when number stays same
         row.mode = "auto";
@@ -1522,7 +1598,10 @@ export function planBulkNumbering(
   }
   for (const matches of seen.values()) {
     if (matches.length > 1) {
-      for (const row of matches) {
+      // The one without a place has the problem, not the one that got this number by the rules.
+      const stuck = matches.filter((row) => row.status === "conflict");
+      const fine = matches.filter((row) => row.status !== "conflict");
+      for (const row of stuck.length && fine.length === 1 ? stuck : matches) {
         const others = matches.filter((m) => m.id !== row.id).map((m) => m.title).slice(0, 2).join(", ");
         row.status = "conflict";
         if (!row.reason || !row.reason.includes("claimed")) {

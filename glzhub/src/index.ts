@@ -2284,7 +2284,7 @@ async function getNumberPlanHandler(request: Request, env: Env): Promise<Respons
   return json({ plan: shared ?? defaultNumberPlan(), standard: !shared, defaults: defaultNumberPlan(), own: Object.fromEntries(plans) });
 }
 
-/** Saves the shared plan, or one lineup's own with `playlistId` (`plan: null` puts it back on the shared one). Nothing moves until a lineup is organized. */
+/** Saves one lineup's own plan with `playlistId`, or the shared one without (`plan: null` puts it back on the shared one). Nothing moves until a lineup is organized. */
 async function saveNumberPlanHandler(request: Request, env: Env): Promise<Response> {
   const user = await adminUser(request, env);
   const input = await body(request);

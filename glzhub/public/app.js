@@ -4614,10 +4614,11 @@ async function deletePlaylist(id) {
 // ── Numbers: which range each kind of channel gets ─────────────────────────
 const NUMBER_TYPES = { sports: "Sports", entertainment: "Entertainment", kids: "Kids", news: "News and weather", premium: "Movies and premium", latino: "Latino", international: "International", music: "Music" };
 /**
- * `plan` is what's on the page, saved or not: the one the lineups share, or the lineup's own while `isOwn`.
+ * `plan` is what's on the page, saved or not: the lineup's own, or the shared one while it has none. Saving is for
+ * this lineup only, unless `everywhere` is on.
  * `preview` is that lineup numbered with it. `shared` and `own` (by lineup) are what's saved.
  */
-const numbers = { plan: null, shared: null, own: {}, isOwn: false, lineup: "", defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
+const numbers = { plan: null, shared: null, own: {}, everywhere: false, lineup: "", defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
 const numberPlanChanged = () => {
   setUnsaved("numbers", true);
   renderNumbers();
@@ -4693,12 +4694,11 @@ async function loadNumbers() {
 function showLineupNumbers() {
   const lineup = $("#numbersLineup").value;
   const own = numbers.own[lineup];
-  Object.assign(numbers, { lineup, isOwn: Boolean(own), plan: structuredClone(own || numbers.shared), preview: null });
+  Object.assign(numbers, { lineup, everywhere: false, plan: structuredClone(own || numbers.shared), preview: null });
   setUnsaved("numbers", false);
   renderNumbers();
 }
-/** The lineups that follow the plan on the page. */
-const lineupsOnPlan = () => state.playlists.filter((pl) => organizable(pl) && (numbers.isOwn ? pl.id === numbers.lineup : pl.id === numbers.lineup || !numbers.own[pl.id]));
+const otherLineups = () => state.playlists.filter((pl) => organizable(pl) && pl.id !== numbers.lineup);
 
 const CITY_NAMES = { PR: "Local PR", MCO: "Local MCO", TPA: "Local TPA", MIA: "Local MIA", ATL: "Local ATL", RIC: "Local VA" };
 const numbersRows = () => numbers.preview?.plan || numbers.moves.get(numbers.lineup)?.plan || [];
@@ -4718,10 +4718,10 @@ function localCities() {
   }
   return new Map([...found].sort((a, b) => a[1].name.localeCompare(b[1].name)));
 }
-/** A shared plan can hold a block for a city this lineup doesn't have. It is set from a lineup that has it. */
+/** A plan can hold a block for a city this lineup doesn't have. It is set from a lineup that has it. */
 function isElsewhere(block) {
   if (!block.city || numbersRows().some((row) => row.city === block.city)) return false;
-  return lineupsOnPlan().some((pl) => pl.id !== numbers.lineup && numbers.moves.get(pl.id)?.plan?.some((row) => row.city === block.city));
+  return otherLineups().some((pl) => numbers.moves.get(pl.id)?.plan?.some((row) => row.city === block.city));
 }
 const antennaBase = (block) => Math.floor(block.from / 10) * 10;
 
@@ -4774,9 +4774,11 @@ function renderNumberLineups() {
 function renderNumbers() {
   if (!numbers.plan) return;
   numbers.plan.blocks.sort((a, b) => a.from - b.from);
-  const others = lineupsOnPlan().filter((pl) => pl.id !== numbers.lineup).map((pl) => pl.title);
-  $("#numbersOwn").checked = numbers.isOwn;
-  $("#numbersSharedNote").textContent = numbers.isOwn ? "Changes here only count for this lineup" : others.length ? `Off: changes here also count for ${others.join(", ")}` : "Off: it uses the shared numbers";
+  const others = otherLineups().map((pl) => pl.title).join(", ");
+  const title = state.playlists.find((pl) => pl.id === numbers.lineup)?.title || "this lineup";
+  $("#numbersEverywhere").checked = numbers.everywhere;
+  $("#numbersEverywhere").disabled = !others;
+  $("#numbersScopeNote").textContent = numbers.everywhere ? `Saving changes ${title} and also ${others}` : `Off: saving changes only ${title}`;
   const cities = localCities();
   const cityBlocks = new Set(numbers.plan.blocks.filter((block) => block.city).map((block) => block.id));
   const rows = numbers.preview?.plan || [];
@@ -4939,9 +4941,8 @@ $("#numbersLineup").addEventListener("change", (event) => {
   showLineupNumbers();
   previewNumbers();
 });
-$("#numbersOwn").addEventListener("change", (event) => {
-  numbers.isOwn = event.target.checked;
-  if (!numbers.isOwn) numbers.plan = structuredClone(numbers.shared);
+$("#numbersEverywhere").addEventListener("change", (event) => {
+  numbers.everywhere = event.target.checked;
   numberPlanChanged();
 });
 $("#blockForm").addEventListener("input", (event) => {
@@ -4981,14 +4982,16 @@ $("#blockSheet").addEventListener("close", () => { numbers.openId = null; });
 $("#saveNumbersBtn").addEventListener("click", async (event) => {
   const wrong = planParts().find((part) => rangeProblem(part) || !part.name.trim());
   if (wrong) { showToast(`${wrong.name || "The new block"}: ${rangeProblem(wrong) || "give it a name."}`, "warning"); return; }
+  const replaced = numbers.everywhere ? otherLineups().filter((pl) => numbers.own[pl.id]).map((pl) => pl.title) : [];
+  if (replaced.length && !confirm(`${replaced.join(", ")} ${replaced.length === 1 ? "has its" : "have their"} own blocks. Replace them with these?`)) return;
   event.target.disabled = true;
   try {
     const save = (data) => api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify(data) });
-    const { lineup, plan, isOwn } = numbers;
-    if (isOwn) numbers.own[lineup] = (await save({ playlistId: lineup, plan })).plan;
+    const { lineup, plan, everywhere } = numbers;
+    if (!everywhere) numbers.own[lineup] = (await save({ playlistId: lineup, plan })).plan;
     else {
       numbers.shared = (await save({ plan })).plan;
-      if (numbers.own[lineup]) { await save({ playlistId: lineup, plan: null }); delete numbers.own[lineup]; }
+      for (const id of Object.keys(numbers.own)) { await save({ playlistId: id, plan: null }); delete numbers.own[id]; }
     }
     const { preview } = numbers;
     showLineupNumbers();
@@ -5522,7 +5525,8 @@ async function openBulkNumbering(playlistId) {
         mktSel.dataset.control = "mkt";
         mktSel.setAttribute("aria-label", "Market override for " + row.title);
         for (const [val, lbl] of [
-          ["", "Market…"],
+          // Only locals have a market. Without one a channel is the same everywhere.
+          ["", row.market ? "Market…" : "No market (cable or streaming)"],
           ["MCO", "Orlando (MCO)"],
           ["PR", "Puerto Rico (PR)"],
           ["TPA", "Tampa Bay (TPA)"],
@@ -5848,7 +5852,7 @@ function openPlaylistItemDialog(playlistId = $("#playlistId").value, itemId = nu
   syncItemNumberingMode();
   $("#itemGroup").value = metadata.group || "";
   $("#itemGroup").dataset.before = groupKey(metadata.group);
-  $("#itemGroupEverywhere").checked = localStorage.getItem("glzhub-group-everywhere") === "1"; // As it was left; off at first.
+  $("#itemGroupEverywhere").checked = false; // Other lineups change only when it is asked for, each time.
   syncGroupEverywhere();
   $("#itemMediaUrl").value = item?.media_url || "";
   $("#itemBackupUrl").value = $("#itemBackupUrl").dataset.before = metadata.backup_url || "";
@@ -5885,7 +5889,6 @@ function syncBackupEverywhere() {
   $("#itemBackupEverywhereNote").textContent = [...new Set(others.map((item) => item.lineup))].join(", ");
   return $("#itemBackupEverywhere").checked ? others : [];
 }
-$("#itemGroupEverywhere").addEventListener("change", (event) => localStorage.setItem("glzhub-group-everywhere", event.target.checked ? "1" : "0"));
 $("#itemBackupUrl").addEventListener("input", syncBackupEverywhere);
 $("#itemTitle").addEventListener("input", syncBackupEverywhere);
 function syncItemNumberingMode() {

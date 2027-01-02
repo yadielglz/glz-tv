@@ -369,13 +369,15 @@ test('number plan: locals go first and overlapping blocks fill the numbers aroun
   assert.ok(plan(moved, {}, { numberPlan }).every((row) => row.old === row.proposed));
 });
 
-test('number plan: hand-set numbers stay, a full block says so, and new channels follow the plan', () => {
+test('number plan: hand-set numbers stay, a full block passes on the next free number and says so, and new channels follow the plan', () => {
   const numberPlan = normalizeNumberPlan({ locals: { from: 1101, to: 1169 }, blocks: [block('Tiny', 1500, 1501, ['sports'])] });
   const locked = { ...named('YES', 'Sports'), metadata: { group: 'Sports', tvg_chno: '1500', number_locked: true } };
   const rows = plan([locked, named('ESPN', 'Sports'), named('FS1', 'Sports')], {}, { numberPlan });
   assert.equal(numbersOf(rows).YES, '1500');
   assert.equal(rows.filter((row) => row.proposed === '1501').length, 1);
-  assert.match(rows.find((row) => row.status === 'review').reason, /Tiny is full/);
+  const over = rows.find((row) => /Tiny is full/.test(row.reason));
+  assert.equal(over.proposed, '1502');
+  assert.ok(rows.every((row) => !['review', 'conflict'].includes(row.status)));
 
   const playlist = { title: 'Lobby', numbering_policy: 'regional', number_plan: numberPlan };
   assert.equal(assignForPlaylist(playlist, { numbering_mode: 'auto', group: 'Sports', numbering_title: 'ESPN' }, [locked]).tvg_chno, '1501');
@@ -383,6 +385,19 @@ test('number plan: hand-set numbers stay, a full block says so, and new channels
   const incoming = [named('ESPN', 'Sports')];
   prepareBatch(incoming, [locked], { policy: 'regional', autoNumberMissing: true, stripProviderCollisions: true, numberPlan });
   assert.equal(incoming[0].metadata.tvg_chno, '1501');
+});
+
+test('number plan: blocks on top of each other leave nobody without a number', () => {
+  // Sports may use 1500 to 1509 and comes first; Kids only has 1500 to 1502.
+  const numberPlan = normalizeNumberPlan({ locals: { from: 1101, to: 1169 }, blocks: [
+    { ...block('Sports', 1500, 1509, ['sports']), picks: ['ESPN', 'FS1', 'YES', 'SNY'] }, block('Kids', 1500, 1502, ['kids'])
+  ] });
+  const at = (title, group, number) => ({ ...named(title, group), metadata: { group, tvg_chno: number, numbering_mode: 'auto' } });
+  const items = [at('ESPN', 'Sports', '1600'), at('FS1', 'Sports', '1601'), at('YES', 'Sports', '1602'), at('SNY', 'Sports', '1603'), at('Nick', 'Kids', '1501'), at('Boomerang', 'Kids', '1502')];
+  const rows = plan(items, {}, { numberPlan });
+  const got = numbersOf(rows);
+  assert.deepEqual(got, { ESPN: '1500', FS1: '1503', YES: '1504', SNY: '1505', Nick: '1501', Boomerang: '1502' });
+  assert.ok(rows.every((row) => row.status === 'change' || row.status === 'unchanged'));
 });
 
 test('number plan: the standard blocks give what the fixed ranges gave, and a bad plan is refused', () => {
