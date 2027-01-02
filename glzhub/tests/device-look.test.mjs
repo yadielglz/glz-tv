@@ -60,3 +60,24 @@ test('a look is stored beside the other rules, and the heartbeat says what the T
   const { theme, accent, lookAt } = writes.find((w) => w.app_health).app_health;
   assert.deepEqual({ theme, accent, lookAt }, { theme: 'tide', accent: 'deep', lookAt: at });
 });
+
+test('captions turned on at the TV are saved, unless the TV still has to get newer settings', async () => {
+  const device = { id: 'd1', owner_id: 'o', config_version: 7, captions_enabled: false };
+  let writes = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    if (init.method === 'PATCH') writes.push({ query: url.search, ...JSON.parse(init.body) });
+    return Response.json(url.pathname.endsWith('/devices') ? [device] : []);
+  };
+  const beat = async (captions) => {
+    writes = [];
+    const { captionsTaken } = await (await call('/api/v1/devices/heartbeat', 'POST', { appVersion: '2.01.01.06', captions })).json();
+    return { taken: Boolean(captionsTaken), saved: writes.find((w) => 'captions_enabled' in w) };
+  };
+  const now = await beat({ enabled: true, configVersion: '7' });
+  assert.equal(now.taken, true);
+  assert.equal(now.saved.captions_enabled, true);
+  assert.match(now.saved.query, /config_version=eq\.7/);
+  assert.deepEqual(await beat({ enabled: true, configVersion: '6' }), { taken: false, saved: undefined });
+  assert.deepEqual(await beat(undefined), { taken: false, saved: undefined });
+});

@@ -1012,7 +1012,7 @@ async function openDevice(id) {
   $("#startDestination").value = device.start_destination === "Live" ? "Live" : "Home";
   $("#osdTimeoutSeconds").value = String(device.osd_timeout_seconds || 8);
   if ($("#appLanguage")) $("#appLanguage").value = device.app_language || "en";
-  $("#captionsEnabled").checked = Boolean(device.captions_enabled);
+  $("#captionsEnabled").checked = $("#captionsEnabled").defaultChecked = Boolean(device.captions_enabled);
   $("#captionsLanguage").value = device.captions_language || "en";
   $("#autoStart").checked = Boolean(device.auto_start);
   $("#resumeLastChannel").checked = device.resume_last_channel !== false;
@@ -1680,7 +1680,8 @@ async function saveDeviceSettings(syncToTv = true) {
         theme_mode: "dark", // The older color themes clash with the current look; `look` is what sets theme and accent.
         osd_timeout_seconds: Number($("#osdTimeoutSeconds").value || 8),
         app_language: $("#appLanguage") ? $("#appLanguage").value : "en",
-        captions_enabled: $("#captionsEnabled").checked,
+        // Only when it was changed here: the viewer may have turned them on at the TV while this was open.
+        ...($("#captionsEnabled").checked !== $("#captionsEnabled").defaultChecked && { captions_enabled: $("#captionsEnabled").checked }),
         captions_language: $("#captionsLanguage").value || "en",
         auto_start: $("#autoStart").checked,
         resume_last_channel: $("#resumeLastChannel").checked,

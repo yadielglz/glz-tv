@@ -1719,8 +1719,17 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
       method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ app_health: health })
     }).catch(() => null);
   }
+  // Captions turned on or off at the TV. Not from a TV that still has to get a newer choice made here.
+  const captions = input.captions && typeof input.captions === "object" ? input.captions as Record<string, unknown> : null;
+  let captionsTaken = false;
+  if (typeof captions?.enabled === "boolean" && String(captions.configVersion) === String(device.config_version)) {
+    captionsTaken = captions.enabled === device.captions_enabled || Boolean((await supabaseJson(env,
+      `/rest/v1/devices?id=eq.${device.id}&config_version=eq.${Number(device.config_version)}&select=id`, {
+        method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify({ captions_enabled: captions.enabled })
+      }) as unknown[] | null)?.length);
+  }
   const pendingCommandsCount = Array.isArray(pendingRows) ? pendingRows.length : 0;
-  return json({ ok: true, configVersion: device.config_version, pendingCommandsCount });
+  return json({ ok: true, configVersion: device.config_version, pendingCommandsCount, ...(captionsTaken && { captionsTaken }) });
 }
 
 const UPDATE_STATES = ["current", "available", "downloading", "ready", "waiting_ok", "no_permission", "failed"];

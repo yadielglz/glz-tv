@@ -25,6 +25,9 @@ object GlzHubManager {
     const val DEVICE_TOKEN = "hub_device_token"
     const val PAIRING_CODE = "hub_pairing_code"
     const val CONFIG_VERSION = "hub_config_version"
+    /** The Hub's captions as this TV last took or reported them. */
+    private const val HUB_CAPTIONS = "hub_captions_enabled"
+    private const val HUB_CAPTIONS_LANGUAGE = "hub_captions_language"
     const val EXPERIENCE_VERSION = "hub_experience_version"
     const val VISIBLE_APPS = "hub_visible_apps"
     const val VISIBLE_APPS_MANAGED = "hub_visible_apps_managed"
@@ -314,8 +317,16 @@ object GlzHubManager {
             else editor.putString("custom_isp_name", config.optString("customIspName"))
         }
         config.stringOrNull("startDestination")?.let { editor.putString("start_destination", it) }
-        if (config.has("captionsEnabled")) editor.putBoolean("captions_enabled", config.optBoolean("captionsEnabled"))
-        config.stringOrNull("captionsLanguage")?.let { editor.putString("captions_language", it) }
+        // Any sync brings the Hub's captions along: taking them every time turned off what the viewer had turned on.
+        if (config.has("captionsEnabled")) {
+            val enabled = config.optBoolean("captionsEnabled")
+            if (hubChanged(enabled.toString(), prefs.getString(HUB_CAPTIONS, null), previousVersion)) editor.putBoolean(CAPTIONS_ENABLED, enabled)
+            editor.putString(HUB_CAPTIONS, enabled.toString())
+        }
+        config.stringOrNull("captionsLanguage")?.let {
+            if (hubChanged(it, prefs.getString(HUB_CAPTIONS_LANGUAGE, null), previousVersion)) editor.putString(CAPTION_LANGUAGE, it)
+            editor.putString(HUB_CAPTIONS_LANGUAGE, it)
+        }
         config.stringOrNull("openSubtitlesApiKey")?.let { editor.putString("opensubtitles_api_key", it) }
         if (config.has("keepAwakeHome")) editor.putBoolean("keep_awake_home", config.optBoolean("keepAwakeHome"))
         if (config.has("sportsBarKioskEnabled")) {
@@ -584,6 +595,13 @@ object GlzHubManager {
         val needsSync: Boolean = false
     )
 
+    /**
+     * Whether somebody changed a setting in the Hub since this TV last took it ([seen]). A TV that was synced before
+     * it kept track of that keeps its own; a newly paired one takes the Hub's.
+     */
+    internal fun hubChanged(hub: String, seen: String?, previousVersion: String?): Boolean =
+        if (seen == null) previousVersion == null else hub != seen
+
     fun heartbeat(
         prefs: SharedPreferences,
         client: OkHttpClient,
@@ -608,6 +626,12 @@ object GlzHubManager {
             )
             .put("androidVersion", Build.VERSION.RELEASE.orEmpty().take(20))
             .put("look", com.glztv.app.ui.theme.GlzLayouts.report(prefs))
+        // The viewer changed it here: then the Hub should show that. It takes this only from a TV that has the Hub's latest settings.
+        val captions = prefs.getBoolean(CAPTIONS_ENABLED, false)
+        val reportedVersion = prefs.all[CONFIG_VERSION]?.toString()
+        if (reportedVersion != null && prefs.getString(HUB_CAPTIONS, null).let { it != null && it != captions.toString() }) {
+            payload.put("captions", JSONObject().put("enabled", captions).put("configVersion", reportedVersion))
+        }
         GithubUpdateManager.updateReport(prefs)?.let { payload.put("update", it) }
         lastError?.take(200)?.let { payload.put("lastError", it) }
         syncProgress?.let { sync ->
@@ -630,6 +654,7 @@ object GlzHubManager {
             val remoteVersion = json.optString("configVersion", "").takeIf(String::isNotBlank)
             val pendingCount = json.optInt("pendingCommandsCount", 0)
             val savedVersion = prefs.all[CONFIG_VERSION]?.toString()
+            if (json.optBoolean("captionsTaken")) prefs.edit().putString(HUB_CAPTIONS, captions.toString()).apply()
             val versionChanged = remoteVersion != null && remoteVersion != savedVersion
             HeartbeatResult(
                 configVersion = remoteVersion,
