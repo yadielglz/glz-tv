@@ -1,5 +1,6 @@
 import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
 import { groupProblems, hasOldAppId, isBehind, latestRelease, locationGroups, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from "./device-health.js";
+import { findTwins, guideReader } from "./guide-twins.js";
 import { TV_ACCENTS, TV_THEMES, accentWith, lookChange, lookNote, lookOf } from "./device-look.js";
 import { createSession } from "./session.js";
 
@@ -2715,6 +2716,7 @@ async function syncSinglePlaylistEpg(playlistId, { onStatus = null, reloadTimeli
         epgState.sourceUrl = epgUrls.join("\n");
         if ($("#epgFetchUrl")) $("#epgFetchUrl").value = epgState.sourceUrl;
         setEpgDocument(parseXmlTv(filtered.xml), summary);
+        loadGuideTwins(playlistId);
       }
       return filtered;
     }
@@ -6532,8 +6534,7 @@ function renderGuideHome() {
     $$(".match-channel").forEach((button) => button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        if (epgState.playlistId !== button.dataset.id || !epgState.doc) await loadManagedEpg(button.dataset.id);
-        openEpgAssignDialog(button.dataset.itemId);
+        await openGuideDetail(button.dataset.id);
       } finally { button.disabled = false; }
     }));
   }
@@ -6550,6 +6551,7 @@ async function openGuideDetail(playlistId) {
   select.value = playlistId;
   state.selectedStudioPlaylistId = playlistId;
   if (epgState.playlistId !== playlistId || !epgState.doc) await loadManagedEpg(playlistId);
+  else loadGuideTwins(playlistId);
 }
 $("#guideBackBtn").addEventListener("click", () => {
   if (epgState.dirty && !confirm("Leave without publishing your guide changes?")) return;
@@ -6649,6 +6651,7 @@ async function loadManagedEpg(playlistId) {
   epgState.playlistId = playlistId;
   epgState.doc = null;
   epgState.publishedGuide = null;
+  closeGuideTwins();
   epgState.sourceUrl = "";
   epgState.dirty = false;
   ["#epgPublish", "#epgExportXml", "#epgExportGz", "#epgAutoMatch", "#epgAddChannel", "#epgAddProgramme"].forEach((id) => {
@@ -6681,6 +6684,7 @@ async function loadManagedEpg(playlistId) {
     if (!response.ok) throw new Error("Could not load the managed guide.");
     const xml = await response.text();
     if (read === managedEpgRead) setEpgDocument(parseXmlTv(xml), `${meta.guide.channel_count} channels · ${meta.guide.programme_count} programmes · last published ${new Date(meta.guide.updated_at).toLocaleString()}`, { published: true });
+    if (read === managedEpgRead) loadGuideTwins(playlistId);
   } catch (error) {
     if (read !== managedEpgRead) return;
     $("#epgTimeline").innerHTML = '<div class="epg-empty">Managed guide could not be loaded.</div>';
@@ -6913,14 +6917,216 @@ async function autoMatchPlaylistEpgIds() {
   }
 }
 
+/** Channels of the open lineup without a guide, and what they could be (codename gemelo). By id: lineups are read again now and then. */
+const twins = { playlistId: "", run: 0, state: "", missing: [], found: new Map(), guide: [], failed: [], everywhere: false };
+const TWIN_SOURCE_MS = 15 * 60_000;
+const twinSources = new Map();
+
+function closeGuideTwins() {
+  Object.assign(twins, { playlistId: "", run: twins.run + 1, state: "", missing: [], found: new Map(), guide: [], failed: [], everywhere: false });
+  renderGuideTwins();
+}
+
+/** Every channel with listings in one source. Kept a while: the lineups share most sources. */
+function readTwinSource(url) {
+  const kept = twinSources.get(url);
+  if (kept && Date.now() - kept.at < TWIN_SOURCE_MS) return kept.channels;
+  const channels = (async () => {
+    const stream = await openGuideStream(url);
+    const reader = guideReader(clientParseXmltvStampMs);
+    for (;;) {
+      const { done, value } = await stream.read();
+      if (done) return reader.channels(isStackedSchedule);
+      reader.push(value);
+    }
+  })();
+  twinSources.set(url, { at: Date.now(), channels });
+  channels.catch(() => twinSources.delete(url));
+  return channels;
+}
+
+const isGuideMissing = (playlist, item) => Boolean(guideCoverage.get(playlist.id)?.missing.some((entry) => entry.id === item.id)) && !item.metadata?.radio;
+
+/** A match made in the last week, by the Hub or by a person. Its listings take a few minutes; without any after an hour it's asked again. */
+function recentGuideMatch(item) {
+  const match = item.metadata?.guide_match;
+  if (!match || match.to !== item.metadata.tvg_id) return null;
+  const age = Date.now() - Date.parse(match.at);
+  return age < (twins.missing.includes(item.id) ? 3_600_000 : 7 * 86_400_000) ? match : null;
+}
+
+const openTwins = (playlist) => sortPlaylistItemsByChannelNumber(playlist?.playlist_items).filter((item) => twins.missing.includes(item.id) && !recentGuideMatch(item));
+
+async function saveGuideMatch(playlist, item, guide) {
+  const result = await api(`/api/v1/admin/playlists/${playlist.id}/items/${item.id}`, { method: "PATCH", body: JSON.stringify({ guide }) });
+  item.metadata = result.item.metadata;
+}
+
+async function loadGuideTwins(playlistId) {
+  const playlist = state.playlists.find((entry) => entry.id === playlistId);
+  if (!playlist || typeof DecompressionStream === "undefined") return;
+  closeGuideTwins();
+  const run = twins.run;
+  twins.playlistId = playlistId;
+  try {
+    await readGuideCoverage(playlist);
+    if (run !== twins.run) return;
+    twins.missing = (playlist.playlist_items || []).filter((item) => isGuideMissing(playlist, item)).map((item) => item.id);
+    const open = openTwins(playlist);
+    twins.state = open.length ? "looking" : "ready";
+    renderGuideTwins();
+    if (!open.length) return;
+
+    const urls = [...new Set([GLZ_MASTER_EPG_URL, ...(epgState.sourceUrl || DEFAULT_SMART_EPG_URLS).split(/\s+/)])].filter((url) => /^https:/i.test(url) && !url.includes("/api/v1/guides/"));
+    const read = async (url) => {
+      try { return await readTwinSource(url); }
+      catch { twins.failed.push(new URL(url).hostname); return []; }
+    };
+    const master = await read(GLZ_MASTER_EPG_URL);
+    // The same sources as isInMasterEpg in the Worker: the master guide has all of these already.
+    const rest = urls.filter((url) => url !== GLZ_MASTER_EPG_URL && !(master.length && /cablerebel\.com|epg_ripper_(?:us2|us_sports1|us_locals1)\./i.test(url)));
+    const lists = await Promise.all(rest.map(read));
+    if (run !== twins.run) return;
+    twins.guide = [...new Map([...lists.flat(), ...master].map((channel) => [channel.id, channel])).values()];
+    const found = findTwins(open, twins.guide);
+    twins.found = new Map([...found].map(([item, { options }]) => [item.id, options]));
+    for (const [item, { clear }] of found) {
+      if (clear) await saveGuideMatch(playlist, item, { tvgId: clear.id, by: "hub" });
+      if (run !== twins.run) return;
+    }
+    twins.state = "ready";
+  } catch (error) {
+    if (run !== twins.run) return;
+    twins.state = "failed";
+    console.error("gemelo", error);
+  }
+  renderGuideTwins();
+  renderEpgTimeline();
+}
+
+/** The same channel in the lineups where it has no guide either. Only used with the box checked. */
+async function guideTwinsElsewhere(playlist, item) {
+  const others = state.playlists.filter((entry) => entry.id !== playlist.id);
+  await Promise.all(others.map((entry) => readGuideCoverage(entry).catch(() => {})));
+  return others.flatMap((entry) => (entry.playlist_items || [])
+    .filter((other) => channelKey(other.title) === channelKey(item.title) && !other.metadata?.market_code && isGuideMissing(entry, other))
+    .map((other) => ({ playlist: entry, item: other })));
+}
+
+/** Saves a choice here and, only with the box checked, where the same channel has no guide in the other lineups. */
+async function saveGuideChoice(playlist, item, guideFor) {
+  const elsewhere = twins.everywhere && twins.playlistId === playlist.id ? await guideTwinsElsewhere(playlist, item) : [];
+  await saveGuideMatch(playlist, item, guideFor(item));
+  const failed = [];
+  for (const other of elsewhere) {
+    try { await saveGuideMatch(other.playlist, other.item, guideFor(other.item)); }
+    catch { failed.push(other.playlist.title); }
+  }
+  renderGuideTwins();
+  renderEpgTimeline();
+  if (failed.length) throw new Error(`Saved here, but not in ${failed.join(", ")}. Try again there.`);
+  return elsewhere.length ? ` Also in ${elsewhere.map((other) => other.playlist.title).join(", ")}.` : "";
+}
+
+const declinedWith = (item, ids) => [...(item.metadata?.guide_declined || []), ...ids];
+
+async function pickGuide(playlist, item, tvgId) {
+  const also = await saveGuideChoice(playlist, item, () => ({ tvgId, by: "person" }));
+  showToast(`${item.title} is matched. Its listings come in a few minutes.${also}`, "success", 5000);
+}
+
+function renderGuideTwins() {
+  const box = $("#guideTwins");
+  const playlist = state.playlists.find((entry) => entry.id === twins.playlistId);
+  const done = (playlist?.playlist_items || []).filter((item) => recentGuideMatch(item));
+  const open = openTwins(playlist);
+  box.classList.toggle("hidden", !playlist || !twins.state || (!done.length && !open.length));
+  if (box.classList.contains("hidden")) { box.innerHTML = ""; return; }
+
+  const byId = new Map(twins.guide.map((channel) => [channel.id.toLowerCase(), channel]));
+  const onNow = (channel) => channel?.now ? `On now: ${escapeHtml(channel.now)}` : channel ? "Nothing listed right now" : "";
+  const row = (item, middle, buttons, note = "") => `<div class="twin-row" data-item-id="${item.id}">
+      <div><strong>${escapeHtml(item.title)}</strong>${note ? `<small>${note}</small>` : ""}</div><div class="twin-options">${middle}</div><div class="twin-actions">${buttons}</div></div>`;
+  const section = (title, note, rows) => rows.length ? `<div class="twin-box"><div class="twin-head"><strong>${title}</strong><span>${note}</span></div>${rows.join("")}</div>` : "";
+  const doneRow = (item) => {
+    const channel = byId.get(item.metadata.tvg_id.toLowerCase());
+    const waiting = twins.missing.includes(item.id) ? "Its listings come in a few minutes" : "";
+    return row(item, `<div><strong>${escapeHtml(channel?.names[0] || item.metadata.tvg_id)}</strong><small>${[onNow(channel), waiting].filter(Boolean).join(". ")}</small></div>`,
+      '<button type="button" class="secondary small-btn" data-twin="undo">Undo</button>');
+  };
+  const optionsOf = (item) => twins.found.get(item.id) || [];
+  const ask = open.filter((item) => optionsOf(item).length);
+  const none = open.filter((item) => !optionsOf(item).length);
+  const count = (n) => n === 1 ? "One is close" : n === 2 ? "Two are close" : "Three are close";
+
+  let html = section("Matched by itself", "Same channel, different ID", done.filter((item) => item.metadata.guide_match.by === "hub").map(doneRow))
+    + section("You picked", "", done.filter((item) => item.metadata.guide_match.by !== "hub").map(doneRow));
+  if (twins.state === "looking") {
+    html += `<p class="twin-note">${open.length === 1 ? "1 channel has" : `${open.length} channels have`} no guide. Looking for a match…</p>`;
+  } else if (twins.state === "failed") {
+    html += '<p class="twin-note">Couldn’t look for matches. <button type="button" class="secondary small-btn" data-twin="retry">Try again</button></p>';
+  } else {
+    if (open.length && state.playlists.length > 1) {
+      html += `<label class="twin-box twin-everywhere"><input type="checkbox" id="twinEverywhere"${twins.everywhere ? " checked" : ""}><span>Use what I pick in my other lineups too<small>Only where the channel has no guide. Off every time.</small></span></label>`;
+    }
+    html += section("Which one is it?", "Compare with what’s on the channel now", ask.map((item) => row(item,
+      optionsOf(item).map((option) => `<label class="twin-option"><input type="radio" name="twin-${item.id}" value="${escapeHtml(option.id)}"><span><strong>${escapeHtml(option.names[0] || option.id)}</strong><small>${onNow(option)}</small></span></label>`).join(""),
+      '<button type="button" class="primary small-btn" data-twin="use" disabled>Use this one</button><button type="button" class="secondary small-btn" data-twin="none">None of these</button>',
+      count(optionsOf(item).length))))
+      + section("Nothing close", "No similar name in this lineup’s sources", none.map((item) => row(item, "", '<button type="button" class="secondary small-btn" data-twin="search">Search</button>')));
+    if (twins.failed.length) html += `<p class="twin-note">Couldn’t read ${escapeHtml([...new Set(twins.failed)].join(", "))}.</p>`;
+  }
+  box.innerHTML = html;
+}
+
+$("#guideTwins").addEventListener("change", (event) => {
+  if (event.target.id === "twinEverywhere") twins.everywhere = event.target.checked;
+  else if (event.target.type === "radio") event.target.closest(".twin-row").querySelector('[data-twin="use"]').disabled = false;
+});
+$("#guideTwins").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-twin]");
+  if (!button) return;
+  const action = button.dataset.twin;
+  if (action === "retry") return loadGuideTwins(epgState.playlistId);
+  const playlist = state.playlists.find((entry) => entry.id === twins.playlistId);
+  const line = button.closest(".twin-row");
+  const item = playlist?.playlist_items.find((entry) => entry.id === line.dataset.itemId);
+  if (!item) return;
+  if (action === "search") return openEpgAssignDialog(item.id);
+  button.disabled = true;
+  try {
+    if (action === "use") {
+      await pickGuide(playlist, item, line.querySelector("input:checked").value);
+    } else if (action === "none") {
+      const ids = twins.found.get(item.id).map((option) => option.id);
+      const also = await saveGuideChoice(playlist, item, (target) => ({ declined: declinedWith(target, ids) }));
+      twins.found.set(item.id, []);
+      renderGuideTwins();
+      if (also) showToast(`Saved.${also}`, "success");
+    } else if (action === "undo") {
+      const { from, to } = item.metadata.guide_match;
+      await saveGuideMatch(playlist, item, { tvgId: from, by: null, declined: declinedWith(item, [to]) });
+      loadGuideTwins(playlist.id);
+      renderEpgTimeline();
+    }
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message, "error");
+  }
+});
+
 function openEpgAssignDialog(itemId) {
   const playlist = state.playlists.find((p) => p.id === epgState.playlistId);
   const item = playlist?.playlist_items?.find((entry) => entry.id === itemId);
   if (!item || !epgState.doc) return;
-  const guideChannels = [...epgState.doc.querySelectorAll("channel")].map((node) => {
-    const id = node.getAttribute("id") || "";
-    const names = [...node.querySelectorAll("display-name")].map((d) => (d.textContent || "").trim()).filter(Boolean);
-    const label = names.length ? `${names[0]} (${id})` : id;
+  const published = [...epgState.doc.querySelectorAll("channel")].map((node) => ({
+    id: node.getAttribute("id") || "",
+    names: [...node.querySelectorAll("display-name")].map((d) => (d.textContent || "").trim()).filter(Boolean)
+  }));
+  // Every channel of the sources, not only the ones this lineup already uses.
+  const everyChannel = twins.playlistId === epgState.playlistId ? twins.guide : [];
+  const guideChannels = [...new Map([...published, ...everyChannel].map((channel) => [channel.id, channel])).values()].map(({ id, names, now }) => {
+    const label = `${names.length ? `${names[0]} (${id})` : id}${now ? `, on now: ${now}` : ""}`;
     return { id, label, search: `${id} ${names.join(" ")}`.toLowerCase() };
   }).filter((c) => c.id).sort((a, b) => a.label.localeCompare(b.label));
 
@@ -6934,10 +7140,10 @@ function openEpgAssignDialog(itemId) {
   const searchEl = $("#epgAssignSearch");
   const renderOptions = (q) => {
     const needle = String(q || "").trim().toLowerCase();
-    const list = needle ? guideChannels.filter((c) => c.search.includes(needle)) : guideChannels;
+    const list = (needle ? guideChannels.filter((c) => c.search.includes(needle)) : guideChannels).slice(0, 300);
     selectEl.innerHTML = list.length
       ? list.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join("")
-      : `<option disabled value="">No matching channels in this guide</option>`;
+      : `<option disabled value="">No guide channel with that name</option>`;
   };
   searchEl.value = item.title.split(/[–\-|(]/)[0].trim();
   renderOptions(searchEl.value);
@@ -7352,7 +7558,8 @@ function clientBuildPlaylistMatchIndex(items) {
   return { targets, byExactId, byStrictId, byCallsign, byRelaxedId, byTitleStrict, byTitleRelaxed };
 }
 
-async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, nowMs) {
+/** A guide source as text, unzipped while it arrives. */
+async function openGuideStream(epgUrl) {
   const response = await signedFetch(`/api/v1/admin/epg/proxy?url=${encodeURIComponent(epgUrl)}`);
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
@@ -7382,7 +7589,11 @@ async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, n
   const plainBytes = isGzipMagic
     ? byteStream.pipeThrough(new DecompressionStream("gzip"))
     : byteStream;
-  const textReader = plainBytes.pipeThrough(new TextDecoderStream("utf-8")).getReader();
+  return plainBytes.pipeThrough(new TextDecoderStream("utf-8")).getReader();
+}
+
+async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, nowMs) {
+  const textReader = await openGuideStream(epgUrl);
 
   const candidatesByItem = new Map();
   const epgKeyToItems = new Map();
@@ -7831,16 +8042,8 @@ $("#epgAssignForm")?.addEventListener("submit", async (event) => {
   if (saveBtn) saveBtn.disabled = true;
   $("#epgAssignError").textContent = "";
   try {
-    const nextMeta = { ...(item.metadata || {}), tvg_id: tvgId };
-    await api(`/api/v1/admin/playlists/${playlist.id}/items/${item.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ metadata: nextMeta })
-    });
-    item.metadata = nextMeta;
+    await pickGuide(playlist, item, tvgId);
     $("#epgAssignDialog").close();
-    renderEpgTimeline();
-    if (!$("#guideHome").classList.contains("hidden")) openGuideHome();
-    toast(`${item.title} is matched. Publish to fill in its listings.`);
   } catch (error) {
     $("#epgAssignError").textContent = error.message || "Could not save.";
   } finally {

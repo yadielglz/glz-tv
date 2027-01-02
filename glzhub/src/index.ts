@@ -3051,6 +3051,21 @@ function checkBackupLink(metadata: Record<string, unknown>): void {
   metadata.backup_url = link || null;
 }
 
+/** Which guide channel a channel uses. Kept apart from other edits so that a match never moves a channel number. */
+function guideMatchMetadata(previous: Record<string, unknown>, guide: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...previous };
+  if (guide.tvgId !== undefined) next.tvg_id = String(guide.tvgId ?? "").trim().slice(0, 200);
+  if (Array.isArray(guide.declined)) {
+    next.guide_declined = [...new Set(guide.declined.map((id) => String(id).trim().toLowerCase().slice(0, 200)).filter(Boolean))].slice(-40);
+  }
+  if (guide.by === "hub" || guide.by === "person") {
+    next.guide_match = { from: String(previous.tvg_id || ""), to: next.tvg_id, by: guide.by, at: new Date().toISOString() };
+  } else if (guide.by === null) {
+    delete next.guide_match;
+  }
+  return next;
+}
+
 async function updatePlaylistItem(
   request: Request,
   env: Env,
@@ -3087,6 +3102,10 @@ async function updatePlaylistItem(
       existing,
       current
     );
+  }
+  if (input.guide && typeof input.guide === "object" && !Array.isArray(input.guide)) {
+    if (!current) return json({ error: "Channel not found." }, 404);
+    patch.metadata = guideMatchMetadata(channelMetadata(current), input.guide as Record<string, unknown>);
   }
   if (!Object.keys(patch).length) throw new Error("Invalid playlist item update");
 

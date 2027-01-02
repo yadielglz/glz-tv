@@ -618,6 +618,8 @@
                 Choose a lineup.
               </div>
 
+              <section id="guideTwins" class="guide-twins hidden" aria-label="Channels without a guide"></section>
+
               <div class="studio-toolbar epg-toolbar-clean">
                 <input id="epgChannelFilter" class="playlist-filter" type="search" placeholder="Find a channel" autocomplete="off">
                 <div class="epg-filter-pills" role="group" aria-label="Filter by guide match status">
@@ -1896,7 +1898,7 @@
           <select id="epgAssignSelect" size="7" class="tall-select"></select>
         </label>
         <label class="wide">Or type its guide ID
-          <input id="epgAssignTvgId" maxlength="120" placeholder="e.g. CBSAtlanta.us or HBOEast.us">
+          <input id="epgAssignTvgId" maxlength="200" placeholder="e.g. CBSAtlanta.us or HBOEast.us">
         </label>
       </div>
       <p id="epgAssignError" class="error"></p>

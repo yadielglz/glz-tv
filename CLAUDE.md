@@ -14,6 +14,12 @@
 
 ## 2. Recent Changes
 
+### The Hub, January 2027: channels without a guide, `gemelo`
+- **Guide → a lineup** looks for channels without listings in all of its sources (`loadGuideTwins` in `app.js`, matching in `glzhub/public/guide-twins.js`). Only the same name under another ID is filled in by itself, with Undo. Anything else is asked, with what is on now. Never loosen that to "the closest": Canal 5 would get ESPN 5 and Ecuavisa the International schedule. Locals are never filled in by name.
+- **Picks stay in the open lineup** unless the box for the others is on; it is off every time, and then only reaches lineups where that channel has no guide.
+- **Saved with `guide`, not `metadata`** (`PATCH …/items/:id`, `guideMatchMetadata`), which skips the numbering rules so a match never moves a number. `guide_match` is what Undo needs, `guide_declined` what "None of these" turned down.
+- **Ecuavisa from Ecuador** (`Canal.Ecuavisa.(Ecuador).ec`) is the only channel the master feed takes from the EC1 file (`onlyKept`).
+
 ### `v2.01.01.06` and the Hub, January 2027: lists that close, `gavetas`, and staying signed in
 - **Captions are the viewer's** (Android, 2.01.01.06): every sync used to put the Hub's `captions_enabled` back, which turned off captions turned on at the TV. Now a TV takes it only when it changed in the Hub (`hubChanged`), and the heartbeat reports a change made at the TV (`captions`), which the Hub saves only if that TV has its latest config version.
 - **The Hub keeps its login** (`glzhub/public/session.js`): it is renewed with its refresh token, before it runs out and once after a 401. That token works once, so renewals run one at a time, also across tabs (`navigator.locks`). Only a refused renewal signs out, never a bad connection. Every request with the login goes through `api` or `signedFetch`; never put `state.session.access_token` in a `fetch` yourself.

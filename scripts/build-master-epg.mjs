@@ -21,16 +21,18 @@ export const MASTER_EPG_SOURCES = [
   { id: "us_sports1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz", priority: 2 },
   { id: "us_locals1", url: "https://epgshare01.online/epgshare01/epg_ripper_US_LOCALS1.xml.gz", priority: 3 },
   { id: "mx1", url: "https://epgshare01.online/epgshare01/epg_ripper_MX1.xml.gz", priority: 4 },
-  { id: "ca2", url: "https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz", priority: 5 },
-  { id: "es1", url: "https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz", priority: 6 },
-  { id: "uk1", url: "https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz", priority: 7 },
-  { id: "cablerebel", url: "https://storage.cablerebel.com/eee/files/utc.xml.gz", priority: 8 }
+  // Only for Ecuavisa as it airs in Ecuador; US2 has just Ecuavisa International.
+  { id: "ec1", url: "https://epgshare01.online/epgshare01/epg_ripper_EC1.xml.gz", priority: 5, onlyKept: true },
+  { id: "ca2", url: "https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz", priority: 6 },
+  { id: "es1", url: "https://epgshare01.online/epgshare01/epg_ripper_ES1.xml.gz", priority: 7 },
+  { id: "uk1", url: "https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz", priority: 8 },
+  { id: "cablerebel", url: "https://storage.cablerebel.com/eee/files/utc.xml.gz", priority: 9 }
 ];
 
 export const FALLBACK_US_SOURCE = {
   id: "vcicio",
   url: "https://vcicio.github.io/US-EPG/merged_epg.xml.gz",
-  priority: 9
+  priority: 10
 };
 
 export const BIG_SOURCE_M3U_URL =
@@ -938,6 +940,7 @@ async function streamProcessFeed(source, index, completedTargetIds, keepChannel,
     const epgRawId = fastExtractAttr(block, 0, openEnd === -1 ? block.length : openEnd, "id");
     const epgKey = epgRawId.toLowerCase();
     if (!epgKey) return;
+    if (source.onlyKept && !keepChannel?.(epgRawId)) return;
     const displayNames = fastExtractDisplayNames(block);
 
     if (keepChannel?.(epgRawId) && !passthroughChannels.has(epgKey)) {
@@ -1174,6 +1177,7 @@ export async function buildMasterEpg({
       us_sports1: () => true,
       us_locals1: (id) => /^[KW][A-Z]{2,3}-(?:DT|CD)\.us_locals1$/.test(id),
       mx1: (id) => EXTRA_NAMES.has(canonicalShortEpgKeys(id).alias),
+      ec1: (id) => /^Canal\.Ecuavisa\.\(Ecuador\)/i.test(id),
       cablerebel: () => true
     }[source.id];
     try {
