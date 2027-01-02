@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupProblems, hasOldAppId, isBehind, isOlder, latestRelease, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from '../public/device-health.js';
+import { groupProblems, hasOldAppId, isBehind, isOlder, latestRelease, locationGroups, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from '../public/device-health.js';
 import { workerModule } from './worker-fixture.mjs';
 
 test('versions compare as numbers, and the numbering before 1.x is the oldest', () => {
@@ -155,4 +155,13 @@ test('apps with the old id can only be replaced', () => {
   assert.ok(!replaceNeedsOk(old) && replaceNeedsOk(tv('a', '2.01.01.02')));
   assert.ok(!replaceNeedsOk(tv('a', '2.01.01.02', { last_seen_at: null })));
   assert.match(whyBehind(old, '2.01.01.04'), /Replacing one I have/);
+});
+
+test('TVs are listed by location, and a closed one says how it is', () => {
+  const row = (site_id, tone, old = false) => ({ device: { site_id }, status: { tone }, on: tone !== 'off', old });
+  const sites = [{ id: 's2', name: 'Rivera, Ana' }, { id: 's1', name: 'Gonzalez, Efrain' }, { id: 's3', name: 'Empty' }];
+  const groups = locationGroups([row('s2', 'off'), row(null, 'ok'), row('s1', 'bad'), row('s1', 'ok', true), row('s1', 'off'), row('gone', 'off')], sites);
+  assert.deepEqual(groups.map((g) => [g.name, g.tone, g.rows.length]), [['Gonzalez, Efrain', 'bad', 3], ['Rivera, Ana', 'off', 1], ['No location', 'ok', 2]]);
+  assert.equal(groups[0].facts.map((f) => f.text).join(', '), '3 devices, 2 on, 1 needs help, 1 on an old app');
+  assert.equal(groups[1].facts.map((f) => f.text).join(', '), '1 device, all off');
 });

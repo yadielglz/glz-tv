@@ -305,14 +305,6 @@
               </div>
             </details>
           </div>
-          <div class="view-actions hidden" data-actions-for="numbers">
-            <details class="menu">
-              <summary class="icon-button" aria-label="More actions" title="More actions"><svg class="icon"><use href="#icon-more"/></svg></summary>
-              <div class="menu-list">
-                <button id="resetNumbersBtn" type="button">Go back to the standard blocks</button>
-              </div>
-            </details>
-          </div>
           <div class="view-actions hidden" data-actions-for="events">
             <button id="browseProviderStreamsBtn" type="button" class="primary">Add</button>
             <details class="menu">
@@ -394,7 +386,7 @@
             <div id="problemList" class="list"></div>
             <button id="clearProblems" type="button" class="secondary">Clear all</button>
           </details>
-          <div id="deviceGrid" class="list"></div>
+          <div id="deviceGrid" class="list drawers"></div>
           <details id="streamUsage" class="stream-usage hidden">
             <summary id="streamUsageCount"></summary>
             <div id="streamUsageDetail"></div>
@@ -823,17 +815,10 @@
         <!-- Live Event Channels View -->
         <section id="numbersView" class="hidden">
           <p class="page-status">Which numbers each kind of channel gets. Locals go first; the rest fills the free numbers around them.</p>
-          <div class="fields" id="numbersFor">
-            <label class="field"><span>Lineup</span><select id="numbersLineup"></select></label>
-            <label class="field"><span>Change every lineup<small id="numbersScopeNote"></small></span><input id="numbersEverywhere" type="checkbox" role="switch"></label>
-          </div>
+          <div class="numbers-head first"><p id="numbersLineupsNote" class="page-status">Saving changes only the lineups you edited, and no number moves until you organize one.</p><button id="organizeAllBtn" type="button" class="primary" disabled>Organize all</button></div>
           <p class="number-key field-help" aria-hidden="true"><i class="own"></i>In use <i class="local"></i>A local <i class="other"></i>Another channel <i></i>Free</p>
-          <div id="numberBlocks" class="list"></div>
-          <div id="numbersLeft"></div>
+          <div id="numbersLineups" class="list drawers"></div>
           <div id="groupSpread"></div>
-          <div class="numbers-head"><h3>Your lineups</h3><button id="organizeAllBtn" type="button" class="primary" disabled>Organize all</button></div>
-          <p id="numbersLineupsNote" class="page-status"></p>
-          <div id="numbersLineups" class="list"></div>
           <div class="save-bar hidden" id="numbersSaveBar">
             <span>Unsaved changes</span>
             <button type="button" class="secondary" data-discard>Discard</button>

@@ -79,3 +79,32 @@ export function problemsTitle(groups) {
     count(groups.filter((g) => g.kind === "crash").length, "app crash", "kinds of app crash")
   ].filter(Boolean).join(", ");
 }
+
+/** The TVs on the page by location, by name, with "No location" last, and what each says while it is closed. */
+export function locationGroups(rows, sites) {
+  const groups = new Map();
+  for (const row of rows) {
+    const site = sites.find((one) => one.id === row.device.site_id);
+    const id = site?.id || "none";
+    if (!groups.has(id)) groups.set(id, { id, name: site?.name || "No location", rows: [] });
+    groups.get(id).rows.push(row);
+  }
+  const named = (group) => (group.id === "none" ? 1 : 0);
+  return [...groups.values()]
+    .sort((a, b) => named(a) - named(b) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+    .map((group) => {
+      const count = (tone) => group.rows.filter((row) => row.status.tone === tone).length;
+      const [bad, wait, off, all] = [count("bad"), count("wait"), group.rows.filter((row) => !row.on).length, group.rows.length];
+      const old = group.rows.filter((row) => row.old).length;
+      return {
+        ...group,
+        tone: bad ? "bad" : wait ? "wait" : off === all ? "off" : "ok",
+        facts: [
+          { text: `${all} ${all === 1 ? "device" : "devices"}` },
+          { text: off === all ? "all off" : off ? `${all - off} on` : "all on" },
+          bad && { text: `${bad} ${bad === 1 ? "needs" : "need"} help`, tone: "bad" },
+          old && { text: `${old} on an old app`, tone: "wait" }
+        ].filter(Boolean)
+      };
+    });
+}

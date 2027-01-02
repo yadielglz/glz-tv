@@ -8,6 +8,7 @@ const PRECACHE_ASSETS = [
   "/epg-report.js",
   "/device-health.js",
   "/device-look.js",
+  "/session.js",
   "/live-tv.js?v=2.01.01.04",
   "/manifest.json",
   "/assets/glzhub_icon_192.png",
@@ -36,7 +37,7 @@ self.addEventListener("fetch", (event) => {
   // Media segments and Google Cast must use their normal network behavior.
   // Never store third-party streams or return the HTML shell for failed media.
   if (event.request.method !== "GET" || url.origin !== self.location.origin ||
-      !["/", "/index.html", "/styles.css", "/app.js", "/epg-report.js", "/device-health.js", "/device-look.js", "/live-tv.js", "/manifest.json"].includes(url.pathname)) return;
+      !["/", "/index.html", "/styles.css", "/app.js", "/epg-report.js", "/device-health.js", "/device-look.js", "/session.js", "/live-tv.js", "/manifest.json"].includes(url.pathname)) return;
 
   // Do not cache API or auth calls via Service Worker; let Worker & Edge caching handle them
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {

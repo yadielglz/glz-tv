@@ -1,6 +1,7 @@
 import { channelsWithListings, epgPublishReport, isStackedSchedule } from "./epg-report.js";
-import { groupProblems, hasOldAppId, isBehind, latestRelease, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from "./device-health.js";
+import { groupProblems, hasOldAppId, isBehind, latestRelease, locationGroups, problemsTitle, replaceNeedsOk, replaceableTvs, whyBehind } from "./device-health.js";
 import { TV_ACCENTS, TV_THEMES, accentWith, lookChange, lookNote, lookOf } from "./device-look.js";
+import { createSession } from "./session.js";
 
 const state = {
   config: null, session: null, devices: [], apps: [], sites: [],
@@ -98,16 +99,43 @@ for (const group of $$("[data-page-tabs]")) {
   });
 }
 
+/** Renews itself and is kept until somebody signs out. */
+const session = createSession({
+  storage: localStorage,
+  lock: (run) => (navigator.locks ? navigator.locks.request("glzhub-session", run) : run()),
+  post: (path, body) => fetch(`${state.config.supabaseUrl}/auth/v1/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", apikey: state.config.publishableKey },
+    body: JSON.stringify(body)
+  })
+});
+function sessionChanged() {
+  if (state.session === session.value) return;
+  const was = Boolean(state.session);
+  state.session = session.value;
+  if (was !== Boolean(state.session)) showApp();
+}
+window.addEventListener("storage", (event) => {
+  if (event.key !== "glzhub_session") return;
+  session.reread();
+  sessionChanged();
+});
+
+/** fetch with the login. One that is refused gets a new login and a second try. */
+async function signedFetch(path, options = {}) {
+  const send = (token) => fetch(path, { ...options, headers: { ...options.headers, ...(token && { authorization: `Bearer ${token}` }) } });
+  try {
+    const token = await session.token();
+    const response = await send(token);
+    if (response.status !== 401 || !token) return response;
+    const next = await session.retoken(token);
+    return next ? await send(next) : response;
+  } finally { sessionChanged(); }
+}
+
 async function api(path, options = {}) {
-  const headers = { "content-type": "application/json", ...(options.headers || {}) };
-  if (state.session?.access_token) headers.authorization = `Bearer ${state.session.access_token}`;
-  const response = await fetch(path, { ...options, headers });
+  const response = await signedFetch(path, { ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
   const result = await response.json().catch(() => ({}));
-  if (response.status === 401) {
-    localStorage.removeItem("glzhub_session");
-    state.session = null;
-    showApp();
-  }
   if (!response.ok) {
     const err = new Error(result.error || `Request failed (${response.status})`);
     err.status = response.status;
@@ -128,15 +156,12 @@ async function signIn(email, password) {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error_description || result.msg || "Sign-in failed.");
-  state.session = result;
-  localStorage.setItem("glzhub_session", JSON.stringify(result));
+  state.session = session.save(result);
+  navigator.storage?.persist?.().catch(() => {}); // So the browser doesn't clear it to make room.
 }
 
 function restoreSession() {
-  try {
-    const session = JSON.parse(localStorage.getItem("glzhub_session"));
-    if (session?.access_token && session.expires_at * 1000 > Date.now()) state.session = session;
-  } catch { }
+  state.session = session.restore();
 }
 
 function showApp() {
@@ -224,7 +249,7 @@ const SAVE_BARS = {
   "device-editor": { bar: "#deviceSaveBar", root: "#deviceForm", reset: () => openDevice($("#deviceId").value) },
   "web-viewer": { bar: "#wvSaveBar", root: "#webViewerForm", reset: () => openWebViewerModal(state.webViewers.find((v) => v.id === $("#wvId").value)) },
   experience: { bar: "#experienceSaveBar", root: "#experienceForm", reset: () => renderExperience() },
-  numbers: { bar: "#numbersSaveBar", root: "#numberBlocks", reset: () => loadNumbers() },
+  numbers: { bar: "#numbersSaveBar", root: "#numbersLineups", reset: () => loadNumbers() },
   settings: { bar: "#settingsSaveBar", root: "#settingsView", reset: () => renderSettings() }
 };
 // These save themselves or have their own button.
@@ -327,7 +352,7 @@ function showView(name) {
   if (name === "movies") loadMovies();
   if (name === "settings") renderSettings();
   if (name === "studio") loadPlaylists();
-  if (name === "numbers") loadNumbers();
+  if (name === "numbers" && !unsaved.has("numbers")) loadNumbers();
   if (name === "epg") openGuideHome();
   if (name === "pool") {
     renderBigPoolTargetChips();
@@ -345,6 +370,19 @@ function setHtml(element, html) {
   element.innerHTML = html;
   return true;
 }
+/** Lists that open and close per location or lineup (codename gavetas). What is open is kept in this browser. */
+const openDrawers = new Set((localStorage.getItem("glzhub_drawers") || "").split(" ").filter(Boolean));
+function drawer({ key, title, sub, lead = "", open = openDrawers.has(key), body }) {
+  return `<details class="drawer" data-drawer="${escapeHtml(key)}"${open ? " open" : ""}><summary>${lead}<span class="row-text"><strong>${escapeHtml(title)}</strong><small>${sub}</small></span></summary><div class="drawer-body">${body}</div></details>`;
+}
+document.addEventListener("click", (event) => {
+  const box = event.target.closest(".drawer > summary")?.parentElement;
+  if (!box || box.dataset.found) return;
+  if (box.open) openDrawers.delete(box.dataset.drawer); // It closes after this click.
+  else openDrawers.add(box.dataset.drawer);
+  localStorage.setItem("glzhub_drawers", [...openDrawers].join(" "));
+});
+
 /** One line in a list: tap it to open the item. `actions` are extra buttons, `menu` the rarely used ones behind the dots. */
 function listRow({ lead = "", title, sub = "", tone = "", cells = "", cls = "", attrs = "", actions = "", menu = "" }) {
   return `<div class="row"><button type="button" class="row-main ${cls}" ${attrs}>${lead}<span class="row-text"><strong>${title}</strong><small${tone ? ` class="tone-${tone}"` : ""}>${sub}</small></span>${cells}</button>${actions}${menu ? moreMenu(menu) : ""}</div>`;
@@ -432,17 +470,24 @@ function renderDevices() {
         .filter(Boolean).join(" ").toLowerCase().includes(query)))
     .map((device) => ({ device, status: deviceStatus(device) }))
     .sort((a, b) => order[a.status.tone] - order[b.status.tone] || String(a.device.name).localeCompare(String(b.device.name), undefined, { numeric: true }));
-  const html = rows.map(({ device, status }) => {
+  const deviceRow = ({ device, status }) => {
     const ring = UPDATE_RINGS[String(device.update_channel || "").toLowerCase()];
-    const site = escapeHtml(siteName(device));
+    const viewer = /^(viewer|guest)?$/i.test(String(device.guest_name || "").trim()) ? "" : device.guest_name;
     return `<div class="row"><button type="button" class="row-main tv-row device-row" data-device-id="${device.id}">
       <span class="dot dot-${status.tone}"></span>
       <span class="row-text"><strong>${escapeHtml(device.name || "Unnamed TV")}</strong></span>
-      <span class="tv-site">${isPhone(device) ? "Phone, " : ""}${site}</span>
+      <span class="tv-site">${[isPhone(device) && "Phone", viewer && escapeHtml(viewer), isBehind(device, newestApp) && '<span class="tone-wait">Old app</span>'].filter(Boolean).join(", ")}</span>
       <span class="tv-status tone-${status.tone}">${escapeHtml(status.label)}</span>
-      <span class="tv-version">${escapeHtml(device.app_version || "")}${isBehind(device, newestApp) ? '<small class="tone-wait">old app</small>' : ring ? `<small>${ring}</small>` : ""}</span>
+      <span class="tv-version">${escapeHtml(device.app_version || "")}${ring ? `<small>${ring}</small>` : ""}</span>
     </button></div>`;
-  }).join("");
+  };
+  // A search or a filter opens the locations it found something in.
+  const looking = Boolean(query) || activeDeviceFilter !== "all";
+  const html = locationGroups(rows.map((row) => ({ ...row, on: isOnline(row.device), old: isBehind(row.device, newestApp) })), state.sites).map(({ id, name, rows: here, tone, facts }, _, all) => drawer({
+    key: `site:${id}`, title: name, lead: `<span class="dot dot-${tone}"></span>`,
+    sub: facts.map((fact) => `<span${fact.tone ? ` class="tone-${fact.tone}"` : ""}>${escapeHtml(fact.text)}</span>`).join(", "),
+    open: looking || all.length === 1 || openDrawers.has(`site:${id}`), body: here.map(deviceRow).join("")
+  })).join("");
   if (setHtml($("#deviceGrid"), html || (total ? '<p class="list-empty">No TVs match.</p>' : ""))) {
     $$(".device-row").forEach((row) => row.addEventListener("click", () => openDevice(row.dataset.deviceId)));
   }
@@ -2071,9 +2116,11 @@ $("#deployButton").addEventListener("click", async () => {
 });
 
 $("#signOut").addEventListener("click", () => {
-  localStorage.removeItem("glzhub_session");
-  state.session = null;
-  showApp();
+  const token = session.value?.access_token;
+  // Without this the login would stay good on the server.
+  if (token) fetch(`${state.config.supabaseUrl}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: state.config.publishableKey, authorization: `Bearer ${token}` } }).catch(() => {});
+  session.save(null);
+  sessionChanged();
 });
 $("#pairButton").addEventListener("click", () => showView("pair"));
 $$("[data-open-pair]").forEach((button) => button.addEventListener("click", () => showView("pair")));
@@ -2226,10 +2273,7 @@ restoreSession();
 showApp();
 if (state.session) {
   loadDevices().catch((err) => {
-    console.warn("Session expired or rejected:", err);
-    localStorage.removeItem("glzhub_session");
-    state.session = null;
-    showApp();
+    if (state.session) showToast(err.message, "error"); // A bad connection doesn't sign anyone out.
   });
   loadPlaylists().catch(() => { });
   loadMovies().catch(() => { });
@@ -4614,17 +4658,30 @@ async function deletePlaylist(id) {
 // ── Numbers: which range each kind of channel gets ─────────────────────────
 const NUMBER_TYPES = { sports: "Sports", entertainment: "Entertainment", kids: "Kids", news: "News and weather", premium: "Movies and premium", latino: "Latino", international: "International", music: "Music" };
 /**
- * `plan` is what's on the page, saved or not: the lineup's own, or the shared one while it has none. Saving is for
- * this lineup only, unless `everywhere` is on.
- * `preview` is that lineup numbered with it. `shared` and `own` (by lineup) are what's saved.
+ * Every lineup has its own entry in `of`, so several can be edited before one Save: `plan` is what's on the page,
+ * `saved` the lineup numbered with the saved plan, `preview` with the one on the page. `lineup` is the one being
+ * worked on; `plan` and `preview` here are that one's.
  */
-const numbers = { plan: null, shared: null, own: {}, everywhere: false, lineup: "", defaults: null, preview: null, openId: null, seq: 0, timer: 0, moves: new Map() };
-const numberPlanChanged = () => {
-  setUnsaved("numbers", true);
-  renderNumbers();
-  clearTimeout(numbers.timer);
-  numbers.timer = setTimeout(previewNumbers, 350);
+const numbers = {
+  of: new Map(), lineup: "", shared: null, newShared: null, defaults: null, openId: null,
+  get plan() { return this.of.get(this.lineup)?.plan; },
+  get preview() { return this.of.get(this.lineup)?.preview; }
 };
+/** Runs something with a lineup as the one being worked on. */
+function inLineup(id, run) {
+  const before = numbers.lineup;
+  numbers.lineup = id;
+  try { return run(); } finally { numbers.lineup = before; }
+}
+const lineupTitle = (id) => state.playlists.find((pl) => pl.id === id)?.title || "";
+function numberPlanChanged() {
+  const id = numbers.lineup, entry = numbers.of.get(id);
+  entry.dirty = true;
+  setUnsaved("numbers", true);
+  paintLineup(id);
+  clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => previewNumbers(id), 350);
+}
 // Protected lineups (the master) can be organized too; that turns their protection off.
 const organizable = (playlist) => resolvePlaylistPolicyClient(playlist) !== "manual";
 const isProtected = (playlist) => resolvePlaylistPolicyClient(playlist) === "curated";
@@ -4662,7 +4719,7 @@ function ownGroups() {
   }
   for (const key of [...names.keys()]) if (LOCAL_GROUP.test(key) || Object.hasOwn(NUMBER_TYPES, key)) names.delete(key);
   // One that is already in a block stays on the list, even when no channel is in it now.
-  for (const block of numbers.plan.blocks) for (const name of block.groups) if (!names.has(groupKey(name))) names.set(groupKey(name), name);
+  for (const block of numbers.plan?.blocks || []) for (const name of block.groups) if (!names.has(groupKey(name))) names.set(groupKey(name), name);
   return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 const planParts = () => [{ id: "local", name: "Locals", ...numbers.plan.locals }, ...numbers.plan.blocks];
@@ -4676,32 +4733,26 @@ function rangeProblem({ id, from, to }) {
 }
 
 async function loadNumbers() {
+  let saved;
   try {
     await loadPlaylists(); // groups may have changed since
-    const { plan, defaults, own = {} } = await api("/api/v1/admin/number-plan");
-    Object.assign(numbers, { shared: plan, defaults, own });
+    saved = await api("/api/v1/admin/number-plan");
   } catch (error) { showToast(error.message, "error"); return; }
-  const lineups = state.playlists.filter(organizable);
-  const select = $("#numbersLineup");
-  const before = select.value || state.selectedStudioPlaylistId;
-  select.innerHTML = lineups.map((pl) => `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)}</option>`).join("");
-  select.value = lineups.some((pl) => pl.id === before) ? before : lineups[0]?.id || "";
-  $("#numbersFor").classList.toggle("hidden", !lineups.length);
-  showLineupNumbers();
-  await Promise.all([previewNumbers(), countNumberMoves()]);
-}
-/** The saved numbers of the lineup picked at the top. */
-function showLineupNumbers() {
-  const lineup = $("#numbersLineup").value;
-  const own = numbers.own[lineup];
-  Object.assign(numbers, { lineup, everywhere: false, plan: structuredClone(own || numbers.shared), preview: null });
+  for (const entry of numbers.of.values()) clearTimeout(entry.timer);
+  Object.assign(numbers, { shared: saved.plan, newShared: null, defaults: saved.defaults, of: new Map() });
+  for (const pl of state.playlists.filter(organizable)) {
+    const plan = structuredClone(saved.own?.[pl.id] || saved.plan);
+    plan.blocks.sort((a, b) => a.from - b.from);
+    numbers.of.set(pl.id, { plan, saved: null, preview: null, dirty: false, seq: 0, timer: 0 });
+  }
   setUnsaved("numbers", false);
   renderNumbers();
+  await countNumberMoves();
 }
-const otherLineups = () => state.playlists.filter((pl) => organizable(pl) && pl.id !== numbers.lineup);
+const otherLineups = () => state.playlists.filter((pl) => numbers.of.has(pl.id) && pl.id !== numbers.lineup);
 
 const CITY_NAMES = { PR: "Local PR", MCO: "Local MCO", TPA: "Local TPA", MIA: "Local MIA", ATL: "Local ATL", RIC: "Local VA" };
-const numbersRows = () => numbers.preview?.plan || numbers.moves.get(numbers.lineup)?.plan || [];
+const numbersRows = () => numbers.preview?.plan || [];
 /** Every city that has locals in this lineup, new ones included, with their channels: Map of city → { name, rows }. */
 function localCities() {
   const found = new Map();
@@ -4721,101 +4772,153 @@ function localCities() {
 /** A plan can hold a block for a city this lineup doesn't have. It is set from a lineup that has it. */
 function isElsewhere(block) {
   if (!block.city || numbersRows().some((row) => row.city === block.city)) return false;
-  return otherLineups().some((pl) => numbers.moves.get(pl.id)?.plan?.some((row) => row.city === block.city));
+  return otherLineups().some((pl) => numbers.of.get(pl.id).saved?.plan?.some((row) => row.city === block.city));
 }
 const antennaBase = (block) => Math.floor(block.from / 10) * 10;
 
 const numberingApi = (playlistId, data) => api(`/api/v1/admin/playlists/${encodeURIComponent(playlistId)}/bulk-numbering`, { method: "POST", body: JSON.stringify({ planMode: "reorganize", ...data }) });
 
-async function previewNumbers() {
-  const seq = ++numbers.seq;
-  const playlistId = $("#numbersLineup").value;
-  if (!playlistId || planParts().some(rangeProblem) || numbers.plan.blocks.some((block) => !block.name.trim())) return;
+async function previewNumbers(id) {
+  const entry = numbers.of.get(id);
+  if (!entry) return;
+  const seq = ++entry.seq;
+  if (inLineup(id, () => planParts().some((part) => rangeProblem(part) || !part.name.trim()))) return;
   try {
-    const preview = await numberingApi(playlistId, { numberPlan: numbers.plan, asIfOpen: true });
-    if (seq !== numbers.seq) return;
-    numbers.preview = preview;
-    renderNumbers();
-  } catch (error) { if (seq === numbers.seq) showToast(error.message, "error"); }
+    const preview = await numberingApi(id, { numberPlan: entry.plan, asIfOpen: true });
+    if (seq !== entry.seq) return;
+    entry.preview = preview;
+    paintLineup(id);
+    if (numbers.openId && id === numbers.lineup) renderBlockResult();
+  } catch (error) { if (seq === entry.seq) showToast(error.message, "error"); }
 }
 
-/** How many channels each lineup would move with the saved plan. */
-async function countNumberMoves() {
-  numbers.moves.clear();
-  renderNumberLineups();
-  await Promise.all(state.playlists.filter(organizable).map(async (pl) => {
-    try { numbers.moves.set(pl.id, await numberingApi(pl.id, { asIfOpen: true })); }
-    catch (error) { numbers.moves.set(pl.id, { error: error.message }); }
-    renderNumberLineups();
+/** How many channels each lineup would move with its saved plan. */
+async function countNumberMoves(ids = [...numbers.of.keys()]) {
+  await Promise.all(ids.map(async (id) => {
+    const entry = numbers.of.get(id);
+    if (!entry) return;
+    try { entry.saved = await numberingApi(id, { asIfOpen: true }); }
+    catch (error) { entry.saved = { error: error.message }; }
+    if (!entry.dirty && !entry.saved.error) entry.preview = entry.saved;
+    paintLineup(id);
   }));
-  if (currentView === "numbers") renderNumbers(); // Now it is known which cities the other lineups have.
+  for (const id of numbers.of.keys()) paintLineup(id); // Now it is known which cities the other lineups have.
 }
 
-function renderNumberLineups() {
-  const dirty = unsaved.has("numbers");
-  const ready = [...numbers.moves.values()].filter((plan) => plan.changes > 0 && !plan.conflicts).length;
-  $("#organizeAllBtn").disabled = dirty || !ready;
-  $("#numbersLineupsNote").textContent = dirty ? "Save first. Nothing moves until you organize a lineup." : "Nothing moves until you organize a lineup. New channels already use the saved numbers.";
-  setHtml($("#numbersLineups"), state.playlists.map((pl) => {
-    const plan = numbers.moves.get(pl.id);
-    let sub = "Checking…", tone = "";
-    if (!organizable(pl)) sub = "Numbered by hand, stays as it is";
-    else if (plan?.error) { sub = plan.error; tone = "bad"; }
-    else if (plan) {
-      sub = [plan.changes ? `${plural(plan.changes, "channel")} would move` : "In order", plan.conflicts && `${plural(plan.conflicts, "conflict")} to solve`, plan.review && `${plan.review} without a place`].filter(Boolean).join(", ");
-      if (numbers.own[pl.id]) sub += ". Its own numbers";
-      if (isProtected(pl)) sub += ". Protected until you organize it";
-      if (plan.changes) tone = "wait";
-    }
-    return listRow({ title: escapeHtml(pl.title), sub: escapeHtml(sub), tone, cls: "organize-lineup", attrs: `data-id="${escapeHtml(pl.id)}"${organizable(pl) && !dirty ? "" : " disabled"}` });
-  }).join(""));
+/** What a closed lineup says about itself. */
+function lineupStatus(id) {
+  const { saved, preview, dirty } = numbers.of.get(id);
+  if (saved?.error) return { text: saved.error, tone: "bad" };
+  const plan = dirty ? preview : saved;
+  const moves = plan && [plan.changes ? `${plural(plan.changes, "channel")} would move` : "In order", plan.conflicts && `${plural(plan.conflicts, "conflict")} to solve`, plan.review && `${plan.review} without a place`].filter(Boolean).join(", ");
+  const text = [dirty ? "Not saved yet" : "", moves || "Checking…", isProtected(state.playlists.find((pl) => pl.id === id)) ? "Protected until you organize it" : ""].filter(Boolean).join(". ");
+  return { text, tone: dirty || plan?.changes ? "wait" : "" };
 }
+const canOrganize = (entry) => !entry.dirty && entry.saved?.changes > 0;
+/** The ones "Organize all" takes. */
+const readyLineups = () => state.playlists.filter((pl) => { const entry = numbers.of.get(pl.id); return entry && canOrganize(entry) && !entry.saved.conflicts; });
 
 function renderNumbers() {
-  if (!numbers.plan) return;
-  numbers.plan.blocks.sort((a, b) => a.from - b.from);
-  const others = otherLineups().map((pl) => pl.title).join(", ");
-  const title = state.playlists.find((pl) => pl.id === numbers.lineup)?.title || "this lineup";
-  $("#numbersEverywhere").checked = numbers.everywhere;
-  $("#numbersEverywhere").disabled = !others;
-  $("#numbersScopeNote").textContent = numbers.everywhere ? `Saving changes ${title} and also ${others}` : `Off: saving changes only ${title}`;
-  const cities = localCities();
-  const cityBlocks = new Set(numbers.plan.blocks.filter((block) => block.city).map((block) => block.id));
-  const rows = numbers.preview?.plan || [];
-  const byNumber = new Map(rows.filter((row) => row.proposed).map((row) => [Number(row.proposed), row]));
-  $("#numberBlocks").innerHTML = planParts().filter((part) => !isElsewhere(part)).map((part) => {
-    const problem = rangeProblem(part) || (part.name.trim() ? "" : "Needs a name.");
-    const own = rows.filter((row) => row.tierId === part.id);
-    let cells = "", taken = 0;
-    if (!problem) for (let n = part.from; n <= part.to && n < part.from + 200; n++) {
-      const row = byNumber.get(n);
-      const kind = !row ? "" : row.tierId === part.id ? "own" : row.tierId === "local" || cityBlocks.has(row.tierId) ? "local" : "other";
-      if (row && kind !== "own") taken++;
-      cells += `<i${kind ? ` class="${kind}" title="${escapeHtml(`${n} ${row.title}`)}"` : ""}></i>`;
-    }
-    const room = part.to - part.from + 1 - taken;
-    const takes = part.id === "local" ? "Antenna number: channel 9 is " + (Math.floor(part.from / 100) * 100 + 9)
-      : part.city ? (part.antenna ? `Antenna number: channel 2 is ${antennaBase(part) + 2}` : "One after another")
-      : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.groups, ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
-    return `<div class="row"><button type="button" class="row-main number-block" data-id="${escapeHtml(part.id)}">
-      <span class="row-text"><strong>${escapeHtml(part.name || "New block")}</strong><small${problem ? ' class="tone-bad"' : ""}>${escapeHtml(problem || takes)}</small><span class="number-cells" aria-hidden="true">${cells}</span></span>
-      <span class="number-range"><b>${part.from || "?"}–${part.to || "?"}</b><small${own.length >= room && !problem && part.id !== "local" ? ' class="tone-wait"' : ""}>${!numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`}</small></span></button></div>${part.id === "local" ? sharedCities(cities) : ""}`;
-  }).join("") + `<div class="row"><button type="button" class="row-main" id="addNumberBlock"><span class="row-text"><strong>Add a block</strong></span></button></div>`;
+  setHtml($("#numbersLineups"), state.playlists.map((pl) => numbers.of.has(pl.id)
+    ? drawer({ key: `lineup:${pl.id}`, title: pl.title, sub: "", body: "" })
+    : `<div class="row"><div class="row-main"><span class="row-text"><strong>${escapeHtml(pl.title)}</strong><small>Numbered by hand, stays as it is</small></span></div></div>`).join("") || '<p class="list-empty">No lineups yet.</p>');
+  for (const id of numbers.of.keys()) { lineupBox(id).querySelector(".drawer-body").dataset.parts = ""; paintLineup(id); }
+  renderGroupSpread();
+}
+const lineupBox = (id) => $(`#numbersLineups [data-drawer="${CSS.escape(`lineup:${id}`)}"]`);
 
+/** What one block shows: who takes it, its numbers as a strip, and how full it is. */
+function blockFacts(part, rows, byNumber, cityBlocks) {
+  const problem = rangeProblem(part) || (part.name.trim() ? "" : "Needs a name.");
+  const own = rows.filter((row) => row.tierId === part.id);
+  let cells = "", taken = 0;
+  if (!problem) for (let n = part.from; n <= part.to && n < part.from + 200; n++) {
+    const row = byNumber.get(n);
+    const kind = !row ? "" : row.tierId === part.id ? "own" : row.tierId === "local" || cityBlocks.has(row.tierId) ? "local" : "other";
+    if (row && kind !== "own") taken++;
+    cells += `<i${kind ? ` class="${kind}" title="${escapeHtml(`${n} ${row.title}`)}"` : ""}></i>`;
+  }
+  const room = part.to - part.from + 1 - taken;
+  const takes = part.id === "local" ? "Antenna number: channel 9 is " + (Math.floor(part.from / 100) * 100 + 9)
+    : part.city ? (part.antenna ? `Antenna number: channel 2 is ${antennaBase(part) + 2}` : "One after another")
+    : [part.picks.length && plural(part.picks.length, "chosen channel"), ...part.groups, ...part.types.map((type) => NUMBER_TYPES[type])].filter(Boolean).join(", ") || "Nothing yet";
+  return {
+    problem, cells, takes, full: own.length >= room && part.id !== "local",
+    used: !numbers.preview || problem ? "" : part.id === "local" ? plural(own.length, "channel") : `${own.length} of ${room} used`
+  };
+}
+
+/** Brings a lineup's box up to date. The fields stay the same ones while the blocks do, so typing isn't interrupted. */
+function paintLineup(id) {
+  const box = lineupBox(id), entry = numbers.of.get(id);
+  if (!box || !entry) return;
+  const status = lineupStatus(id);
+  const line = box.querySelector("summary small");
+  line.textContent = status.text;
+  line.className = status.tone ? `tone-${status.tone}` : "";
+  $("#organizeAllBtn").disabled = !readyLineups().length;
+  if (!box.open) return;
+  inLineup(id, () => {
+    const body = box.querySelector(".drawer-body");
+    const parts = planParts().filter((part) => !isElsewhere(part));
+    const ids = parts.map((part) => part.id).join(" ");
+    if (body.dataset.parts !== ids) {
+      body.dataset.parts = ids;
+      body.innerHTML = parts.map((part) => `<div class="row number-row" data-block="${escapeHtml(part.id)}">
+        <button type="button" class="row-main number-block"><span class="row-text"><strong></strong><small></small><span class="number-cells" aria-hidden="true"></span></span></button>
+        <span class="number-range"><span><input type="text" inputmode="numeric" maxlength="4" data-edge="from" aria-label="First number"><i>to</i><input type="text" inputmode="numeric" maxlength="4" data-edge="to" aria-label="Last number"></span><small></small></span></div>${part.id === "local" ? '<div class="city-rows"></div>' : ""}`).join("")
+        + `<div class="row"><button type="button" class="row-main" data-act="add"><span class="row-text"><strong>Add a block</strong></span></button></div>
+        <div class="numbers-left"></div>
+        <div class="button-row drawer-actions"><button type="button" class="primary" data-act="organize"></button>${numbers.of.size > 1 ? '<button type="button" class="secondary" data-act="copy">Copy to every lineup</button>' : ""}<button type="button" class="secondary" data-act="standard">Standard blocks</button></div>`;
+    }
+    const rows = numbers.preview?.plan || [];
+    const byNumber = new Map(rows.filter((row) => row.proposed).map((row) => [Number(row.proposed), row]));
+    const cityBlocks = new Set(numbers.plan.blocks.filter((block) => block.city).map((block) => block.id));
+    for (const part of parts) {
+      const row = body.querySelector(`[data-block="${CSS.escape(part.id)}"]`);
+      const facts = blockFacts(part, rows, byNumber, cityBlocks);
+      row.querySelector("strong").textContent = part.name || "New block";
+      const note = row.querySelector(".row-text small");
+      note.textContent = facts.problem || facts.takes;
+      note.className = facts.problem ? "tone-bad" : "";
+      row.querySelector(".number-cells").innerHTML = facts.cells;
+      const used = row.querySelector(".number-range small");
+      used.textContent = facts.used;
+      used.className = facts.full && facts.used ? "tone-wait" : "";
+      for (const input of row.querySelectorAll("input")) {
+        if (input !== document.activeElement) input.value = part[input.dataset.edge] || "";
+        input.setAttribute("aria-invalid", String(Boolean(rangeProblem(part))));
+      }
+    }
+    body.querySelector(".city-rows").innerHTML = sharedCities(localCities());
+    const organizeButton = body.querySelector('[data-act="organize"]');
+    organizeButton.disabled = !canOrganize(entry);
+    organizeButton.textContent = entry.dirty ? "Save, then organize" : "Organize this lineup";
+    if (!body.querySelector(".numbers-left select:focus")) body.querySelector(".numbers-left").innerHTML = leftOver(rows);
+  });
+}
+// Filled once it opens.
+$("#numbersLineups").addEventListener("toggle", (event) => {
+  const id = event.target.dataset.drawer?.slice("lineup:".length);
+  if (event.target.open && numbers.of.has(id)) paintLineup(id);
+}, true);
+
+/** Channels and types no block takes. */
+function leftOver(rows) {
   const left = rows.filter((row) => row.status === "review" || row.status === "conflict");
   const orphans = Object.keys(NUMBER_TYPES).filter((type) => !numbers.plan.blocks.some((block) => block.types.includes(type)));
-  $("#numbersLeft").innerHTML = [
+  return [
     orphans.length ? `<p class="page-status tone-wait">No block takes ${escapeHtml(orphans.map((type) => NUMBER_TYPES[type]).join(", "))}.</p>` : "",
     left.length ? `<div class="numbers-head"><h3>Without a place</h3></div><p class="page-status">These keep the number they have. Choose a block to give them one.</p><div class="list">${left.map((row) => `<div class="row"><div class="row-main"><span class="row-number">${escapeHtml(row.old || "–")}</span><span class="row-text"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.reason.replace(/^Invalid [\w ]+: /, "").replace(/^./, (c) => c.toUpperCase()))}</small></span></div>${row.market || row.category === "local" ? "" : `<select class="place-channel" data-title="${escapeHtml(row.title)}" aria-label="Block for ${escapeHtml(row.title)}"><option value="">Choose</option>${numbers.plan.blocks.filter((block) => !block.city).map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.name)}</option>`).join("")}</select>`}</div>`).join("")}</div>` : ""
   ].join("");
-  const spread = groupsToSpread();
+}
+function renderGroupSpread() {
+  const spread = numbers.of.size ? groupsToSpread() : [];
   $("#groupSpread").classList.toggle("list", spread.length > 0);
   $("#groupSpread").innerHTML = spread.map(({ name, items }) => {
     const titles = [...new Set(items.map((item) => item.title))], lineups = [...new Set(items.map((item) => item.lineup))];
     return `<div class="row group-spread"><div class="row-main"><span class="row-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(`${titles.slice(0, 4).join(", ")}${titles.length > 4 ? ` and ${titles.length - 4} more` : ""} ${titles.length === 1 ? "is" : "are"} in another group in ${lineups.join(", ")}.`)}</small></span></div><button type="button" class="secondary" data-group="${escapeHtml(name)}">Use everywhere</button></div>`;
   }).join("");
-  renderNumberLineups();
-  renderBlockResult();
 }
 
 /** Cities that still use the range for all locals. */
@@ -4883,7 +4986,7 @@ function renderBlockResult() {
   if (block.id !== "local") $("#blockPicks").innerHTML = block.picks.map((name, at) => `<button type="button" class="chip" data-pick="${at}" aria-label="Take out ${escapeHtml(name)}">${escapeHtml(name)} <span aria-hidden="true">×</span></button>`).join("");
   const isOwn = (row) => (block.city ? row.city === block.city : row.tierId === block.id);
   const rows = (numbers.preview?.plan || []).filter((row) => /^\d{4}$/.test(row.proposed) && (isOwn(row) || (Number(row.proposed) >= block.from && Number(row.proposed) <= block.to)));
-  const lineup = $("#numbersLineup").selectedOptions[0]?.textContent;
+  const lineup = lineupTitle(numbers.lineup);
   $("#blockSheetStatus").textContent = problem ? "" : `${block.from}–${block.to}`;
   $("#blockResultTitle").textContent = lineup ? `In ${lineup}` : "";
   $("#blockResult").innerHTML = rows.map((row) => {
@@ -4903,7 +5006,7 @@ $("#blockUnlock").addEventListener("click", async (event) => {
   try {
     for (let i = 0; i < ids.length; i += 40) await api("/api/v1/admin/channel-group", { method: "POST", body: JSON.stringify({ unlock: true, itemIds: ids.slice(i, i + 40) }) });
     showToast(`${plural(ids.length, "channel")} will move when you organize this lineup.`, "success");
-    await Promise.all([previewNumbers(), countNumberMoves()]);
+    await Promise.all([previewNumbers(numbers.lineup), countNumberMoves([numbers.lineup])]);
   } catch (error) { showToast(error.message, "error"); }
   finally { event.target.disabled = false; }
 });
@@ -4918,32 +5021,68 @@ function addPick(block, title) {
   numberPlanChanged();
 }
 
-$("#numberBlocks").addEventListener("click", (event) => {
-  const row = event.target.closest(".number-block");
-  if (row) return openBlockSheet(row.dataset.id);
-  const city = event.target.closest("[data-city]");
-  if (city) return addCityBlock(city.dataset.city);
-  if (!event.target.closest("#addNumberBlock")) return;
-  // Starts after the last block, at a round number.
-  const last = Math.max(numbers.plan.locals.to, ...numbers.plan.blocks.map((block) => block.to || 0));
-  const from = Math.min(9900, Math.ceil((last + 1) / 100) * 100);
-  const id = `b${Date.now().toString(36)}`;
-  numbers.plan.blocks.push({ id, name: "", from, to: from + 49, types: [], groups: [], picks: [] });
-  numberPlanChanged();
-  openBlockSheet(id);
+/** The lineup whose box something happened in becomes the one being worked on. */
+function workOn(target) {
+  const id = target.closest("[data-drawer]")?.dataset.drawer.slice("lineup:".length);
+  if (!numbers.of.has(id)) return false;
+  numbers.lineup = id;
+  return true;
+}
+$("#numbersLineups").addEventListener("click", (event) => {
+  const button = event.target.closest(".drawer-body button");
+  if (!button || !workOn(button)) return;
+  const id = numbers.lineup;
+  if (button.matches(".number-block")) return openBlockSheet(button.closest("[data-block]").dataset.block);
+  if (button.dataset.city) return addCityBlock(button.dataset.city);
+  if (button.dataset.act === "add") {
+    // Starts after the last block, at a round number.
+    const last = Math.max(numbers.plan.locals.to, ...numbers.plan.blocks.map((block) => block.to || 0));
+    const from = Math.min(9900, Math.ceil((last + 1) / 100) * 100);
+    const block = { id: `b${Date.now().toString(36)}`, name: "", from, to: from + 49, types: [], groups: [], picks: [] };
+    numbers.plan.blocks.push(block);
+    numberPlanChanged();
+    return openBlockSheet(block.id);
+  }
+  if (button.dataset.act === "standard") {
+    if (!numbers.defaults || !confirm(`Give ${lineupTitle(id)} the standard blocks? Nothing is saved until you press Save.`)) return;
+    numbers.of.get(id).plan = structuredClone(numbers.defaults);
+    return numberPlanChanged();
+  }
+  if (button.dataset.act === "copy") return copyToEveryLineup();
+  if (button.dataset.act !== "organize") return;
+  const playlist = state.playlists.find((pl) => pl.id === id);
+  if (isProtected(playlist)) return organize([playlist]);
+  state.selectedStudioPlaylistId = id;
+  openBulkNumbering(id);
+  document.querySelector("dialog.bulk-numbering-dialog")?.addEventListener("close", () => { if (currentView === "numbers") countNumberMoves([id]); });
 });
-$("#numbersLeft").addEventListener("change", (event) => {
+/** The only way an edit reaches other lineups. A city only they have keeps its block. */
+function copyToEveryLineup() {
+  const from = numbers.lineup, source = numbers.plan;
+  const others = otherLineups();
+  if (!confirm(`Copy the blocks of ${lineupTitle(from)} to ${others.map((pl) => pl.title).join(", ")}? Theirs are replaced. Nothing is saved until you press Save.`)) return;
+  numbers.newShared = structuredClone(source); // New lineups start with these too.
+  for (const pl of others) {
+    const entry = numbers.of.get(pl.id);
+    const theirs = entry.plan.blocks.filter((block) => block.city && !source.blocks.some((other) => other.city === block.city));
+    entry.plan = { ...structuredClone(source), blocks: [...structuredClone(source.blocks), ...theirs].sort((a, b) => a.from - b.from) };
+    inLineup(pl.id, numberPlanChanged);
+  }
+  inLineup(from, numberPlanChanged);
+}
+$("#numbersLineups").addEventListener("input", (event) => {
+  const { edge } = event.target.dataset;
+  if (!edge || !workOn(event.target)) return;
+  const id = event.target.closest("[data-block]").dataset.block;
+  const target = id === "local" ? numbers.plan.locals : numbers.plan.blocks.find((block) => block.id === id);
+  target[edge] = Number(event.target.value);
+  numberPlanChanged();
+});
+$("#numbersLineups").addEventListener("change", (event) => {
+  if (!event.target.matches(".place-channel") || !workOn(event.target)) return;
   const block = numbers.plan.blocks.find((entry) => entry.id === event.target.value);
+  event.target.blur();
   if (block) addPick(block, event.target.dataset.title);
-});
-$("#numbersLineup").addEventListener("change", (event) => {
-  if (!canLeave("numbers")) { event.target.value = numbers.lineup; return; }
-  showLineupNumbers();
-  previewNumbers();
-});
-$("#numbersEverywhere").addEventListener("change", (event) => {
-  numbers.everywhere = event.target.checked;
-  numberPlanChanged();
 });
 $("#blockForm").addEventListener("input", (event) => {
   if (event.target.id === "blockPickInput") return;
@@ -4980,42 +5119,31 @@ $("#blockSheet").addEventListener("pointerdown", (event) => { if (event.target.i
 $("#blockSheet").addEventListener("close", () => { numbers.openId = null; });
 
 $("#saveNumbersBtn").addEventListener("click", async (event) => {
-  const wrong = planParts().find((part) => rangeProblem(part) || !part.name.trim());
-  if (wrong) { showToast(`${wrong.name || "The new block"}: ${rangeProblem(wrong) || "give it a name."}`, "warning"); return; }
-  const replaced = numbers.everywhere ? otherLineups().filter((pl) => numbers.own[pl.id]).map((pl) => pl.title) : [];
-  if (replaced.length && !confirm(`${replaced.join(", ")} ${replaced.length === 1 ? "has its" : "have their"} own blocks. Replace them with these?`)) return;
+  const changed = [...numbers.of].filter(([, entry]) => entry.dirty);
+  for (const [id] of changed) {
+    const wrong = inLineup(id, () => planParts().find((part) => rangeProblem(part) || !part.name.trim()));
+    if (!wrong) continue;
+    showToast(`${lineupTitle(id)}, ${wrong.name || "the new block"}: ${rangeProblem(wrong) || "give it a name."}`, "warning");
+    lineupBox(id).open = true;
+    return;
+  }
   event.target.disabled = true;
+  const save = (data) => api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify(data) });
   try {
-    const save = (data) => api("/api/v1/admin/number-plan", { method: "PUT", body: JSON.stringify(data) });
-    const { lineup, plan, everywhere } = numbers;
-    if (!everywhere) numbers.own[lineup] = (await save({ playlistId: lineup, plan })).plan;
-    else {
-      numbers.shared = (await save({ plan })).plan;
-      for (const id of Object.keys(numbers.own)) { await save({ playlistId: id, plan: null }); delete numbers.own[id]; }
+    if (numbers.newShared) { numbers.shared = (await save({ plan: numbers.newShared })).plan; numbers.newShared = null; }
+    for (const [id, entry] of changed) {
+      const sent = JSON.stringify(entry.plan);
+      const { plan } = await save({ playlistId: id, plan: entry.plan });
+      if (JSON.stringify(entry.plan) !== sent) continue; // Edited while it was being saved.
+      entry.plan = plan;
+      entry.dirty = false;
+      paintLineup(id);
     }
-    const { preview } = numbers;
-    showLineupNumbers();
-    numbers.preview = preview;
-    renderNumbers();
-    showToast("Numbers saved. Organize a lineup to use them.", "success");
-    await countNumberMoves();
+    showToast(`Numbers saved for ${changed.length > 3 ? plural(changed.length, "lineup") : changed.map(([id]) => lineupTitle(id)).join(", ")}. Organize to use them.`, "success");
   } catch (error) { showToast(error.message, "error"); }
-  finally { event.target.disabled = false; }
-});
-$("#resetNumbersBtn").addEventListener("click", () => {
-  closeMenus();
-  if (!numbers.defaults || !confirm("Go back to the standard blocks? Nothing is saved until you press Save.")) return;
-  numbers.plan = structuredClone(numbers.defaults);
-  numberPlanChanged();
-});
-$("#numbersLineups").addEventListener("click", (event) => {
-  const row = event.target.closest(".organize-lineup");
-  if (!row || row.disabled) return;
-  const playlist = state.playlists.find((pl) => pl.id === row.dataset.id);
-  if (isProtected(playlist)) { if (numbers.moves.get(playlist.id)?.changes) organize([playlist]); return; }
-  state.selectedStudioPlaylistId = row.dataset.id;
-  openBulkNumbering(row.dataset.id);
-  document.querySelector("dialog.bulk-numbering-dialog")?.addEventListener("close", () => { if (currentView === "numbers" && !unsaved.has("numbers")) { countNumberMoves(); previewNumbers(); } });
+  event.target.disabled = false;
+  setUnsaved("numbers", [...numbers.of.values()].some((entry) => entry.dirty));
+  await countNumberMoves(changed.map(([id]) => id));
 });
 $("#groupSpread").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-group]");
@@ -5027,13 +5155,15 @@ $("#groupSpread").addEventListener("click", async (event) => {
     showToast(`${entry.name} is now in every lineup that has those channels.`, "success");
   } catch (error) { showToast(error.message, "error"); }
   await loadPlaylists();
-  renderNumbers();
-  await Promise.all([countNumberMoves(), previewNumbers()]);
+  renderGroupSpread();
+  await refreshNumbers();
 });
-$("#organizeAllBtn").addEventListener("click", () => organize(state.playlists.filter((pl) => { const plan = numbers.moves.get(pl.id); return plan?.changes > 0 && !plan.conflicts; })));
+$("#organizeAllBtn").addEventListener("click", () => organize(readyLineups()));
+/** After channels changed: every lineup again, also the ones with edits that aren't saved. */
+const refreshNumbers = () => Promise.all([countNumberMoves(), ...[...numbers.of].filter(([, entry]) => entry.dirty).map(([id]) => previewNumbers(id))]);
 
 async function organize(ready) {
-  const total = ready.reduce((sum, pl) => sum + numbers.moves.get(pl.id).changes, 0);
+  const total = ready.reduce((sum, pl) => sum + numbers.of.get(pl.id).saved.changes, 0);
   if (!ready.length || !confirm(`Move ${plural(total, "channel")} in ${ready.map((pl) => pl.title).join(", ")}? Their numbers change on every TV that uses them. This can't be undone with one tap.${ready.some(isProtected) ? ` ${ready.filter(isProtected).map((pl) => pl.title).join(", ")} is no longer protected after this; its locals keep their numbers.` : ""}`)) return;
   $("#organizeAllBtn").disabled = true;
   const failed = [];
@@ -5043,14 +5173,14 @@ async function organize(ready) {
     try {
       if (isProtected(pl)) await policy("regional");
       // Applies exactly what was counted: the Worker refuses if the lineup or the plan changed since.
-      try { await numberingApi(pl.id, { token: numbers.moves.get(pl.id).token, apply: true, acknowledgeReview: true, asIfOpen: true }); }
+      try { await numberingApi(pl.id, { token: numbers.of.get(pl.id).saved.token, apply: true, acknowledgeReview: true, asIfOpen: true }); }
       catch (error) { if (isProtected(pl)) await policy("curated"); throw error; }
       sentTo += (await api(`/api/v1/admin/playlists/${pl.id}/push`, { method: "POST" })).totalDevices || 0;
     } catch (error) { failed.push(`${pl.title}: ${error.message}`); }
   }
   await loadPlaylists();
   showToast(failed.length ? failed.join(" ") : `${plural(ready.length, "lineup")} organized and sent to ${plural(sentTo, "TV")}.`, failed.length ? "error" : "success");
-  await Promise.all([countNumberMoves(), previewNumbers()]);
+  await refreshNumbers();
 }
 
 async function openBulkNumbering(playlistId) {
@@ -6341,7 +6471,7 @@ async function readGuideCoverage(playlist) {
   if (guideCoverage.get(playlist.id)?.key === key) return;
   let missing = items;
   if (guide) {
-    const response = await fetch(`/api/v1/admin/playlists/${playlist.id}/guide.xml`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
+    const response = await signedFetch(`/api/v1/admin/playlists/${playlist.id}/guide.xml`);
     if (!response.ok) throw new Error("Could not read this guide.");
     const xml = await response.text();
     const listed = channelsWithListings(xml);
@@ -6546,7 +6676,7 @@ async function loadManagedEpg(playlistId) {
     }
     epgState.sourceUrl = meta.guide.source_url || "";
     $("#epgFetchUrl").value = epgState.sourceUrl || DEFAULT_SMART_EPG_URLS;
-    const response = await fetch(`/api/v1/admin/playlists/${playlistId}/guide.xml`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
+    const response = await signedFetch(`/api/v1/admin/playlists/${playlistId}/guide.xml`);
     if (!response.ok) throw new Error("Could not load the managed guide.");
     const xml = await response.text();
     if (read === managedEpgRead) setEpgDocument(parseXmlTv(xml), `${meta.guide.channel_count} channels · ${meta.guide.programme_count} programmes · last published ${new Date(meta.guide.updated_at).toLocaleString()}`, { published: true });
@@ -7222,9 +7352,7 @@ function clientBuildPlaylistMatchIndex(items) {
 }
 
 async function clientStreamFilterSingleEpgUrl(epgUrl, index, completedItemIds, nowMs) {
-  const response = await fetch(`/api/v1/admin/epg/proxy?url=${encodeURIComponent(epgUrl)}`, {
-    headers: { authorization: `Bearer ${state.session.access_token}` }
-  });
+  const response = await signedFetch(`/api/v1/admin/epg/proxy?url=${encodeURIComponent(epgUrl)}`);
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
     throw new Error(errBody.error || `HTTP ${response.status}`);
@@ -7593,7 +7721,7 @@ $("#epgFetchButton")?.addEventListener("click", async () => {
     epgNotice(urls.length > 1 ? `Reading ${urls.length} guide sources…` : "Fetching and validating guide…");
     const query = new URLSearchParams({ url: normalizedMulti });
     if (playlistId) query.set("playlistId", playlistId);
-    const response = await fetch(`/api/v1/admin/epg/fetch?${query.toString()}`, { headers: { authorization: `Bearer ${state.session.access_token}` } });
+    const response = await signedFetch(`/api/v1/admin/epg/fetch?${query.toString()}`);
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.error || "Could not fetch guide.");
@@ -8290,12 +8418,13 @@ async function wallpaperPicture(file) {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
 }
 /** Not `api`: only this tells how far an upload is. */
-function sendWallpaper(blob, onProgress) {
+async function sendWallpaper(blob, onProgress) {
+  const token = await session.token();
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", "/api/v1/admin/wallpaper");
     request.setRequestHeader("content-type", blob.type);
-    request.setRequestHeader("authorization", `Bearer ${state.session?.access_token}`);
+    request.setRequestHeader("authorization", `Bearer ${token}`);
     request.responseType = "json";
     request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
     request.onload = () => request.status < 300 && request.response?.url ? resolve(request.response.url)
