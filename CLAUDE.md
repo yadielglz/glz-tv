@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Handoff & Engineering Notes
 
-**Current Version:** `v2.01.01.04` (codename `caribe`)  
+**Current Version:** `v2.01.01.06` (codename `caribe`)  
 **Repo:** `yadielglz/glz-tv`
 
 ## 1. Repository Layout
@@ -14,8 +14,8 @@
 
 ## 2. Recent Changes
 
-### Hub, January 2027: lists that close, `gavetas`, and staying signed in
-- **Captions are the viewer's** (Android, after 2.01.01.04): every sync used to put the Hub's `captions_enabled` back, which turned off captions turned on at the TV. Now a TV takes it only when it changed in the Hub (`hubChanged`), and the heartbeat reports a change made at the TV (`captions`), which the Hub saves only if that TV has its latest config version.
+### `v2.01.01.06` and the Hub, January 2027: lists that close, `gavetas`, and staying signed in
+- **Captions are the viewer's** (Android, 2.01.01.06): every sync used to put the Hub's `captions_enabled` back, which turned off captions turned on at the TV. Now a TV takes it only when it changed in the Hub (`hubChanged`), and the heartbeat reports a change made at the TV (`captions`), which the Hub saves only if that TV has its latest config version.
 - **The Hub keeps its login** (`glzhub/public/session.js`): it is renewed with its refresh token, before it runs out and once after a 401. That token works once, so renewals run one at a time, also across tabs (`navigator.locks`). Only a refused renewal signs out, never a bad connection. Every request with the login goes through `api` or `signedFetch`; never put `state.session.access_token` in a `fetch` yourself.
 - **TVs by location, Numbers by lineup:** both use `drawer` in `app.js`; what is open is kept in `glzhub_drawers`. A closed location says how many are on, need help or have an old app (`locationGroups` in `device-health.js`). A search or a filter opens what it finds.
 - **Numbers:** every lineup has its own draft in `numbers.of`, and one Save sends only the edited ones. `inLineup`/`workOn` set which lineup `numbers.plan` means. `paintLineup` updates in place so typing keeps the focus. "Copy to every lineup" replaces the old "Change every lineup" switch: it asks first and is the only way an edit reaches other lineups.
